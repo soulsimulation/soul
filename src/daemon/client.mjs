@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -42,25 +42,29 @@ function notAnswering(req, ms) {
 export const blocked = (rule) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). `
   + 'Nothing was sent, your Soul is as it was. Whether to allow it is your owner\'s to decide: ask, and wait'), { code: 'client-blocked' });
 
+/** Its process ended with the request unanswered: the system says that as an end, a reset or a broken pipe. */
+const CUT = ['ECONNRESET', 'EPIPE'];
+const closed = () => Object.assign(new Error('the Soul\'s program ended before it answered; look whether it was done before you give it again'), { code: 'daemon-closed' });
+
 /** One request to the daemon at `socket`; its answer. Rejects if no daemon listens there, `client-blocked` if it may not be asked. */
 export function request(socket, req, ms = 5000) {
   return new Promise((ok, fail) => {
     const c = atSocket(socket, (path) => createConnection(path));
-    let buf = '', late = null;
+    let buf = '', late = null, reached = false;
     // soulsimulation/soulsimulation#8638: when this process was itself held past `ms` (a stalled disk, its own work),
     // the loop runs its due timers before it reads what came meanwhile: an answer already here would be thrown away and
     // the daemon said not to answer. So the time's end gives the loop one turn to read it, and only then fails.
     const timer = setTimeout(() => { late = setImmediate(() => { c.destroy(); fail(notAnswering(req, ms)); }); }, ms);
     const settle = () => { clearTimeout(timer); clearImmediate(late); };
-    c.on('connect', () => c.write(JSON.stringify(req) + '\n'));
+    c.on('connect', () => { reached = true; c.write(JSON.stringify(req) + '\n'); });
     c.on('data', (d) => {
       buf += d;
       const k = buf.indexOf('\n');
       if (k >= 0) { settle(); c.end(); ok(JSON.parse(buf.slice(0, k))); }
     });
-    c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : e); });
+    c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : reached && CUT.includes(e.code) ? closed() : e); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
-    c.on('close', () => { settle(); fail(Object.assign(new Error('daemon-closed'), { code: 'daemon-closed' })); });
+    c.on('close', () => { settle(); fail(closed()); });
   });
 }
 
@@ -250,7 +254,9 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
     } catch (e) {
       // A process already running that answers late is said as it is; one this command started counts as a try.
       if (tries > 0 && e.code === 'daemon-not-answering') { why = e; continue; }
-      if (!NOT_LISTENING.includes(e.code)) throw e;
+      // soul#786: a `status` cut off by the program's end asks nothing twice, so it goes on to a program that runs; one
+      // cut off by the owner's quit (soul#776, its mark) starts nothing: a listener asks `status` too
+      if (!NOT_LISTENING.includes(e.code) && !(e.code === 'daemon-closed' && req?.op === 'status' && !existsSync(rt.quit))) throw e;
       // soulsimulation/soulsimulation#8261: a quit (`stop`) with nothing running starts nothing to answer it. The
       // owner's quit is kept (its marker), so nothing that restarts homes starts this one.
       if (req?.op === 'stop') return alreadyStopped(home, soul, rt, req);
@@ -302,20 +308,31 @@ async function startOnce(home, soul, req, { pkg, within, ms, launchReady, rt }) 
     if (launched.exited !== undefined && launched.exited !== 3 && launched.exited !== 5) {
       throw Object.assign(new Error(`the daemon ended as it started (${launched.exited})`), { code: 'start-ended' });
     }
-    return await firstAnswer(rt, req, ms, launched.ready ? Date.now() + 1000 : t0 + within);
+    return await firstAnswer(rt, req, ms, launched.ready ? Date.now() + 1000 : t0 + within, launched.ready ? null : () => !lockHeld(rt));
   } finally {
     clearTimeout(held);
     release?.();
   }
 }
 
-/** The first answer of a process just started: its socket is asked until it answers, or `until` has passed. */
-async function firstAnswer(rt, req, ms, until) {
-  for (;;) {
+/** Whether a process that runs holds the Soul's lock; one just made names nobody for a moment, and counts as held. */
+function lockHeld(rt) {
+  try { return alive(JSON.parse(readFileSync(rt.lock, 'utf8')).pid ?? process.pid); } catch (e) { return e.code !== 'ENOENT'; }
+}
+
+/**
+ * The first answer of a process just started: its socket is asked until it answers, or `until` has passed. soul#786:
+ * with `gone`, another process was there first; it may have been ending, so once it is gone (twice in a row: a lock
+ * being taken over is away for a moment) this is `start-ended`, and the caller starts one of its own.
+ */
+async function firstAnswer(rt, req, ms, until, gone = null) {
+  for (let away = 0; ;) {
     try {
       return { ...(await request(rt.socket, req, ms)), started: true };
     } catch (e) {
       if (!NOT_LISTENING.includes(e.code) || Date.now() > until) throw e;
+      away = gone?.() ? away + 1 : 0;
+      if (away > 1) throw Object.assign(new Error('the one that ran has ended'), { code: 'start-ended' });
       await sleep(25);
     }
   }

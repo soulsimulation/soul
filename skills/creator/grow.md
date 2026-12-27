@@ -5,15 +5,15 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1`. New ground
   is flat, level with the old edge. The world only grows. One grow adds
   about 390 tiles of 64 m at most (`expand.too-large`: grow in steps).
-- `land <hill|knoll|mountain|raise|lower|flatten|plateau|terrace|valley|ditch|cliff> ...`: the ground, one edit (`land
-  hill --at x,z --height 5..60 --radius 20..300`); what stands on it moves with it; a Soul standing there refuses it.
+- `land <hill|knoll|mountain|raise|lower|flatten|plateau|terrace|valley|ditch|cliff> ...`: one edit (or `place
+  eden:hill --at x,z --height 5..60 --radius 20..300`); what stands on it moves with it; a Soul standing there refuses it.
 - Water is dug; Souls go round it: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Its banks differ by 1.5 m at most. Refused where a thing stands, with
   free ground named; `--flood` lets it sink. `undo` gives the ground back.
 - `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
   walk it; bent only if the world can.
 - `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then; its own resumes after.
-  `sky --palette <name>` (`clear-day`, `dusk`, ...); `strike <x,z | id>`: lightning.
+  `sky --palette <name>` (light: `help sky`); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...); an area keeps its own:
   `--area <place>` changes that one.
 - `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule at once.

@@ -50,6 +50,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { createServer } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import { CREDENTIALS, KEPT_FROM, atSocket, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
+import { slugOf } from './world-key.mjs';
 import { loginFaults } from './keeps.mjs';
 import { processes, reachOf, reapable } from './daemons.mjs';
 import { holding } from './holder.mjs';
@@ -476,7 +477,7 @@ function usedWorlds(config, held) {
 async function historyProblems(config, used, get) {
   const worlds = isObject(config.worlds) ? config.worlds : {}, problems = [], notes = [];
   const missing = Object.entries(worlds).filter(([k, w]) => used.has(k) && typeof w?.gateway === 'string' && !(typeof w.history === 'string' && w.history));
-  const asked = await Promise.all(missing.map(async ([world, w]) => ({ world, found: await historyOf({ gateway: w.gateway, directory: w.url ?? w.gateway, world, get }) })));
+  const asked = await Promise.all(missing.map(async ([world, w]) => ({ world, found: await historyOf({ gateway: w.gateway, directory: w.url ?? w.gateway, world: slugOf(world, w), get }) })));
   for (const { world, found } of asked) {
     if (found) {
       problems.push({ case: 'no-history', subject: world, world, found, repair: 'fix',

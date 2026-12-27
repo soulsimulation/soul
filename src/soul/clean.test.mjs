@@ -99,7 +99,7 @@ const KNOWN = {
   'src/creator/known-kinds.mjs': [1, 'a look and its name, matched by their hash and never printed here; what is said is of the world\'s own list'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
   'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
-  'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
+  'src/creator/souls-god.mjs': [2, 'kinds\' forms, sizes and states; field 110 read to be written again'],
   'src/creator/terrain/land.mjs': [1, 'a kind\'s whole record, compared with one made here, not printed'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
@@ -119,8 +119,8 @@ const KNOWN = {
 /** Where JSON is read and not cleaned on that line: why none of it is another's words as they were written, then each file (under `src/`) and its count. */
 const KNOWN_JSON = Object.fromEntries([
   ['this computer\'s own settings, locks, logs and marks',
-    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/rule 2, cli/souls 7, creator/pair-wait 1, ' +
-    'creator/session 1, creator/trace 1, daemon/client 3, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
+    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 7, creator/pair-wait 1, ' +
+    'creator/session 1, creator/trace 1, daemon/client 4, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
     'daemon/stream-lines 1, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
     'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 1, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
@@ -132,11 +132,11 @@ const KNOWN_JSON = Object.fromEntries([
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
     'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 18, daemon/ops-creator 13'],
+    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 18, daemon/ops-creator 14'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
-    'help/ladders 1, history/day 2, schedule/retained-proof 2'],
+    'creator/kit 1, help/ladders 1, history/day 2, schedule/retained-proof 2'],
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
   ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],

@@ -4,9 +4,9 @@
 // where Souls arrive that leaves the arrival itself clear, is free on the creator's copy and that the world would take:
 // each is asked of the world as a check-only edit of the very things, which writes nothing.
 
-import { join } from 'node:path';
 import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { kindsDir } from '../home/kinds-dir.mjs';
 import { libraryOf, recommend, sceneFor } from './catalog.mjs';
 import { homeScenes, runScene, scenesHere } from './scenes.mjs';
 import { copySpace, freeSpots, GATHER_M, PROBE_MOST, SPOT_TAKEN } from './space.mjs';
@@ -77,7 +77,7 @@ export async function firstBuildOf({ home, world, ask, which = '', scenes = scen
 
   const mine = homeScenes(home), scene = sceneFor(scenes, FIRST_BUILD);
   if (scene) {
-    const entries = kindsIn(join(home, 'kinds'));
+    const entries = kindsIn(kindsDir(home, world));
     const askScene = async (r) => (r.op === 'space' ? copy : r.op === 'check' ? check(r.ops) : ask(r));
     const at = await spotFor(scene.footprint_m, SCENE_TAKEN, (spot) => runScene({ act: 'place', scene: scene.name, at: spot, dry: true }, askScene, { entries, mine }));
     if (at) return { command: `${p} god scene place ${scene.name} --at ${at.join(',')}${which}`, what: `the scene ${scene.name}` };

@@ -16,7 +16,7 @@
 // - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
 //   them (`geometry.solids_mm`), so the thing is solid; the world's measured walkable tops as floors (`withTops`,
 //   souls#6468). Without `--like` it is solid scenery with a card.
-// - **`--like <kind>`** borrows that kind's forms, state, links and what `find` knows it by, from the home's library, and fits its
+// - **`--like <kind>`** borrows that kind's forms, state, links, its look's tags and what `find` knows it by, from the home's library, and fits its
 //   slots and points to the model by what they are, never by the kind's name: each slot a body sits or lies in goes on
 //   the model's seat (its largest flat top 350 to 550 mm up, measured here from its triangles: SEATDEF, a seat's height
 //   comes from the model, never typed in), spread along the seat's length, its stand point 450 mm out the way the
@@ -280,8 +280,10 @@ export function fitRecord({ kind, facts, like = null, about, model = 'upload:pen
     points[k] = { ...p, at_mm: [x, 0, z] };
   }
   const borrowed = Object.fromEntries(['state', 'links', 'forms', 'card'].filter((k) => like[k] !== undefined).map((k) => [k, like[k]]));
+  // souls#11074: what the borrowed kind's look says it is goes along, so that one like a boat lies in the water as a boat does
+  const tags = like.looks?.shape?.tags;
   return {
-    record: { ...record, ...borrowed, ...(Object.keys(points).length ? { points } : {}), ...(Object.keys(slots).length ? { slots } : {}),
+    record: { ...record, ...(tags?.length ? { looks: { ...record.looks, shape: { tags: [...tags] } } } : {}), ...borrowed, ...(Object.keys(points).length ? { points } : {}), ...(Object.keys(slots).length ? { slots } : {}),
       text: { ...like.text, [borrowed.card?.text ?? 'card']: card }, ...(borrowed.card ? {} : { card: { text: 'card', category: 'scenery' } }) },
     fitted,
   };

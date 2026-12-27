@@ -3,7 +3,8 @@
 // twice in a row, the Soul's background process notes it here and ends its run. While the note stands every command for
 // that Soul says so in one sentence, with the command that asks its owner again, instead of answering from an old copy.
 //
-// The note names the token it is about by its hash, so a new approval (a new token) makes it void by itself. After
+// The note names the token it is about by its hash, and the gateway that refused it, so a new approval (a new token) or a
+// world with another address (soulsimulation/soulsimulation#11279) makes it void by itself. After
 // ASK_AGAIN_MS the next command lets the world decide once more: a refusal that was a mistake never strands a Soul.
 // Nothing else of the Soul's folder is touched: its notes, plans and settings stay.
 
@@ -13,6 +14,7 @@ import { join } from 'node:path';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { putPrivate } from './held.mjs';
 import { readJson, readSeat, runtimeOf, worldsOf } from './home.mjs';
+import { slugOf } from './world-key.mjs';
 
 export const TAKEN = 'token-refused';
 /** The wait before a first refusal is asked again: a gateway that has just started may not have read its tokens yet. */
@@ -20,16 +22,19 @@ export const SURE_MS = 2000;
 export const ASK_AGAIN_MS = 10 * 60_000;
 
 const fileOf = (home, soul) => join(runtimeOf(home, soul).dir, 'taken.json');
-const hashOf = (home, soul) => createHash('sha256').update(readSeat(home, soul).token).digest('hex');
+const seatOf = (home, soul) => { const { token, gateway } = readSeat(home, soul); return { hash: createHash('sha256').update(token).digest('hex'), gateway }; };
 
-export function noteTaken(home, soul, now = Date.now()) {
-  putPrivate(fileOf(home, soul), { token_sha256: hashOf(home, soul), at: now });
+/** `gateway`: the one that refused it, when the caller knows it. */
+export function noteTaken(home, soul, gateway, now = Date.now()) {
+  const seat = seatOf(home, soul);
+  putPrivate(fileOf(home, soul), { token_sha256: seat.hash, gateway: gateway ?? seat.gateway, at: now });
 }
-/** When the world refused the token kept now, `{ at }`, or null: never noted, or approved again since. */
+/** When the world refused the token kept now, `{ at }`, or null: never noted, approved again since, or its world has
+ *  another address now. */
 export function takenFrom(home, soul) {
   try {
-    const { token_sha256: hash, at } = readJson(fileOf(home, soul));
-    return hash && Number.isFinite(at) && hash === hashOf(home, soul) ? { at } : null;
+    const { token_sha256: hash, gateway, at } = readJson(fileOf(home, soul)), seat = seatOf(home, soul);
+    return hash && Number.isFinite(at) && hash === seat.hash && (gateway ?? seat.gateway) === seat.gateway ? { at } : null;
   } catch { return null; }
 }
 export const clearTaken = (home, soul) => rmSync(fileOf(home, soul), { force: true });
@@ -41,7 +46,7 @@ export function takenAnswer(home, soul) {
   const name = config.souls?.[soul]?.name ?? null, who = name ?? 'this Soul';
   let world = config.souls?.[soul]?.world ?? null;
   try { world ??= worldsOf(home, soul)[0] ?? null; } catch { /* as above */ }
-  const url = config.worlds?.[world]?.url, at = url ? `${String(url).replace(/\/$/, '')}/${world}` : '<world url>';
+  const url = config.worlds?.[world]?.url, at = url ? `${String(url).replace(/\/$/, '')}/${slugOf(world, config.worlds[world])}` : '<world url>';
   const again = `${commandPrefix()} pair ${at}${name ? ` --name ${JSON.stringify(name)}` : ''} --wait`;
   return { ok: false, code: TAKEN, soul, ...(name ? { name } : {}), try: again,
     detail: `Your owner has disconnected this computer from ${who}, moved ${who} to another one, or retired ${who}. To play again they approve it anew (a retired Soul stays retired): \`${again}\`. ` +

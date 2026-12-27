@@ -1,7 +1,6 @@
 // `whatson` and `calendar`: the world's calendar, read and put up (part of the resident daemon, daemon.mjs, moved
 // here by #6098).
 
-import { join } from 'node:path';
 import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { quotedWords } from '../cli/command-names.mjs';
@@ -15,12 +14,13 @@ import { eventsChanged } from './event-changed.mjs';
 import { newerActOf } from './stream-lines.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, comingWords, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { kindsDir } from '../home/kinds-dir.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
-let answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
+let answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, seat, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
 export function bind(d) {
-  ({ answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
+  ({ answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, seat, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
 }
 
 /**
@@ -29,7 +29,7 @@ export function bind(d) {
  * and `add` are the items' own forms (`show_interest`, `drop_interest`, `post`), sent through `act`.
  */
 export async function calendar(req) {
-  const kinds = kindsHeld(join(home, 'kinds'), copy), clock = clockOf(copy), cal = calendarOf(copy), nowMs = Date.now();
+  const kinds = kindsHeld(kindsDir(home, seat.world), copy), clock = clockOf(copy), cal = calendarOf(copy), nowMs = Date.now();
   const view = (rows) => ({ rows, me: ME, clock, cal, nowMs, invites: state.invites });
   if (req.op === 'whatson') {
     const hours = Number(req.hours ?? 3);
@@ -285,7 +285,7 @@ function endingOf(sequence) {
  */
 const CALENDAR_STEP_MS = 180_000, BOARD_AGAIN_MS = 1000, BOARD_FREE_MS = 60_000;
 async function putUp({ take, body, words, start, end }) {
-  const kinds = kindsIn(join(home, 'kinds'));
+  const kinds = kindsIn(kindsDir(home, seat.world));
   const step = async (name, sequence, done) => {
     let ended = null; // when its receipt came: its effect then has a few seconds to reach the copy
     for (const until = Date.now() + CALENDAR_STEP_MS; Date.now() < until;) {

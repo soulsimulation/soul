@@ -195,8 +195,8 @@ test('done, cannot and not done: the world\'s facts and the agent\'s last line',
   // a log that stands elsewhere is not one in the park
   assert.equal(unmet(done('benches'), { added: logs, standing: { park: logs.slice(2) } }).length, 1);
   const sand = n('s', 'mine:desert_floor');
-  assert.deepEqual(unmet(done('desert'), { added: [sand], standing: { meadow: [sand] }, sky: ['souls:day', 'souls:dusk'] }), []);
-  assert.deepEqual(unmet(done('desert'), { added: [sand], standing: { meadow: [sand, n('w', 'eden:wildflowers')] }, sky: ['souls:eden-summer'] }), ['1 wildflowers|woodland still at the meadow', 'the sky is not dusk|twilight']);
+  assert.deepEqual(unmet(done('desert'), { added: [sand], standing: { meadow: [sand] }, hour: 18 * 60 + 45 }), []);
+  assert.deepEqual(unmet(done('desert'), { added: [sand], standing: { meadow: [sand, n('w', 'eden:wildflowers')] }, hour: null }), ['1 wildflowers|woodland still at the meadow', 'the sky is not shown at 17:30 to 20:30']);
   const hill = n('h', 'eden:place', ['eden:landform']), pond = n('p', 'eden:place', ['eden:water']);
   const square = (x) => [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]];
   assert.deepEqual(unmet(done('hill-pond'), { added: [hill, pond], outlines: { h: square(0), p: square(18) } }), []);

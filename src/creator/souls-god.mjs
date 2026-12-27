@@ -75,7 +75,7 @@
 //                                                a place's "joins" names its joints, as place --joins
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
 //                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after
-//   souls-god.mjs sky --palette <name>           the sky's palette (today's names: clear-day, dusk, mars-desert, ...)
+//   souls-god.mjs sky --palette <name>           the sky's colours by day (clear-day, mars-desert, eden-summer)
 //   souls-god.mjs ground --palette <name>        what the whole open ground is made of (grass, desert, snow, ...;
 //                                                souls#8148): one edit, undone by undo; areas keep their own cover,
 //                                                and the answer names them
@@ -397,7 +397,9 @@ import { entryFor, needsEntries, needsKinds, reparentOps, stateOps } from './sta
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
+import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { kindsDir } from '../home/kinds-dir.mjs';
 import { answersTo, cleanLine, cleanName, otherNameWrong } from '../soul/clean.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
@@ -606,6 +608,7 @@ export const FIX = {
   'weather.minutes': '--minutes is 5 to 360 world minutes',
   'weather.nothing': 'give --kind, --clouds, --rain or --wind',
   'sky.palette-unknown': 'run sky with no palette for the list',
+  'sky.palette-hour': 'time <HH:MM>, as the detail says; time live gives the world\'s own hour back',
   'ground.palette': 'ground --palette <name>, one of the names listed',
   'ground.palette-unknown': 'run ground with no palette for the list',
   'edit.ground-palette-unknown': 'ground --palette <name>, one of the names listed: the verb sets it on the open ground',
@@ -613,7 +616,7 @@ export const FIX = {
   'ground.area-unknown': 'search <words> for the place, then name it by its id',
   'ground.area-ambiguous': 'name one of the places listed, by its id',
   'ground.area-kind': 'choose a palette the detail lists, or lay a kind yourself: place <kind> --area \'[[x,z],...]\'',
-  'sky.sun-follows-time': 'leave out --sun: the sun follows world time',
+  'sky.sun-follows-time': 'time <HH:MM> shows the sky at that hour (time 14:00 is day); time live gives the world\'s own back',
   'time.form': 'time HH:MM (24-hour, e.g. 18:30) or time live',
   'time.never-stops': 'world time never stops or changes speed; time <HH:MM> stages the hour shown',
   'strike.where': 'strike x,z in metres, or an id describe lists',
@@ -627,6 +630,7 @@ export const FIX = {
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
+  'place.hill': 'send the command the detail names; Souls walk up ground that is raised',
   'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
   'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
   'bridge.things-there': 'move them first (move <id> --by dx,dz), or lay it beside them',
@@ -667,7 +671,7 @@ export const FIX = {
   'import.unsettled': 'send the same command again in a minute',
   'import.record': 'an import keeps how far it came in the home\'s folder `imports`: make room there or let this client write there, then send the same command again',
   'import.record-unread': 'without this file nobody can say what this import placed: `undo` its edits first, then take the file away and import again (what still stands would be placed a second time)',
-  'import.unplaced': 'some nodes name a parent or support that was not placed. A file exported again is another import and places everything again: `undo` the edits of this one first, then export the source again and import that',
+  'import.unplaced': 'the same command with --without-them brings the rest, without those things and what stands in or on them',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
   'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
@@ -872,7 +876,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     const on = takeOpt(args, '--on');
     const into = takeOpt(args, '--in') ?? on, at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot');
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
-    const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
+    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
     if (fields[F_SCALE] !== undefined) throw Object.assign(new Error(NO_SIZE), { code: 'set.size' });
     if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
@@ -1926,7 +1930,7 @@ async function askDirectory(home, creator, path, body) {
   if (typeof url !== 'string') throw Object.assign(new Error(`no directory kept for ${seat.world}; pair again`), { code: 'no-directory' });
   const r = await fetchFresh(new URL(path, url), {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${seat.token}` },
-    body: JSON.stringify({ world: seat.world, ...body }), signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ world: seat.slug, ...body }), signal: AbortSignal.timeout(15_000),
   });
   const got = await r.json().catch(() => ({}));
   return got.refused ? { ok: false, code: got.refused } : { ok: true, ...got };
@@ -2026,6 +2030,9 @@ export async function mintHelper(home, creator, minutes, claim) {
   return { helper: got.helper, seat: id, expires_at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
 }
 
+/** The kind entries this home keeps for the world of its creator `creator` (soulsimulation/soulsimulation#11178). */
+const kindsOf = (home, creator) => kindsIn(kindsDir(home, creator && worldsOf(home, creator)[0]));
+
 /**
  * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
  * resolved on the copy's plan with the new record's footprint), as `place` sends it.
@@ -2047,7 +2054,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
     if (p.relation) {
       const s = await ask({ op: 'space' }, 15_000);
       if (s.ok === false) return s;
-      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsIn(join(home, 'kinds')), [kind]: record } }));
+      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind]: record } }));
     }
   } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
   const scoped = helperClaim(home, creator);
@@ -2250,7 +2257,8 @@ export async function runLayer(l, ask) {
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
 export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow' };
+const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+  weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;
@@ -2350,7 +2358,7 @@ if (isMain(import.meta.url)) {
     // The home's kinds are hundreds of files: read once, and only by a command that needs them (a place read them three
     // times). None yet (a home's first command): read again when asked again.
     let kindsRead = {};
-    const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsIn(join(home, 'kinds')); return kindsRead; };
+    const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsOf(home, creator); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
       if (typeof said === 'string') process.stdout.write(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
@@ -2390,14 +2398,14 @@ if (isMain(import.meta.url)) {
       const s = await ask({ op: 'space' });
       if (s.ok === false) { out(withFix(s)); process.exit(1); }
       try {
-        asked.req = { op: 'edit', ops: programmeNear(programmeOps({ ...e.programme, places: found.places, at, into }), found.places, { ...d, space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) }) };
+        asked.req = { op: 'edit', ops: programmeNear(programmeOps({ ...e.programme, places: found.places, at, into }), found.places, { ...d, space: s.nodes ?? [], entries: kindsOf(home, creator) }) };
       } catch (err) { out(withFix({ ok: false, code: err.code ?? 'failed', detail: err.message, ...(err.blocks ? { blocks: err.blocks } : {}), ...(err.nearest ? { nearest: err.nearest } : {}) })); process.exit(1); }
     } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       const d = e.place === undefined ? await ask({ op: 'describe' }) : null;
       if (d?.ok === false) { out(withFix(d)); process.exit(1); }
-      const at = d ? eventAtThing(e, { ...d, entries: kindsIn(join(home, 'kinds')) }) : e;
+      const at = d ? eventAtThing(e, { ...d, entries: kindsOf(home, creator) }) : e;
       const when = at.start === undefined ? await ask({ op: 'when', at: at.when }) : { ok: true, worldUs: at.start };
       asked.req = when.ok ? { op: 'edit', ops: eventOps({ ...at, start: when.worldUs }) } : null;
       if (!asked.req) { out(withFix(when)); process.exit(1); }
@@ -2488,6 +2496,8 @@ if (isMain(import.meta.url)) {
       // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
       const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
         place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator) });
+      const same = said.defined?.defines ? await sameName(ask, await ask({ op: 'describe' }).catch(() => ({})), said.defined.defines) : [];
+      if (same.length) said.same_name = same;
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -2504,7 +2514,7 @@ if (isMain(import.meta.url)) {
       // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit;
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
-      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
+      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsOf(home, creator), mine: homeScenes(home) });
       out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -2559,7 +2569,7 @@ if (isMain(import.meta.url)) {
     }
     if (asked.thing !== undefined) {
       const d = await ask({ op: 'describe' }, 15_000), f = d.ok === false ? null : await ask({ op: 'fields', node: asked.thing }, 15_000);
-      const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsIn(join(home, 'kinds')));
+      const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsOf(home, creator));
       for (const k of ['at', 'now']) if (Array.isArray(said[k])) said[k] = said[k].map(metres); // printed in metres, as every position (#4700)
       // souls#6455: its place path, as `search` prints it (the copy's `find`, by its id)
       if (said.ok !== false) { const p = (await ask({ op: 'find', words: asked.thing, path: true, limit: 1, kinds: true }, 15_000)).found?.[0]; if (p?.id === said.id && p.path) said.path = p.path; }
@@ -2570,7 +2580,7 @@ if (isMain(import.meta.url)) {
     if (asked.map) {
       const d = await ask({ op: 'describe' }, 15_000), root = d.ok === false ? null : await ask({ op: 'fields' }, 15_000);
       const plan = d.ok === false ? null : await ask({ op: 'space', now: true }, 15_000); // where what is laid along a line or over an area is
-      const said = d.ok === false ? d : mapOf(d, root?.ok === false ? {} : root?.fields ?? {}, kindsIn(join(home, 'kinds')), { shapes: plan.nodes ?? [] });
+      const said = d.ok === false ? d : mapOf(d, root?.ok === false ? {} : root?.fields ?? {}, kindsOf(home, creator), { shapes: plan.nodes ?? [] });
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -2581,7 +2591,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;

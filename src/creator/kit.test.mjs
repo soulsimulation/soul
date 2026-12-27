@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#10091: a shape's wrong field is refused with those it has, and a kind no page would draw
 // before it is defined.
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { SHAPES_MOST, drawable, kitEntry, part } from './kit.mjs';
 import { opsOf } from './souls-god.mjs';
@@ -75,4 +75,27 @@ test('soulsimulation/soulsimulation#10091: `help shapes` has every shape and eve
     const has = said(() => drawable({ looks: { shape: { shapes: [{ kind: k, at: [0, 0, 0], nosuch: 1 }] } } })).match(/ has at, (.*?); yaw/)[1];
     for (const field of has.replace(/\[[^\]]*\](, \.\.\.\])?|\([^)]*\)/g, '').split(',').map((f) => f.trim().split(' ')[0]).filter((f) => /^[a-z]+\d?$/.test(f))) assert.ok(row(k)?.includes(`\`${field}\``), `${k}: ${field}`);
   }
+});
+
+const shapesFile = JSON.parse(readFileSync(new URL('../../packages/form-rules/shapes.json', import.meta.url), 'utf8'));
+test('soulsimulation/soulsimulation#11032: `help shapes` says the materials and limits of the page\'s own lists', () => {
+  const page = readFileSync(new URL('../../skills/creator/shapes.md', import.meta.url), 'utf8').replace(/\s+/g, ' '), { fields, kinds, shapes_most } = shapesFile;
+  assert.equal(/`material`: (.*?); never/.exec(page)[1], fields.material.enum.join(', '));
+  assert.ok(page.includes(`\`segments\` ${fields.segments.minimum} to ${fields.segments.maximum}; ${fields.path.minItems} to ${fields.path.maxItems} points; at most ${shapes_most} shapes`));
+  for (const k of Object.keys(kinds)) assert.ok(page.includes(`\`${k}\``), k);
+});
+
+test('soulsimulation/soulsimulation#11032: what a page takes and does not draw is refused, with what to do instead', () => {
+  const record = (s) => said(() => drawable({ looks: { shape: { shapes: [{ kind: 'cyl', at: [0, 0, 0], r: 200, h: 1000, ...s }] } } }));
+  assert.match(record({ arc: 90000 }), /^kind\.not-drawn .*arc: a cyl is always whole; a part of a round is a torus with arc$/);
+  assert.match(record({ pattern: 'stripes' }), /pattern: a page draws no pattern on it: use the material/);
+  assert.match(record({ faces: [{ text: 'open' }] }), /faces: a page draws none on a single shape: words are a text field/);
+  assert.equal(record({ kind: 'torus', r2: 20, h: undefined, arc: 90000 }).includes('arc'), false);
+});
+
+const LIBRARY = new URL('../../kit/share/content/kinds/', import.meta.url);
+test('every kind of the library passes the check a creator\'s kind is held to', { skip: !existsSync(LIBRARY) && 'no world kit here (npm run kit)' }, () => {
+  const files = readdirSync(LIBRARY, { recursive: true }).filter((f) => f.endsWith('.json')), entries = files.map((f) => JSON.parse(readFileSync(new URL(f, LIBRARY), 'utf8')));
+  assert.deepEqual(entries.map((e, i) => [files[i], said(() => drawable(e))]).filter(([, why]) => why), []);
+  assert.ok(entries.filter((e) => e.looks?.shape).length > 100, 'and there are shapes to check');
 });
