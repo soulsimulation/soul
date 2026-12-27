@@ -340,7 +340,9 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
 test('soulsimulation/soulsimulation#11484: free --most gives several spots the world takes, none in another\'s ground, each with its areas', async () => {
   const wood = { id: 'w-1', name: 'old wood', kind: 'eden:woodland@x', parent: 's-0', pos: [0, 0, 0], outline: [[24, 20], [60, 20], [60, 60], [24, 60]].map(([x, z]) => [x * 1000, z * 1000]) };
   const path = { id: 'p-1', name: 'mill path', kind: 'eden:footpath@x', parent: 's-0', pos: [0, 0, 0], line: [[0, 36_000], [80_000, 36_000]], width: 4000 };
-  const nodes = [...copied().slice(0, 3), wood, path], sent = [];
+  // a name laid along the hills, 100 m wide, over all of it: no way, so its ground is free
+  const hills = { ...path, id: 'h-1', name: 'the hills', kind: 'eden:place@x', line: [[-90_000, 40_000], [90_000, 40_000]], width: 100_000 };
+  const nodes = [...copied().slice(0, 3), wood, path, hills], sent = [];
   const ask = async (r) => {
     if (r.op === 'space') return { ok: true, nodes, at: 7 };
     sent.push(r);

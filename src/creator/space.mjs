@@ -336,8 +336,9 @@ export function copySpace(nodes) {
         return [...(ring ? [one(ring)] : []), ...strips(n).map(one)];
       });
     },
-    /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width. */
-    ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind))).flatMap((n) => strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly }))),
+    /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width. A named
+     *  place drawn along a line is only a name (of a path, or of hills 100 m wide), and the ground under it is as free as any. */
+    ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind)) && !/:place$/.test(plainKind(n.kind))).flatMap((n) => strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly }))),
     /** What is in `id` (at any depth, through floors and rooms), nearest its centre first: the first `most`. */
     holds(id, most = HOLDS_MOST) {
       const from = centre(byId.get(String(id))), out = [];
