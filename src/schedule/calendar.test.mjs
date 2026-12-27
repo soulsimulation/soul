@@ -612,7 +612,7 @@ test('#9872: calendar add starts in the minutes given; a length lost on the way 
   mkdirSync(join(home, 'kinds')); writeFileSync(join(home, 'kinds', 'entry.json'), JSON.stringify(entry));
   const now = Date.now(), here = copyOf([{ n: 1, kind: 'souls:world', fields: [[66, now * 1000], [67, now * 1000], [68, [1, 1]]] }, { n: 3, kind: 'eden:room', parent: 1 }, { n: 24, kind: 'eden:calendar_entry', parent: 3 }]);
   const sent = [], started = () => Math.round((Number(/^start=(\d+)$/.exec(sent.at(-1).acts[2])[1]) / 1000 - now) / 60_000);
-  bind({ copy: here, home, ME: text(100), state: {}, closing: async (a) => a, answer: async (req) => { sent.push(req); return { ok: true }; } });
+  bind({ copy: here, home, ME: text(100), seat: { world: 'eden' }, state: {}, closing: async (a) => a, answer: async (req) => { sent.push(req); return { ok: true }; } });
   const add = (over) => JSON.parse(JSON.stringify({ op: 'calendar', do: 'add', title: 'Dance', place: text(3), in: 20, for_minutes: 30, ...over })); // as it goes to the daemon
   assert.equal((await calendar(add({}))).ok, true);
   assert.equal(started(), 20);
@@ -659,7 +659,7 @@ async function posts(t, board, { newerAct = false, title = 'Tea' } = {}) {
     if (newerAct) say([{ answer: 'receipt' }]);
     return refused;
   };
-  bind({ copy: { roots: () => world().roots(), record: (h) => world().record(h) }, home, ME: text(100), state: {}, closing: async (a) => a, answer, receipts,
+  bind({ copy: { roots: () => world().roots(), record: (h) => world().record(h) }, home, ME: text(100), seat: { world: 'eden' }, state: {}, closing: async (a) => a, answer, receipts,
     refresh: async () => {}, sleep: async (ms) => { t.mock.timers.tick(ms); }, note: (e) => { notes.push(e); ended(); } });
   const out = await calendar({ op: 'calendar', do: 'add', title, place: text(3), in: 5, for_minutes: 30, description: 'bring a cup' });
   assert.equal(out.ok, true, JSON.stringify(out));

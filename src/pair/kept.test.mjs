@@ -195,8 +195,8 @@ test('A4: two processes writing the kinds of one world at once both end without 
     const both = await Promise.all([writer(), writer()]);
     assert.deepEqual(both.map((r) => r.status), [0, 0], both.map((r) => r.err).join('\n'));
   } finally { server.close(); }
-  const files = readdirSync(join(home, 'kinds'));
-  assert.equal(files.filter((f) => f.endsWith('.tmp')).length, 0, 'no temporary file is left');
+  const files = readdirSync(join(home, 'kinds', 'eden'));
+  assert.equal([...files, ...readdirSync(join(home, 'kinds'))].filter((f) => f.endsWith('.tmp')).length, 0, 'no temporary file is left');
   assert.equal(files.filter((f) => /^eden\.thing-\d+\.json$/.test(f)).length, 400);
 });
 

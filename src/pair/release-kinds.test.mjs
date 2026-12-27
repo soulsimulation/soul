@@ -79,7 +79,7 @@ test('ordinary Soul pairing and reconnect fetch and revalidate the authoritative
     const out = await pair(f.args); soul = out.soul;
     assert.equal(out.entries, 1);
     assert.equal(f.asked.length, 1);
-    const kept = join(f.home, 'kinds', '.entries-eden.json');
+    const kept = join(f.home, 'kinds', 'eden', '.entries.json');
     assert.deepEqual(JSON.parse(readFileSync(kept, 'utf8')).bindings, f.record.bindings);
     await call(f.home, soul, { op: 'status' });
     await until(() => f.asked.length === 2);
@@ -98,7 +98,7 @@ test('unavailable entries is reported without refusing an otherwise successful S
     assert.ok(out.soul);
     assert.deepEqual(out.entries, { failed: 'entries-not-served' });
     assert.equal(f.asked.length, 1, 'no retry loop');
-    assert.equal(existsSync(join(f.home, 'kinds', '.entries-eden.json')), false);
+    assert.equal(existsSync(join(f.home, 'kinds', 'eden', '.entries.json')), false);
   } finally { await f.close(); }
 });
 

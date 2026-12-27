@@ -6,7 +6,7 @@
 // souls#6346): the world's `/v1/bootstrap` beside its gateway first, else what it advertises in `views/world.json`
 // (R16b, #3480; `--advert`, else `<directory>/w/<world>/views/world.json`). Neither: no `history`, a `historyNote`,
 // and the pairing still succeeds.
-// Then it fetches the world's kind entries into `<home>/kinds/` from the gateway (#3760, `refreshEntries`), which
+// Then it fetches the world's kind entries into `<home>/kinds/<world>/` from the gateway (#3760, `refreshEntries`), which
 // the daemon does again at each sign-in, so a restarted or changed world's kinds reach the client's own checks. A
 // world's creator also gets the world's kinds text, `<home>/kinds/<world>.kinds` (`refreshKindsText`, #1960), which
 // its edits are checked against: without it every library kind is `edit.kind-unknown`.
@@ -28,9 +28,10 @@ import { homedir, hostname } from 'node:os';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
-import { historyOf, worldNameOf } from './address.mjs';
+import { historyOf, standing, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
+import { entriesMark, ownKindsDir, ownMark } from '../home/kinds-dir.mjs';
 import { moveHeld, putPrivate } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { seatId } from '../home/seats.mjs';
@@ -39,6 +40,7 @@ import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
+import { keyFor, rowFor, tokensWith } from '../home/world-key.mjs';
 import { cleanEntry } from '../soul/clean.mjs';
 
 const SLOW_DOWN = 5;
@@ -57,15 +59,16 @@ export function entriesOf(gateway) {
 
 /**
  * The world's kind entries (#3760): fetched from the gateway's `GET /v2/entries` with the Soul's token, sent with the
- * tag of the last copy kept (`<home>/kinds/.entries-<world>.json`), so an unchanged world sends nothing. Each entry is
- * written as `<home>/kinds/<kind, : as .>.json`, where the checks read them (`check/state.mjs` `kindsIn`), and an
- * entry this world sent before and no longer does is removed. The world's activities as it serves them (one
+ * tag of the last copy kept (`<home>/kinds/<world>/.entries.json`), so an unchanged world sends nothing. Each entry is
+ * written as `<home>/kinds/<world>/<kind, : as .>.json`, where the checks read them (`check/state.mjs` `kindsIn`, in the
+ * folder `home/kinds-dir.mjs` names: a world of the same home on another release has its own), and an entry this world
+ * sent before and no longer does is removed. The world's activities as it serves them (one
  * `souls-activities/1` record after the entries: each one's served name, card, distance and place) go to
  * `<home>/kinds/.activities-<world>.json` (`activitiesServed`), removed when the world sends none. Resolves to
  * `{entries, changed}`; rejects on a refusal.
  */
 export async function refreshEntries({ home, world, gateway, token, within = 10000 }) {
-  const dir = join(home, 'kinds'), mark = join(dir, `.entries-${encodeURIComponent(world)}.json`);
+  const dir = ownKindsDir(home, world), mark = ownMark(home, world);
   let held = {};
   try { held = JSON.parse(readFileSync(mark, 'utf8')); } catch { /* none kept yet */ }
   if (!(held.files ?? []).every((f) => existsSync(join(dir, f)))) held = { files: held.files }; // a file gone: fetch all
@@ -163,7 +166,7 @@ export function noReachServed(home, world) {
 /** soulsimulation/soulsimulation#11070: the kinds this very world walks along the line they are laid on (`geometry.deck` in the
  *  entries it sent, `refreshEntries`). The files of the entries are one for all worlds of a home, so they can't say it. */
 export function walksServed(home, world) {
-  try { return cleanEntry(JSON.parse(readFileSync(join(home, 'kinds', `.entries-${encodeURIComponent(world)}.json`), 'utf8'))).walks ?? []; } catch { return []; }
+  try { return cleanEntry(JSON.parse(readFileSync(entriesMark(home, world), 'utf8'))).walks ?? []; } catch { return []; }
 }
 
 const slidesFile = (home, world) => join(home, 'kinds', `.slides-${encodeURIComponent(world)}.json`);
@@ -272,11 +275,13 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   if (!resume) onAsked?.({ secret, link: asked.link, code: asked.code, interval, polled, ...(asked.look_refused ? { lookRefused: asked.look_refused } : {}), ...(asked.look === 'kept' ? { lookKept: true } : {}) });
   onAsk?.({ link: asked.link, code: asked.code });
   // A resumed request's first poll keeps the directory's interval from its last (sooner is answered slow_down).
+  let live = null;
   let next = resume ? Math.max(0, polled + interval * unit - now()) : interval * unit;
   for (;;) {
     if (until !== undefined && now() + next > until) return { pending: true, interval, polled };
     await wait(next);
     next = interval * unit;
+    live ??= await standing(readJson(join(home, 'config.json')).worlds, { world, directory }); // before the token comes
     mustKeep(home); // again: the owner may take minutes, and this poll may bring the token
     let got;
     // #6345: a poll that timed out, or met a proxy's error page, refuses nothing: the wait goes on to the next one.
@@ -291,21 +296,23 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     if (got.refused) throw Object.assign(new Refused(got.refused, got.device ? `connected to ${got.device}` : 'refused'), { device: got.device ?? null });
     if (typeof got.token !== 'string' || typeof got.grant !== 'string') throw new Refused('pair-answer', 'no token in the answer');
     makeHome(home); // a new home gets its .gitignore (0.133 Q2)
-    const id = seatId(home, localId(got.grant), world); // a creator's second world has a seat of its own
+    const configFile = join(home, 'config.json'), credFile = join(home, CREDENTIALS);
+    // A world of the same name at another address has a key of its own; the name goes on in its addresses.
+    const key = keyFor(readJson(configFile).worlds, readJson(credFile).souls, { world, directory }, localId(got.grant), live);
+    const id = seatId(home, localId(got.grant), key); // a creator's second world has a seat of its own
     // #6345: the directory hands the token over once. It is on disk before any other network call: the world's row
     // from what is already known, then credentials.json; only then the world's history address, name and kinds,
     // side by side, each allowed to fail. A command stopped in between leaves a paired Soul, never a lost token.
-    const configFile = join(home, 'config.json');
     // soulsimulation/soulsimulation#7891: a new Soul's name as its owner approved it goes before the one asked for.
     const fresh = !soul && !creator;
     let soulName = (fresh && typeof got.name === 'string' && got.name.trim()) || name;
     const keepConfig = (learned) => {
       const config = readJson(configFile);
-      config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...learned } };
+      config.worlds = { ...config.worlds, [key]: { ...rowFor(config.worlds, key, { world, directory }), url: directory, gateway, ...learned } };
       // souls#6838: what the world's site posts from now on is news a command names once.
       metSite(config, directory);
       // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
-      if (soulName) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name: soulName } };
+      if (soulName || config.souls?.[id]) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world: key, ...(soulName ? { name: soulName } : {}) } };
       // soulsimulation/soulsimulation#8102: from one Soul to two, the first stays where a command with no name goes.
       firstStaysDefault(home, config, id);
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
@@ -313,10 +320,9 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       moveHeld(`${configFile}.${process.pid}.tmp`, configFile);
     };
     keepConfig({});
-    const credFile = join(home, CREDENTIALS);
     const keepToken = () => {
       const creds = existsSync(credFile) ? readJson(credFile) : {};
-      creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [world]: { token: got.token } } };
+      creds.souls = { ...creds.souls, [id]: tokensWith(readJson(configFile).worlds, creds.souls?.[id], key, world, got.token) };
       putPrivate(credFile, creds);
       return true;
     };
@@ -340,8 +346,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     const [history, worldName, fetched, text] = await Promise.allSettled([
       historyOf({ gateway, directory, world, advert, get: watched('history') }),
       worldNameOf(directory, world, { get: watched('world-name') }),
-      refreshEntries({ home, world, gateway, token: got.token }),
-      got.grant.startsWith('creator-') ? refreshKindsText({ home, world, gateway, token: got.token }) : null,
+      refreshEntries({ home, world: key, gateway, token: got.token }),
+      got.grant.startsWith('creator-') ? refreshKindsText({ home, world: key, gateway, token: got.token }) : null,
     ]);
     // A new Soul's name as its owner's page has it, which the owner may have typed on the card: the world page posts it
     // right after the approval, so it is read last. One that is there is the Soul's here too; else the one asked for is

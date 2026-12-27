@@ -16,7 +16,8 @@ import { isMain } from './lib/is-main.mjs';
 import { KIT, ROOT } from './kit.mjs';
 
 // souls#8148: the ground's palettes, the one list the world checks `ground --palette` by and the page draws.
-export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/activity.mjs', 'packages/form-rules/placements.json', 'content/ground/palettes.json', 'content/sky/palettes.json'];
+// soulsimulation/soulsimulation#11032: what a page draws of a kind's shapes, which a creator's kind is checked by before it is defined.
+export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/activity.mjs', 'packages/form-rules/placements.json', 'content/ground/palettes.json', 'content/sky/palettes.json', 'packages/form-rules/shapes.json'];
 export const RECORD = join(ROOT, 'tools/entry/carried.json');
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
