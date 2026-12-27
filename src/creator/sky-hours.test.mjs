@@ -23,3 +23,9 @@ test('a name that means an hour is none of them, and its command is one the clie
     assert.ok(hourOps(world, { hour }).ops, `time ${hour}`);
   }
 });
+
+test('a world that still has an hour\'s name for a palette is told what keeps its lamps lit by day', () => {
+  const says = (palette, hour = '14:00') => hourOps({ id: 'w-0', fields: new Map(palette === undefined ? [] : [[89, palette]]) }, { hour }).says;
+  for (const name of ['night', 'dusk']) assert.match(says(`souls:${name}`), new RegExp(`still ${name}, .*sky --palette clear-day`));
+  for (const quiet of [undefined, [], 'souls:clear-day', 'souls:golden-hour']) assert.doesNotMatch(says(quiet), /lamps/);
+});

@@ -141,7 +141,9 @@ export function hourOps(world, a) {
   if (h === 'live') return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: 'souls:live' }], says: 'the sky shows the world\'s own time' };
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h)) return no('time.form', `time <HH:MM | live>, not ${h || 'nothing'}`);
   const us = (Number(h.slice(0, 2)) * 60 + Number(h.slice(3))) * MINUTE_US;
-  return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: us }], says: `the sky is shown at ${h}; the world's clock is unchanged` };
+  // soulsimulation/soulsimulation#11318: a world may still have an hour's name for a palette, by which a page lights its lamps
+  const old = /^souls:(night|midnight|dusk|dawn|twilight|sunset)$/.exec(String(world.fields?.get(SKY.PALETTE) ?? ''))?.[1];
+  return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: us }], says: `the sky is shown at ${h}; the world's clock is unchanged${old ? `. Its sky palette is still ${old}, which keeps its lamps lit by day: sky --palette clear-day puts them out` : ''}` };
 }
 
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
