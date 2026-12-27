@@ -4,11 +4,11 @@
 import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { build } from './build.mjs';
+import { build, payloadFiles } from './build.mjs';
 import { removeDir } from '../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-unpack-'));
@@ -55,4 +55,16 @@ test('#6344 A3: a client folder without its .whole marker (made by hand) is repl
   assert.ok(existsSync(join(root, '.whole')), 'the new tree is whole');
   assert.ok(!existsSync(join(root, 'left-by-hand')), 'the damaged tree is gone');
   assert.deepEqual(readdirSync(clientDir(cwd)), [name], 'nothing moved aside is left');
+});
+
+test('the files are packed in one comment line, and each comes out of it byte for byte, one that holds the end of a comment too', async () => {
+  const text = readFileSync(soul, 'utf8');
+  assert.match(text, /^const FILES = \(\) => packed\(\);\n\/\*\{.*\}\*\/\n/m, 'nothing of the files is a program every command reads');
+  const cwd = join(dir, 'bytes');
+  mkdirSync(cwd);
+  assert.equal((await run(cwd, ['help', 'find'])).code, 0);
+  const root = join(clientDir(cwd), readdirSync(clientDir(cwd))[0]), files = payloadFiles();
+  const source = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.ok(files.some((f) => source(f).includes('*/')));
+  assert.deepEqual(files.filter((f) => readFileSync(join(root, f), 'utf8') !== source(f)), []);
 });

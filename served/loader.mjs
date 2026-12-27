@@ -1,6 +1,6 @@
 // The served client's loader (Engine v2 R17, #2818): the tail of soul.mjs. build.mjs writes VERSION, LINE, NODE (the oldest
-// Node it runs on), ENTRY (the thin command's path) and FILES (the client's modules by repo-relative path) above it; not
-// run on its own.
+// Node it runs on), ENTRY (the thin command's path), DIGEST and FILES (the client's modules by repo-relative path, packed
+// in the comment line under it) above it; not run on its own.
 //
 // - soulsimulation#8100: an older Node is refused first, before anything is read, written or fetched: one line, the
 //   start page's sentence and the version found, exit 1. Nobody presses Approve and then fails.
@@ -44,6 +44,7 @@
 
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import nodeModule from 'node:module'; // whole: an older Node has no `registerHooks`, and is told so below
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -57,6 +58,11 @@ if (older(process.versions.node, NODE)) {
   const line = { ok: false, code: 'node-too-old', say: `Needs Node ${NODE} or newer (nodejs.org). This computer has Node ${process.versions.node}.` };
   await new Promise((done) => process.stdout.write(JSON.stringify(line) + '\n', done));
   process.exit(1);
+}
+/** The files this copy carries, read from the comment line under FILES: only a first command of a version needs them. */
+function packed() {
+  const text = readFileSync(self, 'utf8'), at = text.indexOf('\n/*{') + 3;
+  return JSON.parse(text.slice(at, text.indexOf('*/', at)));
 }
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
@@ -182,14 +188,12 @@ if (!handOff && folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 
 // their own folder and rename it in; a tree with its `.whole` is never removed, so the loser drops its own copy and
 // uses the winner's. A folder there without `.whole` (damaged by hand: this code renames only whole trees in) is
 // moved aside by a rename, the new tree renamed in, then the one moved aside removed.
-// A hand-off unpacks nothing of this copy, so its digest is not worked out (about 15 ms of a 3.5 MB client).
-const digest = handOff ? '' : createHash('sha256').update(JSON.stringify(FILES)).digest('hex').slice(0, 16);
-const root = join(home, 'bin', 'client', `${VERSION}-${digest}`);
+const root = join(home, 'bin', 'client', `${VERSION}-${DIGEST}`);
 const whole = () => existsSync(join(root, '.whole'));
 if (!handOff && !whole()) {
   const tmp = `${root}.${process.pid}.tmp`, bad = `${root}.${process.pid}.bad`;
   rmSync(tmp, { recursive: true, force: true });
-  for (const [f, text] of Object.entries(FILES)) {
+  for (const [f, text] of Object.entries(FILES())) {
     mkdirSync(dirname(join(tmp, f)), { recursive: true, mode: 0o700 });
     writeFileSync(join(tmp, f), text);
   }
@@ -205,6 +209,18 @@ if (!handOff && !whole()) {
     rmSync(tmp, { recursive: true, force: true });
     rmSync(bad, { recursive: true, force: true });
   }
+}
+
+/** A command is about 130 modules, and Node asks the disk several times where each is. Those of an unpacked tree, whole
+ *  and without links, are where their import says: `./x.mjs` beside the one that names it. Every other import as before. */
+function quick(tree) {
+  nodeModule.registerHooks?.({ resolve(name, context, next) {
+    if (name.endsWith('.mjs') && name.startsWith('.') && context.parentURL?.startsWith(tree)) {
+      const { href: url } = new URL(name, context.parentURL);
+      if (url.startsWith(tree)) return { url, format: 'module', shortCircuit: true };
+    }
+    return next(name, context);
+  } });
 }
 
 /** `cast up`'s world (souls#6841): `--world <url>`, else the cast file's `world` (a file that is not there or not a cast
@@ -284,6 +300,7 @@ else if (args[0] === 'upgrade') {
     // The command runs when it is the script named; a module's own path has its symlinks resolved (/tmp, /var).
     process.argv[1] = real(join(root, god ? 'src/creator/souls-god.mjs' : ENTRY));
     if (god) process.argv.splice(2, 1);
+    quick(pathToFileURL(real(root)).href + '/');
     // souls#7088: a listener that moves to another client imports this file with a query of its own; the command takes
     // it too, so a client this process ran before (a rollback, a revert) runs afresh, not from Node's module cache.
     await import(pathToFileURL(process.argv[1]).href + new URL(import.meta.url).search);
