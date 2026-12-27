@@ -78,6 +78,15 @@ test('another that is starting, however slowly, is waited for: no second one is 
   assert.deepEqual([said.ok, starts], [true, 1]);
 });
 
+test('a command still in line as the program ends was never sent: said as where nobody listens, or as cut off', { timeout: 30_000 }, async () => {
+  const rt = runtimeOf(makeHome('line'), SOUL), server = createServer(() => {});
+  mkdirSync(dirname(rt.socket), { recursive: true });
+  await new Promise((ok) => atSocket(rt.socket, (p) => server.listen(p, ok)));
+  const said = request(rt.socket, { op: 'look' }).catch((e) => e.code);
+  server.close();
+  assert.ok(['ECONNREFUSED', 'daemon-closed'].includes(await said), String(await said));
+});
+
 test('a stop and a command in the same moment, 24 times: the command is answered within a moment, every time', { timeout: 240_000 }, async () => {
   const home = makeHome('race'), rt = runtimeOf(home, SOUL), took = [];
   homes.push(home);
