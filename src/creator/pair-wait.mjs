@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { worldOf } from '../pair/address.mjs';
 import { CREATOR_WORDS, PAIR_WAIT_S, firstStartOwed, godFile, markStarted, startWait } from '../pair/here.mjs';
 import { soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { keyAt } from '../home/world-key.mjs';
 import { inWorldOf, nowHolds } from '../home/seats.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { arrivesOf, FIRST_BUILD, firstBuildOf } from './first-build.mjs';
@@ -42,10 +43,9 @@ export function godAgain({ url, grant, within }) {
 export function creatorIn(home, { world, directory }) {
   let config = {};
   try { config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch { return null; }
-  let kept = null;
-  try { kept = new URL(config.worlds?.[world]?.url).origin; } catch { return null; }
-  if (kept !== new URL(directory).origin) return null;
-  return soulsWithTokens(home).find((id) => id.startsWith('c_') && worldsOf(home, id).includes(world)) ?? null;
+  const key = keyAt(config.worlds, { world, directory });
+  if (!key) return null;
+  return soulsWithTokens(home).find((id) => id.startsWith('c_') && worldsOf(home, id).includes(key)) ?? null;
 }
 
 /** What the agent does after the first build's command, in the answer's `say`. `which`, here and below: the words that

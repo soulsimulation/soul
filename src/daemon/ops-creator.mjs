@@ -1229,7 +1229,7 @@ export async function creatorOp(req) {
       if (!isAbsolute(file)) return { ok: false, code: 'export.file', detail: 'export <file>: the command passes its absolute path' };
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
-      const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
+      const out = exportOf(copy, { names: toldNames(copy), world: seat.slug, at: sequenceOf(daemon.copyVersion) });
       const { models, without } = await modelsTaken(out.nodes, uploadBytes), rule = weatherRuleOf(out.nodes);
       writeFileSync(file, JSON.stringify(models.length ? { ...out, models } : out));
       exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);

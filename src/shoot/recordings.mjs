@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { slugOf } from '../home/world-key.mjs';
 
 export const RECORDINGS = 'recordings', INDEX = 'index.json', VERSION = 'souls-recordings/1';
 /** The limit on one Soul's recordings, bytes: by default, and the least and most an owner may set. */
@@ -88,11 +89,11 @@ export function momentAddress(page, moment) {
 
 /** A world's own page: its row's `page`; else its `url`, which pairing keeps as the site's address alone (`pair.mjs`), so
  *  the world's place on it, `/w/<world>/`, is added: the site's front page draws no world. */
-export function worldPage(key, { page, url } = {}) {
+export function worldPage(key, { page, url, slug } = {}) {
   if (page || !url) return page;
   let u;
   try { u = new URL(url); } catch { return url; }
-  if (u.pathname === '/' && !u.search) u.pathname = `/w/${encodeURIComponent(key)}/`;
+  if (u.pathname === '/' && !u.search) u.pathname = `/w/${encodeURIComponent(slugOf(key, { slug }))}/`;
   else if (/^\/w\/[^/]+$/.test(u.pathname)) u.pathname += '/';
   return u.href;
 }

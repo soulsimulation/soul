@@ -68,7 +68,7 @@ const wordsFor = (row, rows) => (rows.filter((r) => r.world === row.world).lengt
 /** The page of world `key`, to draw it: the one kept for it, else its address; null when none is kept. */
 export function pageOfWorld(home, key) {
   const kept = readJson(join(home, 'config.json')).worlds?.[key];
-  return kept?.page ?? (typeof kept?.url === 'string' ? worldLabel(key, { url: kept.url }) : null);
+  return kept?.page ?? (typeof kept?.url === 'string' ? worldLabel(key, { url: kept.url, slug: kept.slug }) : null);
 }
 
 function rowsOf(home, ids) {

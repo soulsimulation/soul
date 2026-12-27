@@ -35,6 +35,7 @@ import { pairAddress } from './address.mjs';
 import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { heldNote, isHeld, moveHeld, readHeld, removeHeld, whileGoing, whileHeld } from '../home/held.mjs';
 import { CREDENTIALS, Refused, readJson, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { keyAt, keyHeld } from '../home/world-key.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -331,10 +332,9 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
  */
 export function soulsIn(home, { world, directory }, rows) {
   const config = readJson(join(home, 'config.json')); // refused when it does not read: a Soul here would be asked for twice
-  let kept = null;
-  try { kept = new URL(config.worlds?.[world]?.url).origin; } catch { return []; }
-  if (kept !== new URL(directory).origin) return [];
-  return rows.filter((r) => r.id.startsWith('s_') && worldsOf(home, r.id).includes(world)).map((r) => ({ id: r.id, name: r.name ?? null }));
+  const key = keyAt(config.worlds, { world, directory });
+  if (!key) return [];
+  return rows.filter((r) => r.id.startsWith('s_') && worldsOf(home, r.id).includes(key)).map((r) => ({ id: r.id, name: r.name ?? null }));
 }
 
 /** souls#6416: the lines of `pairing.log`, which holds the last request's outcome (a new request starts it afresh). */
@@ -366,7 +366,8 @@ function keptSince(home, held) {
   let at;
   try { at = statSync(join(home, CREDENTIALS)).mtimeMs; } catch { return null; }
   if (!(at >= held.asked)) return null;
-  const mine = (id) => id.startsWith(held.creator ? 'c_' : 's_') && worldsOf(home, id).includes(held.world);
+  const key = keyHeld(readJson(join(home, 'config.json')).worlds, held);
+  const mine = (id) => id.startsWith(held.creator ? 'c_' : 's_') && worldsOf(home, id).includes(key);
   return soulsWithTokens(home).filter(mine).at(-1) ?? null;
 }
 
