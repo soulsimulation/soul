@@ -28,6 +28,8 @@ import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
+import { sunkSaid, withParents } from '../creator/stands-in.mjs';
+import { singles } from '../creator/lines.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
@@ -489,7 +491,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
   out[SENT_MS] = ms;
@@ -953,7 +955,41 @@ async function liftOf() {
 
 /** souls#8059, soulsimulation/soulsimulation#9634: a thing given no height stands at the ground's height there, and a
  *  move given no turn keeps the thing's (`creator/things.mjs` groundedOps). */
-async function grounded(ops) {
+async function grounded(given) {
+  const { ops, stands } = parented(given), g = await onGround(ops);
+  return g.ok === false || !stands.length ? g : { ...g, stands };
+}
+
+const oneByOne = singles();
+
+/** What an answer says of the room or deck each thing went into (`stands_in`), by its new id once it has one (`names`). */
+function standsSaid(stands, names) {
+  if (!stands?.length) return {};
+  const warning = sunkSaid(stands);
+  return { stands_in: stands.map(({ name, ...s }) => ({ ...(names?.[name] === undefined ? {} : { id: names[name] }), ...s })), ...(warning ? { warning } : {}) };
+}
+
+/** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it
+ *  (`creator/stands-in.mjs`). */
+function parented(ops) {
+  const at = (o) => o?.op === 'place' && Array.isArray(o.at);
+  if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
+  const rows = rowsOf(copy), ground = [...rows.values()].find(isGround)?.id;
+  // the pinned kinds are read only where a floor lies under the point, and once
+  let read;
+  const pinned = () => { if (!read) { const p = pins(); read = { kinds: { ...p.boot, ...p.own }, entries: heldKinds() }; } return read; };
+  const of = (k) => { const { kinds } = pinned(); return kinds[k] ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1]; };
+  const list = (k) => of(k)?.admits, owner = (k) => of(k)?.owner ?? pinned().entries[k]?.owner;
+  const fieldsOf = (r) => { const out = {}; for (const f of [11, F_SURFACES, 173]) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
+  return withParents(ops, {
+    ground,
+    laid: (id) => { const f = rows.get(id)?.fields; return (f?.get(173) ?? f?.get(173n)) !== undefined; },
+    nodes: () => [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, fields: fieldsOf(r), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
+    may: (id, kind) => { const a = list(rows.get(id)?.entry ?? rows.get(id)?.kind); return !a || a.some((x) => x === kind || x === String(kind).split('@')[0] || x === (owner(kind) ?? 'thing')); },
+  });
+}
+
+async function onGround(ops) {
   const flat = Array.isArray(ops) && ops.some((o) => o?.on_ground);
   if (!flat && !(Array.isArray(ops) && ops.some((o) => o?.op === 'move'))) return { ops };
   // the ground's heights are read only for an edit that asks for them
@@ -1357,7 +1393,7 @@ export async function creatorOp(req) {
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};
-      return closing({ ...namingThing(v, w), ...under, local: true, ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
+      return closing({ ...namingThing(v, w), ...under, local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
       // #3701: a node's fields from its record in the copy (`ownFields`).
@@ -1390,7 +1426,9 @@ export async function creatorOp(req) {
         const out = await runPlan(c.plan, req);
         return out.ok ? { ...out, did: c.says, copies: c.copies.map((id) => c.plan.ids.get(id) ?? null) } : out;
       }
-      return editOnce(req);
+      const a = await editOnce(req);
+      // edits sent one by one that could go as one: said once there are three in a row (`creator/lines.mjs`)
+      return a.ok === false || req.check === true ? a : { ...a, ...oneByOne(typeof req.line === 'string' ? req.line : null) };
     }
     case 'redo': return editOnce(req);
     // soulsimulation/soulsimulation#10541: a page of the edits the world keeps for undo, as the world tells them: the

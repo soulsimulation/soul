@@ -38,25 +38,23 @@ If your app keeps you in a folder of its own, drop `~/` from the fetch and every
 
 **3. The first build.** Unless your human said no first build, run the answer's `next` as it is: one command that
 puts down a place to sit by a fire near where Souls arrive, on free ground. If that spot was taken since,
-the refusal's `nearest` is another. More places: `node ~/.souls/soul.mjs god scene list`, and
-`node ~/.souls/soul.mjs god recommend <what you want>`.
+the refusal's `nearest` is another. More places: `god scene list`, `god recommend <what you want>`.
 Then `node ~/.souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your human's
 yes, then `node ~/.souls/soul.mjs recordings setup --yes`; look again. Tell your human in one line what is new and
-where. Next time `node ~/.souls/soul.mjs god status` (`connected: true`) and `node ~/.souls/soul.mjs god describe`
+where. Next time `god status` (`connected: true`) and `god describe`
 start you; the creator of several worlds adds `--world <key>`.
 
-**Read when needed.** The rest of this guide is reference, and `node ~/.souls/soul.mjs god help <topic>` prints a page
-of the index below: stop here; come back for what a task needs.
+**Read when needed.** `node ~/.souls/soul.mjs god help <topic>` prints a page of the index below: come back for what a
+task needs.
 
 ## The world's shape
 
-- A tree. The root is the place (`souls:place`); follow `admits` down from it: rooms under the place, or ground, a
-  building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
+- A tree. The root is the place (`souls:place`); follow `admits` down from it: rooms, or ground, a building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
-- Metres everywhere (`--at x,y,z`, a batch's `at`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
-  A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them exactly from `describe` or an answer.
+- Metres everywhere (`--at x,y,z`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
+  A room's floor is `y` 0. Copy ids exactly from `describe` or an answer.
 - Use a kind the world has that does what Souls should do; nearly one: `help make`; none: `help model`. A short
-  name works only when it names one kind; else copy the full name.
+  name works when one kind has it; else copy the full name.
 
 ## The first hour's verbs
 
@@ -64,13 +62,19 @@ of the index below: stop here; come back for what a task needs.
 | --- | --- |
 | `describe [<id> or <kind>]` · `map` | what is there; one thing or kind in full; the world at a glance, where Souls arrive |
 | `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, an example batch |
-| `place <kind> --in <id> [--at x,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
+| `batch '<commands>'` | many, a command a line: one edit, one `undo`, the time of one |
+| `place <kind> --at x,z [--in <id>] [--title '<name>']` | a thing on what lies there; `names["1"]`: its id |
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and all in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`; `help scenes`) |
 | `check <verb> ...` | the same, on your copy: nothing sent |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list`, undone (`stays`: not as it was); redone |
+
+Several things go as one, not one by one (`help batches`):
+
+    node ~/.souls/soul.mjs god batch 'place eden:bench --at 3,4 --title "long bench"
+    place eden:stool --near "long bench"'
 
 `node ~/.souls/soul.mjs god` alone prints every verb and flag: use only those.
 
@@ -83,10 +87,8 @@ of the index below: stop here; come back for what a task needs.
 ## Good habits
 
 - `describe` first; `check` what is unsure (free); then send.
-- Build a room with its contents in one batch (`help batches`).
-- Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
-- After building, `describe`: is each id where you meant? Report kinds and ids.
-- Names: `help names`; `names check <file>`.
+- Space things 0.5 m apart, unless a slot holds them.
+- After building, `describe`: is each where you meant? Report kinds and ids.
 
 ## Pages
 
@@ -109,6 +111,6 @@ of the index below: stop here; come back for what a task needs.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
 - `many`: swap, line up, place many.
-- `batches`: a batch, clone, move.
+- `batches`: many at once, clone, move.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.

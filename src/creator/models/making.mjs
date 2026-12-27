@@ -1,7 +1,8 @@
 // What a script of an agent's own imports to write a model by code (`god model <name>` puts the way to it into the home's `models-own/`):
 // the shapes, the skins, and `make`, which writes the file a world takes and a picture of it from four sides, and says what is wrong with it (soulsimulation/soulsimulation#11550).
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join as inFolder, resolve } from 'node:path';
+import { closeSync, existsSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join as inFolder, resolve } from 'node:path';
+import { quotedWords } from '../../cli/command-names.mjs';
 import { drawn, shaded } from './draw.mjs';
 import { fileOf, finished, Form } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
@@ -9,6 +10,25 @@ import { writePng } from './png.mjs';
 
 export { around, ball, box, dice, extrude, join, lathe, loft, lump, rod, row, sheet, swell, tube, wall } from './forms.mjs';
 export { brick, cloth, glass, glowing, metal, mix, paint, plaster, rust, scales, shade, skin, stone, wood } from './skins.mjs';
+
+const MADE = 'Soul client, drawn';
+/** Writes `bytes` to `file`, over an earlier one of this client's making (its mark is among a file's first bytes), never over anything else that is there. */
+function put(file, bytes) {
+  if (existsSync(file)) {
+    const first = Buffer.alloc(200), f = openSync(file, 'r');
+    try {
+      readSync(f, first, 0, 200, 0);
+    } finally {
+      closeSync(f);
+    }
+    if (!['soul model workshop', MADE].some((x) => first.includes(x))) throw Object.assign(new Error(`${basename(file)} is there already and this client did not make it, so it stays: give another name`), { code: 'look.file-there' });
+  }
+  writeFileSync(file, bytes);
+}
+/** A raster as a picture beside its model. */
+export const picture = (file, raster) => put(file, writePng(raster, { made: MADE }));
+/** A path or a name as one word of a command. */
+export const oneWord = (w) => (/^[\w@+=:,./~-]+$/.test(w) ? w : quotedWords(w));
 
 const m = (x) => +x.toFixed(2), place = (p) => p.map(m).join(', ');
 
@@ -70,6 +90,7 @@ export function flickers(form, deep = 0.012) {
 /** What an agent would want to mend, in words. */
 export function wrongWith(form, { bytes, materials }) {
   const said = [], [lo, hi] = form.box, floats = loose(form), by = new Map();
+  if (Math.max(...form.size) < 0.01) said.push('it has no size: under 1 cm in every direction');
   if (lo[1] > 0.02) said.push(`it begins ${m(lo[1])} m above the ground: .at(0, ${-m(lo[1])}, 0)`);
   if (lo[1] < -0.05) said.push(`it reaches ${m(-lo[1])} m under the ground, where nobody sees it`);
   if (Math.hypot(lo[0] + hi[0], lo[2] + hi[2]) > 0.4 * Math.max(hi[0] - lo[0], hi[2] - lo[2])) said.push(`its middle is at x ${m((lo[0] + hi[0]) / 2)}, z ${m((lo[2] + hi[2]) / 2)}: a world stands it on x 0, z 0`);
@@ -83,7 +104,7 @@ export function wrongWith(form, { bytes, materials }) {
 }
 
 /**
- * Writes `<name>.glb` and `<name>.png` beside the script and prints one line of JSON. `about`: how it looks, in the owner's words; `soft`: the
+ * Writes `<name>.glb` and `<name>-look.png` beside the script and prints one line of JSON. `about`: how it looks, in the owner's words; `soft`: the
  * shade in corners, 0 to 1; `near`: also `<name>-near.png`, only this box of it, [[x, y, z], [x, y, z]].
  */
 export function make(name, form, { about, soft = 0.65, near, folder = dirname(resolve(process.argv[1] ?? '.')), command = 'node ~/.souls/soul.mjs' } = {}) {
@@ -91,15 +112,15 @@ export function make(name, form, { about, soft = 0.65, near, folder = dirname(re
   if (!/^[a-z0-9][a-z0-9_]{0,40}$/.test(name)) throw new Error('make: a name of small letters, digits and _');
   const made = finished(form);
   made.mesh = soft ? shaded(made.mesh, soft) : made.mesh;
-  const bytes = fileOf(made, name), file = inFolder(folder, `${name}.glb`), picture = inFolder(folder, `${name}.png`), wrong = wrongWith(form, { bytes: bytes.length, materials: made.materials.length });
+  const bytes = fileOf(made, name), file = inFolder(folder, `${name}.glb`), look = inFolder(folder, `${name}-look.png`), wrong = wrongWith(form, { bytes: bytes.length, materials: made.materials.length });
   mkdirSync(folder, { recursive: true });
-  writeFileSync(file, bytes);
-  writeFileSync(picture, writePng(drawn(made, { side: 560 })));
-  if (near) writeFileSync(inFolder(folder, `${name}-near.png`), writePng(drawn(made, { near, sides: ['front', 'left'], side: 760 })));
+  put(file, bytes);
+  picture(look, drawn(made, { side: 560 }));
+  if (near) picture(inFolder(folder, `${name}-near.png`), drawn(made, { near, sides: ['front', 'left'], side: 760 }));
   const [wide, high, deep] = form.size.map(m), said = {
     ok: true, file, size_m: { wide, high, deep }, triangles: form.triangles, bytes: bytes.length, skins: made.materials.length, seconds: m((performance.now() - from) / 1000), ...(wrong.length ? { mend: wrong } : {}),
-    look: picture, then: `Open the picture: front, left side, behind, above; the grey person is 1.7 m. Mend what does not look like it, run this again, then place it.`,
-    next: `${command} god adopt ${file} --name mine:${name} --about '${String(about ?? '<how it looks>').replace(/'/g, '’')}' --place --at <x,z>`,
+    look, then: `Open the picture: front, left side, behind, above; the grey person is 1.7 m. Mend what does not look like it, run this again, then place it.`,
+    next: `${command} god adopt ${oneWord(file)} --name mine:${name} --about ${quotedWords(about ?? '<how it looks>')} --place --at <x,z>`,
   };
   console.log(JSON.stringify(said));
   return said;

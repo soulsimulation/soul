@@ -7,7 +7,7 @@ real surfaces. No Blender, no download.
 
 1. `node ~/.souls/soul.mjs god model dragon_statue` puts `~/.souls/models-own/dragon_statue.mjs` there: a well that works.
    Read it, then write yours over it.
-2. `node ~/.souls/models-own/dragon_statue.mjs` writes the `.glb` and a `.png` beside it, and says what to `mend`.
+2. `node ~/.souls/models-own/dragon_statue.mjs` writes the `.glb` and a `-look.png` beside it, and says what to `mend`.
 3. **Open the picture**: front, left, behind, above, beside a person of 1.7 m. Is it what was asked? What is
    missing, thin, floating? Mend, run again: twice at least. `make(..., { near: [[x,y,z],[x,y,z]] })` adds a close view.
 4. Do its `next`: `adopt ... --place`, with `--like <kind>` if Souls should sit on it or use it (`help assets`).

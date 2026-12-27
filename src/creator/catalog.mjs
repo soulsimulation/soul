@@ -24,6 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { asBatch } from './lines.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { cleanName } from '../soul/clean.mjs';
 import { entriesMark, kindsDir, kindsDirs, ownKindsDir } from '../home/kinds-dir.mjs';
@@ -320,14 +321,16 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
     if (!q) return { ok: false, code: 'usage', detail: 'recommend <what you want to make>, e.g. recommend a camp with a fire and chairs' };
     const d = recommend(entries, q, { per: Math.min(8, Math.max(1, Number(per ?? 3) || 3)), undrawn, scenes });
     const own = d.unmatched.length ? { your_own: yourOwn(d.unmatched) } : {};
-    if (json) return { ok: true, ...d, ...own };
+    // the picks as commands, a line each: one edit
+    const { example, ...rest } = d, together = example.length ? asBatch(example.map((o) => `place ${o.kind} --at <x,z>`)) : null;
+    if (json) return { ok: true, ...rest, ...(together ? { example: together } : {}), ...own };
     return [
       `for "${q}"${leftOut(d.left_out)}:`,
       ...(d.scene ? [`scene: ${d.scene.name} (${d.scene.footprint_m.join('x')} m) - ${d.scene.what} The whole place, one edit: ${d.scene.place}`] : []),
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.dig ?? []).map((c) => `${raises(c) ? 'a hill is raised ground' : 'water is dug'}, an edit of its own: ${c}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy). ${own.your_own}`] : []),
-      ...(d.example.length ? [`example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`] : []),
+      ...(together ? [`example, one edit (the first pick of each need; put its spot in each line): ${together}`] : []),
     ].join('\n');
   }
   if (verb === 'taxonomy') {

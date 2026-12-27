@@ -91,18 +91,20 @@ test('it says what hangs in the air, what is under the ground and what is too he
   const board = M.box(1, 0.1, 1);
   assert.match(M.wrongWith(board.with(board.at(0.5, 0, 0.3)), small).join(), /one place .* flickers/);
   assert.deepEqual(M.wrongWith(M.join(board.at(-0.5), board.at(0.5), board.at(0, 0.1, 0.3)), small), [], 'edge to edge and one on another are fine');
+  assert.match(M.wrongWith(post.scale(0.001), small).join(), /no size/);
   assert.match(M.wrongWith(post, { bytes: LIMITS.bytes + 1, materials: 1 }).join(), /too heavy/);
 });
 
 test('god model: a script in the home that works as it is, is never written over, and finds the client after an upgrade', () => {
-  const home = path(dir, 'home/.souls'), said = startModel('stone_well', { home, command: 'node ~/.souls/soul.mjs' });
+  const home = path(dir, 'a home/.souls'), said = startModel('stone_well', { home, command: 'node ~/.souls/soul.mjs' });
   assert.equal(said.script, path(home, 'models-own/stone_well.mjs'));
+  assert.equal(said.run, `node ${JSON.stringify(said.script)}`, 'a path with a space is one word');
   const run = (file) => { const r = spawnSync(process.execPath, [file], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
   const made = run(said.script);
   assert.equal(made.mend, undefined, String(made.mend));
   assert.ok(made.bytes < LIMITS.bytes / 2 && existsSync(made.file));
   assert.equal(readFileSync(made.look).subarray(1, 4).toString(), 'PNG');
-  assert.match(made.next, /^node ~\/\.souls\/soul\.mjs god adopt .*stone_well\.glb --name mine:stone_well --about '[^']+' --place --at <x,z>$/);
+  assert.match(made.next, /^node ~\/\.souls\/soul\.mjs god adopt ".*stone_well\.glb" --name mine:stone_well --about "[^"]+" --place --at <x,z>$/);
   assert.doesNotThrow(() => requestOf(['adopt', made.file, '--name', 'mine:stone_well', '--about', 'a well', '--place', '--at', '1,2']));
   writeFileSync(said.script, "import { box, make } from './shapes.mjs';\nmake('stone_well', box(1, 1, 1));\n");
   assert.ok(startModel('stone_well', { home, command: 'x' }).kept);
@@ -113,13 +115,25 @@ test('god model: a script in the home that works as it is, is never written over
   writeFileSync(path(home, 'models-own/shapes.mjs'), wayTo(new URL('file:///gone/making.mjs').href, 'node ~/.souls/soul.mjs'));
   assert.equal(run(said.script).triangles, 44);
   assert.throws(() => startModel('../x', { home, command: 'x' }), { code: 'usage' });
+  // with neither, it says what to do; and the file every script imports is no model's
+  rmSync(path(home, 'bin'), { recursive: true });
+  assert.match(spawnSync(process.execPath, [said.script], { encoding: 'utf8' }).stderr, /the Soul client moved: run `god model <name>` once more/);
+  assert.throws(() => startModel('shapes', { home, command: 'x' }), { code: 'usage' });
+  assert.throws(() => requestOf(['model', 'shapes']), { code: 'usage' });
 });
 
 test('god look <file>: a kit and a model from four sides, with no world and no browser', async () => {
   const kit = path(dir, 'post.kit.json');
   writeFileSync(kit, JSON.stringify({ name: 'post', palette: { red: '#c02020' }, shapes: [{ kind: 'cyl', at: [0, 1, 0], r: 0.1, h: 2, material: 'wood' }, { kind: 'box', at: [0, 1.8, 0.1], size: [0.8, 0.3, 0.05], tint: 'red', yaw: 0.3 }, { kind: 'torus', at: [0, 2.3, 0], r: 0.3, r2: 0.04 }, { kind: 'wedge', at: [0, 0.2, 0.3], size: [0.4, 0.4, 0.4] }, { kind: 'extrude', at: [0, 0, 0], polygon: [[-0.5, -0.5], [0.5, -0.5], [0, 0.5]], h: 0.1 }, { kind: 'sweep', path: [[0, 2, 0], [0.5, 2.2, 0], [1, 2, 0]], r: 0.03 }] }));
   const said = await show(kit);
-  assert.equal(said.look, path(dir, 'post.kit.png'));
+  assert.equal(said.look, path(dir, 'post.kit-look.png'));
+  assert.ok((await show(kit)).ok, 'its own picture is drawn again');
+  // soul#827: a model's own texture beside it stays as it is, and so does whatever else is there
+  writeFileSync(path(dir, 'table.png'), 'a texture');
+  writeFileSync(path(dir, 'table.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+  assert.equal((await show(path(dir, 'table.obj'))).look, path(dir, 'table-look.png'));
+  assert.equal(readFileSync(path(dir, 'table.png'), 'utf8'), 'a texture');
+  await assert.rejects(show(kit, { out: path(dir, 'table.png') }), { code: 'look.file-there' });
   near(said.size_m.high, 2.64, 0.01);
   assert.equal(readFileSync(said.look).subarray(1, 4).toString(), 'PNG');
   writeFileSync(path(dir, 'none.json'), '{"kind":"souls:thing"}');

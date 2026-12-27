@@ -49,7 +49,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `startup/<job>.service` | the Linux systemd user service of the start entry | `away/install.mjs` | client | no | systemd |
 | `startup/<job>.xml` | the Windows scheduled task of the start entry | `away/install.mjs` | client | no | Task Scheduler |
 | `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, or by `make` from a kind there is, to edit and define again | `creator/adopt.mjs`, `creator/make.mjs` | owner | no | the world's |
-| `models-own/<name>.mjs` | a model a world creator's agent writes by code (`model <name>`); its script writes `<name>.glb`, `<name>.png` beside it | `creator/models/workshop.mjs` | owner | no | none |
+| `models-own/<name>.mjs` | a model a world creator's agent writes by code (`model <name>`); its script writes `<name>.glb`, `<name>-look.png` beside it | `creator/models/workshop.mjs` | owner | no | none |
 | `models-own/shapes.mjs` | what those scripts import: the way to this client's shapes; written again by each `model` | `creator/models/workshop.mjs` | client | no | none |
 | `models-made/<namespace>.<name>/` | the light file `adopt` made from a model of the owner's that was too heavy, `rich.glb`, and `report.json`; made again by the next `adopt` | `creator/models/index.mjs` | owner | no | the world's |
 | `scenes/<name>.json` | a scene a world creator saved (`scene save`) | `creator/scenes.mjs` | owner | no | `souls-scene/1` |
@@ -255,7 +255,7 @@ that writes and is not here fails it.
 
 - `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/models/making.mjs`,
-  `creator/models/shown.mjs`, `creator/models/workshop.mjs`, `creator/pack.mjs`,
+  `creator/models/workshop.mjs`, `creator/pack.mjs`,
   `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;

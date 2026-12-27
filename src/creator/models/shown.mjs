@@ -1,11 +1,11 @@
 // `god look <file>`: a kit's shapes, a kind's record or a model file as a picture from four sides, before anything is in a world.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { cleanName } from '../../soul/clean.mjs';
 import { kitEntry } from '../kit.mjs';
 import { drawn } from './draw.mjs';
 import { ball, box, extrude, Form, finished, join, lathe, rod, tube } from './forms.mjs';
-import { writePng } from './png.mjs';
+import { picture } from './making.mjs';
 import { rasterOf } from './raster.mjs';
 import { glass, skin } from './skins.mjs';
 
@@ -51,10 +51,10 @@ async function modelOf(file) {
   return { mesh, materials: model.materials.map((m) => ({ ...m, rasters: Object.fromEntries(['colour', 'relief', 'surface'].filter((k) => Number.isInteger(m.pictures?.[k])).map((k) => [k, of(m.pictures[k])])) })) };
 }
 
-/** Draws `file` to `out` (beside it as `<name>.png` when not named): `{ ok, look, size_m, triangles, then }`. */
+/** Draws `file` to `out` (beside it as `<name>-look.png` when not named): `{ ok, look, size_m, triangles, then }`. */
 export async function show(file, { out } = {}) {
   const kind = extname(file).toLowerCase(), made = kind === '.json' ? finished(formOf(JSON.parse(readFileSync(file, 'utf8')))) : await modelOf(file);
-  const [lo, hi] = new Form([{ at: made.mesh.at, index: made.mesh.index }]).box, [wide, high, deep] = hi.map((x, k) => +(x - lo[k]).toFixed(2)), look = out ?? file.replace(/\.[^.]*$/, '') + (kind === '.png' ? '-look.png' : '.png');
-  writeFileSync(look, writePng(drawn(made, { side: 560 })));
+  const [lo, hi] = new Form([{ at: made.mesh.at, index: made.mesh.index }]).box, [wide, high, deep] = hi.map((x, k) => +(x - lo[k]).toFixed(2)), look = out ?? `${file.replace(/\.[^.]*$/, '')}-look.png`;
+  picture(look, drawn(made, { side: 560 }));
   return { ok: true, look, of: basename(file), size_m: { wide, high, deep }, triangles: made.mesh.index.length / 3, then: 'Open the picture: front, left side, behind, above; the grey person is 1.7 m. Nothing is in a world yet: mend what does not look like it first.' };
 }

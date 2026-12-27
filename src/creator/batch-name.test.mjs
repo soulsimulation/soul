@@ -39,12 +39,13 @@ test('a refusal over a place\'s name says what name is and gives a batch that wo
   assert.equal(withFix({ ok: false, code: 'edit.batch', detail: 'a field\'s plain string is a name' }).fix, FIX['edit.batch'], 'other batch refusals keep their fix');
 });
 
-test('the help page shows a one-thing batch that parses as written', () => {
+test('the operations the help page shows are ones a batch takes as written', () => {
   const page = readFileSync(new URL('../../skills/creator/batches.md', import.meta.url), 'utf8');
-  const one = page.split('\n').map((l) => l.match(/god batch '(\[.*\])'/)?.[1]).filter(Boolean).map((j) => JSON.parse(j)).find((ops) => ops.length === 1);
-  assert.ok(one, 'a one-thing batch example');
-  const [op] = batch(one);
-  assert.ok(Number.isInteger(op.name) && op.fields[4].words, 'a number for its name and a title');
+  const shown = page.split('\n').filter((l) => /^\{"op"/.test(l)).map((l) => JSON.parse(l));
+  assert.deepEqual(shown.map((o) => o.op), ['place', 'move', 'set', 'remove']);
+  const [op] = batch(shown);
+  assert.equal(op.name, 1, 'a number for its name');
+  assert.match(page, /"title": "<words>"/);
   assert.ok(Buffer.byteLength(page) < 2500, 'help pages stay under 2,500 bytes');
 });
 
