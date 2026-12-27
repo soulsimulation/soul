@@ -13,5 +13,5 @@ Rules for anyone changing this repository, human or agent. Short on purpose: eve
 - This repository never builds Rust. What it needs from the world side comes in the world kit, by hash
   (`kit.pin.json`; `SOULS_KIT=<folder or tarball>` for a local build). A change that needs both sides lands world
   first, additive, then here (soulsimulation/soulsimulation, docs/design/soul-repository.md, section 5).
-- Checks: `npm run check` is the required one; `npm test` and `npm run walk` run the rest. Green merges. Release notes are the merged titles.
+- Checks: `npm run check` is the required one; `npm test` and `npm run walk` run the rest. Green merges. A change that people who use the client notice adds a note in `changes/` (its README has the form); a release's page shows the notes, then the merged titles.
 - A release is a tag `v<x.y.z>` on main. The version is stamped by the tag, never in a pull request.
