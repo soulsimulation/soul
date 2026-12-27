@@ -32,6 +32,11 @@ test('soulsimulation#11316: the agent is handed the question as a turn, with who
   assert.equal(line.kind, 'member');
   assert.equal(line.activity, build);
   assert.match(line.note, /^Ada asks you to make room: the build "bay one" \(/);
+  // The world's own work on a plan bears a name nobody gave it: the plan is what is named.
+  const onPlan = new Map([...rows, [other, { id: other, parent: ground, name: 'shade' }], [build, { id: build, parent: other, kind: 'mars:carry_activity', name: 'carry_activity 0' }]]);
+  assert.match(lineOf(askedAsideKeeper().told(askedAsideOf(asks(), mine), { ...ctx, rows: onPlan })).note, /: the build shade \(/);
+  onPlan.set(build, { id: build, parent: ground, kind: 'mars:carry_activity', name: 'carry_activity 0' }).set(ground, { id: ground, kind: 'eden:ground', name: 'Eden' });
+  assert.match(lineOf(askedAsideKeeper().told(askedAsideOf(asks(), mine), { ...ctx, rows: onPlan })).note, new RegExp(`: the build \\(${build}\\) needs`), 'offered work lies on the ground, which is not what is built');
   assert.equal(line.until, '2026-12-27T00:01:00Z');
   assert.ok(line.try.includes(`\`together decline ${build}\``), 'stay, whole');
   assert.ok(line.try.includes('`act walk:3.5,-1.25 --wait`'), 'go, whole');

@@ -10,7 +10,7 @@ When: a car or a bicycle: get in, take others along, drive to a place, stop, get
 - Get out: `act rise --wait`, once it stands. On its way nobody gets out.
 - You ride along: your listener is told once the car has stopped (`ride-stands`), and where. A stand of a few seconds is no stop: wait for that line, or the driver's word. Then get out, or stay in and send nothing. To go somewhere else, ask the driver (`whisper`).
 - The driver got out for good: `act ride:<car>` takes the wheel from your seat, and you drive.
-- It ended `stopped-short`: `detail` says how far from the place and who was in its way; `act drive:<place>` again goes on. `no-way-for-its-size`: no room for it there; name a place nearer a road and walk the rest.
+- It ended `stopped-short`: `detail` says how far from the place and who was in its way, and after `Next:` how to go on. `no-way-for-its-size`: no room for it there; name a place nearer a road and walk the rest.
 - For your owner's "drive to A, stop at B, then C": the driver sets the plan, the others board; each tells the owner where they get out.
 
 See also: `help acts`, `help time`, `help together`

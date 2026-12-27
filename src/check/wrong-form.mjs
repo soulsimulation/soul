@@ -14,7 +14,7 @@ import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { buildOf, rolesOf } from '../together/join.mjs';
 import { metresText } from '../view/where.mjs';
-import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
+import { NAME_SHOWN, nameSaid, whyShown } from '../soul/clean.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** The acts that change no thing: of several of one name they take the nearest (`oneMatch`). */
@@ -66,7 +66,7 @@ function helped(code, detail, acts, reason = null) {
  */
 export function answerOf(e) {
   return { ok: false, code: e.reason ?? e.was ?? e.code, ...(e.reason ? { answer: 2, phase: 'refused', reason: e.reason } : {}), wrong: e.code,
-    detail: String(e.message).slice(0, 300), sent: false, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) };
+    detail: whyShown(e.message), sent: false, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) };
 }
 
 const snakeOf = (w) => String(w).replace(/-/g, '_');
