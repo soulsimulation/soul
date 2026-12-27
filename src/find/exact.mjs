@@ -4,19 +4,22 @@
 import { isKindRow } from './find.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
+/** The id a name is given with (`Bench (<id>)`): that very thing is meant, however near another of its name is. */
+const idAfter = (s) => /\(([0-9a-f]{32}-\d+)\)\s*["”']?\s*$/.exec(String(s ?? ''))?.[1] ?? null;
 /** A name as it is compared: in any case, its spaces as one, without the quotes it is shown in or the id after it. */
 const plain = (s) => String(s ?? '').replace(/\s+\([0-9a-f]{32}-\d+\)\s*$/, '').trim().replace(/^["“'](.*)["”']$/s, '$1').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
  * The things of `rows` (named as they are shown) whose whole name, or the page's name for it, is `words`, the nearest first,
  * those with no distance last: `[{ id, name, metres?, dir?, soul? }]`. `metres(row)` (with its `dir(row)`): how far, or undefined; `can(row)`: whether
- * what is asked can be done there at all (its kind offers it, and the world does not say that no body reaches it).
+ * what is asked can be done there at all (its kind offers it, and the world does not say that no body reaches it). Words
+ * with an id after the name are that one thing alone.
  */
 export function exactlyNamed(rows, words, { metres = null, can = () => true, self = null } = {}) {
-  const want = plain(words), out = [];
+  const want = plain(words), one = idAfter(words), out = [];
   if (!want) return out;
   for (const r of rows.values()) {
-    if ((plain(r.name) !== want && plain(r.page) !== want) || isKindRow(r) || !ID.test(String(r.id)) || (self && (r.id === self || r.soul === self)) || !can(r)) continue;
+    if ((plain(r.name) !== want && plain(r.page) !== want) || isKindRow(r) || !ID.test(String(r.id)) || (self && (r.id === self || r.soul === self)) || (one && r.id !== one) || !can(r)) continue;
     const m = metres?.(r), dir = m === undefined ? null : metres.dir?.(r);
     out.push({ id: r.id, name: r.name, ...(r.soul !== undefined ? { soul: r.soul } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m * 10) / 10 } : {}), ...(dir ? { dir } : {}) });
   }

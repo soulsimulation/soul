@@ -25,7 +25,9 @@ const ctx = { rows, kinds: { 'eden:bench': { forms: { sit: {}, take: {} } } }, m
   findOne: (words, verb) => ({ found: [{ id: id(2), name: 'Bench', metres: 9, in: 'square' }, { id: id(3), name: 'Bench', metres: 4, in: 'square' }], tied: 2, exact: ask(words, verb ? seat : null) }) };
 
 test('the whole name as it is shown, in any case, quoted or with its id after it; no part of a name, no kind record, not this Soul', () => {
-  for (const w of ['Bench', ' bench ', '"Bench"', `Bench (${id(2)})`]) assert.deepEqual(ids(ask(w)), [id(6), id(3), id(2)], w);
+  for (const w of ['Bench', ' bench ', '"Bench"']) assert.deepEqual(ids(ask(w)), [id(6), id(3), id(2)], w);
+  assert.deepEqual(ids(ask(`Bench (${id(2)})`)), [id(2)], 'its id after it: that one, though others are nearer');
+  assert.deepEqual(ids(ask(`Bench (${id(9)})`)), [], 'and no other in the place of one that is gone');
   assert.deepEqual(ids(ask('the long  seat')), [id(7)], 'the name the page shows');
   assert.deepEqual(ask('North field'), [{ id: id(8), name: 'North field' }], 'a place with no distance');
   for (const w of ['pond', '', 'Benches', id(2)]) assert.deepEqual(ask(w), [], w);
