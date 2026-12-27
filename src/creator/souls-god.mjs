@@ -864,10 +864,13 @@ export function handled(ops) {
 /** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
 const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 
+/** A whole turn, with room for one written to two places. */
+const TURN = 2 * Math.PI + 0.01;
 /** `--yaw r` of a place, in radians as every other verb takes it, as an op has it (thousandths of a degree). */
 const turnGiven = (r) => {
   if (r === undefined) return undefined;
   if (!Number.isFinite(Number(r))) throw usage(`--yaw r in radians, not ${r} (--facing <id|n|e|s|w> turns it to a side)`);
+  if (Math.abs(Number(r)) > TURN) throw usage(`yaw is in radians, and ${r} is more than a turn: a quarter turn is 1.5708 (or --facing <id|n|e|s|w>)`);
   return ((Math.round((Number(r) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
 };
 
@@ -878,9 +881,10 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     let ops;
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
-    // Two numbers are x,z, on the ground there, as `--at x,z` is. Its `yaw` is radians, as every `--yaw`; up to a turn no thousandths of a degree (the world's own unit) are meant.
+    // Two numbers are x,z, on the ground there, as `--at x,z` is. Its `yaw` is radians, as every `--yaw`; over 360 it is thousandths of a degree, the world's own unit; between
+    // the two somebody means degrees, which is refused, as nothing else would turn it as they think.
     const metresAt = (o) => ({ ...o, ...(Array.isArray(o.at) ? o.at.length === 2 && o.at.every(Number.isFinite) ? placeAt(o.at.join(',')) : { at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : {}),
-      ...(Number.isFinite(o.yaw) && Math.abs(o.yaw) <= 2 * Math.PI ? { yaw: turnGiven(o.yaw) } : {}) });
+      ...(Number.isFinite(o.yaw) && Math.abs(o.yaw) <= 360 ? { yaw: turnGiven(o.yaw) } : {}) });
     if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
     return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? metresAt(o) : o)) : ops;
   }

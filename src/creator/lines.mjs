@@ -179,7 +179,7 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
   return { ops, by, no, here };
 }
 /** How far a line's thing steps aside by itself, mm: more, and the place was meant for something else. */
-const ASIDE_MOST = 2000;
+const ASIDE_MOST = 2000, CLOSE_MOST = 500, CLOSE = ['--beside', '--against', '--between'];
 /**
  * A thing on the open ground that would stand through another, refused with a free spot close by, takes that spot, once,
  * and the answer says so (`shifted`): in the wishes of 27 Dec 2026 an agent laying 49 things in a market street wrote
@@ -189,7 +189,7 @@ function stepsAside(l, a, op, places, ground) {
   const m = a.code === 'edit.overlaps-thing' && /free spot: \((-?[\d.]+), -?[\d.]+, (-?[\d.]+)\)/.exec(String(a.detail));
   if (!m || l.shifted || l.words[0] !== 'place' || places !== 1 || op?.op !== 'place' || !op.at || !(op.in === undefined || String(op.in) === String(ground))) return false;
   const to = [Math.round(Number(m[1]) * 1000), Math.round(Number(m[2]) * 1000)], by = Math.hypot(to[0] - op.at[0], to[1] - op.at[2]);
-  if (by > ASIDE_MOST) return false;
+  if (by > (l.words.some((w) => CLOSE.includes(w)) ? CLOSE_MOST : ASIDE_MOST)) return false; // beside means close
   l.shifted = { to, by };
   return true;
 }
