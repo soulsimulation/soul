@@ -1,5 +1,5 @@
-// Many commands as one edit, written as the commands themselves: `god batch - <<'E'` with a line for each, or
-// `god batch <file>`. The commands an agent knows (`place`, `move`, `set`, `stock`, `about`, `hours`, `remove`) sent one
+// Many commands as one edit, written as the commands themselves, a line each: `god batch '<the lines>'`, `god batch <file>`
+// or `god batch -` for the input. The commands an agent knows (`place`, `move`, `set`, `stock`, `about`, `hours`, `remove`) sent one
 // by one start a program and wait for the world each time; here they are read together and go as one edit, up to
 // OPS_MOST operations of it.
 //
@@ -11,11 +11,15 @@
 
 import { OPS_MOST } from './genesis.mjs';
 
+/** How `batch` is written. */
+export const MANY_FORMS = "batch '<a command on each line, as place eden:bench --at 3,4>' | batch <file of such lines> | batch - (from the input) | batch '<json list of operations>'";
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 /** The flags whose word is a thing, and how many words each takes. */
 const NAMES = { '--in': 1, '--on': 1, '--near': 1, '--beside': 1, '--against': 1, '--inside': 1, '--facing': 1, '--between': 2 };
 /** The relations read on the copy's plan. */
 const PLANNED = ['near', 'inside', 'against', 'along', 'between', 'facing'];
+/** Refusals that are no line's fault: the rest is not sent. */
+const NOT_THE_LINES = new Set(['edit.unanswered', 'edit.no-copy', 'edit.not-the-creator', 'edit.check-unavailable', 'edit.at-unknown', 'edit.claim-unknown']);
 /** Past this many refusals in one edit the rest is not asked again: something else is wrong. */
 export const REFUSED_MOST = 40;
 
@@ -55,7 +59,7 @@ export function linesOf(text) {
     else if (words[0] === 'god') words = words.slice(1);
     if (words.length) out.push({ line, words });
   }
-  if (!out.length) throw refused('usage', "batch - <<'E', then a command on each line (place eden:bench --at 3,4), then E; or batch <file>");
+  if (!out.length) throw refused('usage', MANY_FORMS);
   return out;
 }
 
@@ -154,7 +158,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
   if (verb === 'check' && lines.some((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone)) throw refused('usage', 'check batch takes no line laid along a path or over an area: check that one by itself');
   const done = new Map(), ids = {}, no = [], beside = {}, said = [];
   let made = 0, edits = 0;
-  const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}) }); };
+  const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}), ...(a.choices?.length ? { choices: a.choices.slice(0, 6) } : {}) }); };
   const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'walked', 'held', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.warning) said.push(a.warning); };
   const took = (ls, a, here) => {
     edits++; made += new Set(ls).size; keep(a);
@@ -177,9 +181,14 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       try { ops = await finish(g.ops); } catch (e) { return { ok: false, code: e.code ?? 'edit.batch', detail: e.message }; }
       const a = await ask({ op: verb, ops, ...more });
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
-      const of = ops.length === g.ops.length && Number.isInteger(a.op) ? g.by[a.op] : undefined;
-      if (!of || tries >= REFUSED_MOST) return a;
-      refuse(of, a);
+      if (tries >= REFUSED_MOST) return a;
+      const of = ops.length === g.ops.length && Number.isInteger(a.op) ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
+      if (of.length) { for (const l of new Set(of)) refuse(l, a); continue; }
+      if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
+      // it names no operation: the halves by themselves, until it is one line's
+      if (live.length === 1) { refuse(live[0], a); return null; }
+      const half = Math.ceil(live.length / 2);
+      return (await together(live.slice(0, half))) ?? together(live.slice(half));
     }
   };
   let part = [], stop = null;
@@ -194,6 +203,12 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     if (a.ok === false) refuse(l, a); else took([l], a, titleIn(l.words) === undefined ? [] : [[titleIn(l.words), 1]]);
   }
   no.sort((p, q) => p.line - q.line);
+  // which room or deck things went into, a line for each such place and not for each thing
+  if (beside.stands_in) {
+    const per = new Map();
+    for (const { id: _, under_m, ...s } of beside.stands_in) { const k = `${s.in} ${under_m ?? ''}`, was = per.get(k); per.set(k, was ? { ...was, things: was.things + 1 } : { ...s, things: 1, ...(under_m === undefined ? {} : { under_m }) }); }
+    beside.stands_in = [...per.values()];
+  }
   const left = lines.length - made - no.length;
   return {
     ok: made > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,

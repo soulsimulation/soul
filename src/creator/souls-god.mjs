@@ -359,7 +359,7 @@ import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
-import { linesOf, runLines } from './lines.mjs';
+import { linesOf, MANY_FORMS, runLines } from './lines.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
@@ -1601,7 +1601,7 @@ export function requestOf(argv) {
   const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
   // the commands themselves, a line each, as few edits as they allow (lines.mjs): from the input, a file or the words given
   if (v === 'batch' && !/^\s*\[/.test(words[0] ?? '')) {
-    if (words.length !== 1) throw usage("batch - <<'E' with a command on each line (place eden:bench --at 3,4), then E; batch <file of them>; or batch '<json list of operations>'");
+    if (words.length !== 1) throw usage(MANY_FORMS);
     return { lines: { from: words[0], verb: verb === 'check' ? 'check' : 'edit', more: { ...named, ...under, ...clear } }, creator };
   }
   // souls#6475: a notice at the placed thing, made in the same edit once the world's time is read
@@ -2453,7 +2453,7 @@ if (isMain(import.meta.url)) {
     if (asked.lines) {
       const { from, verb, more } = asked.lines, scoped = helperClaim(home, creator);
       let text;
-      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
       const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
       const said = await runLines(linesOf(text), {
         requestOf, resolve, verb, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },

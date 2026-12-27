@@ -83,8 +83,8 @@ of the index below: stop here; come back for what a task needs.
 ## Good habits
 
 - `describe` first; `check` what is unsure (it is free); then send.
-- Build a room with its contents in one batch (`help batches`).
-- Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
+- Several things: one `batch`, a line each (`help batches`).
+- Space things 0.5 m apart, in the room, on the floor, unless a slot holds them.
 - After building, `describe`: is each id where you meant? Report kinds and ids.
 - Name by `help names`; `names check <file>` checks a pass.
 
@@ -107,6 +107,6 @@ of the index below: stop here; come back for what a task needs.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
 - `many`: swap, line up, place many.
-- `batches`: a batch, clone, move.
+- `batches`: many at once, clone, move.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.

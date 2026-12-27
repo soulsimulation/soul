@@ -64,7 +64,15 @@ test('what the world refuses is left out and named with its line, with the lines
   assert.deepEqual([none.ok, none.code, none.made], [false, 'edit.overlaps-thing', 0]);
 });
 
-test('a refusal that names no operation stops there; nothing not answered is sent again', async () => {
+test('a kind nobody knows is its lines\'; another refusal that names no operation is found by halves', async () => {
+  const w = worldOf(), asks = w.asks;
+  w.asks = async (r) => (r.ops.some((o) => o.kind === 'eden:nn') ? { ok: false, code: 'edit.kind-unknown', detail: 'eden:nn: no kind of that name here', choices: ['eden:one'] }
+    : r.ops.some((o) => o.kind === 'eden:odd') ? { ok: false, code: 'edit.batch', detail: 'odd' } : asks(r));
+  const a = await run('place eden:a --at 1,2\nplace eden:nn --at 2,2\nplace eden:b --at 3,2\nplace eden:odd --at 4,2\nplace eden:nn --at 5,2\nplace eden:c --at 6,2', w);
+  assert.deepEqual([a.ok, a.made, a.refused.map((r) => [r.line, r.code]), a.refused[0].choices], [true, 3, [[2, 'edit.kind-unknown'], [4, 'edit.batch'], [5, 'edit.kind-unknown']], ['eden:one']]);
+});
+
+test('a refusal that is no line\'s fault stops there; nothing not answered is sent again', async () => {
   let n = 0;
   const w = { nodes: [ground], asks: async () => { n++; return { ok: false, code: 'edit.unanswered', detail: 'no answer in time' }; } };
   const a = await run('place a --at 1,2\nplace b --at 3,4', w);
