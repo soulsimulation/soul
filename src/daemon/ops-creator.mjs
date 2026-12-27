@@ -1110,9 +1110,10 @@ async function clonePlan(w) {
   if (lifted.ok === false) return lifted;
   const made = cloneFile(target.nodes, w.ref, { at, step, count, yaw, width, ...lifted });
   if (made.ok === false) return made;
+  const entry = recordOfKind(target.nodes); // a copied hill has no boxes, as the one it is copied from (soulsimulation/soulsimulation#11240)
   let plan;
   // #5006 row 33: a copy keeps its titles and calendar words, as an import of an export does
-  try { plan = importOf({ ...made.file, words: target.words }, target, { copy: true }); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
+  try { plan = importOf({ ...made.file, words: target.words }, target, { copy: true, unboxed: (kind) => standsUnboxed(entry(kind)) }); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
   return { plan, says: made.says, copies: made.file.nodes.filter((n) => n.parent === src.parent && n.id.startsWith('clone-')).map((n) => n.id) };
 }
 

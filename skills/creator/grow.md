@@ -7,6 +7,7 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   about 390 tiles of 64 m at most (`expand.too-large`: grow in steps).
 - `land <hill|knoll|mountain|raise|lower|flatten|plateau|terrace|valley|ditch|cliff> ...`: the ground, one edit (`land
   hill --at x,z --height 5..60 --radius 20..300`); what stands on it moves with it; a Soul standing there refuses it.
+  `place eden:hill` and `eden:mountain` do the same.
 - Water is dug; Souls go round it: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Its banks differ by 1.5 m at most. Refused where a thing stands, with
   free ground named; `--flood` lets it sink. `undo` gives the ground back.
