@@ -95,15 +95,16 @@ of the index below: stop here; come back for what a task needs.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.
+- `coins`: a purse, a stall.
 - `activities`: an activity from a short file.
-- `movements`: a movement of your own.
+- `movements`: one of your own.
 - `sequences`: movements in a row.
-- `scenes`: working places in one verb, saving your own, day at night, events.
+- `scenes`: working places in one verb, your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
-- `export`: a world to a file; a reviewed batch; a naming pass.
+- `export`: a world to a file; a reviewed batch; naming.
 - `import`: an export into a world.
-- `furnish`: buildings, furnishing, placing beside, on, in rows.
+- `furnish`: buildings; placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
