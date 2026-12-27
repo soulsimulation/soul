@@ -146,6 +146,11 @@ test('soulsimulation#11391: a region is driven to on a road through it or along 
   const near = { id: id(32), name: 'Back Road', kind: 'eden:road', line: [[-200000, 130000], [200000, 130000]], wide: 8000 };
   const through = go(arm, [55, 90], [near]).at;
   assert.ok(through[1] === 1.75 && through[0] >= 0 && through[0] <= 20, `on the road that runs into it: ${through}`);
+  // a room has an outline too, but it lies in a house: stopped at on the road before it, as its house is
+  const hall = world({ 11: 1 }, { at: [-190, 0] });
+  hall.rows.set(id(33), { id: id(33), name: 'Dining Hall', kind: 'eden:room@1', at: [50, 16] });
+  hall.ringAt = (i) => (i === id(33) ? square(50, 16, 4) : null);
+  assert.deepEqual(driveAct(id(33), hall).goal, { name: 'Dining Hall', id: id(33), at: [50, 1.75], place: [50, 16] });
   // a middle that lies outside the outline (a bay): in the region all the same
   const bay = [[0, 100], [100, 100], [100, 200], [80, 200], [80, 120], [20, 120], [20, 200], [0, 200]], at = go(bay, [50, 150]).at;
   assert.ok(at[1] === 150 && ((at[0] > 0 && at[0] < 20) || (at[0] > 80 && at[0] < 100)), String(at));

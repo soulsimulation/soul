@@ -7,7 +7,7 @@ import { awayWords, callsOf } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
-import { placeMeant, stopIn } from './place.mjs';
+import { indoors, placeMeant, stopIn } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
@@ -132,8 +132,8 @@ export function driveAct(said, ctx) {
   } else {
     const p = ctx.placeAt(row.id);
     if (!p) throw refuse('drive-no-place', `${nameSaid(name)} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
-    // a region (a town, a beach): on a road through it, else on one along its edge, else in it
-    const ring = ctx.ringAt?.(row.id);
+    // a region (a town, a beach): on a road through it, else on one along its edge, else in it; a room: before it, as for its house
+    const ring = indoors(row) ? null : ctx.ringAt?.(row.id);
     if (!ring) own = p;
     goal = ring ? stopIn(roads, ring, p, from) : stopBefore(roads, p, from, { marked: roads.marked }).at;
   }

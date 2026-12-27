@@ -57,8 +57,10 @@ export function stopIn(roads, ring, p, from) {
 
 /** Points that stand for a row: along its line, else its one place; none where the copy gives none. */
 const pointsOf = (row, ctx) => (row.line?.length > 1 ? row.line.map((p) => p.map((v) => v / 1000)) : [ctx.placeAt(row.id)].filter(Boolean));
+/** A room or a floor of a house: its outline lies indoors, so it is no region to a car but a place in that house. */
+export const indoors = (row) => /:(room|floor)$/.test(String(row.kind).split('@')[0]);
 /** What to drive to first when several rows are one place: a house, a way, a thing, a region, then a room in a house. */
-const rankOf = (row, ctx) => (row.scale === 'building' ? 0 : row.line?.length > 1 ? 1 : /:(room|floor)$/.test(String(row.kind).split('@')[0]) ? 4 : ctx.ringAt?.(row.id) ? 3 : 2);
+const rankOf = (row, ctx) => (row.scale === 'building' ? 0 : row.line?.length > 1 ? 1 : indoors(row) ? 4 : ctx.ringAt?.(row.id) ? 3 : 2);
 
 /**
  * The row `words` mean, from find's answer `a` (`found`, `tied`, `unmatched`), or null when they name nothing or several
