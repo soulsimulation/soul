@@ -13,7 +13,7 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
 - `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
   walk it; bent only if the world can.
 - `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then; its own resumes after.
-  `sky --palette <name>` (`clear-day`, `dusk`, ...); `strike <x,z | id>`: lightning.
+  `sky --palette <name>` (`dusk`, ...; light: `help sky`); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...); an area keeps its own:
   `--area <place>` changes that one.
 - `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule at once.
