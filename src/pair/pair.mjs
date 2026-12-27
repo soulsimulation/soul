@@ -28,7 +28,7 @@ import { homedir, hostname } from 'node:os';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
-import { historyOf, worldNameOf } from './address.mjs';
+import { historyOf, standing, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
 import { moveHeld, putPrivate } from '../home/held.mjs';
@@ -273,11 +273,13 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   if (!resume) onAsked?.({ secret, link: asked.link, code: asked.code, interval, polled, ...(asked.look_refused ? { lookRefused: asked.look_refused } : {}), ...(asked.look === 'kept' ? { lookKept: true } : {}) });
   onAsk?.({ link: asked.link, code: asked.code });
   // A resumed request's first poll keeps the directory's interval from its last (sooner is answered slow_down).
+  let live = null;
   let next = resume ? Math.max(0, polled + interval * unit - now()) : interval * unit;
   for (;;) {
     if (until !== undefined && now() + next > until) return { pending: true, interval, polled };
     await wait(next);
     next = interval * unit;
+    live ??= await standing(readJson(join(home, 'config.json')).worlds, { world, directory }); // before the token comes
     mustKeep(home); // again: the owner may take minutes, and this poll may bring the token
     let got;
     // #6345: a poll that timed out, or met a proxy's error page, refuses nothing: the wait goes on to the next one.
@@ -294,7 +296,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     makeHome(home); // a new home gets its .gitignore (0.133 Q2)
     const configFile = join(home, 'config.json'), credFile = join(home, CREDENTIALS);
     // A world of the same name at another address has a key of its own; the name goes on in its addresses.
-    const key = keyFor(readJson(configFile).worlds, readJson(credFile).souls, { world, directory }, localId(got.grant));
+    const key = keyFor(readJson(configFile).worlds, readJson(credFile).souls, { world, directory }, localId(got.grant), live);
     const id = seatId(home, localId(got.grant), key); // a creator's second world has a seat of its own
     // #6345: the directory hands the token over once. It is on disk before any other network call: the world's row
     // from what is already known, then credentials.json; only then the world's history address, name and kinds,

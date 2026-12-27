@@ -1,6 +1,7 @@
 // Shared public world-address contract for pairing and migration.
 
 import { fetchFresh } from '../home/fetch.mjs';
+import { keyAt, slugOf } from '../home/world-key.mjs';
 
 /**
  * A world's public URL selects its own gateway path. Explicit gateway queries are local development only.
@@ -113,4 +114,16 @@ export async function historyOf({ gateway, directory, world, advert, get = fetch
   } catch {
     return null;
   }
+}
+
+/**
+ * Of the worlds a home keeps under the name of the one at `{world, directory}`, when that address is new to it: the keys
+ * of those a world of that name still answers for at the address kept (soulsimulation/soulsimulation#11279). One that
+ * doesn't has moved. Asked before a token comes, never after. Never throws.
+ */
+export async function standing(worlds, at, { get = fetchFresh, within = 2000 } = {}) {
+  if (keyAt(worlds, at)) return new Set();
+  const same = Object.entries(worlds ?? {}).filter(([k, w]) => slugOf(k, w) === at.world && typeof w?.gateway === 'string' && typeof w.url === 'string');
+  const found = await Promise.all(same.map(async ([k, w]) => (await historyOf({ gateway: w.gateway, directory: w.url, world: at.world, get, within }) ? k : null)));
+  return new Set(found.filter(Boolean));
 }

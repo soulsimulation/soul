@@ -24,15 +24,17 @@ export const keyHeld = (worlds, at) => keyAt(worlds, at) ?? (worlds?.[at.world]?
  * The key to keep the world at `{world, directory}` under when seat `id` (a Soul's or a creator's local id) is paired
  * there. `souls` are the tokens of credentials.json. In order: the key it has already; the one of that name this very
  * seat holds a token for, since a seat paired again at a new address is a world that moved (a local one on another
- * port), and its address is renewed for everybody; the name itself where no row says an address for it (a login whose
+ * port), and its address is renewed for everybody; but not while a world answers at the old one (`live`, the keys of
+ * those, `standing` in ../pair/address.mjs) and somebody else stands in it, since those are two worlds; the name itself where no row says an address for it (a login whose
  * row was lost is paired again, as `doctor` says); one of that name no seat stands in; a new key.
  */
-export function keyFor(worlds, souls, { world, directory }, id) {
+export function keyFor(worlds, souls, { world, directory }, id, live = new Set()) {
   const known = keyAt(worlds, { world, directory });
   if (known) return known;
   const holds = (seat, k) => typeof souls?.[seat]?.[k]?.token === 'string';
   const mine = Object.keys(souls ?? {}).filter((s) => s === id || s.startsWith(`${id}-in-`)), named = Object.keys(worlds ?? {}).filter((k) => slugOf(k, worlds[k]) === world);
-  const moved = named.find((k) => mine.some((s) => holds(s, k)));
+  const shared = (k) => live.has(k) && Object.keys(souls ?? {}).some((s) => !mine.includes(s) && holds(s, k));
+  const moved = named.find((k) => mine.some((s) => holds(s, k)) && !shared(k));
   if (moved) return moved;
   if (!worlds?.[world]?.url) return world;
   const empty = named.find((k) => !Object.keys(souls ?? {}).some((s) => holds(s, k)));

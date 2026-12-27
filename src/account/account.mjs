@@ -6,7 +6,7 @@ import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
 import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulsWithTokens } from '../home/home.mjs';
 import { keyFor, rowFor, slugOf, tokensWith } from '../home/world-key.mjs';
-import { pairAddress, worldNameOf } from '../pair/address.mjs';
+import { pairAddress, standing, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
 import { fitPhoto, LIMITS, profileRefusal } from './photo.mjs';
@@ -154,10 +154,11 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
     pending = { input, idempotencyKey: random() };
     privateState.pendingAccountPair = pending; put(home, CREDENTIALS, privateState);
   }
+  const live = await standing(read(home, 'config.json').worlds, address, { get }); // before the token comes
   const b = await post(address, '/v1/agent/account/pair', { world: address.world, ...(fresh ? { new: true } : { soul: row.id }), move, idempotencyKey: pending.idempotencyKey }, a.token, send);
   if (!/^soul-[0-9a-f]{32}-\d+$/.test(b.grant) || typeof b.token !== 'string' || !b.token.startsWith(`${b.grant}.`)) fail('pair-answer', 'invalid Soul credential answer');
   const soul = localId(b.grant), creds = read(home, CREDENTIALS), config = read(home, 'config.json');
-  const key = keyFor(config.worlds, creds.souls, address, soul); // soulsimulation/soulsimulation#11279
+  const key = keyFor(config.worlds, creds.souls, address, soul, live); // soulsimulation/soulsimulation#11279
   firstStaysDefault(home, config, soul); // soulsimulation/soulsimulation#8102: written with config below
   creds.souls = { ...creds.souls, [soul]: tokensWith(config.worlds, creds.souls?.[soul], key, address.world, b.token) }; put(home, CREDENTIALS, creds);
   const worldName = await worldNameOf(address.directory, address.world, { get });

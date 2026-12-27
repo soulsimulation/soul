@@ -1991,7 +1991,7 @@ function dial() {
       if (kind === 'outcome') {
         if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.refused = true;
           if (isTaken() && !stopping) {
-            try { noteTaken(home, soul); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
+            try { noteTaken(home, soul, seat.gateway); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
             log('this computer may not play this Soul any longer: ending');
             setTimeout(() => stop(null), TAKEN_TOLD_MS); // those waiting have read why by then
           }

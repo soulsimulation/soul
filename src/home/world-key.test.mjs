@@ -16,7 +16,7 @@ import { worldPage } from '../shoot/recordings.mjs';
 import { worldLabel } from './guide.mjs';
 import { readSeat } from './home.mjs';
 import { chooseSeat } from './seats.mjs';
-import { noteTaken, takenAnswer } from './taken.mjs';
+import { noteTaken, takenAnswer, takenFrom } from './taken.mjs';
 import { keyAt, keyFor, tokensWith } from './world-key.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'souls-world-key-'));
@@ -45,7 +45,8 @@ async function site(scope, { walks = false, history = true } = {}) {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   after(() => { server.closeAllConnections(); server.close(); });
   const at = `http://127.0.0.1:${server.address().port}`;
-  return { directory: at, world: 'village', gateway: `${at.replace('http', 'ws')}/w/village/v2/ws`, scope };
+  const close = () => new Promise((ok) => { server.close(ok); server.closeAllConnections(); });
+  return { close, directory: at, world: 'village', gateway: `${at.replace('http', 'ws')}/w/village/v2/ws`, scope };
 }
 const enter = (home, { directory, world, gateway }, more = {}) => pair({ home, directory, world, gateway, device: 'test', label: 'test', unit: 1, ...more });
 
@@ -93,21 +94,41 @@ test('a Soul of the first world paired again in the second: it signs in there, a
   assert.equal(readSeat(home, cay.soul).gateway, a.gateway);
 });
 
-test('a Soul refused because an earlier client wrote the second address over the first is asked for again at its own', async () => {
-  const a = await site('56'.repeat(16)), b = await site('78'.repeat(16)), home = join(root, 'overwritten');
-  const ann = await enter(home, a, { name: 'Ann' }), c = config(home);
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ ...c, worlds: { village: { ...c.worlds.village, url: b.directory, gateway: b.gateway } } }));
+test('a home whose first world an earlier client wrote over: the refused Soul paired at its own world\'s address, and all is right', async () => {
+  const a = await site('56'.repeat(16)), b = await site('78'.repeat(16)), home = join(root, 'overwritten'), ben = `s_${b.scope}-7`;
+  const ann = await enter(home, a, { name: 'Ann' }), c = config(home), creds = JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8'));
+  // as 0.6.39 and 0.6.40 leave it: Ben of the second world beside Ann under the one key, the second address in its row
+  const worlds = { village: { url: b.directory, gateway: b.gateway } }, old = { village: { token: `soul-${ben.slice(2)}.${'0'.repeat(64)}` } };
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ ...c, worlds, souls: { ...c.souls, [ben]: { id: ben, world: 'village', name: 'Ben' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ ...creds, souls: { ...creds.souls, [ben]: old } }), { mode: 0o600 });
   await assert.rejects(soulHere(home, a, 'Ann'), { code: 'name-here' }, 'a Soul the world has not refused lives where it is');
   noteTaken(home, ann.soul);
   assert.deepEqual(await soulHere(home, a, 'ann'), { soul: ann.soul, name: 'Ann' });
   await assert.rejects(soulHere(home, { world: 'mars', directory: a.directory }, 'Ann'), { code: 'name-here' }, 'nor in a world of another name');
   await enter(home, a, { soul: `soul-${ann.soul.slice(2)}` });
-  assert.equal(readSeat(home, ann.soul).gateway, a.gateway);
+  assert.equal(takenFrom(home, ann.soul), null);
+  assert.deepEqual([ann.soul, ben].map((id) => readSeat(home, id).gateway), [a.gateway, b.gateway], 'nobody else moves');
+  assert.deepEqual(Object.entries(config(home).worlds).map(([k, w]) => [k, w.url]), [['village', b.directory], ['village-2', a.directory]]);
+  assert.deepEqual([ann.soul, ben].map((id) => config(home).souls[id].world), ['village-2', 'village']);
+});
+
+test('a refusal is held for the address that gave it alone', async () => {
+  const a = await site('9a'.repeat(16)), home = join(root, 'refused'), { soul } = await enter(home, a, { name: 'Ann' }), c = config(home);
+  noteTaken(home, soul);
+  assert.ok(takenFrom(home, soul));
+  const at = (gateway) => writeFileSync(join(home, 'config.json'), JSON.stringify({ ...c, worlds: { village: { ...c.worlds.village, gateway } } }));
+  at('ws://127.0.0.1:9/w/village/v2/ws');
+  assert.equal(takenFrom(home, soul), null, 'the world is asked, not the note');
+  noteTaken(home, soul, a.gateway); // a client still running at the address from before is refused there
+  assert.equal(takenFrom(home, soul), null);
+  at(a.gateway);
+  assert.ok(takenFrom(home, soul));
 });
 
 test('a local world back on another port: the same seat paired again renews its address, for everybody in it', async () => {
   const scope = 'ef'.repeat(16), before = await site(scope), now = await site(scope, { history: false }), home = join(root, 'moved');
   const one = await enter(home, before, { name: 'Ann' }), two = await enter(home, before, { name: 'Ben' });
+  await before.close();
   await enter(home, now, { soul: `soul-${one.soul.slice(2)}` });
   const { worlds } = config(home);
   assert.deepEqual(Object.keys(worlds), ['village']);
