@@ -632,6 +632,33 @@ test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off a
   assert.match(refusal(() => driveAct('the inn', street({ 11: 1, 12: 2 }))).message, /^Bo drives "Round Bus", which goes from stop to stop: rise at "Beach Stop"/);
 });
 
+test('soulsimulation#11390: a steer that names a car goes in that car or in none, and never becomes getting into another', () => {
+  const two = (seats) => { const w = world(seats); w.rows.set(id(6), { id: id(6), name: 'Open Car', kind: 'eden:open_car', titled: true, at: [40, 0] }); return w; };
+  const on = two({ 11: 1 });
+  assert.equal(driveAct('the inn', { ...on, car: id(3) }).car, id(3), 'the one it sits in');
+  const other = refusal(() => driveAct(id(2), { ...on, car: id(6) }));
+  assert.equal(other.code, 'drive-wrong-vehicle');
+  for (const n of [3, 6]) assert.ok(other.message.includes(`"Open Car" (${id(n)})`), 'both, each by its id: they bear one name');
+  assert.ok(other.message.length <= 330, String(other.message.length));
+  assert.equal(other.try.command, `plan 'act rise' 'act ride:${id(6)}' 'act drive:${id(2)}'`);
+  assert.equal(refusal(() => driveAct('', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'with no place too');
+  assert.equal(refusal(() => driveAct('12,5', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'and to a point');
+  // in nothing: told to take the wheel of the one named, not of the nearest
+  const out = refusal(() => driveAct('the inn', { ...two({}), car: id(6) }));
+  assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act drive:the inn'`]);
+  assert.match(out.message, /you sit in nothing you can drive/);
+  // a name that would end the command's quotes is left out of it
+  for (const said of ["Ada's inn", "x'; echo hi; echo 'y", 'a "b"']) assert.deepEqual(refusal(() => driveAct(said, { ...two({}), car: id(6) })).try, { act: `ride:${id(6)}` }, said);
+  // the place is itself a car: driven to where it stands, never got into; one under way, or the car itself, is no place
+  const there = driveAct(id(6), { ...on, car: id(3) });
+  assert.deepEqual([there.word, there.car, there.goal.id], [undefined, id(3), id(6)]);
+  on.rows.get(id(6)).moving = true;
+  assert.equal(refusal(() => driveAct(id(6), { ...on, car: id(3) })).code, 'drive-where');
+  assert.equal(refusal(() => driveAct(id(3), { ...world({ 11: 2 }), car: id(3) })).code, 'drive-where', 'from another seat of it too');
+  on.rows.get(id(6)).moving = false;
+  assert.deepEqual(driveAct(id(6), on), { word: `ride:${id(6)}` }, '`drive:<car>`, which names no other, still gets in');
+});
+
 // soulsimulation/soulsimulation#11280: a bus with no stops was said to go "from stop to stop by itself" while it stood.
 test('a bus that has no stops says so, and how it gets some', () => {
   const BUS = { slots: { seat_1: {}, seat_4: {} }, ride: { line: { driver: 'seat_4', calls_at: ['eden:tram_stop'] } }, forms: { take_the_wheel: { effects: [{ change: 'reparent', what: 'actor', into: 'seat_4' }] } } };
