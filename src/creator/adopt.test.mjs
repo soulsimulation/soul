@@ -71,12 +71,20 @@ test('A2: over a limit is refused here, with the limit and the file\'s own numbe
   assert.equal(overLimit(glbFacts(sayingGlb({ triangles: 80_000, side: 2048 }))), null, 'at the limit is within it');
 });
 
-test('without --like: solid scenery with a card, its box the model\'s', () => {
+test('without --like: solid scenery with a card, its walk box what stands in the way', () => {
   const { record } = fitRecord({ kind: 'mine:post', facts: glbFacts(boxesGlb(LAMP)) });
-  assert.deepEqual(record.geometry, { bounds_mm: [300, 1500, 300], solids_mm: [[0, 0, 150, 150, 0, 0, 1500]] });
+  assert.deepEqual(record.geometry, { bounds_mm: [300, 1500, 300], solids_mm: [[0, 0, 20, 20, 0, 0, 1500]] }, 'its pole: one steps over its foot');
   assert.equal(record.card.text, 'card');
   assert.match(record.text.card, /post/);
   assert.equal(record.forms, undefined);
+});
+
+test('one walks through an arch of one\'s own: its record has two posts, not one closed box', () => {
+  const facts = glbFacts(boxesGlb([[-2, 0, -0.4, -1.2, 3, 0.4], [1.2, 0, -0.4, 2, 3, 0.4], [-2, 2.6, -0.4, 2, 3.4, 0.4]])), { record } = fitRecord({ kind: 'mine:arch', facts });
+  assert.deepEqual(record.geometry.solids_mm.sort((a, b) => a[0] - b[0]), [[-1600, 0, 400, 400, 0, 0, 3400], [1600, 0, 400, 400, 0, 0, 3400]]);
+  assert.match(record.text.card, /between its parts too\.$/);
+  // what the client can't read inside stays closed
+  assert.equal(fitRecord({ kind: 'mine:arch', facts: { ...facts, solids: null } }).record.geometry.solids_mm.length, 1);
 });
 
 test('--like a chair: its forms and state, the seat at the model\'s own height, its stand point out in front', () => {
