@@ -7,12 +7,12 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
 - **Go on later:** `run.sh --dir <f>`, with `--page` to see it. The world catches up on the time it was off.
 - **See it:** the line `page`, in a browser. Its time bar goes back to any minute.
 - **What is there:** `<f>/god map`, `<f>/god describe`; the ground is the thing of kind `eden:ground`.
-- **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z>`, `<f>/god undo`. More:
+- **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z> --title "<name>"`, `<f>/god undo`. More:
   `<f>/god help`.
 - **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet.", "look": {"height": 1.6}}]}`, then
   `<f>/soul cast up <file> --world <a>`. Each acts by its name: `<f>/soul Noor act sit:<id> --wait`.
 - **Together:** an act for each, side by side. A named seat goes bare: `act join_diner:<id> place=west_2`. One comes later:
-  `<f>/soul Noor rule add "in 1m" act sit:<id>`. Who sits there: `<f>/god describe <id>`, `holds`.
+  `<f>/soul Noor rule add "in 1m" act sit:<id>`; under half a minute nobody sees it is late. Who sits there: `<f>/god describe <id>`, `holds`.
 - **A picture or a film,** from any side, also of what just happened (needs `--page`): `develop guide film`.
 - **What went on:** `<f>/god history --thing <id>`, or `--soul <name>`; `<f>/logs/worldd.log`.
 - **A second world beside it:** `run.sh --copy pond-village --dir <other> --port 7500`.
