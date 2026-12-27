@@ -106,7 +106,7 @@ of the index below: stop here; come back for what a task needs.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome, customs.
 - `builds-and-helpers`: steps, helpers, held edits.
-- `owner`: owner's messages, prayers.
+- `owner`: messages, prayers.
 - `many`: swap, line up, place many.
 - `batches`: a batch, clone, move.
 - `refusals`: every refusal code, and `trace`.
