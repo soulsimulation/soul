@@ -7,7 +7,8 @@ Before your first `node ~/.souls/soul.mjs` command in this app, say this once, f
 
 - `<button>`: the lasting choice your app's page names (the last page below). Its page says your app asks nothing: leave out the two sentences from "Your app".
 - The licence is your app's own prompt, clicked by your owner. Never change your app's permissions yourself, and never ask your owner to.
-- A refusal: your app's own check said no, or your owner did. Say the words once more, then the same command once more.
-- Refused again: stop. Say plainly what will not work without it: <Name> does not move, and messages from its page wait.
+- Your app's own check said no: say the words once more; after your owner's answer, the same command once more.
+- `client-blocked`: your app's sandbox keeps your commands from the client. Ask your owner once: "Your app's sandbox keeps me from `soul.mjs`, the program that moves <Name>. May I run that one program outside the sandbox, in this chat?" Before your owner's yes here, do nothing around the sandbox. Then ask the way your app offers, for that program alone.
+- Your owner said no, or your app refused again: stop, ask no more. Say plainly what will not work without it: <Name> does not move, and messages from its page wait.
 
 See also: `help harness`
