@@ -293,3 +293,20 @@ test('a thing placed at a point on open ground stands in the ground, with no par
   assert.equal(free.stands_in, undefined);
   assert.equal(god('describe', placed(free)).in[0].id, ground);
 });
+
+// soulsimulation/soulsimulation#11484: a path has no solids, so the world takes a cottage across it; the answer says so.
+test('a cottage across a path is made and told so, by a check too, and the command it prints, run as printed, stands it clear', async () => {
+  const path = placed(god('place', 'eden:footpath', '--path', '[[-90,100],[-50,100]]', '--width', '3', '--title', 'the mill path'));
+  await waitFor(() => god('describe').nodes.some((n) => n.id === path), 10_000);
+  const words = ['place', 'eden:cottage', '--at', '-70,101', '--title', 'Mill cottage'], over = [[path, 'path']];
+  const said = god('check', ...words);
+  assert.deepEqual([said.ok, said.crosses?.[0].over.map((w) => [w.id, w.what])], [true, over], JSON.stringify(said));
+  const a = god(...words), id = placed(a);
+  assert.deepEqual(a.crosses.map((c) => [c.id, c.over.map((w) => [w.id, w.what])]), [[id, over]], JSON.stringify(a));
+  assert.ok(a.warning.includes('the mill path') && a.warning.includes(a.crosses[0].fix), a.warning);
+  await waitFor(() => god('describe').nodes.some((n) => n.id === id), 10_000);
+  const moved = god(...wordsOf(a.crosses[0].fix));
+  assert.deepEqual([moved.ok, moved.crosses], [true, undefined], JSON.stringify(moved));
+  // a bench at the path's edge is meant so
+  assert.equal(god('place', 'eden:bench', '--at', '-55,101').crosses, undefined);
+});

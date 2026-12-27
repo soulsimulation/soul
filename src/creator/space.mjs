@@ -339,6 +339,16 @@ export function copySpace(nodes) {
     /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width. A named
      *  place drawn along a line is only a name (of a path, or of hills 100 m wide), and the ground under it is as free as any. */
     ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind)) && !/:place$/.test(plainKind(n.kind))).flatMap((n) => strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly }))),
+    /** The ground kept free before and behind each doorway, as `waysOf` keeps it, on every storey a Soul walks into from the ground. */
+    doorways: () => nodes.flatMap((n) => {
+      const floor = n.doors?.length ? byId.get(String(n.parent)) : null, building = floor?.parent;
+      if (building == null || (floor.level ?? 0) !== 0) return [];
+      const of = byId.get(String(building));
+      return n.doors.map(([x, z, yaw, width]) => {
+        const a = (yaw / 1000) * (Math.PI / 180), co = Math.cos(a), si = Math.sin(a), w = width / 2, d = DOOR_KEEP_M * 1000;
+        return { id: String(building), name: of?.name, poly: [[-w, -d], [w, -d], [w, d], [-w, d]].map(([u, k]) => inWorld(String(building), [(x + u * co + k * si) / 1000, 0, (z - u * si + k * co) / 1000])) };
+      });
+    }),
     /** What is in `id` (at any depth, through floors and rooms), nearest its centre first: the first `most`. */
     holds(id, most = HOLDS_MOST) {
       const from = centre(byId.get(String(id))), out = [];
