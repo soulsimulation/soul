@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
+import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, plainValue, viewOf, modelsNamed, standsUnboxed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { setsAsked } from './import-record.mjs';
 import { knownHere, knownKinds, textOf } from './known-kinds.mjs';
@@ -373,6 +373,21 @@ test('the only one of its kind on each side is two things, and what stands on th
   // two alike at one place are two: the world has one of them
   const two = [2, 3].map((n) => put(`${S}-${n}`, 'post', GS, [1, 0, 1]));
   assert.equal(brought(importOf(world(S, two), world(T, [put(`${T}-70`, 'post', G, [1, 0, 1])]))).length, 1);
+});
+
+test('soulsimulation/soulsimulation#11065: a hill comes in without boxes as it stood; whatever else has none in the file goes as it always did', () => {
+  const box = [[0, 0, 500, 500, 0, 0, 1000]], bounds_mm = [200000, 40000, 200000], unboxed = (kind) => standsUnboxed({ hill: { owner: 'place', geometry: { bounds_mm } }, place: { owner: 'place', geometry: { bounds_mm } }, street: { owner: 'place' } }[kind.split(/[:@]/)[1]] ?? { owner: 'thing', geometry: { bounds_mm } });
+  const rest = [put(`${S}-3`, 'bench', GS, [3, 0, 3], { 12: box }), put(`${S}-4`, 'chair', GS, [5, 0, 5]), put(`${S}-5`, 'street', GS, [0, 0, 0], { 16: [[0, 5], [9, 5]] }), put(`${S}-6`, 'place', GS, [0, 0, 0], { 11: [[0, 0], [9, 0], [0, 9]] })];
+  const hill = (n, more = {}) => put(`${S}-${n}`, 'hill', GS, [110, 0, -70 * n], more), solids = (p) => drain(p).flat().filter((o) => o.op === 'place').map((o) => [o.kind.split(/[:@]/)[1], o.fields[12]]);
+  assert.deepEqual(solids(importOf(world(S, [hill(2), hill(7, { 12: box }), ...rest]), world(T), { unboxed })), [['hill', []], ['hill', box], ['bench', box], ['chair', undefined], ['street', undefined], ['place', undefined]]);
+  // a file with no such place in it is sent word for word as if nobody had asked
+  assert.deepEqual(drain(importOf(world(S, rest), world(T), { unboxed })), drain(importOf(world(S, rest), world(T))));
+  // the same hill here already stays as it is: nothing is set on it, and it is not said to differ
+  const here = importOf(world(S, [hill(2)]), world(T, [put(`${T}-2`, 'hill', G, [110, 0, -140], { 12: [] })]), { unboxed });
+  assert.deepEqual([drain(here), here.kept?.length ?? 0], [[], 0]);
+  // by the record: a thing (a chair, a load that is carried), and a place with boxes, ways or a building's plan of its own, are none
+  for (const [entry, is] of [[{ owner: 'place', geometry: { bounds_mm } }, true], [{ owner: 'thing', geometry: { bounds_mm } }, false], [{ owner: 'place', geometry: { bounds_mm, solids_mm: box } }, false], [{ owner: 'place', geometry: { bounds_mm, stairs: [] } }, false],
+    [{ owner: 'place', geometry: { bounds_mm, floors: [] } }, false], [{ owner: 'place', geometry: { bounds_mm }, building: {} }, false], [undefined, false]]) assert.equal(standsUnboxed(entry), is, JSON.stringify(entry));
 });
 
 test('a lake, a hill, a street and a named area are of the land: they come with it, and stay away with it, counted, with what is in them', () => {
