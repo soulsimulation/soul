@@ -108,13 +108,16 @@ const seenOf = byRoots((copy) => exportOf(copy, { tiles: false, made: madeOf(cop
 export function viewOf(copy) { const { nodes, refs } = seenOf(copy); return { nodes, words: saidOf(copy, refs) }; }
 
 const YOURS_SAID = 10;
+const titleOf = (file, n, words) => { const v = n.fields?.[4]; return cleanName(typeof v === 'string' ? v : words?.[v?.map?.[0]?.[1]?.id] ?? file.names?.[v?.hex] ?? '', 64); };
+const atSaid = (n) => (n.pose ? [0, 2].map((k) => Math.round(Number(n.pose.at[k]) / 1e4) / 100).join() : undefined);
+/** A thing of the file for an answer: its kind, its name there and where it would stand. */
+export function thingSaid(file, node) { const theirs = titleOf(file, node, file.words); return { kind: plainKind(node.kind), ...(theirs ? { theirs } : {}), at: atSaid(node) }; }
 /** What an import leaves as the world has it, for its answer: `kept`, what both have and the file has otherwise; `land_kept`; and
  *  `twins`, what goes in beside a thing with its number and kind that is at another place; `no_room`, what stayed away. `again(flag)`: the command that takes the file's. */
 export function keptSaid(plan, file, target, again) {
-  const name = (n, words) => { const v = n.fields?.[4]; return cleanName(typeof v === 'string' ? v : words?.[v?.map?.[0]?.[1]?.id] ?? file.names?.[v?.hex] ?? '', 64); };
-  const at = (n) => (n.pose ? [0, 2].map((k) => Math.round(Number(n.pose.at[k]) / 1e4) / 100).join() : undefined), more = (key, list) => (list.length > YOURS_SAID ? { [`more_${key}`]: list.length - YOURS_SAID } : {});
+  const name = (n, words) => titleOf(file, n, words), at = atSaid, more = (key, list) => (list.length > YOURS_SAID ? { [`more_${key}`]: list.length - YOURS_SAID } : {});
   const both = (s, t) => { const [yours, theirs] = [name(t, target.words), name(s, file.words)]; return { ...(yours ? { yours } : {}), ...(theirs && theirs !== yours ? { theirs } : {}) }; };
-  const stayed = (node, inside) => { const theirs = name(node, file.words); return { kind: plainKind(node.kind), ...(theirs ? { theirs } : {}), at: at(node), ...(inside ? { with_in_it: inside } : {}) }; };
+  const stayed = (node, inside) => ({ ...thingSaid(file, node), ...(inside ? { with_in_it: inside } : {}) });
   const twins = plan.twins.filter(([s]) => plan.ids.has(s.id)); // those that came in
   return {
     ...(plan.kept.length ? { yours_kept: plan.kept.slice(0, YOURS_SAID).map(({ file: s, here: t, stays }) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), differs: stays.map((k) => (k === 4 ? 'name' : Number.isInteger(k) ? `field ${k}` : k)), ...(stays.includes('place') ? { at: at(t), theirs_at: at(s) } : {}) })), ...more('yours_kept', plan.kept), ...(plan.kept.some((k) => k.takes) ? { take_theirs: again('--over-mine') } : {}) } : {}),
@@ -126,7 +129,7 @@ export function keptSaid(plan, file, target, again) {
     ...(twins.length ? { twins: twins.slice(0, YOURS_SAID).map(([s, t, inside]) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), at: at(t), new: plan.ids.get(s.id), new_at: at(s), ...(inside ? { with_in_it: inside } : {}) })), ...more('twins', twins) } : {}),
   };
 }
-const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`;
+export const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`;
 /** How many of the file's things stayed away from the world and why, in a sentence, each reason with the answer's list of them; '' for none. */
 export function awaySaid({ said, no_room: room, off_land: off, not_held: unheld }, would = 'stayed') {
   const sum = (by) => Object.values(by ?? {}).reduce((n, v) => n + (v.length ?? v), 0), all = (list) => list.reduce((n, x) => n + 1 + x.inside, 0);
@@ -221,6 +224,9 @@ export function batchValue(v, ids, words = {}) {
   }
   return v;
 }
+
+/** Whether a batch value holds words. */
+const hasWords = (v) => (Array.isArray(v) ? v.some(hasWords) : v !== null && typeof v === 'object' && v.words !== undefined);
 
 /** How deep arrays nest in a batch value (bytes, `{ hex }`, are not an array). An edit intent nests at most 8 deep
  *  (`replica` `intent_limits.txt`): a place's field value may be 3 deep, a set's 4 (one level less around it). */
@@ -419,12 +425,15 @@ export function importOf(file, target, { pinned = [], without = false, had = {},
   const looks = plan.looks_kept;
   if (plan.looks_broken.length) said.looks_broken = plan.looks_broken.slice(0, LOOKS_SAID);
   if (looks.length) Object.assign(said, { looks_kept: looks.slice(0, LOOKS_SAID), ...(looks.length > LOOKS_SAID ? { more_looks_kept: looks.length - LOOKS_SAID } : {}) });
-  if (!without || !plan.missing.length) return Object.assign(plan, { said });
-  const gone = andAllIn(rest.nodes, plan.lacks), left_out = Object.fromEntries(plan.missing.map((m) => [m.kind, m.things]));
+  if (!without || !(plan.missing.length || plan.loose.length)) return Object.assign(plan, { said });
+  const lacks = new Set([...plan.lacks, ...plan.loose.map((n) => n.id)]), gone = andAllIn(rest.nodes, [...lacks]), left_out = countBy(rest.nodes.filter((n) => lacks.has(n.id)));
   const come = withKinds(rest.nodes.filter((n) => !gone.has(n.id)));
   return Object.assign(planOf({ ...file, nodes: come }, target, pinned, had, how),
-    { said: { ...said, left_out, ...(gone.size > plan.lacks.length ? { left_out_with_them: gone.size - plan.lacks.length } : {}) } });
+    { said: { ...said, left_out, ...(gone.size > lacks.size ? { left_out_with_them: gone.size - lacks.size } : {}) } });
 }
+
+/** How many of `nodes` are of each kind, the most first. */
+const countBy = (nodes) => Object.fromEntries([...Map.groupBy(nodes, (n) => plainKind(n.kind))].map(([kind, of]) => [kind, of.length]).sort((a, b) => b[1] - a[1]));
 
 function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set(), land: hadLand = false }, { copy = false, land = false, over = false, heights = {}, half = () => null, unboxed = () => false, notLooks }) {
   const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
@@ -533,6 +542,13 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
   // Nobody can tell what a world has whose kinds were not read.
   const lacks = has.size ? placed.filter((n) => !definesKind(n) && !has.has(here(n.kind)) && !own.has(n.kind)) : [];
   const missing = [...Map.groupBy(lacks, (n) => plainKind(n.kind))].map(([kind, of]) => ({ kind, things: of.length })).sort((a, b) => b.things - a.things);
+  // What is in or on something that neither the file nor this world has can never stand.
+  const comes = new Set(ids.keys());
+  let loose = placed;
+  for (let some = -1; some !== loose.length;) {
+    some = loose.length;
+    loose = loose.filter((n) => { const on = n.pose?.support?.node, can = comes.has(n.parent) && (!on || comes.has(on)); if (can) comes.add(n.id); return !can; });
+  }
   // The links: each with its row (in a field of its owner end: `[{ id: link }, ...]`) and the door naming it.
   const byId = inFile;
   // A link is one the world holds when it is of the same type between the same ends, each of the world's once: its own number first.
@@ -614,14 +630,22 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
   const away = (src, list, why) => { const of = andAllIn(file.nodes, [src.id]); list.push({ node: src, inside: comesWith(of), ...why }); for (const id of of) stayedAway.add(id); offer(of); return true; };
   let cap = OPS_MOST; // the most things of the next edit
   let waiting = null, sent = {}; // the batch sent and not yet answered: name -> source id, and what it counts
+  const defines = new Map(todo.filter(definesKind).map((n) => [n.fields?.[1], n]));
   const spot = (n) => {
     const p = n.pose;
     if (!p) return {};
     const sup = p.support.which === 2 ? null : { which: p.support.which, ...(p.support.node ? { node: ids.get(p.support.node) } : {}), ...(p.support.height !== undefined ? { height: Number(p.support.height) } : {}) };
     return { atUm: atOf(n), orientation: p.orientation.map(Number), ...(p.slot !== undefined ? { slot: p.slot } : {}), ...(sup ? { support: sup } : {}) };
   };
+  /** The operations that place `n` as `name`. A field too deep for a place (a floor's outlines) is set on the new node in the same edit. */
+  const placing = (n, name) => {
+    const fields = asSolid(n, fieldsOf(n)), deep = Object.keys(fields).filter((f) => depthOf(fields[f]) > PLACE_DEPTH);
+    const later = deep.map((f) => { const value = fields[f]; delete fields[f]; return { op: 'set', node: name, field: Number(f), value }; });
+    return [{ op: 'place', name, kind: here(n.kind), in: ids.get(n.parent), ...spot(n), fields }, ...later];
+  };
+  const placeable = (n) => ids.has(n.parent) && (!n.pose?.support?.node || ids.has(n.pose.support.node));
   return {
-    counts, missing, looks_kept, looks_broken, looks_new: looksNew, looks_bytes: looksBytes, here_already: matched.filter(([s]) => s !== root && s !== lies).length, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, comesWith(andAllIn(file.nodes, [x[0].id]))]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
+    counts, missing, looks_kept, looks_broken, looks_new: looksNew, looks_bytes: looksBytes, here_already: matched.filter(([s]) => s !== root && s !== lies).length, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, comesWith(andAllIn(file.nodes, [x[0].id]))]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), loose, matched: () => matched.map(([s, t]) => [s.id, t.id]),
     /** How many of the file's things stand in the world now, of how many. */
     stands: () => ({ now: matched.length + stood + counts.placed, of: file.nodes.filter((n) => !n.asked).length, stood }),
     /** The batch `next` gave, not answered yet: name -> the file's id. */
@@ -638,16 +662,12 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       const ops = [], names = new Map();
       for (let k = 0; k < todo.length;) {
         const n = todo[k];
-        const parent = ids.get(n.parent), sup = n.pose?.support?.node;
-        if (!parent || (sup && !ids.has(sup))) { k++; continue; }
-        // A field too deep for a place (a floor's outlines) is set on the new node in the same edit.
-        const fields = asSolid(n, fieldsOf(n)), deep = Object.keys(fields).filter((f) => depthOf(fields[f]) > PLACE_DEPTH);
-        if (ops.length + 1 + deep.length > OPS_MOST || names.size >= cap) break;
+        if (!placeable(n)) { k++; continue; }
+        const name = names.size + 1, its = placing(n, name);
+        if (ops.length + its.length > OPS_MOST || names.size >= cap) break;
         todo.splice(k, 1);
-        const name = names.size + 1;
         names.set(name, n.id);
-        const later = deep.map((f) => { const value = fields[f]; delete fields[f]; return { op: 'set', node: name, field: Number(f), value }; });
-        ops.push({ op: 'place', name, kind: here(n.kind), in: parent, ...spot(n), fields }, ...later);
+        ops.push(...its);
       }
       if (!ops.length && !todo.length) {
         // The links, once every place is answered: their ends and doors are there.
@@ -696,6 +716,36 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     },
     /** The batch `next` gave, of places, is offered again as it was. */
     offer: () => offer(),
+    /** The batch `next` gave makes more in the world than one edit may: half as many next. False when it places a single thing. */
+    fewer() {
+      const n = [...waiting?.values() ?? []].filter((id) => byId.has(id)).length;
+      if (n < 2) return false;
+      cap = Math.floor(n / 2);
+      offer();
+      return true;
+    },
+    /** What the world can be asked about before the first edit: the things that go in and on what stands here already. */
+    ahead: () => todo.filter((n) => !definesKind(n) && placeable(n)),
+    /** An edit that places the first of `some` of those, as many as go in one, with the kinds they need and without words, which an edit
+     *  that is only checked must not carry: its operations, which thing each is `of`, and how many of `some` it places. */
+    trial(some) {
+      const was = [counts.dropped, new Map(counts.droppedFields)], ops = [], of = [], had = new Set();
+      let went = 0, name = 0;
+      for (const n of some) {
+        const kind = defines.get(here(n.kind)), its = (kind && !had.has(kind) ? [kind, n] : [n]).map((x, k) => placing(x, name + k + 1));
+        if (ops.length + its.flat().length > OPS_MOST) break;
+        for (const o of its.flat()) {
+          if (o.op === 'set' && hasWords(o.value)) continue;
+          for (const [f, v] of Object.entries(o.fields ?? {})) if (hasWords(v)) delete o.fields[f];
+          ops.push(o);
+          of.push(n);
+        }
+        [name, went] = [name + its.length, went + 1];
+        had.add(kind);
+      }
+      [counts.dropped, counts.droppedFields] = was; // counted when they go in
+      return { ops, of, went };
+    },
     /** What stands here of the file, as runs `[id, how many]`: the next of it may stand through these, as it did there. */
     stoodHere() {
       const moved = new Set(kept.filter((k) => k.stays.includes('place')).map((k) => k.here.id)), runs = [];
