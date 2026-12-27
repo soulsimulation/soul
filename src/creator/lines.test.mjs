@@ -76,7 +76,7 @@ test('a refusal that is no line\'s fault stops there; nothing not answered is se
   let n = 0;
   const w = { nodes: [ground], asks: async () => { n++; return { ok: false, code: 'edit.unanswered', detail: 'no answer in time' }; } };
   const a = await run('place a --at 1,2\nplace b --at 3,4', w);
-  assert.deepEqual([a.ok, a.code, a.detail, n], [false, 'edit.unanswered', 'no answer in time; 2 lines not made', 1]);
+  assert.deepEqual([a.ok, a.code, a.detail, n], [false, 'edit.unanswered', 'no answer in time; nobody knows whether lines 1 to 2 were made: `describe` before you send them again', 1]);
 });
 
 test('a line laid along a path goes in its turn, and what comes after can name it', async () => {
@@ -125,4 +125,51 @@ test('a thing on the ground in another\'s way takes the free spot beside it, onc
   assert.deepEqual(w.sent.at(-1).ops[0].at, [6000, 0, 5500]);
   const row = await run('place eden:barrel --in g-1 --at 5,0,5 --row 2 --gap 2\nplace eden:cup --in g-7 --at 5,0,5', worldOf(() => 'through the table; free spot: (4.50, 0.00, 5.00) m'));
   assert.equal(row.shifted, undefined, 'nor a row, nor what stands in another thing');
+
+test('a line finds a thing where an earlier line puts it, and not where an earlier line takes it away', async () => {
+  const w = worldOf();
+  const a = await run('move g-7 --at 20,20\nplace eden:chair --beside g-7 --dir w\nremove g-7\nplace eden:cup --beside g-7 --dir w', w);
+  assert.deepEqual([a.made, a.refused.map((r) => r.line)], [3, [4]]);
+  assert.deepEqual(w.sent.at(-1).ops[1].at, [19000, 0, 20000]);
+});
+
+test('of an edit nobody answered it is not said that it was not made; a line that needs one not made says so, in any edit after it', async () => {
+  const pier = "place eden:pier --path '[[0,0],[0,9]]' --width 4 --title pier\nplace eden:lamp --in pier --at 0,2,0\nplace eden:cup --at 1,1", late = worldOf(), not = worldOf(), gone = worldOf();
+  const asks = late.asks, no = not.asks, away = gone.asks;
+  late.asks = async (r) => (r.world ? { ok: false, code: 'edit.unanswered', detail: 'late' } : asks(r));
+  const a = await run(pier, late);
+  assert.deepEqual([a.ok, a.made, a.unsure, a.refused, late.sent.length], [false, 0, [1], undefined, 0]);
+  assert.match(a.detail, /nobody knows whether line 1 was made.*; 2 lines not made$/);
+  not.asks = async (r) => (r.world ? { ok: false, code: 'edit.overlaps-thing', detail: 'no' } : no(r));
+  const b = await run(pier, not);
+  assert.deepEqual([b.made, b.refused.map((r) => [r.line, r.code])], [1, [[1, 'edit.overlaps-thing'], [2, 'batch.needs']]]);
+  gone.asks = async (r) => { if (!r.world) throw Object.assign(new Error('the program does not answer'), { code: 'daemon-not-answering' }); return away(r); };
+  const c = await run(pier, gone);
+  assert.deepEqual([c.ok, c.code, c.made, c.unsure, Object.keys(c.ids)], [false, 'daemon-not-answering', 1, [2, 3], ['pier']], 'what is made is told');
+});
+
+test('of two things with one title a line means the newer one, whichever edit made it; a refused operation that is no line\'s stops nothing', async () => {
+  const w = worldOf(), a = await run("place eden:bench --at 1,1 --title seat\nplace eden:pier --path '[[0,0],[0,9]]' --width 4\nplace eden:bench --at 9,9 --title seat\nset seat lit true", w);
+  assert.equal(w.sent[2].ops[1].node, 1); assert.equal(a.made, 4);
+  const x = worldOf(), asks = x.asks;
+  x.asks = async (r) => (r.ops.some((o) => o.op === 'move') ? { ok: false, code: 'edit.overlaps-thing', op: 7, detail: 'a place that rides along' } : asks(r));
+  const b = await run('move g-7 --at 1,1\nplace eden:b --at 3,4', x);
+  assert.deepEqual([b.made, b.refused.map((r) => r.line)], [1, [1]]);
+});
+
+test('an edit held until a Soul has moved is told as held, not as made', async () => {
+  const w = worldOf();
+  w.asks = async () => ({ ok: true, sent: false, held: 3, say: 'held: sent when Ana has moved' });
+  const a = await run('place a --at 1,2\nplace b --at 3,4', w, { more: { whenClear: {} } });
+  assert.deepEqual([a.ok, a.made, a.edits, a.held], [true, 0, 0, [{ held: 3, lines: [1, 2], say: 'held: sent when Ana has moved' }]]);
+});
+
+test('a line whose state is unknown is named and the rest is made; what is made is told when the copy cannot be asked any more', async () => {
+  const finish = async (ops) => { const o = ops.find((x) => x.value === 'blue'); if (o) throw Object.assign(new Error(`${o.node} has no state blue`), { code: 'state.unknown' }); return ops; };
+  const w = worldOf(), a = await run('place a --at 1,2\nplace b --at 3,4\nset g-7 lit blue\nplace c --at 5,6\nset g-7 lit true', w, { finish });
+  assert.deepEqual([a.ok, a.made, a.edits, a.refused.map((r) => [r.line, r.code])], [true, 4, 1, [[3, 'state.unknown']]]);
+  let n = 0;
+  const v = worldOf(), b = await run("place a --at 1,2 --title t\nplace eden:pier --path '[[0,0],[0,9]]' --width 4\nplace c --at 5,6", v, {
+    world: async () => { if (n++) throw Object.assign(new Error('the program does not answer'), { code: 'daemon-not-answering' }); return { nodes: v.nodes, space: [], kinds: {}, entries: {}, ground: 'g-1' }; } });
+  assert.deepEqual([b.ok, b.code, b.made, Object.keys(b.ids), b.detail], [false, 'daemon-not-answering', 2, ['t'], 'the program does not answer; 1 lines not made']);
 });
