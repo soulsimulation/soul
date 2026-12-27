@@ -1,0 +1,25 @@
+# TRIAL, never merged.
+name: trial
+on: { push: { branches: ['trial/l1-same-name*'] } }
+permissions: { contents: read }
+jobs:
+  same-name:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - run: node served/build.mjs --out "$RUNNER_TEMP/client" --version 0.6.98 --pkg "$PWD/kit/lib"
+      - run: |
+          git init -q "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          git fetch -q --depth 1 https://github.com/soulsimulation/soulsimulation fd82eb49c3b980eb9dc2f8b1d8097f08e51cc83b && git checkout -q FETCH_HEAD
+      - run: |
+          git worktree add -q "$RUNNER_TEMP/earlier" a8954e8643664f7f66823e225b918ce70c78d210
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/earlier/node_modules"
+          cp -R kit/. "$RUNNER_TEMP/earlier/kit/"
+          K="$PWD/kit/lib"; cd "$RUNNER_TEMP/earlier" && node served/build.mjs --out "$RUNNER_TEMP/client-0640" --version 0.6.40 --pkg "$K"
+      - run: V2_BIN="$PWD/kit/bin/linux-x64" V2_REPLICA_PKG="$PWD/kit/lib" node tools/trial/same-name.mjs "$RUNNER_TEMP/engine" "$RUNNER_TEMP/client-0640" "$RUNNER_TEMP/worlds" "$RUNNER_TEMP/client"
