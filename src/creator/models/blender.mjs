@@ -68,7 +68,7 @@ if kind == 'blend':
 else:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if kind == 'fbx':
-        if hasattr(bpy.types, 'WM_OT_fbx_import'): bpy.ops.wm.fbx_import(filepath=source)
+        if 'fbx_import' in dir(bpy.ops.wm): bpy.ops.wm.fbx_import(filepath=source)
         else: bpy.ops.import_scene.fbx(filepath=source)
     else: bpy.ops.import_scene.gltf(filepath=source)
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
