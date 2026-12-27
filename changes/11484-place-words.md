@@ -1,4 +1,4 @@
 ---
 for: creators
 ---
-`god <command> --help` prints that command's forms. `god place` takes `--yaw <radians>` to turn the thing and `--what '<words>'` to say what it is, where it said it did not know them. A `yaw` in a JSON batch may be radians as well. In a batch of commands a thing that would stand through another takes the free spot within 2 m that the world names, and the answer says so.
+`god <command> --help` prints that command's forms. `god place` takes `--yaw <radians>` to turn the thing and `--what '<words>'` to say what it is, where it said it did not know them. A `yaw` in a JSON batch may be radians and its `at` x,z, which is on the ground there. In a batch of commands a thing that would stand through another takes the free spot within 2 m that the world names, and the answer says so.

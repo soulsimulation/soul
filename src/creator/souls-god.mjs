@@ -878,8 +878,8 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     let ops;
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
-    // Its `yaw` is radians, as every `--yaw`; up to a turn no thousandths of a degree (the world's own unit) are meant.
-    const metresAt = (o) => ({ ...o, ...(Array.isArray(o.at) ? { at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : {}),
+    // Two numbers are x,z, on the ground there, as `--at x,z` is. Its `yaw` is radians, as every `--yaw`; up to a turn no thousandths of a degree (the world's own unit) are meant.
+    const metresAt = (o) => ({ ...o, ...(Array.isArray(o.at) ? o.at.length === 2 && o.at.every(Number.isFinite) ? placeAt(o.at.join(',')) : { at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : {}),
       ...(Number.isFinite(o.yaw) && Math.abs(o.yaw) <= 2 * Math.PI ? { yaw: turnGiven(o.yaw) } : {}) });
     if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
     return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? metresAt(o) : o)) : ops;
