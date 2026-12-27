@@ -166,11 +166,11 @@ test('what the thing says of its drive is read by the world\'s numbers', () => {
 });
 
 /** A keeper on a thing the test moves: `sent` its steers, `said` what the act was told. */
-function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] } } = {}) {
+function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] }, ...more } = {}) {
   let kept = null, t = 0, n = 1;
   const sent = [], nears = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
   const braked = [], inIt = new Map(), logged = [];
-  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
+  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo', ...more,
     going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
   k.begin({ sequence: 1, car: 'car', goal });
   return { k, v, sent, nears, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
@@ -186,6 +186,44 @@ test('a drive ends when the thing is put down at its goal, not when it sets off'
   assert.equal(d.said[1][1], 'completed');
   assert.match(d.said[1][2], /^at "the inn"\./);
   assert.equal(d.k.current(), null);
+});
+
+test('soulsimulation#11391: a place without a road is driven to at a free spot, or refused at once with the nearest one', () => {
+  const ring = [[40, 90], [60, 90], [60, 110], [40, 110]], w = world({ 11: 1 }, { at: [-190, 0] });
+  w.rows.set(id(30), { id: id(30), name: 'The Kiosks', kind: 'eden:area', at: [50, 100] }); w.ringAt = (i) => (i === id(30) ? ring : null);
+  let asked = null; w.spot = (o) => { asked = o; return { at: [48, 93] }; };
+  assert.deepEqual(driveAct('the kiosks', w).goal, { name: 'The Kiosks', id: id(30), at: [48, 93], place: [50, 100], region: true });
+  assert.deepEqual([asked.ring, asked.middle, asked.from], [ring, [50, 100], [-190, 0]]);
+  w.spot = () => ({ none: true, at: [48, 80] });
+  const no = refusal(() => driveAct('the kiosks', w));
+  assert.equal(no.code, 'drive-no-room');
+  assert.match(no.detail, /nothing was sent: .*"The Kiosks".*the nearest is 48,80, 10 m from it: drive there and walk the rest/);
+  assert.match(no.try.command, /act.*drive:48,80/);
+  w.spot = () => ({ none: true, at: null });
+  assert.match(refusal(() => driveAct('the kiosks', w)).detail, /rise and walk there/);
+});
+
+const KIOSKS = { name: 'the kiosks', id: 'k', at: [100, 0], place: [105, 0], region: true };
+
+test('no way found in time: once more to the edge of the place, and then said in plain words', () => {
+  const edges = [], d = drive({ goal: KIOSKS, edge: (_, at) => { edges.push(at); return [90, 5]; } });
+  d.k.answered(1, 2, 'no-way-in-time', 'none was found in time');
+  assert.deepEqual([d.sent, d.said, edges], [[[90, 5]], [], [[0, 0]]]);
+  d.k.answered(d.last(), 2, 'no-way-in-time', 'none was found in time');
+  assert.equal(d.sent.length, 1, 'one more try, not two');
+  assert.deepEqual(d.said[0].slice(0, 2), [1, 'no-way-in-time']);
+  assert.match(d.said[0][2], /no way to "the kiosks", nor to its edge on this side, was found in time\. Ask for .*act drive:<place>, or act rise and walk there/);
+  const none = drive({ goal: KIOSKS });
+  none.k.answered(1, 2, 'no-way-in-time', 'none was found in time');
+  assert.deepEqual([none.sent, none.said[0][1]], [[], 'no-way-in-time'], 'no spot at the edge: refused at the first answer');
+});
+
+test('a drive to a place with an outline is judged by the place, not by the spot in it', () => {
+  const to = (at, gap, more = {}) => { const d = drive({ goal: KIOSKS, gap: () => gap }); d.k.answered(1, 1, '-', ''); Object.assign(d.k.current(), more); Object.assign(d.v, { moving: true, endsInS: 9 }); d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.equal(to([112, 0], 0)[1], 'completed', '12 m from the spot, but in the place');
+  assert.match(to([92, 0], 3)[2], /^at "the kiosks", as near as it has room for/);
+  assert.deepEqual([to([70, 0], 25)[1], to([70, 0], 25, { near: true })[1]], ['stopped-short', 'stopped-short'], '25 m off is not there, whatever it was sent to');
+  assert.match(to([70, 0], 25, { near: true })[2], /it stands 25 m short of "the kiosks", as near as it has room for.*act rise and walk there/);
 });
 
 test('a goal farther than one steer reaches is driven to by legs, the next given before one ends', () => {

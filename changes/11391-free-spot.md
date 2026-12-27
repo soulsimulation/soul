@@ -1,0 +1,1 @@
+A drive to a place that no road runs through ends at a spot with room for the car, in the place or beside it, not in the middle where a stall may stand; where no way is found in time it tries the place's edge once more, and then says what to ask for.

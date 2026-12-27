@@ -12,8 +12,9 @@ import { nearestOn } from './route.mjs';
 
 /** The squares the ground is looked at in, m, how far round the place it is, and the widest stretch looked at. */
 const CELL = 0.5, ROUND_M = 20, MOST_M = 160;
-/** What a car keeps from a thing beside it, m. */
-const SPARE = 0.3;
+/** What a car keeps from a thing beside it on its way, m: first a way with ease, which the world finds in a second or two and
+ *  where the car can stand any way round, then one it only just fits through, whose search can take all the act's time. */
+const EASY = 1, SPARE = 0.3;
 /** How far beside a place still is at it, m: as far as a drive's end may be from its goal (`THERE_M`). */
 export const BESIDE_M = 6;
 /** How near the place's edge a second try ends, and how far from the first one's goal, m. */
@@ -57,18 +58,22 @@ const offBox = (box, p) => { const d = [p[0] - box.c[0], p[1] - box.c[1]], [a, b
 
 /**
  * The spot for a car of half size `half` (`sizeOf`) that comes from `from` to the place with outline `ring` and middle
- * `middle`: `{ at }`, the middle where the car gets to it and fits, else the first spot on its way in the place, else the one
- * nearest beside it, at most `BESIDE_M` off; `{ none: true, at }` where there is none, `at` the nearest it gets to the place, or
+ * `middle`: `{ at }`, the middle where the car gets to it and fits, else the first spot on its way in the place, else the first
+ * beside it, at most `BESIDE_M` off, each with ease before any it only just fits in; `{ none: true, at }` where there is none, `at` the nearest it gets to the place, or
  * null. `edge`: the second try, for a spot by the place's edge and not by the point `edge`. `boxes`: what stands about.
  */
-export function spotFor({ ring, middle, from, half, boxes, edge = null }) {
+export function spotFor(o) {
+  const easy = search(o, EASY);
+  return easy.none ? search(o, SPARE) : easy;
+}
+function search({ ring, middle, from, half, boxes, edge = null }, spare) {
   const side = [0, 1].map((k) => ring.map((p) => p[k])), lo = [], n = [];
   for (const k of [0, 1]) {
     const a = Math.max(Math.min(...side[k]) - ROUND_M, middle[k] - MOST_M / 2), b = Math.min(Math.max(...side[k]) + ROUND_M, middle[k] + MOST_M / 2);
     lo[k] = a; n[k] = Math.ceil((b - a) / CELL) + 1;
   }
   const at = (i) => [lo[0] + (i % n[0]) * CELL, lo[1] + Math.floor(i / n[0]) * CELL];
-  const taken = new Uint8Array(n[0] * n[1]), clear = half[0] + SPARE;
+  const taken = new Uint8Array(n[0] * n[1]), clear = half[0] + spare;
   /** The squares about `p` within `r`. */
   const about = (p, r, each) => {
     const [a, b] = [0, 1].map((k) => [Math.max(0, Math.ceil((p[k] - r - lo[k]) / CELL)), Math.min(n[k] - 1, Math.floor((p[k] + r - lo[k]) / CELL))]);
@@ -101,6 +106,7 @@ export function spotFor({ ring, middle, from, half, boxes, edge = null }) {
   const fits = (i) => {
     const p = at(i), near = boxes.filter((b) => offBox(b, p) < Math.hypot(...half) + STRAIGHT_M + SPARE);
     if (!near.length) return true;
+    if (spare === EASY && near.some((b) => offBox(b, p) < Math.hypot(...half) + SPARE)) return false;
     let j = i; for (let k = 0; k < BACK && back[j] >= 0; k++) j = back[j];
     const q = j === i ? from : at(j), l = far(p, q), way = [0, 1].map((k) => (p[k] - q[k]) / l), size = half.map((v) => v + SPARE / 2);
     const end = Math.min(STRAIGHT_M, far(p, from));
@@ -118,7 +124,7 @@ export function spotFor({ ring, middle, from, half, boxes, edge = null }) {
     return by ? { at: by } : { none: true, at: null };
   }
   if (first(got.filter((i) => far(at(i), middle) < CELL), (i) => far(at(i), middle))) return { at: middle };
-  const spot = first(got.filter((i) => off.get(i) === 0), (i) => cost[i]) ?? first(got.filter((i) => off.get(i) > 0 && off.get(i) <= BESIDE_M), (i) => off.get(i) * 1000 + cost[i]);
+  const spot = first(got.filter((i) => off.get(i) === 0), (i) => cost[i]) ?? first(got.filter((i) => off.get(i) > 0 && off.get(i) <= BESIDE_M), (i) => cost[i]);
   return spot ? { at: spot } : { none: true, at: first(got, (i) => off.get(i) * 1000 + cost[i]) };
 }
 

@@ -258,6 +258,8 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (d.short) { end(d, 4, 'stopped-short', `it stands ${m}: ${d.short.detail || d.short.reason}`); return; }
       if (d.legs?.length && held(d)) return;
       if (d.legs?.length) { log(`drive ${d.sequence}: it stands between two legs`); next(d); return; }
+      // A place with an outline is reached in it or beside it, and nowhere else.
+      if (left !== null && left > THERE_M && d.near && d.goal.region) { end(d, 4, 'stopped-short', `it stands ${m}, as near as it has room for.${stands(d, v.at)} Next: act rise and walk there, or act drive:<another place>`); return; }
       if (left !== null && left > THERE_M && !d.near) { end(d, 4, 'stopped-short', `it stands ${m}.${stands(d, v.at)} Next: ${again(d)} to go on, or act rise to get out here`); return; }
       end(d, 4, 'completed', left !== null && left > THERE_M ? `it stands ${left} m from ${place(d)}, as near as it has room for.${stands(d, v.at)} Next: act rise to get out, or act drive:<the next place>` : `at ${place(d)}${left > 1 ? ', as near as it has room for' : ''}.${stands(d, v.at)} Next: act rise to get out, or act drive:<the next place>`);
     },
