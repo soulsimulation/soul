@@ -397,6 +397,7 @@ import { entryFor, needsEntries, needsKinds, reparentOps, stateOps } from './sta
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
+import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { answersTo, cleanLine, cleanName, otherNameWrong } from '../soul/clean.mjs';
@@ -2492,6 +2493,8 @@ if (isMain(import.meta.url)) {
       // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
       const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
         place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator) });
+      const same = said.defined?.defines ? await sameName(ask, await ask({ op: 'describe' }).catch(() => ({})), said.defined.defines) : [];
+      if (same.length) said.same_name = same;
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
