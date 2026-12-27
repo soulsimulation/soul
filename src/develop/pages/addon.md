@@ -8,7 +8,7 @@ Handed in and accepted, it is in the official sources, off in every world.
 1. In the sources copy `v2/addons/evening-rain` to `v2/addons/<name>`: `rule.rs`, whose first lines say all it does; `days.json`,
    some days and the weather you expect. `v2/addons/build.sh <name>` makes the module `<n>.wasm` (`<name>` with `_` for `-`).
 2. `<bin>/worldd addon --dir <f>/world --weather <n.wasm>`, by full path, then `kill -USR1 <pid of run.sh>` (`develop guide own`:
-   `<bin>`, `<f>`). `--state` says how it stands, `--clear` ends it. The time panel of the page names it.
+   `<bin>`, `<f>`). `--state` says how it stands, `--clear` ends it. The time panel of the page names it. A copy of the world leaves it off.
 
 **To hand it in**
 3. That folder and nothing else. More is an engine change: `develop guide engine`. `<bin>/worldd addon --check v2/addons/<name>` says
