@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SAID_MOST, leftOpen } from './left-open.mjs';
+import { opsOf } from './souls-god.mjs';
 
 const thing = (id, mark, more = {}) => [id, { id, kind: 'eden:hedge@12', entry: 'eden:hedge', parent: 'g', fields: new Map(mark === undefined ? [] : [[173, mark]]), ...more }];
 
@@ -11,8 +12,13 @@ test('soulsimulation/soulsimulation#11141: status names what stays open, why, an
   assert.equal(hedge.say, 'Souls still walk through this hedge: somebody was in it when the world last started. It closes at the next start that finds nobody there; to close it now, take it away and lay it again.');
   assert.match(wall.say, /^Souls still walk through this garden wall:/);
   const [fence, yard] = leftOpen(new Map([3, 4].map((mark) => thing(`f${mark}`, mark, { kind: 'eden:fence@3', entry: 'eden:fence' })))).left_open;
-  assert.equal(fence.say, 'Souls still walk through this fence: a gate stands in it, and it has no opening. Give it an opening (its field 172: [[how far along its line, how wide]], mm) or take the gate away, and the rest closes at the next start.');
-  assert.equal(yard.say, 'Souls still walk through this fence: it would shut in a house, or something to sit or lie on. Give it an opening (its field 172: [[how far along its line, how wide]], mm), and the rest closes at the next start.');
+  assert.match(fence.say, /^Souls still walk through this fence: a gate stands in it, and it has no opening\. Give it an opening, here 2 m wide and 4 m along its line: batch '.*'\. The rest closes at the next start\.$/);
+  assert.match(yard.say, /^Souls still walk through this fence: it would shut in a house, or something to sit or lie on\. Give it an opening, /);
+  // The command it names, typed as it stands, sets a list, which is what the world takes.
+  for (const { id, say } of [fence, yard]) {
+    const [, verb, words] = /: (\w+) '([^']*)'\. /.exec(say);
+    assert.deepEqual(opsOf(verb, words.split(' ')), [{ op: 'set', node: id, field: 172, value: [[4000, 2000]] }]);
+  }
 });
 
 test('soulsimulation/soulsimulation#11141: nothing is said when nothing stays open, and many are counted', () => {
