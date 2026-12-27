@@ -161,3 +161,21 @@ test('somebody has the wheel and is away: a rider is told so, and is not sent to
   assert.equal(at([[3, 2], alone], 52 * S), 'aboard "round bus", under way; next stop cafe in 8 s; Bo has its wheel and is away, so it stays at that stop until they are back or leave it: rise there to get off');
   assert.equal(offWords(onCourse(street(stands, { parent: 'g' }).get('73636f7065-9'), { courseAt: busAt(45 * S), now: 45 * S, rows: street([]) }), driver()), 'off "round bus", on the ground at beach; Bo has its wheel and is away, so it stands there until they are back or leave it');
 });
+
+test('a bus that runs no line says why to whoever is in it, and a rise gets off (soulsimulation#11250)', () => {
+  const words = 'it stands 0 mm off its way and turned 30 degrees from it, with somebody in it: it goes on once they have got off';
+  const why = (text) => new Map([[5, Buffer.from('line-off-its-way')], [6, Buffer.from(text)]]);
+  const at = (calls, wagon) => {
+    const bus = { id: '73636f7065-9', name: 'round bus', parent: 'g' };
+    Object.defineProperty(bus, 'calls', { value: calls });
+    const wren = { id: 'w', name: 'Wren', soul: 'me', parent: wagon ? '73636f7065-8' : bus.id };
+    return aboardOf({ rows: new Map([['73636f7065-8', { id: '73636f7065-8', name: 'wagon', parent: 'g' }], [bus.id, bus], ['w', wren]]), me: 'me', courseAt: () => assert.fail('it has no course'), now: S });
+  };
+  const a = at(why(words));
+  assert.deepEqual([a.mayLeave, a.name], [true, 'round bus']);
+  assert.equal(aboardWords(a, { refused: true }), `aboard "round bus", which runs no line now: ${words}; rise to get off, or stay`);
+  assert.match(aboardWords(at(why('it stands 0 mm off its way, with 73:8 in between: it goes on once that is free'))), /with wagon \(73636f7065-8\) in between/, 'by its name');
+  assert.equal(at(new Map()), null, 'a thing that was never on a line says nothing');
+  assert.equal(at(why(words), true), null, 'a wagon that is not the one it stands for');
+  assert.equal(aboardWords(at(why(words.replace('it stands', '73:8 stands')), true)), `aboard wagon, which runs no line now: ${words}; rise to get off, or stay`);
+});
