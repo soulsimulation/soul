@@ -77,7 +77,7 @@
 // and each slot its entry declares (`partsOf`, a slot no card names by its posture and key: "left seat", "seat 3"), of
 // the best things the other words name. A part is worked out from its thing's entry and row at each find, never stored
 // and never a row: its id is `<thing id>/<slot or point>`, it is `in` its thing, a slot says whether it is free and who
-// is in it, and it carries the act that uses it (`sit:<id> seat=<id>/left`). It scores as its thing and its own words,
+// is in it, and it carries the act that uses it (`sit:<id> seat=left`). It scores as its thing and its own words,
 // and ranks below its thing when they score the same ("bench" is the bench). A creator's labelled part is a row.
 //
 // souls#8866: a way named for a place. Ways are often called by what they lead to ("walk-region-abbey-lavender"), so the
@@ -1330,16 +1330,19 @@ export function partsOf(e) {
 }
 
 /** souls#6451: the act that uses a part of thing `id` (entry `e`): for a slot, the first form whose `takes` selects a
- *  slot of this thing (no `select`, or one `in` this) and that takes a thing exactly when the slot admits things,
- *  written as `help acts` writes it (`sit:<id> seat=<id>/left`; a thing it takes as `<name>=<id>`); else a walk to it. */
+ *  slot of this thing (no `select`, or one `in` this) and that takes a thing exactly when the slot admits things; else
+ *  a walk to it. A form that lists the slots it takes (`of`: a role's places) must list this one: a sofa's arm is for
+ *  `sit_on_arm`, not `sit` (soulsimulation/soulsimulation#11453). Written as `help acts` writes it (`sit:<id> seat=left`;
+ *  a thing it takes as `<name>=<id>`), the slot by its short name: a world up to 0.202 takes `<id>/left` for a slot of
+ *  another thing, which is on no form's list. */
 export function partAct(id, e, p) {
   const def = p.slot ? e?.slots?.[p.at] : null;
   if (def) {
     for (const [form, f] of Object.entries(e.forms ?? {})) {
       if (!askable(f)) continue;
-      const takes = Object.entries(f?.takes ?? {}), slot = takes.find(([, t]) => t?.type === 'slot' && (!t.select || t.select.in === 'this'));
+      const takes = Object.entries(f?.takes ?? {}), slot = takes.find(([, t]) => t?.type === 'slot' && (!t.select || t.select.in === 'this') && (!t.of || t.of.includes(p.at)));
       const things = takes.filter(([, t]) => t?.type === 'thing' && !t.select);
-      if (slot && (def.admits === 'thing') === (things.length > 0)) return [`${form}:${id}`, ...things.map(([n]) => `${n}=<id>`), `${slot[0]}=${id}/${p.at}`].join(' ');
+      if (slot && (def.admits === 'thing') === (things.length > 0)) return [`${form}:${id}`, ...things.map(([n]) => `${n}=<id>`), `${slot[0]}=${p.at}`].join(' ');
     }
   }
   return `walk:${id}`;
