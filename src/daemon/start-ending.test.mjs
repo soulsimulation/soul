@@ -57,6 +57,18 @@ for (const [how, frees] of [['gives its lock back', true], ['ends and leaves its
   });
 }
 
+for (const [how, quit] of [['the owner\'s quit starts nothing', true], ['any other end goes on to a program that runs', false]]) {
+  test(`a \`status\` cut off by ${how}`, { timeout: 30_000 }, async () => {
+    const home = makeHome(quit ? 'quit' : 'ended'), rt = runtimeOf(home, SOUL);
+    mkdirSync(dirname(rt.quit), { recursive: true });
+    const server = createServer((c) => { c.on('error', () => {}); c.once('data', () => { if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n'); server.close(); c.destroy(); }); });
+    await new Promise((ok) => atSocket(rt.socket, (p) => server.listen(p, ok)));
+    let starts = 0;
+    const said = await call(home, SOUL, { op: 'status' }, { startReady: async () => { starts++; await answers(home); return { ready: true }; }, within: 10_000 }).catch((e) => ({ code: e.code }));
+    assert.deepEqual([said.ok ?? said.code, starts], quit ? ['daemon-closed', 0] : [true, 1]);
+  });
+}
+
 test('another that is starting, however slowly, is waited for: no second one is started', { timeout: 30_000 }, async () => {
   const home = makeHome('slow');
   let starts = 0;

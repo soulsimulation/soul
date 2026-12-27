@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -254,8 +254,9 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
     } catch (e) {
       // A process already running that answers late is said as it is; one this command started counts as a try.
       if (tries > 0 && e.code === 'daemon-not-answering') { why = e; continue; }
-      // soul#786: a `status` cut off by the program's end asks nothing twice, so it goes on to a program that runs
-      if (!NOT_LISTENING.includes(e.code) && !(e.code === 'daemon-closed' && req?.op === 'status')) throw e;
+      // soul#786: a `status` cut off by the program's end asks nothing twice, so it goes on to a program that runs; one
+      // cut off by the owner's quit (soul#776, its mark) starts nothing: a listener asks `status` too
+      if (!NOT_LISTENING.includes(e.code) && !(e.code === 'daemon-closed' && req?.op === 'status' && !existsSync(rt.quit))) throw e;
       // soulsimulation/soulsimulation#8261: a quit (`stop`) with nothing running starts nothing to answer it. The
       // owner's quit is kept (its marker), so nothing that restarts homes starts this one.
       if (req?.op === 'stop') return alreadyStopped(home, soul, rt, req);
