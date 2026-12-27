@@ -112,6 +112,14 @@ test('--like a table, a shelf, a lamp: surfaces on the measured tops, points sca
   assert.ok(lamp.points.switch.at_mm[1] > 1000, 'the switch scaled up the post');
 });
 
+test('--like a boat says that it is one, so that it lies in the water; the look stays the model\'s own', () => {
+  const like = kindOf('vehicles/rowing_boat.json'), hull = glbFacts(boxesGlb([[-0.6, 0, -1.5, 0.6, 0.39, 1.5]]));
+  const { record } = fitRecord({ kind: 'mine:skiff', facts: hull, like });
+  assert.ok(like.looks.shape.tags.includes('boat'));
+  assert.deepEqual(record.looks, { model: 'upload:pending', shape: { tags: like.looks.shape.tags } });
+  assert.deepEqual(fitRecord({ kind: 'mine:post', facts: hull }).record.looks, { model: 'upload:pending' }, 'like nothing, it says nothing');
+});
+
 test('A3: --like a seat on a model with no seat-high top is refused adopt.no-seat', () => {
   assert.throws(() => fitRecord({ kind: 'mine:chair', facts: glbFacts(boxesGlb(TABLE)), like: kindOf('seating/chair.json') }),
     (e) => e.code === 'adopt.no-seat' && /350 to 550 mm/.test(e.message) && /750 mm/.test(e.message) && /nothing was defined/.test(e.message));
