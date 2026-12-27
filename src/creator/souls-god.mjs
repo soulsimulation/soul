@@ -75,7 +75,7 @@
 //                                                a place's "joins" names its joints, as place --joins
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
 //                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after
-//   souls-god.mjs sky --palette <name>           the sky's palette (today's names: clear-day, dusk, mars-desert, ...)
+//   souls-god.mjs sky --palette <name>           the sky's colours by day (clear-day, mars-desert, eden-summer)
 //   souls-god.mjs ground --palette <name>        what the whole open ground is made of (grass, desert, snow, ...;
 //                                                souls#8148): one edit, undone by undo; areas keep their own cover,
 //                                                and the answer names them
@@ -608,6 +608,7 @@ export const FIX = {
   'weather.minutes': '--minutes is 5 to 360 world minutes',
   'weather.nothing': 'give --kind, --clouds, --rain or --wind',
   'sky.palette-unknown': 'run sky with no palette for the list',
+  'sky.palette-hour': 'time <HH:MM>, as the detail says; time live gives the world\'s own hour back',
   'ground.palette': 'ground --palette <name>, one of the names listed',
   'ground.palette-unknown': 'run ground with no palette for the list',
   'edit.ground-palette-unknown': 'ground --palette <name>, one of the names listed: the verb sets it on the open ground',
