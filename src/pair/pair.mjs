@@ -39,6 +39,7 @@ import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
+import { keyFor, rowFor } from '../home/world-key.mjs';
 import { cleanEntry } from '../soul/clean.mjs';
 
 const SLOW_DOWN = 5;
@@ -291,21 +292,23 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     if (got.refused) throw Object.assign(new Refused(got.refused, got.device ? `connected to ${got.device}` : 'refused'), { device: got.device ?? null });
     if (typeof got.token !== 'string' || typeof got.grant !== 'string') throw new Refused('pair-answer', 'no token in the answer');
     makeHome(home); // a new home gets its .gitignore (0.133 Q2)
-    const id = seatId(home, localId(got.grant), world); // a creator's second world has a seat of its own
+    const configFile = join(home, 'config.json'), credFile = join(home, CREDENTIALS);
+    // A world of the same name at another address has a key of its own; the name goes on in its addresses.
+    const key = keyFor(readJson(configFile).worlds, readJson(credFile).souls, { world, directory }, localId(got.grant));
+    const id = seatId(home, localId(got.grant), key); // a creator's second world has a seat of its own
     // #6345: the directory hands the token over once. It is on disk before any other network call: the world's row
     // from what is already known, then credentials.json; only then the world's history address, name and kinds,
     // side by side, each allowed to fail. A command stopped in between leaves a paired Soul, never a lost token.
-    const configFile = join(home, 'config.json');
     // soulsimulation/soulsimulation#7891: a new Soul's name as its owner approved it goes before the one asked for.
     const fresh = !soul && !creator;
     let soulName = (fresh && typeof got.name === 'string' && got.name.trim()) || name;
     const keepConfig = (learned) => {
       const config = readJson(configFile);
-      config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...learned } };
+      config.worlds = { ...config.worlds, [key]: { ...rowFor(config.worlds, key, { world, directory }), url: directory, gateway, ...learned } };
       // souls#6838: what the world's site posts from now on is news a command names once.
       metSite(config, directory);
       // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
-      if (soulName) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name: soulName } };
+      if (soulName) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world: key, name: soulName } };
       // soulsimulation/soulsimulation#8102: from one Soul to two, the first stays where a command with no name goes.
       firstStaysDefault(home, config, id);
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
@@ -313,10 +316,9 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       moveHeld(`${configFile}.${process.pid}.tmp`, configFile);
     };
     keepConfig({});
-    const credFile = join(home, CREDENTIALS);
     const keepToken = () => {
       const creds = existsSync(credFile) ? readJson(credFile) : {};
-      creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [world]: { token: got.token } } };
+      creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [key]: { token: got.token } } };
       putPrivate(credFile, creds);
       return true;
     };
@@ -340,8 +342,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     const [history, worldName, fetched, text] = await Promise.allSettled([
       historyOf({ gateway, directory, world, advert, get: watched('history') }),
       worldNameOf(directory, world, { get: watched('world-name') }),
-      refreshEntries({ home, world, gateway, token: got.token }),
-      got.grant.startsWith('creator-') ? refreshKindsText({ home, world, gateway, token: got.token }) : null,
+      refreshEntries({ home, world: key, gateway, token: got.token }),
+      got.grant.startsWith('creator-') ? refreshKindsText({ home, world: key, gateway, token: got.token }) : null,
     ]);
     // A new Soul's name as its owner's page has it, which the owner may have typed on the card: the world page posts it
     // right after the approval, so it is read last. One that is there is the Soul's here too; else the one asked for is

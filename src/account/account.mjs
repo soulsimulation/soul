@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
 import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulsWithTokens } from '../home/home.mjs';
+import { keyFor, rowFor, slugOf } from '../home/world-key.mjs';
 import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
@@ -145,7 +146,6 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   }
   const address = await addressOf(url ?? a.meta.url, get);
   if (address.directory !== a.meta.origin) fail('account-origin-mismatch', 'this account connection cannot be sent to another origin');
-  if (c.worlds?.[address.world]?.url && new URL(c.worlds[address.world].url).origin !== address.directory) fail('world-conflict', 'this home world key already names another origin');
   if (row?.world && row.world !== address.world) fail('soul-in-another-world', 'name the Soul’s exact world URL');
   const input = JSON.stringify([a.alias, address.world, fresh ? null : row.id, fresh, move]);
   let privateState = read(home, CREDENTIALS);
@@ -157,11 +157,12 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   const b = await post(address, '/v1/agent/account/pair', { world: address.world, ...(fresh ? { new: true } : { soul: row.id }), move, idempotencyKey: pending.idempotencyKey }, a.token, send);
   if (!/^soul-[0-9a-f]{32}-\d+$/.test(b.grant) || typeof b.token !== 'string' || !b.token.startsWith(`${b.grant}.`)) fail('pair-answer', 'invalid Soul credential answer');
   const soul = localId(b.grant), creds = read(home, CREDENTIALS), config = read(home, 'config.json');
+  const key = keyFor(config.worlds, creds.souls, address, soul); // soulsimulation/soulsimulation#11279
   firstStaysDefault(home, config, soul); // soulsimulation/soulsimulation#8102: written with config below
-  creds.souls = { ...creds.souls, [soul]: { ...creds.souls?.[soul], [address.world]: { token: b.token } } }; put(home, CREDENTIALS, creds);
+  creds.souls = { ...creds.souls, [soul]: { ...creds.souls?.[soul], [key]: { token: b.token } } }; put(home, CREDENTIALS, creds);
   const worldName = await worldNameOf(address.directory, address.world, { get });
-  config.worlds = { ...config.worlds, [address.world]: { ...config.worlds?.[address.world], url: address.url, gateway: address.gateway, ...(worldName ? { name: worldName } : {}) } };
-  config.souls = { ...config.souls, [soul]: { ...config.souls?.[soul], id: soul, account: a.alias, world: address.world, ...(row?.name ? { name: row.name } : {}) } }; put(home, 'config.json', config);
+  config.worlds = { ...config.worlds, [key]: { ...rowFor(config.worlds, key, address), url: address.url, gateway: address.gateway, ...(worldName ? { name: worldName } : {}) } };
+  config.souls = { ...config.souls, [soul]: { ...config.souls?.[soul], id: soul, account: a.alias, world: key, ...(row?.name ? { name: row.name } : {}) } }; put(home, 'config.json', config);
   privateState = read(home, CREDENTIALS); if (privateState.pendingAccountPair?.idempotencyKey === pending.idempotencyKey) delete privateState.pendingAccountPair; put(home, CREDENTIALS, privateState);
   let guide; try { guide = writeGuide(home); } catch { guide = { failed: 'guide unavailable; credentials are paired' }; }
   return { ok: true, paired: true, soul, alias: a.alias, guide, memoryTransferred: false,
@@ -177,7 +178,7 @@ export function seatOf(home, soul) {
   const key = Object.keys(worlds).find((k) => typeof worlds[k]?.token === 'string');
   if (!key) return null;
   let directory; try { directory = new URL(config.worlds?.[key]?.url).origin; } catch { fail('soul-world-unknown', 'this home does not know where the Soul was paired; adopt it again'); }
-  return { token: worlds[key].token, address: { directory }, world: key };
+  return { token: worlds[key].token, address: { directory }, world: slugOf(key, config.worlds[key]) };
 }
 /** A Soul of the connected account, by its local id, grant or name: its row in `list --account`. */
 async function accountSoul(home, named, as, io) {

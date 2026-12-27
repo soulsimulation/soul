@@ -1926,7 +1926,7 @@ async function askDirectory(home, creator, path, body) {
   if (typeof url !== 'string') throw Object.assign(new Error(`no directory kept for ${seat.world}; pair again`), { code: 'no-directory' });
   const r = await fetchFresh(new URL(path, url), {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${seat.token}` },
-    body: JSON.stringify({ world: seat.world, ...body }), signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ world: seat.slug, ...body }), signal: AbortSignal.timeout(15_000),
   });
   const got = await r.json().catch(() => ({}));
   return got.refused ? { ok: false, code: got.refused } : { ok: true, ...got };

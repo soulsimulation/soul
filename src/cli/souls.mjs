@@ -255,7 +255,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from '../daemon/client.mjs';
-import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { slugOf } from '../home/world-key.mjs';
 import { TAKEN, takenFrom } from '../home/taken.mjs';
 import { worldOf } from '../pair/address.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
@@ -705,7 +706,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
     const held = askedIn(home);
     const { exit, ...answer } = await startWait({ home, within, ...(words ? { words } : {}), tell: (t) => process.stderr.write(t) });
     if (exit !== 0) return { exit, answer };
-    paired = { ...answer, world: held?.world ?? null };
+    paired = { ...answer, world: worldsOf(home, answer.soul)[0] ?? held?.world ?? null };
   }
   const { soul } = paired ? { soul: paired.soul } : await chooseCommandSoul(home, named);
   const name = listSouls(home).find((x) => x.id === soul)?.name ?? null;
@@ -799,8 +800,8 @@ function worldNameIn(home, world) {
 }
 function seeOf(home, soul, world) {
   try {
-    const url = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world]?.url;
-    return url && world ? `${new URL(url).origin}/w/${encodeURIComponent(world)}/#soul/${soul}` : null;
+    const row = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world], url = row?.url;
+    return url && world ? `${new URL(url).origin}/w/${encodeURIComponent(slugOf(world, row))}/#soul/${soul}` : null;
   } catch { return null; }
 }
 /** souls#6416: the command `pair --wait` was, as an agent runs it again: its url, name and words, nothing else. */
