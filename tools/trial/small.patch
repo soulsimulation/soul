@@ -1,0 +1,12 @@
+--- a/src/cli/souls.mjs
++++ b/src/cli/souls.mjs
+@@ -759,6 +759,9 @@
+   const rows = listSouls(home), souls = soulsIn(home, address, rows);
+   const named = (s) => name && s.name?.toLowerCase() === String(name).toLowerCase();
+   const elsewhere = rows.find((s) => named(s) && !souls.some((t) => t.id === s.id));
++  // soulsimulation/soulsimulation#11279: refused in a world of this very name: another world of that name may stand in
++  // its row. It is asked for again, itself, at the address named.
++  if (elsewhere && takenFrom(home, elsewhere.id) && elsewhere.world === address.world) return { soul: elsewhere.id, name: elsewhere.name };
+   if (elsewhere) {
+     throw new Refused('name-here', `${elsewhere.name} is already a Soul of this computer${elsewhere.world ? ` (in ${elsewhere.world})` : ''}, and ` +
+       `\`--soul ${elsewhere.name}\` must mean one Soul: nothing was asked; pair again with another name`);
