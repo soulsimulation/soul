@@ -9,7 +9,8 @@ Many commands as one edit, one `undo`, in the time of one: a line each, as you w
     set 1a2b-7 lit true'
 
 - `place`, `move`, `set`, `stock`, `about`, `hours`, `remove`; a later line may name a thing by the title an earlier one
-  gives it. What the world refuses is left out and named in `refused`, by line; the rest is made. `ids`: titles to ids.
+  gives it. What the world refuses is left out and named in `refused`, by line; the rest is made. A
+  thing in another's way on the ground takes the free spot within 2 m (`shifted`). `ids`: titles to ids.
 - Many lines: `batch <file>`. `check batch` with the same words sends nothing.
 
 As operations, all or none: `god batch '<json list>'`, each one of:
