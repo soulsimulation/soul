@@ -9,11 +9,16 @@ const wrong = (why) => {
 const clamp = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b);
 export const whole = (x) => Math.max(1, Math.round(x));
 
+const read = new Map();
 /** '#rrggbb' or [r, g, b] (0 to 1, as on a screen). */
 export function screen(c) {
   if (Array.isArray(c) && c.length === 3 && c.every(Number.isFinite)) return c;
+  if (read.has(c)) return read.get(c);
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(c));
-  return m ? m.slice(1).map((x) => parseInt(x, 16) / 255) : wrong(`a colour is '#rrggbb', not ${String(c)}`);
+  if (!m) wrong(`a colour is '#rrggbb', not ${String(c)}`);
+  const rgb = Object.freeze(m.slice(1).map((x) => parseInt(x, 16) / 255));
+  read.set(c, rgb);
+  return rgb;
 }
 export const lightOf = (c) => screen(c).map((x) => toLight(clamp(x, 0, 2)));
 /** Between two colours; and one lighter or darker. */

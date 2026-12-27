@@ -14,7 +14,7 @@ const newest = () => readdirSync(clients).map((d) => new URL(\`\${d}/\${file}\`,
 const from = existsSync(new URL(own)) ? own : newest()?.href;
 if (!from) throw new Error('the Soul client moved: run \`god model <name>\` once more');
 const shapes = await import(from);
-export const { ${Object.keys(making).filter((k) => !['make', 'loose', 'wrongWith'].includes(k)).join(', ')} } = shapes;
+export const { ${Object.keys(making).filter((k) => !['make', 'loose', 'flickers', 'wrongWith'].includes(k)).join(', ')} } = shapes;
 export const make = (name, form, options) => shapes.make(name, form, { command: ${JSON.stringify(command)}, ...options });
 `;
 

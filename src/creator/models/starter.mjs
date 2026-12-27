@@ -11,7 +11,8 @@ const ring = lathe([[0.62, 0], [0.62, 0.62], [0.66, 0.64], [0.66, 0.74], [0.44, 
 const posts = box(0.1, 2.24, 0.12, { skin: oak }).at(0.58, 0, 0).mirror();
 // A roof side: a slab for the boards under it and rows of shingles that lie over one another.
 const side = join(box(1.6, 0.03, 0.86, { skin: oak }), row(5, [0, 0.012, 0.17], (i) => box(1.64, 0.02, 0.22, { skin: shingles }).turn(0, 6).at(0, 0.03, 0))).turn(0, 38).at(0, 2.02, 0.32);
-const roof = join(side, side.turn(180), tube([[-0.86, 2.31, 0], [0.86, 2.31, 0]], 0.07, { skin: oak }));
+// Where the two sides cross at the ridge their ends would lie in one plane and flicker: one is a little shorter.
+const roof = join(side, side.turn(180).scale(0.99, 1, 1), tube([[-0.86, 2.31, 0], [0.86, 2.31, 0]], 0.07, { skin: oak }));
 // The roller with its rope and crank, and a bucket that hangs over the edge of the water.
 const roller = join(tube([[-0.6, 1.5, 0], [0.6, 1.5, 0]], 0.09, { smooth: 1, skin: oak }), tube([[0.6, 1.5, 0], [0.78, 1.5, 0], [0.78, 1.24, 0], [0.94, 1.24, 0]], 0.03, { skin: iron }),
   tube(Array.from({ length: 60 }, (_, i) => [-0.15 + i * 0.005, 1.5 + 0.06 * Math.cos(i * 0.9), 0.06 * Math.sin(i * 0.9)]), 0.024, { smooth: 1, sides: 6, skin: rope }), tube([[0.1, 1.5, 0.06], [0.1, 1.02, 0.05]], 0.024, { smooth: 1, sides: 6, skin: rope }));

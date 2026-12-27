@@ -88,6 +88,9 @@ test('it says what hangs in the air, what is under the ground and what is too he
   assert.match(M.wrongWith(post.with(sign), small).join(), /one part touches nothing and would hang in the air: at 0, 2\.6, 0/);
   assert.match(M.wrongWith(post.at(0, 0.5, 0), small).join(), /begins 0\.5 m above the ground/);
   assert.match(M.wrongWith(post.at(0, -1, 0), small).join(), /1 m under the ground/);
+  const board = M.box(1, 0.1, 1);
+  assert.match(M.wrongWith(board.with(board.at(0.5, 0, 0.3)), small).join(), /one place .* flickers/);
+  assert.deepEqual(M.wrongWith(M.join(board.at(-0.5), board.at(0.5), board.at(0, 0.1, 0.3)), small), [], 'edge to edge and one on another are fine');
   assert.match(M.wrongWith(post, { bytes: LIMITS.bytes + 1, materials: 1 }).join(), /too heavy/);
 });
 

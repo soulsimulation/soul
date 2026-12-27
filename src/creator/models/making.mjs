@@ -36,6 +36,37 @@ export function loose(form, near = 0.015) {
   return [...up.values()].map(([lo, hi]) => ({ at: lo.map((x, k) => (x + hi[k]) / 2), size: hi.map((x, k) => x - lo[k]) })).sort((a, b) => Math.max(...b.size) - Math.max(...a.size));
 }
 
+/** Where two parts have a surface in one plane, facing one way: `[[x, y, z], ...]`. On a page the two fight for every point, and it flickers. */
+export function flickers(form, deep = 0.012) {
+  const planes = new Map(), found = [], parts = new Set();
+  for (const [part, { at, index }] of form.pieces.entries()) {
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => at.slice(index[i + k] * 3, index[i + k] * 3 + 3)), u = b.map((x, k) => x - a[k]), v = c.map((x, k) => x - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n);
+      if (l < 8e-4 || (n[1] / l < -0.9 && Math.max(a[1], b[1], c[1]) < 0.03)) continue; // tiny, or what lies on the ground
+      const way = n.map((x) => x / l), off = a.reduce((s, x, k) => s + x * way[k], 0), drop = way.map(Math.abs).indexOf(Math.max(...way.map(Math.abs))), flat = [a, b, c].map((p) => p.filter((_, k) => k !== drop)), key = `${way.map((x) => Math.round(x * 60))} ${Math.round(off / 0.0015)}`;
+      if (!planes.has(key)) planes.set(key, []);
+      planes.get(key).push({ part, flat, low: Math.min(...flat.map((p) => p[0])), high: Math.max(...flat.map((p) => p[0])), middle: a.map((x, k) => (x + b[k] + c[k]) / 3) });
+    }
+  }
+  // two triangles lie over one another unless a line along a side of either parts them
+  const over = (p, q) => [p, q].every((t) => t.every((a, i) => {
+    const b = t[(i + 1) % 3], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = (r) => ((b[1] - a[1]) * (r[0] - a[0]) - (b[0] - a[0]) * (r[1] - a[1])) / l, [x, y] = [p, q].map((s) => s.map(side));
+    return Math.min(Math.max(...x), Math.max(...y)) - Math.max(Math.min(...x), Math.min(...y)) > deep;
+  }));
+  for (const list of planes.values()) {
+    list.sort((a, b) => a.low - b.low);
+    for (const [i, p] of list.entries()) {
+      for (let k = i + 1; k < list.length && list[k].low < p.high - deep; k++) {
+        const q = list[k], pair = `${Math.min(p.part, q.part)} ${Math.max(p.part, q.part)}`;
+        if (p.part === q.part || parts.has(pair) || !over(p.flat, q.flat)) continue;
+        parts.add(pair);
+        found.push(p.middle.map((x, m) => (x + q.middle[m]) / 2));
+      }
+    }
+  }
+  return found;
+}
+
 /** What an agent would want to mend, in words. */
 export function wrongWith(form, { bytes, materials }) {
   const said = [], [lo, hi] = form.box, floats = loose(form), by = new Map();
@@ -43,6 +74,8 @@ export function wrongWith(form, { bytes, materials }) {
   if (lo[1] < -0.05) said.push(`it reaches ${m(-lo[1])} m under the ground, where nobody sees it`);
   if (Math.hypot(lo[0] + hi[0], lo[2] + hi[2]) > 0.4 * Math.max(hi[0] - lo[0], hi[2] - lo[2])) said.push(`its middle is at x ${m((lo[0] + hi[0]) / 2)}, z ${m((lo[2] + hi[2]) / 2)}: a world stands it on x 0, z 0`);
   if (floats.length) said.push(`${floats.length === 1 ? 'one part touches' : `${floats.length} parts touch`} nothing and would hang in the air: ${floats.slice(0, 3).map((f) => `at ${place(f.at)}, ${m(Math.max(...f.size))} m`).join('; ')}`);
+  const twice = flickers(form);
+  if (twice.length) said.push(`${twice.length === 1 ? 'one place where two parts have' : `${twice.length} places where parts have`} a surface in the same plane, which flickers on a page (this picture does not show it): ${twice.slice(0, 3).map((p) => `at ${place(p)}`).join('; ')}. Move one 5 mm, or let them meet edge to edge`);
   for (const p of form.pieces) by.set(p.skin?.name ?? 'plain', (by.get(p.skin?.name ?? 'plain') ?? 0) + p.index.length / 3);
   if (form.triangles > LIMITS.triangles || bytes > LIMITS.bytes) said.push(`too heavy: ${form.triangles} triangles (at most ${LIMITS.triangles}), ${bytes} bytes (at most ${LIMITS.bytes}). Most triangles are in ${[...by].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n, t]) => `${n} (${t})`).join(', ')}; fewer sides, smooth or detail there, or smaller points in a skin`);
   if (materials > 24) said.push(`${materials} skins: each is drawn on its own; plain colours cost nothing (paint, or .tint over one skin)`);
