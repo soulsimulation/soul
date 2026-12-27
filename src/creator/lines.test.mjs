@@ -1,0 +1,98 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { linesOf, readable, runLines, wordsOf } from './lines.mjs';
+import { requestOf, resolve } from './souls-god.mjs';
+
+const refusal = (f) => { try { f(); } catch (e) { return e; } return null; };
+const ground = { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', at: [0, 0, 0] };
+const table = { id: 'g-7', kind: 'eden:table@1', parent: 'g-1', at: [5000, 0, 5000] };
+/** A world that takes what it is given, or refuses the operations `not` picks, one at a time as the world does. */
+function worldOf(not = () => null) {
+  const sent = [];
+  let n = 100;
+  const nodes = [ground, table];
+  return {
+    sent, nodes,
+    asks: async (req) => {
+      sent.push(req);
+      if (req.world) return { ok: true, names: { 1: `g-${++n}` }, walked: [{ id: `g-${n}` }] };
+      const at = req.ops.findIndex((o) => not(o));
+      if (at >= 0) return { ok: false, code: 'edit.overlaps-thing', op: at, detail: not(req.ops[at]) };
+      return { ok: true, names: Object.fromEntries(req.ops.filter((o) => o.name !== undefined).map((o) => [o.name, `g-${++n}`])) };
+    },
+  };
+}
+const run = (text, w = worldOf(), more = {}) => runLines(linesOf(text), {
+  requestOf, resolve, ask: w.asks, world: async () => ({ nodes: w.nodes, space: w.nodes.map((x) => ({ ...x, pos: x.at.map((v) => v * 1000), rot: [2 ** 30, 0, 0, 0] })), kinds: {}, entries: {}, ground: 'g-1' }), ...more,
+});
+
+test('a line is read as a shell reads it; notes, blank lines and the whole command are understood', () => {
+  assert.deepEqual(wordsOf(`place eden:sign --title "Ana's stall" --about 'the "best"' a\\ b # no`), ['place', 'eden:sign', '--title', "Ana's stall", '--about', 'the "best"', 'a b']);
+  assert.deepEqual(wordsOf("set g-1 4 ''"), ['set', 'g-1', '4', '']);
+  assert.deepEqual(linesOf('# the market\n\nplace a --at 1,2\nnode ~/.souls/soul.mjs god place b \\\n  --at 3,4\ngod remove g-7\n'),
+    [{ line: 3, words: ['place', 'a', '--at', '1,2'] }, { line: 4, words: ['place', 'b', '--at', '3,4'] }, { line: 6, words: ['remove', 'g-7'] }]);
+  assert.match(refusal(() => linesOf('place a\nplace "b')).message, /^line 2: a " is not closed/);
+  assert.equal(refusal(() => linesOf('# nothing\n')).code, 'usage');
+});
+
+test('god batch: a list is the list, one other word is a file, - or the lines themselves', () => {
+  assert.equal(requestOf(['batch', '[{"op":"remove","node":"g-7"}]']).req.ops.length, 1);
+  assert.deepEqual(requestOf(['batch', '-']).lines, { from: '-', verb: 'edit', more: {} });
+  assert.equal(requestOf(['check', 'batch', 'market.txt']).lines.verb, 'check');
+  assert.throws(() => requestOf(['batch']), /a command on each line/);
+  assert.throws(() => requestOf(['batch', 'place', 'eden:bench']), /a command on each line/);
+});
+
+test('many lines are one edit, each thing with a name of its own, a later one placed by an earlier one\'s title', async () => {
+  const w = worldOf();
+  const a = await run("place eden:bench --at 1,2 --title 'the bench'\nplace eden:lamp --in g-1 --at 3,4 --row 3 --gap 2\nplace eden:cup --in 'The Bench' --at 0,1,0\nset 'the bench' 20 eden:line\nplace eden:sign --beside 'the bench' --dir w\nremove g-7", w);
+  assert.deepEqual([a.ok, a.lines, a.made, a.edits, a.refused, a.ids], [true, 6, 6, 1, undefined, { 'the bench': 'g-101' }]);
+  const { ops } = w.sent[0];
+  assert.deepEqual(ops.map((o) => [o.op, o.name]), [['place', 1], ['place', 2], ['place', 3], ['place', 4], ['place', 5], ['set', undefined], ['place', 6], ['remove', undefined]]);
+  assert.deepEqual([ops[4].in, ops[5].node, ops[6].at], [1, 1, [0, 0, 2000]], 'the cup is in the bench of this edit, the sign a metre west of it');
+  assert.ok(ops.every((o) => !('own' in o)));
+});
+
+test('what the world refuses is left out and named with its line, with the lines that need it; the rest is made', async () => {
+  const w = worldOf((o) => (o.kind === 'eden:barrel' ? 'it would stand through the table; free spot: (6.00, 0.00, 5.00) m' : null));
+  const a = await run("place eden:bench --at 1,2\nplace eden:barrel --at 5,5 --title barrel\nplace eden:cup --near barrel\nplace eden:barrel --at 6,6\nplace eden:lamp --at 9,9", w);
+  assert.deepEqual([a.ok, a.made, a.edits], [true, 2, 1]);
+  assert.deepEqual(a.refused.map((r) => [r.line, r.code]), [[2, 'edit.overlaps-thing'], [3, 'batch.needs'], [4, 'edit.overlaps-thing']]);
+  assert.match(a.refused[0].detail, /free spot/);
+  assert.match(a.refused[1].detail, /"barrel", which line 2 was to place/);
+  const none = await run('place eden:barrel --at 5,5', worldOf(() => 'no'));
+  assert.deepEqual([none.ok, none.code, none.made], [false, 'edit.overlaps-thing', 0]);
+});
+
+test('a refusal that names no operation stops there; nothing not answered is sent again', async () => {
+  let n = 0;
+  const w = { nodes: [ground], asks: async () => { n++; return { ok: false, code: 'edit.unanswered', detail: 'no answer in time' }; } };
+  const a = await run('place a --at 1,2\nplace b --at 3,4', w);
+  assert.deepEqual([a.ok, a.code, a.detail, n], [false, 'edit.unanswered', 'no answer in time; 2 lines not made', 1]);
+});
+
+test('a line laid along a path goes in its turn, and what comes after can name it', async () => {
+  const w = worldOf();
+  const a = await run("place eden:bench --at 1,2\nplace eden:pier --path '[[0,0],[0,9]]' --width 4 --title 'the pier'\nplace eden:lamp --in 'the pier' --at 0,2,0", w);
+  assert.deepEqual([a.ok, a.made, a.edits, w.sent.map((r) => (r.world ? 'world' : r.ops.length))], [true, 3, 3, [1, 'world', 1]]);
+  assert.equal(w.sent[2].ops[0].in, a.ids['the pier']);
+  assert.match(a.undo, /3 edits/);
+  assert.equal(a.walked.length, 1);
+});
+
+test('lines that cannot go together are all named before anything is sent', async () => {
+  const w = worldOf();
+  const no = await run('place eden:bench --at 1,2\nlook 3,4\nplace eden:bench\nmove g-7 --in g-1 --at 1,1\nundo', w).then(() => null, (e) => e);
+  assert.equal(no.code, 'batch.lines');
+  assert.deepEqual(no.lines.map((l) => l.line), [2, 3, 4, 5]);
+  assert.match(no.lines[1].detail, /where does eden:bench go/);
+  assert.equal(w.sent.length, 0);
+  assert.equal(refusal(() => readable(linesOf('place a --at 1,2'), requestOf)), null);
+});
+
+test('more than one edit holds goes as two; check sends nothing to be made', async () => {
+  const w = worldOf(), a = await run(Array.from({ length: 300 }, (_, i) => `place eden:bench --at ${i},0`).join('\n'), w);
+  assert.deepEqual([a.made, a.edits, w.sent.map((r) => r.ops.length)], [300, 2, [150, 150]]);
+  const c = worldOf(), b = await run('place eden:bench --at 1,2 --title x', c, { verb: 'check' });
+  assert.deepEqual([b.ok, b.ready, b.made, b.ids, c.sent[0].op], [true, 1, undefined, undefined, 'check']);
+});
