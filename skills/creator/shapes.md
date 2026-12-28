@@ -32,5 +32,6 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
 - Boards, blocks, tiles (a deck, a wall, a roof): one shape with `pattern` planks, ashlar, shingles, marble or stripes.
 - A name, a sign: `faces` [{"side": "front", "text": "OPEN"}] on a box.
 - Half a dome, a bay: `arc`. A gutter, a moulding: `profile`.
+- Over water (a bridge): `place` with the bank's height, `--at x,y,z`; `--at x,z` stands it on the bed.
 - `check define-kit <file> --ns mine` says what a page would not draw, and sends nothing. `look <file>` draws it from
   four sides: open the picture before you define it.

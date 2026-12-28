@@ -12,9 +12,9 @@ import { glass, scales, skin, stone, wood } from './skins.mjs';
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
 const round = (r, n, arc = 360) => Array.from({ length: arc < 360 ? n + 1 : n }, (_, i) => [r * Math.cos(i / n * arc * Math.PI / 180), r * Math.sin(i / n * arc * Math.PI / 180), 0]);
-/** A page's patterns as near as this drawer's own surfaces come to them: enough to see where the planks run, not the page's own grain. */
+/** A page's patterns as near as this drawer's own surfaces come to them: as large as the page's (boards of 16 cm, stones of 42, shingles of 20), not its own grain. */
 const PATTERN = {
-  planks: (c) => wood(c, { boards: 7 }), shingles: (c) => scales(c, { edge: c, n: 5, rough: 0.9 }), ashlar: (c) => stone(c, { blocks: 4 }), marble: (c) => stone(c, { rough: 0.35 }),
+  planks: (c) => wood(c, { boards: 7, size: 1.12 }), shingles: (c) => scales(c, { edge: c, n: 5, size: 1, rough: 0.9 }), ashlar: (c) => stone(c, { blocks: 4, size: 1.68 }), marble: (c) => stone(c, { rough: 0.35 }),
   stripes: (c) => skin('stripes', { colour: c, size: 0.4, points: 128, rough: 0.8, draw: (u, v, { shade }) => ({ colour: shade(c, v % 0.5 < 0.25 ? 1 : 0.6) }) }),
 };
 /** Words on a side, each letter a bar: this drawer has none, and shows where they stand and how large. `size`: the shape's own, about its middle. */
