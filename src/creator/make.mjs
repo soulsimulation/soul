@@ -37,6 +37,8 @@ const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height
 /** A kind this home has not, with the closest it has (`near`, a function of the words). */
 const unknown = (kind, near) => refused('make.unknown-kind', `no kind ${kind} in this home's library`, { near: near?.(String(kind).split(':').pop().replaceAll('_', ' ')) ?? [] });
 const NOT_OWN = new Set(['eden', 'souls']);
+/** The kinds of the library, which a page has definitions of its own for. */
+const SHIPPED = /^(eden|mars):/;
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
 const HEX = /^#?[0-9a-f]{6}$/i;
 /** A part keeps its thickness when it is under this much of the kind's own size that way. */
@@ -266,7 +268,8 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   }
   const name = a.kind.split(':')[1].replaceAll('_', ' '), key = e.card?.text ?? 'card', own = `${/^[aeiou]/.test(name) ? 'An' : 'A'} ${name}.`;
   const said = a.card ?? (a.seats !== undefined || a.added.length || a.without.length || typeof e.text?.[key] !== 'string' ? own : e.text[key]);
-  const { from: _f, howtos: _h, ...rest } = e, { model: _m, ...looks } = e.looks ?? {};
+  // #11731: its shapes are its own, so not the library's look by name; what that thing does by itself (a mill turns) a page finds by `like`
+  const { from: _f, howtos: _h, ...rest } = e, { model: _m, ...drawn } = e.looks ?? {}, looks = SHIPPED.test(like.kind) ? { ...drawn, like: plainOf(like.kind) } : drawn;
   const record = withAliases({ ...rest, kind: a.kind, ...(e.looks ? { looks } : {}), text: { ...e.text, [key]: said }, card: { ...e.card, text: key } }, [...a.aliases, cleanName(plainOf(like.kind).split(':').pop()).replaceAll('_', ' ')]);
   const spots = spotsOn(record);
   if (Object.keys(spots).length) record.slots = spots;

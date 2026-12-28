@@ -57,6 +57,14 @@ test('colours by part or whole, parts left out, and a part that is not there', (
   refused('make.no-part', '--without', 'arms');
 });
 
+test('soulsimulation/soulsimulation#11731: a copy says which library thing it was made like, for what that does by itself; a copy of the copy says the first', () => {
+  const r = make('--width', '3'), again = makeRecord(makeOf(['--name', 'mine:other', '--like', 'mine:thing']), r, { other }).record;
+  assert.deepEqual([r.looks.like, again.looks.like], ['eden:bench', 'eden:bench']);
+  assert.equal(make('--with', 'lantern@0.5,0.45,0').looks.like, 'eden:bench', 'what is added to it changes nothing of that');
+  const { model: _m, ...looks } = bench.looks, own = { ...bench, kind: 'yours:bench', looks };
+  assert.equal('like' in makeRecord(makeOf(['--name', 'mine:third', '--like', 'yours:bench']), own, { other }).record.looks, false, 'one drawn by its maker is like nothing of the library');
+});
+
 test('another kind\'s look is added as it is at first, its colours under names of their own', () => {
   const r = make('--with', 'lantern@0.5,0.45,0'), added = shapesOf(r).at(-1);
   assert.equal(shapesOf(r).length, 6, 'the light it shows when lit is left out');
