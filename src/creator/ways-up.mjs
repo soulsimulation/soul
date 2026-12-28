@@ -36,18 +36,21 @@ function boxesOf(g, b) {
   return all.includes(null) ? null : all;
 }
 
+/** How far within its edge a floor is walked on, mm: a body's radius and a margin. */
+const EDGE_MM = 341;
 /** How far behind the side of the bounds it stands at a ladder still reaches a floor, mm: the world carries its top 1,000
- *  across (`APRON_MAX`) to where the floor is walked on, which begins 341 mm within its edge. */
-export const LADDER_REACH_MM = 1000 - 341;
+ *  across (`APRON_MAX`) to where the floor is walked on. */
+export const LADDER_REACH_MM = 1000 - EDGE_MM;
 /** Half of what a body needs beside the ladder's line, mm. */
 const BESIDE_MM = 400;
 /**
  * A ladder from the ground to the floor `f` (`{ x0, x1, z0, z1, top }`), at the side it lies nearer to; null where it lies
- * further in than a ladder reaches, or where something stands between. `boxes`: what bodies walk into.
+ * further in than a ladder reaches, or where something stands between, a rail on the floor's own edge too. `boxes`: what
+ * bodies walk into.
  */
 function ladderTo(bounds, f, boxes) {
   const x = Math.round((f.x0 + f.x1) / 2), half = bounds[2] / 2;
-  const sides = [{ face: 'front', gap: half - f.z1, z0: f.z1, z1: half }, { face: 'back', gap: f.z0 + half, z0: -half, z1: f.z0 }].sort((p, q) => p.gap - q.gap);
+  const sides = [{ face: 'front', gap: half - f.z1, z0: f.z1 - EDGE_MM, z1: half }, { face: 'back', gap: f.z0 + half, z0: -half, z1: f.z0 + EDGE_MM }].sort((p, q) => p.gap - q.gap);
   const at = sides.find((s) => s.gap <= LADDER_REACH_MM && !boxes.some((y) => over(y, { x0: x - BESIDE_MM, x1: x + BESIDE_MM, z0: s.z0, z1: s.z1 }) && y.top > f.top && y.from < f.top + HEAD_MM));
   return at ? { face: at.face, at_mm: x, bottom_mm: 0, top_mm: f.top } : null;
 }

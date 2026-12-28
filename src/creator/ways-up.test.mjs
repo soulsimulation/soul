@@ -54,6 +54,11 @@ test('no ladder to where something stands between; the other side is taken when 
   const deck = [0, 0, 2000, 2000, 0, 0, 3000], rail = (z) => [0, z, 2000, 100, 0, 3000, 4000];
   assert.equal(wayUp(thing([4000, 4000, 4800], [deck, rail(2200)])).ladders[0].face, 'back');
   assert.equal(wayUp(thing([4000, 4000, 4800], [deck, rail(2200), rail(-2200)])), null);
+  // a rail that stands on the floor itself, flush with its edge, as a stage with a rail round it is built
+  const railed = (...rails) => noWayUp(thing([4000, 4000, 4000], [deck, ...rails], { geometry: { floors: [{ top_mm: 3000, size_mm: [4000, 4000], at_mm: [0, 0] }] } }));
+  assert.equal(railed().ladders[0].face, 'front');
+  assert.equal(railed(rail(1900)).ladders[0].face, 'back');
+  assert.deepEqual(railed(rail(1900), rail(-1900)), { top_mm: 3000 });
 });
 
 test('a low top needs no ladder; the ladder stands at the nearer face', () => {
