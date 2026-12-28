@@ -117,3 +117,12 @@ test('a thing on it moves over it at its height; one that stands in a low floor 
   assert.deepEqual(a.ops, [move]);
   assert.match(a.stands[0].say, /^it is still in the low floor of slab, .*: move old --in g --at x,z puts it on the ground there$/);
 });
+
+test('a turned thing put in a house or on a higher floor by a point goes there, with the low floors read by the daemon', () => {
+  for (const [nodes, into] of [[slab(0, { room: true, yaw: Math.PI / 2 }), 'slab-r'], [slab(300, { yaw: Math.PI / 2 }), 'slab-f']]) {
+    for (const turn of [{ yaw: 90_000 }, { orientation: pose(0, 0, 0, Math.PI / 2).orientation }]) {
+      const [o] = made([{ op: 'place', kind: 'eden:chair', at: [1000, 0, 2000], on_ground: true, ...turn }], nodes).ops;
+      assert.deepEqual([o.in, o.yaw ?? o.orientation], [into, turn.yaw ? 0 : [Q, 0, 0, 0]]);
+    }
+  }
+});

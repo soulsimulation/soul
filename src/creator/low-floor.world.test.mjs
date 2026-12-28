@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
+import { copySpace } from './space.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -178,4 +179,9 @@ test('on a deck of 5 cm too; a deck of 30 cm keeps its chair in its own floor, a
   assert.deepEqual(await sitAndLeave(b, '-20,30'), LEFT);
   const nodes = god('describe').nodes, room = nodes.find((n) => /:room(@|$)/.test(n.kind)), inside = god('place', 'eden:stool', '--inside', room.id);
   assert.deepEqual([(await thing(placed(inside)[0])).in[0].id, inside.stands_in], [room.id, undefined]);
+  // a chair turned east, put by a point where that stool stood: in a room, as before
+  const [stool] = placed(inside), [x, z] = copySpace((await request(daemons[1].socket, { op: 'space' })).nodes).planOf(stool).centre;
+  ok(god('remove', stool));
+  const [c] = placed(god('place', 'eden:chair', '--at', `${x.toFixed(2)},${z.toFixed(2)}`, '--facing', 'e'));
+  assert.match((await thing(c)).in[0].kind, /:room(@|$)/);
 });

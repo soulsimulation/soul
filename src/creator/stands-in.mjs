@@ -80,7 +80,7 @@ export function withParents(ops, { ground, nodes, may = () => true, laid, low })
     if (!s) return named ? o : { ...o, in: ground };
     const { on_ground: _, ...rest } = o;
     stands.push({ name: o.name ?? 1, in: s.in, on: s.on });
-    return { ...rest, in: s.in, at: s.at, ...turnIn(all, String(ground), s.in, o) };
+    return { ...rest, in: s.in, at: s.at, ...turnIn(low().nodes, String(ground), s.in, o) };
   });
   return { ops: out, stands };
 }
