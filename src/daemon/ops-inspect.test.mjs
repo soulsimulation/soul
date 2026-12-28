@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { encode } from 'cborg';
 import { KIT } from '../../tools/kit.mjs';
-import { bind as bindIntents } from './intents.mjs';
+import { thingParts } from '../find/find.mjs';
+import { actsOf, bind as bindIntents } from './intents.mjs';
 import { bind, inspect, suggestionFor } from './ops-inspect.mjs';
 import { bind as bindTogether } from './ops-together.mjs';
 
@@ -381,4 +382,22 @@ test('a named seat held by another act: the step offered asks for that seat agai
     assert.deepEqual([step?.act, /with all you gave it$/.test(step?.why)], [`deal:${id(3)}`, true], word);
   }
   assert.equal(suggestionFor(refused('eden:deal', id(3), 'thing-reserved'))?.act, `deal:${id(3)}`);
+});
+
+test('soulsimulation#11484: a place refused for a moment is asked for again as it was offered: the berth, the seat, the swing, the side of the court', () => {
+  for (const [file, slot, offered] of [['rest/bunk', 'upper', 'lie berth=upper'], ['seating/bench', 'left', 'sit seat=left'], ['play/swings', 'swing_1', 'swing place=swing_1'], ['play/tennis_court', 'side_a_1', 'play place=side_a_1']]) {
+    const entry = kindAt(`${file}.json`); roomWith(entry);
+    const offer = thingParts({ id: id(3), name: 'the one', kind: entry.kind, parent: id(9) }, entry, () => []).find((p) => p.id === `${id(3)}/${slot}`).act;
+    assert.equal(offer.replace(`:${id(3)}`, ''), offered);
+    const [act] = actsOf(offer.split(' ')), again = (reason, detail) => { const r = refused(act.verb, id(3), reason, act.args); if (detail) r.answers[0].detail = detail; return suggestionFor(r); };
+    assert.equal(again('thing-reserved')?.act, offer, `${file}: the same place`);
+    assert.match(again('thing-reserved').why, /wait until it is free, then send it again$/);
+    // taken for good is another matter: never the same place again
+    assert.notEqual(again('place-taken')?.act, offer, `${file}: taken`);
+  }
+  // a join the world says more about: its own next step stands; refused for another reason, a join is told nothing
+  const court = kindAt('play/tennis_court.json'); roomWith(court);
+  const r = (reason, detail) => { const x = refused('eden:play', id(3), reason, { place: 'side_a_1' }); x.answers[0].detail = detail; return suggestionFor(x); };
+  assert.deepEqual(r('thing-reserved', 'held; next: ask Bo to give it'), { next: 'ask Bo to give it' });
+  assert.equal(r('place-no-stand-point', 'nowhere to stand there'), null);
 });
