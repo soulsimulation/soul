@@ -31,6 +31,18 @@ test('the page\'s own text is defined and placed by the command it names', () =>
   drawable(record);
 });
 
+// The world's own rule (`no-place-to-stand`): a spot within 600 mm of the point, a body's 340 mm clear of every solid.
+test('what the page\'s act is done at is in reach of its seat, and of a free spot for one who stands', () => {
+  const { forms, geometry: { solids_mm: solids }, points, slots } = JSON.parse(withoutNotes(TEXT));
+  const free = ([x, z]) => solids.every(([sx, sz, w, d]) => Math.hypot(Math.max(0, Math.abs(x - sx) - w), Math.max(0, Math.abs(z - sz) - d)) >= 340);
+  const spot = ([x, z]) => Array.from({ length: 6 }, (_, k) => Array.from({ length: 36 }, (__, a) => [x + (k + 1) * 100 * Math.cos(a / 5.73), z + (k + 1) * 100 * Math.sin(a / 5.73)])).flat().some(free);
+  const flat = ([x, , z]) => [x, z], at = flat(points[forms.weave.steps[0].at].at_mm), seat = flat(slots.bench.at_mm);
+  assert.ok(Math.hypot(at[0] - seat[0], at[1] - seat[1]) - 280 <= 600, 'from the seat');
+  assert.ok(spot(at), 'a spot to stand within reach');
+  assert.ok(!spot([0, 150]), 'the middle of the loom had none, and the world refused whoever stood');
+  assert.ok(free(flat(points.side.at_mm)), 'the way up to the seat is free');
+});
+
 test('every block of the page\'s record has its note, and what it names is there', () => {
   const lines = TEXT.split('\n'), record = JSON.parse(withoutNotes(TEXT));
   for (const block of ['kind', 'state', 'geometry', 'points', 'slots', 'forms', 'shape', 'table', 'text']) {
