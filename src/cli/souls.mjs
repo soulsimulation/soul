@@ -297,6 +297,7 @@ import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/
 import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
 import { BRIEF_BYTES, TURN_MOST, direct, directArgs, dropWoken, frontOf, keepWoken, newlyApart, readWoken, severalSouls, turnOf, wokenShown } from '../wake/turn.mjs';
 import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
+import { valuesApart } from './command-flags.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
@@ -656,9 +657,9 @@ function skillFor(home) {
 }
 
 /** The words of a command as both doors (this program, and the tool server) run them: the command first, a Soul named before it, and any
- *  flag any command takes, behind it. `souls()`: this home's Souls, read only when the first word is no command. */
+ *  flag any command takes, behind it; `--to=bo` as `--to bo`. `souls()`: this home's Souls, read only when the first word is no command. */
 export function commandFirst(words, souls) {
-  const moved = flagsBehind(words), first = moved[0];
+  const moved = flagsBehind(valuesApart(words)), first = moved[0];
   if (first === undefined || COMMAND_WORDS.has(first) || first.startsWith('-')) return askedHow(moved);
   try { return askedHow(flagsBehind(leadingSoul(moved, souls()))); } catch { return moved; /* no home to read: the words stay as they came */ }
 }

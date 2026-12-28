@@ -97,6 +97,29 @@ export const FLAGS = rows({
   whatson: '--hours',
   whisper: WRITE,
 });
+/** The flags that stand alone, with no value behind them; and the commands that read one of them with a value (remember's next step). */
+const ALONE = new Set(['--again', '--all', '--aloud', '--another', '--check', '--clear', '--closed', '--follow', '--force', '--fresh', '--help', '--hold', '--kinds', '--move', '--next', '--no-hold',
+  '--no-replay', '--path', '--private', '--ready', '--refs', '--shout', '--skip', '--tell-end', '--told', '--wait', '--wait-in-line', '--why', '--yes']);
+const WITH_VALUE = new Map([['remember', '--next'], ['stream', '--kinds']]);
+/** Every flag some command takes, and the command line's own (`next --within`, `--chars`). */
+const KNOWN = new Set([...Object.values(FLAGS).flat(), '--soul', '--now', '--chars', '--relay']);
+/**
+ * Whether `word` is written as a flag: in any case (`--To`), alone or with a value behind an equals sign or a colon, spaces in it or not
+ * (`--To="Bo Smith"`, `--to:bo`), and a known one also behind the long dash some programs make of the two short ones. Every such word that
+ * no command has taken as its flag is refused: said on as text, it told everybody what was meant for one.
+ */
+export const isFlagWord = (word) => /^--[a-z][\w-]*([=:][^]*)?$/i.test(word) || KNOWN.has(word.replace(/^[\u2013\u2014]([a-z-]+)([=:][^]*)?$/i, '--$1').toLowerCase());
+/**
+ * `--to=bo` is `--to bo`, for every flag that takes a value: the two words, wherever it stands. Read as words, `say "hi" --to=bo` told
+ * everybody near "hi --to=bo". A flag that takes none (`--wait=3`) and one nobody knows stay as they came, and are refused by name.
+ */
+export function valuesApart(words) {
+  const takes = (flag) => KNOWN.has(flag) && (!ALONE.has(flag) || words.some((w) => WITH_VALUE.get(w) === flag));
+  return words.flatMap((word) => {
+    const [, flag, value] = /^(--[a-z][a-z-]*)=(.*)$/s.exec(word) ?? [];
+    return flag === undefined || !takes(flag) ? [word] : [flag, value];
+  });
+}
 /** The commands that cannot say a `--now` line beside what they do: it was lost. */
 const NO_NOW = new Set(['consolidate', 'digest', 'first', 'help', 'listening', 'look set', 'memory', 'pending', 'plan', 'plan go', 'plan list', 'plan stop', 'reflex', 'reflex add',
   'remember', 'routine', 'routine add', 'rule', 'rule add', 'rule try', 'schedule', 'schedule add', 'stream', 'wake', 'wake budget']);
@@ -125,8 +148,9 @@ function otherForm(row, flag) {
 /** The refusal of `flag` by the command of `row`; `form` is the command's one short form, where it has one. */
 export function notAFlag(row, flag, form) {
   if (row === 'plan list') return { refused: 'unknown-flag', detail: `${flag}: not a flag of plan; with no step after it, it only shows your plan` };
-  const own = FLAGS[row], other = otherForm(row, flag);
-  return { refused: 'unknown-flag', detail: `${flag}: ${own.includes(flag) || flag === '--soul' ? 'more than once in' : 'not a flag of'} ${row}; ${form ?? (own.length ? `its own: ${own.join(', ')}` : 'it has none of its own')}${other ? `; ${other}` : ''}` };
+  const own = FLAGS[row], other = otherForm(row, flag), name = flag.split(/[=:]/)[0], shown = flag.length > 40 ? `${flag.slice(0, 40)}..` : flag;
+  if (name !== flag && own.includes(name)) return { refused: 'unknown-flag', detail: `${shown}: not read when written so; write ${name}${ALONE.has(name) ? ' alone, it takes no value' : ' <value>'}` };
+  return { refused: 'unknown-flag', detail: `${shown}: ${own.includes(flag) || flag === '--soul' ? 'more than once in' : 'not a flag of'} ${row}; ${form ?? (own.length ? `its own: ${own.join(', ')}` : 'it has none of its own')}${other ? `; ${other}` : ''}` };
 }
 /** The first of `flags` the command of `row` has no use for, or undefined. */
 export const unusedOf = (row, flags) => flags.find((f) => f !== '--soul' && !(f === '--now' ? !NO_NOW.has(row) : FLAGS[row].includes(f)));

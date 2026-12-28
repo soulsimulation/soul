@@ -9,7 +9,7 @@ import { placeWords } from '../view/where.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
-import { notAFlag, rowOf, unusedOf, wordsOver } from './command-flags.mjs';
+import { isFlagWord, notAFlag, rowOf, unusedOf, wordsOver } from './command-flags.mjs';
 import { MOVED, ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
 import { ownerOnly } from '../away/owner.mjs';
@@ -225,7 +225,7 @@ function takeFlags(argv) {
 /** The commands that read the words behind them themselves, and refuse what they do not know. */
 const OWN_READERS = ['first', 'help', 'listening', 'rule'];
 /** A word of `rest` that is a flag the command of `row` does not use, or one given again. */
-const strayOf = (row, rest) => rest.find((w, k) => /^--[a-z][a-z0-9-]*$/.test(w) && (unusedOf(row, [w]) || VALUE_FLAGS.includes(w) || rest.indexOf(w) < k));
+const strayOf = (row, rest) => rest.find((w, k) => isFlagWord(w) && (unusedOf(row, [w]) || VALUE_FLAGS.includes(w) || rest.indexOf(w) < k));
 /** The command and its words as `requestOf` finally reads them, whatever flags stood before or between them. */
 export function wordsRead(argv) {
   const { args } = takeFlags(argv);

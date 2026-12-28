@@ -1,0 +1,1 @@
+A word meant for one Soul was said aloud to everybody near when the flag was written with an equals sign: `say "hi" --to=bo`. Now `--to=bo` is `--to bo`, and so is every flag with a value, in every command of a Soul. A flag that takes no value (`--wait=3`), that nobody knows (`--To="Bo Smith"`) or that is written another way (`--to:bo`) is refused by name and nothing is sent.
