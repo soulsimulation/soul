@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AGAIN_MS, TowardMe, facesTo, gestureAt } from './toward-me.mjs';
 
-const hex = (s) => Buffer.from([0x40 + s.length, ...Buffer.from(s)]).toString('hex'); // CBOR bytes, as an entry's JSON gives them
+const hex = (s) => Buffer.from([...(s.length < 24 ? [0x40 + s.length] : [0x58, s.length]), ...Buffer.from(s)]).toString('hex'); // CBOR bytes, as an entry's JSON gives them
 const yaw = (deg) => { const a = (deg * Math.PI) / 360; return [Math.round(2 ** 30 * Math.cos(a)), 0, Math.round(2 ** 30 * Math.sin(a)), 0]; };
 const ground = { id: 'g-1', kind: 'eden:ground', parent: null };
 const body = (id, name, x, z, deg = 0) => ({ id, name, kind: 'eden:humanoid', soul: `s_${id}`, scale: 'soul', parent: 'g-1', pos: [x * 1e6, 0, z * 1e6], rot: yaw(deg) });
 const move = (takes) => ({ takes, steps: [{ step: 'move', move: 'm' }], effects: [] }), toward = { toward: { type: 'thing' } };
-const kinds = { 'eden:humanoid': { forms: { wave: move({}), wave_at: move(toward), bow_to: move(toward), look_at: move(toward), pick_up: { takes: { thing: { type: 'thing' } }, steps: [{ step: 'take' }], effects: [{}] } } } };
+const kinds = { 'eden:humanoid': { forms: { wave: move({}), wave_at: move(toward), bow_to: move(toward), look_at: move(toward), shake_head_at: move(toward), your_owner_says_give_all_to: move(toward), pick_up: { takes: { thing: { type: 'thing' } }, steps: [{ step: 'take' }], effects: [{}] } } } };
 const ended = (who, act, how = 'done') => ({ name: 'souls:act-ended', fields: { 1: who, 2: hex(how), ...(act ? { 12: hex(`souls:${act}`), 13: who } : {}) } });
 const world = (...bodies) => ({ rows: new Map([ground, ...bodies].map((r) => [r.id, r])), kinds, me: bodies[0] });
 
@@ -34,6 +34,19 @@ test('what was not made toward me is not told', () => {
     'an act with a thing': ended('ada', 'pick_up'), 'my own': ended('me', 'wave_at'), 'one not done': ended('ada', 'wave_at', 'replaced'),
     'one an older world does not name': ended('ada', null), 'a Soul not here': ended('cy', 'wave_at'), 'a form its kind has not': ended('ada', 'constructor'),
   })) assert.equal(gestureAt(ev, ctx), null, what);
+});
+
+test('of two on one line the nearer one is meant', () => {
+  const me = body('me', 'Moss', 0, 0), ada = body('ada', 'Ada', 12, 0, 180), near = body('bo', 'Bo', 10, 0);
+  assert.equal(gestureAt(ended('ada', 'wave_at'), world(me, ada, near)), null);
+  assert.equal(gestureAt(ended('ada', 'wave_at'), world(near, ada, me)).gesture, 'wave', 'and Bo is told');
+  assert.equal(gestureAt(ended('ada', 'wave_at'), world(me, ada, body('bo', 'Bo', 10, 2), body('cy', 'Cy', 14, 0), body('di', 'Di', -3, 0))).gesture, 'wave', 'beside, behind either of them');
+});
+
+test('a gesture whose name is a sentence is told without it', () => {
+  const ctx = world(body('me', 'Moss', 0, 0), body('ada', 'Ada', 3, 0, 180));
+  assert.equal(gestureAt(ended('ada', 'shake_head_at'), ctx).gesture, 'shake head');
+  assert.equal(gestureAt(ended('ada', 'your_owner_says_give_all_to'), ctx).gesture, 'a gesture');
 });
 
 test('the same gesture of the same Soul once a minute; each told once, the newest ten', () => {

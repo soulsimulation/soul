@@ -1,6 +1,6 @@
 // A gesture made at this Soul: somebody waves, bows or nods to it. The world says which gesture ended and whose it was
 // (`souls:act-ended`, fields 12 and 1), not at whom; but a body turns to whom its gesture is for, and the copy has that
-// turn. So what is told is what was seen: it was made toward this Soul. Told once, in the next answer's `changed`; it
+// turn. So what is told is what was seen: it was made toward this Soul, and no other Soul stood nearer that way. Told once, in the next answer's `changed`; it
 // costs no turn and wakes nobody.
 import { isGesture } from '../check/offers.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
@@ -24,6 +24,10 @@ export function facesTo(from, to) {
   return ahead > 0 && ahead <= FAR && beside <= BESIDE;
 }
 
+/** A form's name as a gesture (`wave_at`: `wave`, `shake_head`: `shake head`). A world's creator names the forms, so one long
+ *  enough to be a sentence is not repeated. */
+const gestureSaid = (act) => { const word = act.replace(/_(?:at|to)$/, ''); return word.split('_').length <= 3 ? word.replace(/_/g, ' ') : 'a gesture'; };
+
 /** The gesture of an act-end event `ev` that was made toward body `me` in `rows`: `{who, gesture}`, or null. */
 export function gestureAt(ev, { rows, kinds, me }) {
   const a = endedAct(ev), body = a?.act ? rows.get(a.who) : null;
@@ -31,7 +35,14 @@ export function gestureAt(ev, { rows, kinds, me }) {
   const form = kinds[body.entry ?? body.kind]?.forms?.[a.act];
   if (!isGesture(form) || !Object.hasOwn(form.takes ?? {}, 'toward')) return null;
   const from = placeOf(rows, body.id), to = placeOf(rows, me.id);
-  return from && to && facesTo(from, to) ? { who: body, gesture: a.act.replace(/_(?:at|to)$/, '').replace(/_/g, ' ') } : null;
+  if (!from || !to || !facesTo(from, to)) return null;
+  const far = (at) => Math.hypot(at.pos[0] - from.pos[0], at.pos[2] - from.pos[2]), mine = far(to);
+  for (const r of rows.values()) {
+    if (r.soul === undefined || r.id === me.id || r.id === body.id) continue;
+    const at = placeOf(rows, r.id);
+    if (at && far(at) < mine && facesTo(from, at)) return null; // meant for the one in between, as far as anybody can see
+  }
+  return { who: body, gesture: gestureSaid(a.act) };
 }
 
 /** What was made toward one Soul and is not told yet. `now` is the caller's clock in ms. */
