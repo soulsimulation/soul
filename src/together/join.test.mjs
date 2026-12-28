@@ -390,6 +390,14 @@ test('#11308: a seated Soul joins from its own seat, when it is near enough and 
     assert.equal((await joinSteps(ask, { activity: talk }, end)).joined, talk, code);
     assert.deepEqual(sent, [`seat=${benchR}/left`, `seat=${benchR}/right`], code);
   }
+  // no other seat to take: nobody took its own, so it is not told that somebody did
+  const refused = async (rows) => {
+    const ask = async (r) => { const p = seatOf(rows, { skip: r.skip ?? [] }); return { ok: !p.code, ...p }; };
+    return (await joinSteps(ask, { activity: talk }, async () => ({ ok: false, code: 'slot_taken' }))).note;
+  };
+  const start = `you are not a member of the hall lecture (${talk}); this world does not let you take part from the seat you have, and`, then = `\`wait\` until one frees, then \`join ${talk}\``;
+  assert.equal(await refused(full), `${start} no other is free: ${then}`);
+  assert.equal(await refused(hall({}, [[ada, benchL, 1], [bo, benchL, 2], [me, benchR, 1]])), `${start} another was taken on the way and there is no other to try: ${then}`);
 });
 
 // souls#7903: a member of a thing with roles is told the other Souls there can be talked to, and how: on `look` (the
