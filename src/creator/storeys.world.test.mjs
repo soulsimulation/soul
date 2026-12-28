@@ -131,7 +131,6 @@ const within = (kind) => {
   const all = nodes(), inside = (n) => { for (let p = n; p; p = all.find((x) => x.id === p.parent)) if (p.id === tower) return true; return false; };
   return all.filter((n) => inside(n) && kind.test(n.kind));
 };
-const roomOf = async (id) => JSON.stringify(node(id).in ?? '');
 
 test('a tower said in one line: placed, its storeys, stairs and door are there', () => {
   const file = join(dir, 'tower.json');
@@ -151,7 +150,7 @@ test('the Soul opens its door, climbs to the top, sits down there and comes out'
   assert.equal(put.ok, true, JSON.stringify(put));
   const chair = Object.values(put.names)[0];
   await sits(chair);
-  assert.match(await roomOf(chair), /reading/i);
+  assert.equal(node(chair).in[0].id, top.id);
   act('rise');
   await walksOut('30,9');
 });
