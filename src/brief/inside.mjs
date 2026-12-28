@@ -171,10 +171,12 @@ export function insideOf(rows) {
       const at = aboard(id);
       return at ? [...places.values()].filter((g) => holdsRow(g, rows.get(id), ...at)).sort(nearer) : held.get(id)?.list ?? NONE;
     },
-    /** The ids of the rows a place holds, worked out when first asked. */
+    /** The ids of the rows a place holds, worked out when first asked; whoever is aboard a thing under way, at each ask. */
     holds: (id) => {
-      if (!holds) { holds = new Map(); for (const [row, h] of held) for (const g of h.list) (holds.get(g.id) ?? holds.set(g.id, []).get(g.id)).push(row); }
-      return holds.get(id) ?? NONE;
+      if (!holds) { holds = new Map(); for (const [row, h] of held) if (!riders.has(row)) for (const g of h.list) (holds.get(g.id) ?? holds.set(g.id, []).get(g.id)).push(row); }
+      const g = riders.size ? places.get(id) : null, still = holds.get(id) ?? NONE;
+      const now = g ? [...riders].filter((one) => held.has(one) && holdsRow(g, rows.get(one), ...aboard(one))) : NONE;
+      return now.length ? [...still, ...now] : still;
     },
     /** The row's point in the world's frame, `[x, z]` mm (a place's: its box's middle), or null. */
     point: (id) => {

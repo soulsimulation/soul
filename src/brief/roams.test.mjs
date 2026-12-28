@@ -93,10 +93,14 @@ test('aboard a thing under way one is where that is by now: its place, every dis
   const r = lake(), far = (from, to) => metresFrom(r, from, { placed: true })(r.get(to)), around = () => placesAround(r, 'me').map((p) => [p.place.id, Math.round(p.m)]);
   assert.deepEqual([placeOf(r, 'me').pos, Math.round(far('me', 'post')), Math.round(far('other', 'boat'))], [[10 * M, 0, M], 40, 10]);
   assert.deepEqual([insideOf(r).of('me').map((p) => p.id), around()], [['jetty'], [['jetty', 0], ['island', 35]]]);
+  const inIt = (id) => insideOf(r).holds(id).includes('me'), found = (words) => find(r, words).found.map((x) => x.id);
+  assert.deepEqual([inIt('jetty'), inIt('island'), found('Ada at the Jetty')[0]], [true, false, 'me']);
   now = 38 * M;
   assert.deepEqual([placeOf(r, 'me').pos, Math.round(far('me', 'post')), Math.round(far('other', 'boat'))], [[48 * M, 0, M], 2, 48], 'nothing of the copy changed, only the time');
   assert.deepEqual([insideOf(r).of('me').map((p) => p.id), around()], [['island'], [['island', 0], ['jetty', 33]]]);
   assert.deepEqual([insideOf(r).of('boat').map((p) => p.id), insideOf(r).of('other'), r.get('boat').pos], [['jetty'], [], [10 * M, 0, 0]], 'the boat is still one of the jetty\'s, as it was put');
+  assert.deepEqual([inIt('jetty'), inIt('island'), found('Ada in Island')[0]], [false, true, 'me'], 'and each place holds who is in it by now');
+  assert.ok(insideOf(r).holds('jetty').includes('boat'));
   assert.ok(read > 0);
   for (const by of [null, { now: () => now }, { courseAt: () => { throw new Error('course'); }, now: () => now }]) {
     roamsBy(by);
