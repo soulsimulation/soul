@@ -92,7 +92,7 @@ test('what the page of this world does not draw is said, by its release', () => 
 
 test('a row for a part that no shape is, is said', () => {
   assert.match(lines(kind({ t: timed(9000) }, [turn('blade', 't')], {}, ['body']))[0], /\. Nothing of it is seen: no shape has that name as its `role`$/);
-  assert.match(lines(kind({ t: timed(9000) }, [turn('blade', 't'), turn('wheel', 't')], {}, ['wheel']))[0], /\. Of `blade` nothing is seen: no shape has/);
+  assert.match(lines(kind({ t: timed(9000) }, [turn('blade', 't'), turn('wheel', 't')], {}, ['wheel']))[0], /\. Not seen: `blade`, for no shape has that name as its `role`$/);
 });
 
 test('only of a kind drawn by its own shapes, and never by a mistake of the record', () => {

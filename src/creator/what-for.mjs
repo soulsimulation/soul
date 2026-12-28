@@ -36,7 +36,7 @@ function stopsWho(e, boxes, release) {
   const g = e.geometry ?? {}, follows = list(g.while).length > 0;
   if (e.building) return 'its walls; Souls go in and out by its doors';
   if (typeof g.doorway === 'string') {
-    return `its two posts. ${gatesOpen(release) ? 'A shut gate stops nobody in this world: who comes opens it and walks through' : "Not every world's shut gate keeps out whoever may not open it: a Soul sent through this one, shut, shows whether it does"}`;
+    return `its two posts. ${gatesOpen(release) ? 'A shut gate stops nobody in this world: who comes opens it and walks through' : "Not every world's shut gate keeps out whoever may not open it: a Soul that may not open it, sent through this one while it is shut, shows whether it does"}`;
   }
   if (!Array.isArray(boxes) || e.roams) return null;
   if (!boxes.length) return e.owner === 'place' ? null : 'nobody: it is walked through';
