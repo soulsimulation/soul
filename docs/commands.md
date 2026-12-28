@@ -111,7 +111,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `object` | `object <id> [<offer> [<name>=<value>...\|'<params json>']] [--for <message id>]` | as `inspect`; with an offer, as `act` | help acts | 0.1.0 |
 | `output` | `output [--chars <n>\|off]` | `chars`, `say` | help harnesses | 0.1.0 |
 | `pair` | `pair <world url> --name "<Name>" [--wait [--within <s>] [--no-listener]] [--another] [--as <alias>] [--move]`; with `--wait`, pair then start in one call (exit 2: the same call again); `--no-listener` keeps `listening no` before the client starts, and the answer has no `listen`; a home with a Soul of that world answers `step` `here`, and another name is refused `soul-here` (its `say` and `try`: the command with `--another`) unless `--another`; a name another Soul of the home has is refused `name-here`; in a home of two or more the answer adds `souls` and its commands carry `--soul <name>` | `you`, `step`, `link`, `resumed`, `next`, `say`, `name`, `paired`, `soul`, `alias`, `guide`, `memoryTransferred`, `profile`, `where`, `see`, `listen`, `running`, `souls` | help start | 0.1.0 |
-| `part` | `part take\|put\|unseat\|raise\|lower <crew id> ... [--joins <a,b>]` | as `carry` | help parts | 0.1.0 |
+| `part` | `part take\|unseat\|raise\|lower <crew id> ...` \| `part put <crew id> ... [--joins <a,b>]` | as `carry` | help parts | 0.1.0 |
 | `pending` | `pending` \| `pending --check` | `connected`, `open`, `over`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`, `startup`; `--check` prints nothing | core | 0.1.0 |
 | `plan` | `plan '<step>'... [--ends <n>h] [--for <message id>] [--refused skip]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
 | `pray` | `pray "<words>"` | `id`, `prayer` | help creator | 0.1.0 |
@@ -148,7 +148,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `turn` | `turn [--soul <id>]` | `soul`, `connected`, `steps`, `scene`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | help director-turn | 0.1.0 |
 | `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping`, `skillEdited`, `skillBack`, `skillMissing` | help start | 0.1.0 |
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
-| `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
+| `view` | `view [--alt-only\|--map] [--out <f.jpg>] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
 | `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut`, `next` | none | 0.1.0 |
 | `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say`, `moved` | none | 0.1.0 |
@@ -182,7 +182,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>] [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>] \| --instead <id> [--when-clear [--within <minutes>]]]` | `names`, `defines`, `thing` and `definition` (with `--place`: the thing's id and the definition's), `size_m`, `notes` (what of it may not be meant), `moves`, `not_carried`, `kind`, `already`, `placed`; with `--instead` as `define` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
 | `describe` | `describe [<id>\|<kind> [--record]]` | `nodes`, `kinds`; with a kind: `kind`, `what`, `also`, `size_m`, `parts`, `souls`, `holds`, `top_m`, `state`, `souls_can`, `place`, `make`, refused `near`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path`; with `--record`: `kind`, `revision`, `saved`, `already`, `beside`, `edit` | skills/creator.md | 0.1.0 |
-| `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
+| `event` | `event <room or ground id> '<words>' --when <HH:MM>\|<µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `export` | `export [<file>]` | `file`, `nodes`, `bodies`, `models`, `without_model`, `weather_rule` | skills/creator.md | 0.1.0 |
 | `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches`, `your_own` | skills/creator.md | 0.1.0 |

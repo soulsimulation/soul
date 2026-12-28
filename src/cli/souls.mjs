@@ -518,8 +518,12 @@ export async function local({ local: op, soul: named, since, refs, force, source
   if (op === 'first') return firstHere(home, named, asked);
   const kept =existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls')).filter((s) => existsSync(join(soulDirOf(home, s), 'memory'))) : [];
   // A newly paired Soul has no memory folder yet, and may still remember.
-  const souls = op === 'remember' ? [...new Set([...kept, ...soulsWithTokens(home)])] : kept;
-  const soul = chooseSoul(home, named, souls);
+  const all = () => [...new Set([...kept, ...soulsWithTokens(home)])];
+  let soul;
+  try { soul = chooseSoul(home, named, op === 'remember' ? all() : kept); } catch (e) {
+    if (op !== 'memory' && op !== 'digest') throw e; // of a Soul that remembers nothing yet: said so, not "no such Soul"
+    soul = chooseSoul(home, named, all());
+  }
   if (op === 'memory') return { ok: true, soul, ...searchIn(home, soul, asked.args) };
   if (op === 'remember') return { ok: true, soul, ...rememberIn(home, soul, asked.args, { env }) };
   if (op === 'digest') return { ok: true, soul, ...digestOf(soulDirOf(home, soul), { since, refs, source }) };
@@ -1207,7 +1211,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     if (castUp) {
       const { castIo, castUp: up, castUpArgs, machineNamesHere, readCast } = await import('../home/cast-up.mjs');
       const a = castUpArgs(process.argv.slice(4));
-      const cast = readCast(existsSync(a.file) ? readFileSync(a.file, 'utf8') : a.file, { world: a.world });
+      const cast = readCast(existsSync(a.file) ? readFileSync(a.file, 'utf8') : a.file, { world: a.world, missing: !existsSync(a.file) });
       const ask = (soul) => (r, within = DAEMON_PATIENCE_MS) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within });
       const io = castIo(home, { label: agentLabel(), ask: (soul, r) => ask(soul)(r),
         dress: async (soul, r) => actEnd(ask(soul), await ask(soul)(r), { ms: actWaitMs(r), mail: false }) });

@@ -72,7 +72,7 @@ export async function settingsCommand(sub, args, { home, souls, env = process.en
   } else if (sub === 'skip') {
     const off = rest.length === 1 && rest[0] === 'off';
     if ((rest.length && !off) || !soul) return refuse('away-skip-usage', 'away skip --soul <id> leaves that Soul out of away turns; away skip off --soul <id> brings it back.');
-    if (!(souls ?? soulsWithTokens(home)).includes(soul)) return refuse('away-skip-soul', `${soul} is not a Soul of this home.`);
+    if (!(souls ?? soulsWithTokens(home)).includes(soul)) return refuse('away-skip-soul', `No Soul of this home has the id ${soul}: \`list\` shows each one's id.`);
     change = (s) => { const kept = (s.skip ?? []).filter((x) => x !== soul); s.skip = off ? kept : [...kept, soul]; };
   } else return refuse('away-usage', USAGE);
   const settings = await withControl(home, () => { const s = readState(home); change(s); writeState(home, s); return settingsView(s); });

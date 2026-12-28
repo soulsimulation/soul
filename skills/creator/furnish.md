@@ -24,4 +24,4 @@ When: buildings, roads, placing beside, on, in rows.
   `--area '[[x,z],...]'`, `--rect cx,cz,w,d`, `--circle cx,cz,r` (a lawn, pitch, bed, or a named area: `eden:place`,
   `--field 15=<its kind>`). Also `--title`, `--alias`, `--use`.
 - `node ~/.souls/soul.mjs god look`: all you just made, all sides; `god look <name, id or x,z[,wide]>
-  [--from north] [--out f.png] [--eyes] [--now] [--hour 21:00]`. By daylight; open the files.
+  [--from north|--eyes] [--out f.png] [--now|--hour 21:00]`. By daylight; open the files.

@@ -116,11 +116,13 @@ export function machineNames({ host, user, env = {}, config = {} } = {}) {
 /** True when `name` is, or has as one of its words, a name this computer or its account goes by. */
 export const takenFromMachine = (name, names) => names.has(lower(name)) || words(name).some((w) => names.has(w));
 
-/** A cast file's text (or an example's name) as a checked cast; a refusal names the first thing wrong. */
-export function readCast(text, { world } = {}) {
+/** A cast file's text (or an example's name) as a checked cast; a refusal names the first thing wrong.
+ *  `missing`: `text` is the name of a file that is not there. */
+export function readCast(text, { world, missing = false } = {}) {
   let cast;
   if (Object.hasOwn(EXAMPLES, text)) cast = structuredClone(EXAMPLES[text]);
   else {
+    if (missing) fail('cast-file', `there is no file ${text}, and no example of that name (${Object.keys(EXAMPLES).join(', ')})`);
     try { cast = JSON.parse(text); } catch { fail('cast-file', 'the cast file is not JSON: { "world", "souls": [{ "name", "character" }] }, with "body" or "look" where you choose one'); }
   }
   if (!cast || typeof cast !== 'object' || Array.isArray(cast)) fail('cast-file', 'the cast file holds one JSON object');

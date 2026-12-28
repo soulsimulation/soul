@@ -65,7 +65,7 @@ export function firstBuild(arrives = null, which = '') {
 
 /** The answer, at most GOD_ANSWER_MOST bytes: `say` shortened from its end until it fits. */
 export function godAnswer({ ok = true, step, connected, world, say, next = null, extra = {} }) {
-  const answer = { ok, step, connected, world, ...extra, say, next, help: `${commandPrefix()} god help creator` };
+  const answer = { ok, step, connected, world, ...extra, say, next, help: `${commandPrefix()} god help` };
   const over = () => Buffer.byteLength(JSON.stringify(answer)) - GOD_ANSWER_MOST;
   for (let text = say; over() > 0 && text;) { text = text.slice(0, -Math.max(1, Math.ceil(over() / 4))); answer.say = text ? `${text}…` : ''; }
   return answer;
