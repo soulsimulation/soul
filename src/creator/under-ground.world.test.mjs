@@ -371,7 +371,7 @@ test('a thing put at a point in a room is the room\'s, whichever way the point w
 test('a thing moved to a point belongs to what is there: into a room, about in it, out of it, one undo; two at once are named', async () => {
   const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n])), space = copySpace(nodes);
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
-  const up = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)).at(-1), [x, z] = space.planOf(up.id).centre; // over the stairs: the spots are beside them
+  const house = (r) => byId.get(byId.get(r.parent).parent).id, rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)), up = rooms.filter((r) => house(r) === house(rooms[0])).at(-1), [x, z] = space.planOf(up.id).centre; // over the stairs: the spots are beside them
   const words = (p) => p.map((v) => v.toFixed(3)).join(','), inRoom = (p) => words(space.toLocal(up.id, p).map((v) => v / 1000)), parent = (id) => god('describe', id).in[0].id;
   const like = async (id, turn) => assert.ok((await turnOf(id)).every((c, k) => Math.abs(c - turn[k]) <= 8), `${await turnOf(id)} is ${turn}`);
   const cup = placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', '10,60', '--facing', 'e'))), east = await turnOf(cup);
