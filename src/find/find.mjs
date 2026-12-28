@@ -3,7 +3,7 @@
 // holds, `{ id, name, kind, path }`, its name as `brief/copy.mjs` gives it. E1's world-wide index and "where is this
 // Soul" are read through this same search, so there is no second one.
 //
-// A word scores 5 in the name, 4 in the id or an alias, 3 in what the world says the row is used for (#6448, its `uses`,
+// A word scores 5 in the name, 4.5 in what an act of the thing gives (`givesOf`: coffee at a counter), 4 in the id or an alias, 3 in what the world says the row is used for (#6448, its `uses`,
 // field 109: "wait for the train" on one bench), 2 in the kind or in the name of what it is in (K09a, its `up`),
 // 1 in the verbs it offers or what the row says it is (its description, `what`, and its kind's words), and a row
 // missing any word scores nothing. The full name or a full alias scores 100 more, a whole name or alias standing in the
@@ -135,7 +135,7 @@ const NOT_LATIN = /(?!\p{Script=Latin})\p{L}/u;
 export const hit = (q, words, start = true) => { const b = start && begins(q); return words.some((w) => w === q || stem(w) === stem(q) || (b && w.startsWith(q))); };
 
 /** The fields a word may hit, in the order it is tried, with what each scores. */
-const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['holding', 2], ['on', 2], ['doing', 2], ['member', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
+const SCORES = [['name', 5], ['gives', 4.5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['holding', 2], ['on', 2], ['doing', 2], ['member', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
 const SCORE = new Map(SCORES);
 
 /** The first field word `w` hits, or null. souls#6903: what a row is in (`up`) is hit by whole words only, never by a
@@ -150,7 +150,7 @@ const rootField = (w, fields) => {
   const said = [...roots, ...roots.flatMap((r) => (SAME.get(stem(r)) ?? []).filter((t) => t.length === 1).flat())];
   return SCORES.find(([f]) => said.some((r) => hit(r, fields[f] ?? [])))?.[0] ?? null;
 };
-const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'holding', 'on', 'doing', 'member', 'verb', 'what', 'card']);
+const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'holding', 'on', 'doing', 'member', 'verb', 'what', 'card', 'gives']);
 /** #6457: the fields that say what an activity is: with a person word, an activity is answered only by these. */
 const ACT = new Set(['name', 'id', 'kind', 'doing', 'what', 'card']);
 
@@ -286,7 +286,7 @@ const wordsOf = (row) => {
   let w = WORDS.get(row);
   if (!w) {
     const upNames = upOf(row).flatMap((u) => [u.name, ...(u.aliases ?? [])].map(tokensOf)).filter((t) => t.length);
-    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), use: (row.uses ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], cardWords: [], state: [], states: [], holding: [], on: [], doing: [], member: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
+    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), use: (row.uses ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], gives: [], given: [], cardWords: [], state: [], states: [], holding: [], on: [], doing: [], member: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
   }
   return w;
 };
@@ -302,6 +302,12 @@ export function verbsOf(e) {
   const forms = e?.forms ?? {}, slots = Object.values(e?.slots ?? {});
   return ['walk', ...['sit', 'lie'].filter((p) => !forms[p] && slots.some((s) => s?.posture === p)), ...Object.keys(forms).filter((n) => askable(forms[n]))];
 }
+/** What the acts of a kind's things put in the world, `[{ verb, name, words }]`: a counter's `take` gives a cup of coffee, so
+ *  `find coffee` finds the counter where no cup stands about. */
+export function givesOf(e) {
+  return Object.entries(e?.forms ?? {}).filter(([, f]) => askable(f)).flatMap(([verb, f]) => (Array.isArray(f?.effects) ? f.effects : []).filter((x) => x?.change === 'create' && typeof x.kind === 'string')
+    .map((x) => ({ verb, name: plain(x.kind).split(':').at(-1).replaceAll('_', ' '), words: kindTokens(x.kind) })));
+}
 /** A row's words with its kind's: its words for what it is (`kindWordsOf`) and its verbs, kept per kind in `cache`;
  *  and K09b, its state's (`state.mjs`), read from the row and its kind's fields, `rows` naming who holds it. #6456: a
  *  Soul's body given `around` (`aroundOf`) has what it holds, sits on and takes part in (`holding`, `on`, `doing`). */
@@ -310,10 +316,10 @@ function withKind(row, kinds, cache, rows = null, around = null) {
   if (!kinds && !soul) return own;
   const k = row.entry ?? row.kind, e = kinds?.[k];
   let c = cache.get(k);
-  if (!c) { const verbs = verbsOf(e); cache.set(k, (c = { what: kindWordsOf(e), card: cardWordsOf(e), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(e) })); }
+  if (!c) { const verbs = verbsOf(e); cache.set(k, (c = { what: kindWordsOf(e), card: cardWordsOf(e), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(e), given: givesOf(e) })); }
   const s = stateOf(row, c.defs, rows, soul ? around : null), states = stateWordsOf(s);
   const said = SAID.get(kinds)?.get(plain(row.kind)) ?? [];
-  const out = { ...own, what: c.what.length || said.length ? [...own.what, ...c.what, ...said] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, state: states.flatMap((t) => tokensOf(t.word)), states };
+  const out = { ...own, what: c.what.length || said.length ? [...own.what, ...c.what, ...said] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, gives: c.given.flatMap((g) => g.words), given: c.given, state: states.flatMap((t) => tokensOf(t.word)), states };
   if (!soul) return out;
   const named = (r) => [...tokensOf(r.name), ...kindTokens(r.kind)];
   return { ...out, holding: (s.holding ?? []).flatMap(named), on: s.on ? named(s.on) : [], doing: (s.activity ?? []).flatMap((a) => tokensOf(a.word)), soul: s, doingSaid: doingOf(s) };
@@ -503,7 +509,7 @@ function indexOf(rows, kinds) {
   x.rows = rows;
   return x;
 }
-const FIELDS = ['name', 'id', 'alias', 'use', 'kind', 'up', 'state', 'holding', 'on', 'doing', 'member', 'verb', 'what'];
+const FIELDS = ['name', 'gives', 'id', 'alias', 'use', 'kind', 'up', 'state', 'holding', 'on', 'doing', 'member', 'verb', 'what'];
 /** K10: the fields holding names: the words a misspelt word is read as (never a kind's, a description's or a use's
  *  words, #6448). */
 const NAMES = ['name', 'alias', 'up'];
@@ -1130,7 +1136,7 @@ const SAME = new Map(Object.entries({
 }).map(([k, v]) => [k, v.map((s) => s.split(' '))]));
 /** souls#6869: the fields that say what a row is used for: its own uses, then its kind's (its kind, its acts, its own
  *  words for what it is, its card and how-tos). */
-const USED = ['use', 'kind', 'verb', 'what', 'card'];
+const USED = ['use', 'gives', 'kind', 'verb', 'what', 'card'];
 /** souls#6869: the words that ask by what to do: "something to read", "somewhere to lock up my bike", "anywhere for a
  *  child to swing", "where can I have a bath". */
 const USE_ASKED = /^\s*(?:is\s+there\s+)?(?:something|somewhere|anything|anywhere|a\s+place|where\s+(?:can|could|do|would|might)\s+(?:i|we|one))\b/i;
@@ -1268,10 +1274,12 @@ function whyOf(q, w, up, inside, does, is) {
       : f === 'on' ? w.soul?.on?.name ?? word
       : f === 'doing' ? (w.soul?.activity ?? []).find((a) => hit(word, tokensOf(a.word)))?.word ?? w.act?.word ?? word
       : f === 'member' ? (w.act?.members ?? []).find((n) => hit(word, tokensOf(n))) ?? word : word;
+    // what an act of it gives, with the act: `gives: cup of coffee (take)`
+    const gives = f === 'gives' ? w.given.find((g) => hit(word, g.words)) : undefined;
     // #6456: a word in a Soul's own line is named as the line's, never as what it is
-    const key = f === 'what' && w.soul ? 'line' : WHY[f];
+    const key = f === 'what' && w.soul ? 'line' : WHY[f], says = gives ? `${gives.name} (${gives.verb})` : said;
     if (!by.has(key)) by.set(key, []);
-    if (!by.get(key).includes(said)) by.get(key).push(said);
+    if (!by.get(key).includes(says)) by.get(key).push(says);
   }
   const out = [...by].map(([k, v]) => `${k}: ${(NAMES_IN.has(k) ? v.map((x) => nameSaid(x, '', NAME_SHOWN)) : v).join(k === 'in' || k === 'state' ? '; ' : ' ')}`);
   if (inside) out.push(`in: ${nameSaid(up.find((u) => u.id === inside)?.name ?? inside)} (--in)`);
@@ -1281,7 +1289,7 @@ function whyOf(q, w, up, inside, does, is) {
 }
 /** The lines of `why` that may join several names, or a name and words. */
 const NAMES_IN = new Set(['in', 'holding', 'on', 'with']);
-const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', up: 'in', state: 'state', holding: 'holding', on: 'on', doing: 'doing', member: 'with', verb: 'does', what: 'is', card: 'card' };
+const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', up: 'in', state: 'state', holding: 'holding', on: 'on', doing: 'doing', member: 'with', verb: 'does', what: 'is', card: 'card', gives: 'gives' };
 
 /** #5926: a row that is a kind's record (`souls:kind`, any revision), not a place or a thing. */
 export const isKindRow = (r) => /(^|:)kind$/.test(String(r?.kind ?? '').replace(/@.*$/, ''));

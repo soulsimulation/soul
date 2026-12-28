@@ -527,7 +527,8 @@ test('a building marked furnish is furnished once it stands, the next edit of th
   assert.match(a.undo, /1 edit of at most 256 operations and 2 furnishings: one undo takes back one edit, 3 undos the whole street/);
   const one = loadScene('cottage');
   // soulsimulation/soulsimulation#11592: one limit for them all: the houses not come to are left out
-  const slow = await furnishAfter([1, 2, 3].map((n) => ({ name: n, thing: `id-${n}` })), async () => { await new Promise((r) => setTimeout(r, 30)); return { ok: true }; }, { all: 40 });
+  let clock = 0; // the test's own: each house takes 30 ms of it
+  const slow = await furnishAfter([1, 2, 3].map((n) => ({ name: n, thing: `id-${n}` })), async () => { clock += 30; return { ok: true }; }, { all: 40, now: () => clock });
   assert.deepEqual(slow.map((f) => f.thing), ['id-1', 'id-2']);
   const bad = (patch) => assert.throws(() => checkScene({ ...one, ops: [{ ...one.ops[0], ...patch }, ...one.ops.slice(1)] }), (e) => e.code === 'scene.format' && /furnish/.test(e.message));
   bad({ furnish: 'No Style!' });

@@ -85,6 +85,18 @@ test('a kind entry\'s category, synonyms and forms find its things, below every 
   assert.deepEqual(find(rows2, 'instrument').found.map((x) => x.id), ['i'], 'without the entries, names alone');
 });
 
+test('a thing is found by what its acts give, with the act: coffee by the counter, below a cup of coffee that stands there', () => {
+  const kinds = { 'eden:counter': { card: { category: 'kitchen' }, forms: { take: { who: 'anyone', starts: 'act', effects: [{ change: 'create', kind: 'eden:cup_of_coffee', into: 'actor_hand' }] }, restock: { who: 'world', starts: 'timer', effects: [{ change: 'create', kind: 'eden:tray' }] } } }, 'eden:cup_of_coffee': {} };
+  const counter = row('c', 'counter 9', 'eden:counter'), cup = row('u', 'cup_of_coffee 3', 'eden:cup_of_coffee');
+  const alone = find([counter], 'coffee', { kinds }).found;
+  assert.deepEqual(alone.map((x) => [x.id, x.why]), [['c', ['gives: cup of coffee (take)']]]);
+  assert.deepEqual(find([counter, cup], 'coffee', { kinds }).found.map((x) => x.id), ['u', 'c']);
+  // a thing that only stands in a place called so comes after the counter there
+  const cafe = { ...row('h', 'Cafe', 'eden:cafe'), scale: 'building', aliases: ['coffee shop'] }, chair = { ...row('s', 'chair 4', 'eden:chair'), parent: 'h' }, there = { ...counter, parent: 'h' };
+  assert.equal(find([cafe, chair, there], 'coffee', { kinds }).found[0].id, 'c');
+  assert.deepEqual(find([counter], 'tray', { kinds }).found, [], 'what only the world makes is no act of a Soul');
+});
+
 /** The turns of the loop an index of `n` rows takes to build. */
 const built = async (n) => { for (let i = 0; i <= Math.ceil(n / INDEX_SLICE); i++) await new Promise(setImmediate); };
 
