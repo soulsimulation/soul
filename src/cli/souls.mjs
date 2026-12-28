@@ -113,7 +113,7 @@
 //   souls.mjs give accept|decline <offer id>   takes an offered thing into a free hand, or declines it
 //   souls.mjs together kinds                  the activities the world serves: each one's word, card, how many it asks,
 //                                             how near they stand and where it is played (anywhere, or at a thing)
-//   souls.mjs together offer <word> <body id|name> [...]   offers it (`hug`, `dance` to up to seven, `follow`, ...); one
+//   souls.mjs together offer <word> <body id|name> [...]   offers it (`hug`, `dance-together` to up to seven, `follow`, ...); one
 //                                             played at a thing is offered at the nearest of that kind (0.134 T1, 0.135)
 //   souls.mjs together accept|decline|leave <offer id | word>   answers the newest offer of it, or leaves it
 //   souls.mjs together withdraw <offer id | activity>   takes back your own offer before it is answered (#4700); an

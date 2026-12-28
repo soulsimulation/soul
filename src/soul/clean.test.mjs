@@ -118,7 +118,7 @@ const KNOWN = {
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
   'src/daemon/next-step.mjs': [1, 'a refusal in its parts: cleaned where they are put together (`refusal.mjs`, `partsSaid`)'],
   'src/daemon/ops-calendar.mjs': [1, 'which kinds are boards, no words'],
-  'src/daemon/ops-creator.mjs': [10, 'kinds\' forms, sizes and states, no words; a file\'s definition, read for its check'],
+  'src/daemon/ops-creator.mjs': [11, 'kinds\' forms, sizes and states, no words; a file\'s definition, read for its check'],
   'src/daemon/saved-copy.mjs': [2, 'the copy as it is saved: cleaned when its rows are made'],
   'src/daemon/shown.mjs': [1, 'cleaned on the next line'],
   'src/develop/outgoing.mjs': [1, 'this computer\'s own files'],
