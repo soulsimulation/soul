@@ -26,7 +26,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
 const called = (x) => cleanName(x.name || x.id);
 
 /** The share of the footprint, 0 to 1, whose points `on` holds, from a grid of 100. */
-function shareOf([x, z], [w, d], on) {
+export function shareOf([x, z], [w, d], on) {
   let n = 0;
   for (let i = 0; i < 100; i++) if (on([x + (((i % 10) + 0.5) / 10 - 0.5) * w, z + ((Math.floor(i / 10) + 0.5) / 10 - 0.5) * d])) n++;
   return n / 100;

@@ -7,6 +7,8 @@
 //   name-place '<name>' <where> [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']    a new named place
 //   reshape <place id> <where>                                            its outline (and building) again; a wood's or
 //                                                                         a lawn's too, on the open ground
+//   reshape <wood id> --without <id> [<id> ...] [--pad m]                 a wood's outline less the ground of those things, and as
+//                                                                         far round them as a tree's crown reaches (2.5 m)
 //
 // where is one of:
 //   --around <id> [<id> ...] [--pad m]       the box round those things, padded (1.5 m); their building and storey
@@ -20,8 +22,10 @@
 // field 107 names a node a batch moves or removes, and so for every labelled part of a thing (`parts.mjs`, #6450).
 
 import { takeOpt, usage } from './flags.mjs';
+import { boxesOf, CROWN_M, cutOut } from './plan-geometry.mjs';
 import { shapeOf, shapeOps } from './shapes.mjs';
 import { roomOnFloor } from '../brief/brief.mjs';
+import { plantsOf } from '../brief/copy.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
 
@@ -49,7 +53,7 @@ export const usesWords = (list) => [...new Set(list.map((u) => u.trim()))].join(
 /** The most things an answer lists as held. */
 export const HOLDS_MOST = 24;
 const HOW = "name-place '<name>' (--room <thing, Soul or room> | --around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']";
-const RESHAPE = 'reshape <id of a named place, a wood, a lawn> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]])';
+const RESHAPE = 'reshape <id of a named place, a wood, a lawn> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]] | of a wood: --without <id> ... [--pad m])';
 
 const no = (code, detail) => ({ ok: false, code, detail });
 const plain = (k) => String(k).split('@')[0];
@@ -61,13 +65,14 @@ const line = (t) => (typeof t === 'string' && t.trim() && !/[\r\n]/.test(t) ? t.
 export function placeVerbOf(verb, words) {
   const args = [...words], out = { verb };
   const take = (k) => takeOpt(args, k);
-  const k = args.indexOf('--around');
-  if (k >= 0) {
+  for (const [f, words] of [['around', 'the things the place goes round'], ...(verb === 'reshape' ? [['without', 'the things whose ground is cut out of it']] : [])]) {
+    const k = args.indexOf(`--${f}`);
+    if (k < 0) continue;
     let j = k + 1;
     while (j < args.length && !String(args[j]).startsWith('--')) j++;
-    out.around = args.slice(k + 1, j);
+    out[f] = args.slice(k + 1, j);
     args.splice(k, j - k);
-    if (!out.around.length || out.around.some((id) => !String(id).trim())) throw usage(`--around <id> ...: the things the place goes round; nothing was sent`);
+    if (!out[f].length || out[f].some((id) => !String(id).trim())) throw usage(`--${f} <id> ...: ${words}; nothing was sent`);
   }
   for (const f of ['room', 'pad', 'here', 'size', 'rect', 'circle', 'area', 'in', 'level', 'what']) { const v = take(`--${f}`); if (v !== undefined) out[f] = v; }
   const aliases = [];
@@ -233,11 +238,48 @@ function areaAgain(n, at, world) {
   return { ops: [{ op: 'set', node: n.id, field: F.OUTLINE, value }], says: `reshaped ${plain(n.kind)} ${n.id}: ${said(view)}`, place: view };
 }
 
+const SOLIDS = 12, PARAMS = 19, SCALE = 23;
+/** The ground of the thing `n` with `pad` m round it, as four corners in the world's frame: round its solids and its size, or
+ *  round its outline (a square, a pond); null for one that has none of these. */
+function groundUnder(n, frame, entry, pad) {
+  const outline = n.fields?.[F.OUTLINE], scale = Number(n.fields?.[SCALE] ?? 1e6) / 1e6;
+  const pts = outline?.length >= 3 ? outline.map(([x, z]) => [Number(x) / 1000, Number(z) / 1000]) : boxesOf(entry, n.fields?.[SOLIDS]).flatMap(([cx, cz, hx, hz, yaw]) => {
+    const t = (yaw / 180_000) * Math.PI, c = Math.cos(t), s = Math.sin(t);
+    return box(-hx, -hz, hx, hz).map(([u, k]) => [cx + u * c + k * s, cz - u * s + k * c].map((v) => (v * scale) / 1000));
+  });
+  if (!pts.length) return null;
+  const [xs, zs] = [0, 1].map((k) => pts.map((p) => p[k]));
+  return box(Math.min(...xs) - pad, Math.min(...zs) - pad, Math.max(...xs) + pad, Math.max(...zs) + pad).map(([x, z]) => { const p = put(frame, x, z); return [p.x, p.z]; });
+}
+/** `reshape <wood> --without <id> ...`: its outline less the ground of those things, so that no tree stands in or over them. */
+function areaWithout(w, { nodes, rows, entryOf }) {
+  const other = ['around', 'here', 'rect', 'circle', 'area', 'in', 'level', 'size'].filter((k) => w[k] !== undefined);
+  if (other.length) return no('place.point', `--without cuts its outline as it is: leave out --${other.join(', --')}`);
+  const pad = w.pad === undefined ? CROWN_M : Number(w.pad);
+  if (!(pad >= 0 && pad <= 50)) return no('place.point', `--pad is 0 to 50 m, not ${w.pad}`);
+  const byId = new Map(nodes.map((n) => [n.id, n])), p = byId.get(String(w.ref)), ids = w.without.map(String), missing = ids.filter((id) => !byId.has(id));
+  // a page draws the edge of a lawn or a square along its outline, so also along the line that joins a hole to it: only plants show none
+  if (!p || !isArea(p, nodes) || !plantsOf(p.fields[PARAMS])) return no('place.where', `${w.ref}${p ? `, of kind ${plain(p.kind)}, has no plants --without could cut` : ' is nothing in the world'}: it cuts a wood or a meadow, an area on the open ground whose plants a page strews over it${p && isArea(p, nodes) ? '; for this one give the new outline, with --area' : ''}`);
+  if (missing.length) return no('place.where', `--without names things describe lists: no ${missing.join(', ')} here`);
+  const frame = framesOf(nodes), own = frame(p), was = p.fields[F.OUTLINE].map(([x, z]) => { const q = put(own, Number(x) / 1000, Number(z) / 1000); return [q.x, q.z]; });
+  let area = was;
+  for (const id of ids) {
+    const n = byId.get(id), cut = groundUnder(n, frame(n), entryOf(n.kind), pad);
+    if (!cut) return no('place.where', `${id}, of kind ${plain(n.kind)}, has no size of its own to cut out: give the new outline, with --area`);
+    area = cutOut(area, cut);
+    if (!area) return no('place.where', `nothing of ${w.ref} is left beside ${ids.join(', ')}: \`remove ${w.ref}\` takes it away`);
+  }
+  if (area === was) return no('place.where', `${w.ref} doesn't reach within ${pad} m of ${ids.join(', ')}: nothing of it stands there`);
+  const got = areaAgain(p, { area }, { nodes, rows });
+  return { ...got, says: `${got.says}, less the ground of ${ids.join(', ')} and ${pad} m round it; its other plants are laid anew and may stand elsewhere` };
+}
+
 /**
  * The batch `name-place` or `reshape` (`placeVerbOf`) makes on the copy: `nodes` an export of it, `rows` its rows,
  * `ground` the open ground's id, `kind` the world's `eden:place`. Gives { ops, says, place } or a refusal by name.
  */
-export function placeOps(kind, w, { nodes, rows = [], ground }) {
+export function placeOps(kind, w, { nodes, rows = [], ground, entryOf = () => undefined }) {
+  if (w.without !== undefined) return areaWithout(w, { nodes, rows, entryOf });
   const others = ['around', 'here', 'rect', 'circle', 'area', 'in', 'level', 'pad', 'size'].filter((k) => w[k] !== undefined);
   if (w.room !== undefined && others.length) return no('place.point', `--room names the whole room: leave out --${others.join(', --')}`);
   const room = w.room === undefined ? null : roomFor(w.room, rows);

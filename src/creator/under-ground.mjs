@@ -10,6 +10,9 @@
 
 import { commandPrefix } from '../cli/help-text.mjs';
 import { worldPose } from './named.mjs';
+import { boxesOf, rows } from './plan-geometry.mjs';
+
+export { boxesOf, rows } from './plan-geometry.mjs';
 
 /** Fields of a node (`v2/tools/import-eden`): its outline, solids, a floor's surfaces, its line, scale; the ground's tiles. */
 const F = { OUTLINE: 11, SOLIDS: 12, SURFACES: 14, LINE: 16, SCALE: 23, TILES: 25 };
@@ -25,7 +28,6 @@ export const NAMED_MOST = 16;
 export const writesGround = (ops) => ops.some((o) => Number(o?.field) === F.TILES);
 
 const Q = 2 ** 30;
-export const rows = (v) => (Array.isArray(v) ? v : []);
 export const yawQ = (mdeg) => { const h = (Number(mdeg ?? 0) / 1000) * (Math.PI / 360); return [Math.cos(h), 0, Math.sin(h), 0]; };
 /** `v` turned by the unit quaternion `[w, x, y, z]`. */
 export const turn = ([w, x, y, z], [a, b, c]) => {
@@ -33,17 +35,6 @@ export const turn = ([w, x, y, z], [a, b, c]) => {
   return [a + w * tx + (y * tz - z * ty), b + w * ty + (z * tx - x * tz), c + w * tz + (x * ty - y * tx)];
 };
 export const plus = (a, b) => a.map((v, k) => v + b[k]);
-
-/** A thing's boxes, `[cx, cz, hx, hz, yaw mdeg, y0, y1]` mm in its own frame: its own solids, else its kind's, and the
- *  box its kind's bounds give, standing on its origin. */
-export function boxesOf(entry, own) {
-  const g = entry?.geometry ?? {}, b = g.bounds_mm;
-  const solids = rows(own).length ? own : rows(g.solids_mm);
-  const boxes = solids.filter((r) => Array.isArray(r) && r.length >= 7).map((r) => r.slice(0, 7).map(Number));
-  if (Array.isArray(b) && b.length === 3) boxes.push([0, 0, Number(b[0]) / 2, Number(b[2]) / 2, 0, 0, Number(b[1])]);
-  // the tallest first: a thing that shows is known by it soonest
-  return boxes.filter((r) => r.every(Number.isFinite)).sort((p, q) => q[6] - p[6]);
-}
 
 /** Whether any of `boxes`, standing at `at` (µm on the ground's plan) turned `q`, reaches the ground's height or is off it. */
 function seen(boxes, at, q, scale, lift) {

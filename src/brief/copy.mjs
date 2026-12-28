@@ -869,10 +869,10 @@ export function shapesOf(copy) {
   return out;
 }
 
-/** How a page scatters plants over an outline, `{ density a m², apart m }`, from the node's field 19 (JSON); null for none. */
-function plantsOf(v) {
+/** How a page scatters plants over an outline, `{ density a m², apart m }`, from the node's field 19 (JSON, as its bytes, their `{ hex }` or its text); null for none. */
+export function plantsOf(v) {
   try {
-    const { density, minSpacing } = JSON.parse(typeof v === 'string' ? v : Buffer.from(v).toString());
+    const { density, minSpacing } = JSON.parse(typeof v === 'string' ? v : (v?.hex === undefined ? Buffer.from(v) : Buffer.from(v.hex, 'hex')).toString());
     return Number.isFinite(density) && Number.isFinite(minSpacing) ? { density, apart: minSpacing } : null;
   } catch { return null; }
 }

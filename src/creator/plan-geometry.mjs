@@ -4,6 +4,8 @@
 
 /** How far `free` searches, m; its step, m; a solid-less thing, m. */
 export const FREE_M = 60, STEP_M = 1, THING_M = 0.5;
+/** How far a tree's crown reaches over the ground round its trunk, m. */
+export const CROWN_M = 2.5;
 /** The most things `where` lists as nearest. */
 const NEAREST = 6;
 
@@ -31,7 +33,8 @@ export const offLine = (line, p) => Math.min(...line.slice(1).map((b, i) => {
   const a = line[i], v = [b[0] - a[0], b[1] - a[1]], L = v[0] ** 2 + v[1] ** 2;
   const s = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / L)) : 0;
   return Math.hypot(p[0] - a[0] - s * v[0], p[1] - a[1] - s * v[1]);
-}));const discHits = (poly, c, r) => inside(poly, c) || offLine([...poly, poly[0]], c) < r;
+}));
+const discHits = (poly, c, r) => inside(poly, c) || offLine([...poly, poly[0]], c) < r;
 export const r1 = (n) => Math.round(n * 10) / 10;
 export const named = (x) => ({ id: String(x.id).replace(/\.(\d+)$/, '-$1'), name: x.name });
 
@@ -143,4 +146,59 @@ export function* freeSpots(input, sz, most = FREE_M) {
     }
     yield* ring.sort((a, b) => a.d - b.d);
   }
+}
+
+/** The part of the ring `poly` inside the convex ring `cut`, corner by corner; what of `poly` runs double stays double. */
+function within(poly, cut) {
+  const way = Math.sign(cut.reduce((n, a, i) => n + cross(cut[0], a, cut[(i + 1) % cut.length]), 0)) || 1;
+  let out = poly;
+  cut.forEach((a, i) => {
+    const b = cut[(i + 1) % cut.length], side = (p) => way * cross(a, b, p), ring = out;
+    out = ring.flatMap((p, k) => {
+      const q = ring[(k + 1) % ring.length], s = side(p), t = side(q), f = s / (s - t);
+      return [...(s >= 0 ? [p] : []), ...((s > 0 && t < 0) || (s < 0 && t > 0) ? [[p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])]] : [])];
+    });
+  });
+  return out;
+}
+const areaOf = (ring) => Math.abs(ring.reduce((n, [x, z], i) => { const [u, w] = ring[(i + 1) % ring.length]; return n + x * w - u * z; }, 0)) / 2;
+const MM = 0.001;
+/** A ring without points twice in a row and without lines that go somewhere and straight back. */
+function tidy(ring) {
+  for (let i = 0; ring.length > 3 && i < ring.length;) {
+    const p = ring[(i + ring.length - 1) % ring.length], q = ring[i], r = ring[(i + 1) % ring.length], long = Math.hypot(r[0] - p[0], r[1] - p[1]);
+    const same = Math.hypot(q[0] - p[0], q[1] - p[1]) < MM, back = (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]) < 0 && long > MM && Math.abs(cross(p, r, q)) / long < MM;
+    if (same || back) { ring = ring.filter((_, k) => k !== i); i = Math.max(0, i - 2); } else i++;
+  }
+  return ring;
+}
+/**
+ * The ring `poly` less the convex ring `cut`, as one ring for whoever tells inside from outside by counting its lines
+ * (`inside`, a page's plants): a notch where `cut` reaches its edge, else a hole, joined to the edge by a line that runs
+ * there and back. `poly` itself when they don't meet, null when nothing is left.
+ */
+export function cutOut(poly, cut) {
+  const hole = tidy(within(poly, cut)), gone = hole.length < 3 ? 0 : areaOf(hole);
+  if (gone < 0.01) return poly;
+  if (areaOf(poly) - gone < 0.01) return null;
+  let best = { d: Infinity };
+  poly.forEach((a, i) => hole.forEach((c, k) => {
+    const b = poly[(i + 1) % poly.length], v = [b[0] - a[0], b[1] - a[1]], L = v[0] ** 2 + v[1] ** 2;
+    const s = L ? Math.max(0, Math.min(1, ((c[0] - a[0]) * v[0] + (c[1] - a[1]) * v[1]) / L)) : 0, q = [a[0] + s * v[0], a[1] + s * v[1]], d = Math.hypot(c[0] - q[0], c[1] - q[1]);
+    if (d < best.d - 1e-9) best = { d, i, k, q };
+  }));
+  const start = hole[best.k], back = [...hole.slice(best.k + 1), ...hole.slice(0, best.k)].reverse(); // against the way `poly` runs
+  return tidy([...poly.slice(0, best.i + 1), best.q, start, ...back, start, best.q, ...poly.slice(best.i + 1)]);
+}
+
+export const rows = (v) => (Array.isArray(v) ? v : []);
+/** A thing's boxes, `[cx, cz, hx, hz, yaw mdeg, y0, y1]` mm in its own frame: its own solids, else its kind's, and the
+ *  box its kind's bounds give, standing on its origin. */
+export function boxesOf(entry, own) {
+  const g = entry?.geometry ?? {}, b = g.bounds_mm;
+  const solids = rows(own).length ? own : rows(g.solids_mm);
+  const boxes = solids.filter((r) => Array.isArray(r) && r.length >= 7).map((r) => r.slice(0, 7).map(Number));
+  if (Array.isArray(b) && b.length === 3) boxes.push([0, 0, Number(b[0]) / 2, Number(b[2]) / 2, 0, 0, Number(b[1])]);
+  // the tallest first: a thing that shows is known by it soonest
+  return boxes.filter((r) => r.every(Number.isFinite)).sort((p, q) => q[6] - p[6]);
 }
