@@ -17,7 +17,7 @@
 // shipped one of its name) when its name or its one line fits the words, by the same word matching: per word (and its
 // singular), a name token 40, a name substring 14, a word of its line 8, a substring of it 2; it fits at 12 or more.
 //
-// A kind whose entry has no `looks` is not drawn: the page shows a placed one as a plain box (#6474). `catalog`,
+// A kind whose entry has no `looks` is not drawn: the page shows nothing of a placed one (#6474, soulsimulation/soulsimulation#11627). `catalog`,
 // `find` and `recommend` leave such kinds out and say how many (`left_out`); `--undrawn` keeps them, each marked
 // `drawn: false`.
 
@@ -58,6 +58,8 @@ export function libraryOf(home, world) {
 
 /** Whether the page draws the kind: its entry has a `looks` section. */
 export const drawn = (e) => e?.looks != null;
+/** The tags of a kind's drawing, in small letters. */
+const tagsOf = (e) => (e?.looks?.shape?.tags ?? e?.looks?.tags ?? []).map((t) => String(t).toLowerCase());
 
 /** One kind as a row: what `catalog` and `find` print, and what `--json` gives. */
 export function rowOf(e) {
@@ -128,7 +130,7 @@ function ranked(entries, q, { category, has }) {
     const row = rowOf(e), name = row.name, ntoks = name.split(/[-._]+/);
     const syns = (e.card?.synonyms ?? []).flatMap((s) => [s, said(e, s)]).map((s) => s.toLowerCase().replace(/[\s-]+/g, '_'));
     const does = Object.keys(e.forms ?? {}).map((f) => f.toLowerCase());
-    const tags = (e.looks?.shape?.tags ?? e.looks?.tags ?? []).map((t) => String(t).toLowerCase());
+    const tags = tagsOf(e);
     const cat = e.card?.category ? [e.card.category, said(e, e.card.category)].map((c) => c.toLowerCase()) : [];
     const card = row.card.toLowerCase(), cwords = new Set(words(card).map(singular));
     const why = []; let score = 0, matched = 0;
@@ -252,16 +254,35 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
   return { intent, ...(scene ? { scene } : {}), needs, example: ops, ...(dig.length ? { dig } : {}), unmatched, left_out: left.size };
 }
 
-/** What a place of a kind the page does not draw carries: a note, after the one its `answer` has already, if any. A kind
- *  with no entry in `kindsOf()` has none. */
-export function undrawnNote(req, kindsOf, answer = {}) {
+/** A building plan (a rack's bay, a deck): its marks are for its builders, and it shows as its parts are built. */
+export const isPlan = (e) => tagsOf(e).includes('plan');
+/** The drawn kind that comes nearest to `e`: the best match of its name or another name of it, of its own sort and with a
+ *  word of it in its own names (a drying line: a laundry line); undefined where none has (a handshake). */
+export function nearestDrawn(entries, e) {
+  const said_ = rowOf(e), others = entries.filter((o) => drawn(o) && !isPlan(o) && o.owner === e.owner && said_.category !== null && o.card?.category === said_.category);
+  const its = (row) => [row.name, ...(row.synonyms ?? [])].flatMap((s) => String(s).toLowerCase().split(/[-_\s]+/));
+  for (const q of [said_.name, ...(said_.synonyms ?? [])]) {
+    const said = String(q).toLowerCase().split(/[-_\s]+/), own = said.filter((w) => w.length > 2 && w !== said_.category), hit = ranked(others, said.join(' '), {}).find((h) => own.some((w) => its(h.row).includes(w)));
+    if (hit) return hit.row.kind;
+  }
+}
+/** What a place of a kind the page draws nothing of carries (soulsimulation/soulsimulation#11627): a note, after the one its `answer`
+ *  has already, if any, with the nearest kind that has a drawing and the command that puts it there. A kind with no entry in
+ *  `kindsOf()` has none. */
+export function undrawnNote(req, kindsOf, answer = {}, prefix = commandPrefix()) {
   const placed = [...(req?.ops ?? []).filter((o) => o?.op === 'place').map((o) => o.kind), ...(req?.world?.verb === 'place' ? [req.world.kind] : [])];
   if (!placed.length) return {};
   const kinds = kindsOf();
   const entryOf = (k) => kinds[k] ?? [Object.values(kinds).filter((e) => e.kind.split(':').pop() === k)].find((m) => m.length === 1)?.[0];
-  const bare = [...new Set(placed.filter((k) => typeof k === 'string' && entryOf(k) && !drawn(entryOf(k))))];
-  if (!bare.length) return {};
-  return noteOf([answer, { note: `drawn as a plain box: ${new Set(placed).size === 1 ? 'this kind has' : `${bare.join(', ')} have`} no shape yet` }]);
+  const held = [...new Set(placed.flatMap((k) => (typeof k === 'string' ? k.split(',') : [])))].filter(entryOf), one = held.length === 1;
+  const bare = held.filter((k) => !drawn(entryOf(k))), plans = held.filter((k) => isPlan(entryOf(k))), says = [];
+  if (bare.length) {
+    const near = nearestDrawn(Object.values(kinds), entryOf(bare[0])), ids = one ? Object.values(answer.names ?? {}).filter((id) => typeof id === 'string') : [];
+    const how = !near ? '' : `. ${near} has one: \`${prefix} god ${ids.length ? `select --ids ${ids.join(',')} --replace ${near}\` puts it there instead` : `place ${near}\`, with the same words`}`;
+    says.push(`${one ? 'this has no shape of its own, nobody will see it' : `${bare.join(', ')} ${bare.length === 1 ? 'has no shape of its own, nobody will see it' : 'have no shape of their own, nobody will see them'}`}${how}`);
+  }
+  if (plans.length) says.push(`${one ? 'this is' : `${plans.join(', ')} ${plans.length === 1 ? 'is' : 'are'}`} a building plan: it shows as its parts are built`);
+  return says.length ? noteOf([answer, { note: says.join('. ') }]) : {};
 }
 
 /** The library's shape: categories with counts and a few kinds each, and what kinds offer (`--has` names) with counts. */
@@ -287,7 +308,7 @@ const leftOut = (n) => (n ? ` (${n} not drawn left out; --undrawn shows them)` :
 const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')).join('x');
 /** Whether the command a kind is made by raises ground (#11240), and doesn't dig it. */
 const raises = (command) => / eden:(?:hill|mountain) /.test(command);
-const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` ${raises(r.dig) ? 'Raise it' : 'Dig it'}: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
+const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` ${raises(r.dig) ? 'Raise it' : 'Dig it'}: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: nobody sees it)' : ''}`;
 
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
 export function answer(verb, args, entries, { scenes = [] } = {}) {

@@ -115,7 +115,7 @@ test('souls-god answers the four verbs from the home with no daemon, and only th
   assert.deepEqual([mine.name, mine.from, mine.what], ['dance-hall', 'saved', 'My own little dance floor.']);
 });
 
-// #6474: two kinds that match the same words, one with no looks (the page draws it as a plain box).
+// #6474: two kinds that match the same words, one with no looks (the page draws nothing of it).
 const LINES = [
   entry('eden:clothes_line', 'laundry', 'A line to hang washing on.', { synonyms: ['washing_line'], text: { washing_line: 'washing line' } }),
   entry('eden:drying_line', 'laundry', 'A line to dry washing on.', { undrawn: true }),
@@ -140,25 +140,32 @@ test('#6474 A2: --undrawn shows both, the undrawn one marked drawn: false; --all
   assert.equal(found.left_out, 0);
   assert.equal(answer('catalog', ['--undrawn'], LINES).count, 2);
   assert.ok(answer('recommend', ['a', 'drying', 'line', '--undrawn'], LINES).needs[0].picks.some((p) => p.kind === 'eden:drying_line' && p.drawn === false));
-  assert.match(answer('find', ['drying', '--undrawn', '--lines'], LINES), /eden:drying_line .*\(not drawn: a plain box\)/);
+  assert.match(answer('find', ['drying', '--undrawn', '--lines'], LINES), /eden:drying_line .*\(not drawn: nobody sees it\)/);
   const many = Array.from({ length: 30 }, (_, i) => entry(`eden:line_${i}`, 'laundry', 'A line.'));
   assert.equal(answer('find', ['line'], many).matches.length, 25);
   assert.equal(answer('find', ['line', '--all'], many).matches.length, 30);
 });
 
-test('#6474 A3: a place of an undrawn kind carries the note; a drawn kind, or one with no entry, none', () => {
+test('#6474 A3, soulsimulation/soulsimulation#11627: a place of an undrawn kind says that nobody sees it, and names the nearest that is drawn; a drawn kind, or one with no entry, none', () => {
   const kinds = Object.fromEntries(LINES.map((e) => [e.kind, e]));
-  const note = 'drawn as a plain box: this kind has no shape yet';
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds), { note });
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'drying_line', in: 7 }] }, () => kinds), { note }, 'a bare name');
-  assert.deepEqual(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:drying_line' } }, () => kinds), { note });
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:drying_line' }, { op: 'place', kind: 'eden:clothes_line' }] }, () => kinds),
-    { note: 'drawn as a plain box: eden:drying_line have no shape yet' });
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:clothes_line' }] }, () => kinds), {});
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:unknown' }] }, () => kinds), {});
+  const none = 'this has no shape of its own, nobody will see it. eden:clothes_line has one: `souls god ', note = `${none}place eden:clothes_line\`, with the same words`;
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds, {}, 'souls'), { note });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'drying_line', in: 7 }] }, () => kinds, {}, 'souls'), { note }, 'a bare name');
+  assert.deepEqual(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:drying_line' } }, () => kinds, {}, 'souls'), { note });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:drying_line' }, { op: 'place', kind: 'eden:clothes_line' }] }, () => kinds, {}, 'souls'),
+    { note: note.replace('this has', 'eden:drying_line has') });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:clothes_line' }] }, () => kinds, {}, 'souls'), {});
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:unknown' }] }, () => kinds, {}, 'souls'), {});
   // soulsimulation/soulsimulation#9928: the world's own words of that edit stay, before it
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds, { ok: true, note: '99 becomes 6' }), { note: `99 becomes 6; ${note}` });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds, { ok: true, note: '99 becomes 6' }, 'souls'), { note: `99 becomes 6; ${note}` });
   assert.deepEqual(undrawnNote({ op: 'describe' }, () => { throw new Error('read only for a place'); }), {});
+  // it stands there: the command that puts the other in its place, for each of them
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line' }] }, () => kinds, { ok: true, names: { 1: '4d-7', 2: '4d-8' } }, 'souls'), { note: `${none}select --ids 4d-7,4d-8 --replace eden:clothes_line\` puts it there instead` });
+  // several kinds in one command, one of them undrawn; none of its sort drawn: no name is made up; a plan shows as it is built
+  const more = { ...kinds, 'eden:hug': entry('eden:hug', 'greeting', 'Two hug.', { undrawn: true }), 'mars:rack': entry('mars:rack', 'construction', 'Where a rack goes.', { tags: ['plan', 'marked'] }) };
+  assert.equal(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:clothes_line,eden:drying_line', scatter: '4' } }, () => more, {}, 'souls').note.split('. ')[0], 'eden:drying_line has no shape of its own, nobody will see it');
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:hug' }] }, () => more, {}, 'souls'), { note: 'this has no shape of its own, nobody will see it' });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'mars:rack' }] }, () => more, {}, 'souls'), { note: 'this is a building plan: it shows as its parts are built' });
 });
 
 test('souls#6723: "sit" names a kind Souls sit on at rest (its form), never a word inside another use\'s synonym', () => {
