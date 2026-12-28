@@ -366,3 +366,19 @@ test('a tool kept on the thing it works on is the one to take, with the world\'s
     }
   }
 });
+
+test('an act this Soul stopped is over as it asked: no other offer of the thing, nor the act again', () => {
+  for (const [file, verb] of [['furniture/desk.json', 'write'], ['seating/chair.json', 'sit'], ['storage/bookshelf.json', 'take']]) {
+    roomWith(kindAt(file));
+    for (const reason of ['act.stopped', 'act.stopped-still-seated']) {
+      const r = refused(`dev:${verb}`, id(3), reason);
+      r.answers.unshift({ answer: 'accepted' });
+      assert.equal(suggestionFor(r), null, `${verb}, ${reason}`);
+    }
+  }
+  // one the world itself refused still gets its next step
+  roomWith(kindAt('furniture/desk.json'));
+  const full = refused('dev:write', id(3), 'pages_full');
+  full.answers[0].detail = 'full; next: choose another desk';
+  assert.deepEqual(suggestionFor(full), { next: 'choose another desk' });
+});
