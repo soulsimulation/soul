@@ -114,9 +114,10 @@ const turnedAbout = (pts, c, yaw) => pts.map(([x, z]) => { const p = put({ x: c[
  * `ground` (its id). A ref under another ref rides with it. Gives { ops, says } or a refusal by name.
  * #11583: a shape is turned by `yaw` round its own middle, for it has no facing to be set to; and what moves in a turned
  * house goes along that house's own sides, so the answer says which way that is on the map.
+ * #11608: `turned` turns each by so much from how it stands, instead of to `yaw`.
  * #11607: `up` metres higher too (lower below 0), then resting on nothing; a shape lies on the ground and stays there.
  */
-export function moveByOps(nodes, refs, by, { yaw, up = 0, ground, lift, called = (id) => id } = {}) {
+export function moveByOps(nodes, refs, by, { yaw, turned: more, up = 0, ground, lift, called = (id) => id } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const missing = refs.filter((r) => !byId.has(r));
   if (!refs.length || missing.length) return no('move.where', `move <id> --by dx,dz: no ${missing.join(', ') || 'id'} in this world`);
@@ -129,12 +130,12 @@ export function moveByOps(nodes, refs, by, { yaw, up = 0, ground, lift, called =
     const n = byId.get(id);
     if (n.parent === null) return no('edit.root', 'the world\'s root is never moved');
     if (under(n)) continue;
-    const [dx, dz] = byOf(id).map((v) => Math.round(v * 1000)), turn = yawOfRef(id);
+    const [dx, dz] = byOf(id).map((v) => Math.round(v * 1000)), turn = more === undefined ? yawOfRef(id) : yawOf(n.pose?.orientation) + more;
     // A shape (a footpath, a lawn, a place) stands at its parent's origin and draws its points: they move, not it.
     const shape = [F.OUTLINE, F.LINE].filter((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
     if (shape.length) {
       if (up) return no('move.by', `${called(id)} lies on the ground: it has no height to change`);
-      const spin = typeof yaw === 'number' ? yaw : 0, c = middleOf(n.fields[shape[0]]);
+      const spin = more ?? (typeof yaw === 'number' ? yaw : 0), c = middleOf(n.fields[shape[0]]);
       for (const f of shape) ops.push({ op: 'set', node: id, field: f, value: shifted(spin ? turnedAbout(n.fields[f], c, spin) : n.fields[f], dx, dz) });
       if (spin) shapes += 1;
       went.push(put({ x: 0, z: 0, yaw: frame(n).yaw }, dx / 1000, dz / 1000));
@@ -158,9 +159,10 @@ export function moveByOps(nodes, refs, by, { yaw, up = 0, ground, lift, called =
   const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1], lifted = up ? `${Math.abs(up)} m ${up > 0 ? 'up' : 'down'}` : '';
   const cm = (p) => `(${[p.x, p.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')})`, ways = typeof by === 'function' || still ? [] : [...new Set(went.map(cm))];
   const onMap = ways.length > 1 ? `, each along the sides of what it is in: on the map ${ways.slice(0, 3).join(', ')}${ways.length > 3 ? ' and more' : ''}` : ways.length && ways[0] !== cm({ x: by[0], z: by[1] }) ? `, along the sides of what it is in: on the map that is ${ways[0]} m` : '';
-  // a thing is turned TO `yaw` (sent twice, it stays), a shape BY it
-  const to = typeof yaw === 'number' ? degreesOf(yaw) : '', one = to && !shapes && many === 1 ? `: it faces ${sideFaced(frame(byId.get(byId.get(ops[0].node).parent)).yaw + yaw)} now` : '';
-  const turned = yaw === undefined ? '' : !shapes ? `turned${to && ` to ${to}${one}`}` : shapes === many ? `turned round its own middle${to && ` by ${to}`}` : `turned${to && ` to ${to}`}, ${shapes} of them${to && ' by that much'} round ${shapes === 1 ? 'its' : 'their'} own middle`;
+  // a thing is turned TO `yaw` (sent twice, it stays), a shape BY it; `more` turns each by so much
+  const by_ = more ?? (typeof yaw === 'number' ? yaw : undefined), much = by_ === undefined ? '' : degreesOf(by_), way = more === undefined ? 'to' : 'by';
+  const one = much && !shapes && many === 1 ? byId.get(ops[0].node) : null, faces = one ? `: it faces ${sideFaced(frame(byId.get(one.parent)).yaw + (more === undefined ? yaw : yawOf(one.pose.orientation) + more))} now` : '';
+  const turned = yaw === undefined && more === undefined ? '' : !shapes ? `turned${much && ` ${way} ${much}${faces}`}` : shapes === many ? `turned round its own middle${much && ` by ${much}`}` : `turned${much && ` ${way} ${much}`}, ${shapes} of them${much && way === 'to' ? ' by that much' : ''} round ${shapes === 1 ? 'its' : 'their'} own middle`;
   if (still && (lifted || turned)) return { ops, says: [lifted && `moved ${many} ${lifted}`, turned && `turned ${many}${turned.slice(6)}`].filter(Boolean).join('; ') };
   return { ops, says: `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${onMap}${lifted ? ` and ${lifted}` : ''}${turned ? `, and ${turned}` : ''}`}` };
 }

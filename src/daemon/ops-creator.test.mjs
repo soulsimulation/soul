@@ -1244,6 +1244,15 @@ test('a colour on a part that nobody would see is refused before anything is sen
   assert.equal((await paint('walls')).ok, true);
   assert.deepEqual(sent.at(-1).match(/part:level-\d/g), ['part:level-0', 'part:level-1', 'part:level-2', 'part:level-3'], 'every storey it has');
   assert.equal((await paint('level-4')).code, 'recolor.no-part');
+  // soulsimulation/soulsimulation#11608: a colour said with the place goes in the same edit, and is held to the same parts
+  const placed = (colour) => creatorOp({ op: 'edit', ops: [{ op: 'place', kind: 'eden:cottage', in: 'g', at: [0, 0, 0], colour }] });
+  assert.equal((await placed([['walls', '#0000ff']])).ok, true);
+  assert.match(sent.at(-1), /part:level-0/);
+  assert.equal((await placed([['windowsill', '#0000ff']])).code, 'recolor.no-part');
+  // of two to take away, the one inside the other goes with it: one removal
+  const before = sent.length;
+  assert.equal((await creatorOp({ op: 'edit', ops: [house, `${'4d'.repeat(16)}-10`].map((id) => ({ op: 'remove', node: id })), taking: { owned: false, waits: false } })).ok, true);
+  assert.deepEqual([sent.length, sent.at(-1).match(/remove/g)?.length], [before + 1, 1]);
 });
 
 test('soulsimulation/soulsimulation#11169: a record refused for its vehicle section names the library\'s one nearest in size; any other refusal reads as it did', async () => {

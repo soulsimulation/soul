@@ -42,7 +42,7 @@ import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
-import { paintedOps } from '../creator/painted.mjs';
+import { paintedOps, painting } from '../creator/painted.mjs';
 import { F_TINT } from '../creator/recolor.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
@@ -1099,11 +1099,12 @@ async function moveBatch(w) {
   const by = metresPair(w.by);
   if (!by || ![2, 3].includes(by.length) || by.some((n) => !Number.isFinite(n))) return { ok: false, code: 'move.by', detail: `--by dx,dz (or dx,dy,dz) in metres, not ${w.by}` };
   const up = by.length === 3 ? by.splice(1, 1)[0] : 0;
-  const yaw = w.yaw === undefined ? undefined : Number(w.yaw);
-  if (yaw !== undefined && !Number.isFinite(yaw)) return { ok: false, code: 'move.by', detail: `--yaw r in radians, not ${w.yaw}` };
+  const [yaw, turned] = [w.yaw, w.turn].map((v) => (v === undefined ? undefined : Number(v))), wrong = [yaw, turned].findIndex((v) => v !== undefined && !Number.isFinite(v));
+  if (wrong >= 0) return { ok: false, code: 'move.by', detail: `--${['yaw', 'turn'][wrong]} r in radians, or 90deg, not ${[w.yaw, w.turn][wrong]}` };
+  if (yaw !== undefined && turned !== undefined) return { ok: false, code: 'move.by', detail: '--yaw turns it to that, --turn by that much: one of them' };
   const lifted = await liftOf();
   if (lifted.ok === false) return lifted;
-  return moveByOps(viewOf(copy).nodes, w.refs ?? [], by, { yaw, up, ...lifted });
+  return moveByOps(viewOf(copy).nodes, w.refs ?? [], by, { yaw, turned, up, ...lifted });
 }
 
 const ROOMS = new Set(['place', 'building']);
@@ -1304,10 +1305,16 @@ async function clonePlan(w) {
   return { plan, says: made.says, copies: made.file.nodes.filter((n) => n.parent === src.parent && n.id.startsWith('clone-')).map((n) => n.id) };
 }
 
+/** `w`'s batch with the colour asked for with what it places (`--colour`), in the same edit. */
+function coloured(w, all) {
+  if (!Array.isArray(w?.ops) || (all === undefined && !w.ops.some((o) => o?.colour))) return w;
+  const p = painting(w.ops, all, (kind) => { const kinds = heldKinds(); return kinds[String(kind).split('@')[0]] ?? [Object.values(kinds).filter((e) => e.kind.split(':').pop() === kind)].find((m) => m.length === 1)?.[0]; });
+  return p.ok === false ? p : { ...w, ops: p.ops };
+}
 /** What `worldBatch` made, with a colour set on a part only where the page paints that part (`paintedOps`); or its refusal. */
 async function batchFor(req) {
   // soulsimulation/soulsimulation#11583: a flag the verb never looked at is refused, not passed over
-  const asked = req.world ? reading(req.world) : null, w = await worldBatch(asked ? { ...req, world: asked.words } : req);
+  const asked = req.world ? reading(req.world) : null, w = coloured(await worldBatch(asked ? { ...req, world: asked.words } : req), asked?.words.colour);
   if (w.ok === false || !Array.isArray(w.ops)) return w;
   const idle = asked?.unread();
   if (idle) return idle;
@@ -1338,7 +1345,7 @@ function takenAway(ops, taking) {
     if (theirs.length || inside.length) {
       const some = (list, say) => `${list.slice(0, 6).map(say).join('; ')}${list.length > 6 ? `; and ${list.length - 6} more` : ''}`;
       const said = [...(theirs.length ? [`A Soul's own: ${some(theirs, ([id, who]) => `${called(id)}, ${nameOf(who)}'s`)}`] : []), ...(inside.length ? [`In it now: ${some(inside, (r) => nameSaid(r.name, `the Soul ${r.soul}`))}`] : [])];
-      const again = `remove ${ids[0]}${theirs.length || taking.owned ? ' --owned' : ''}${inside.length ? ' --when-clear' : ''}`;
+      const again = `remove ${ids.join(' ')}${theirs.length || taking.owned ? ' --owned' : ''}${inside.length ? ' --when-clear' : ''}`;
       return { ok: false, code: 'remove.holds', in_them: things.length, ...(theirs.length ? { owned: theirs.map(([id]) => id) } : {}), ...(inside.length ? { souls: inside.map((r) => r.soul) } : {}),
         detail: `${what}${things.length ? `, with ${many(things.length)} in it` : ''}. ${said.join('. ')}. Nothing changed. \`${again}\` takes it away${things.length ? ' with all of that' : ''}${inside.length ? ', once nobody is in it' : ''}` };
     }
@@ -1365,7 +1372,9 @@ async function worldBatch(req) {
     return ops.length > 256 && ops.length > w.ops.length ? { ok: false, code: 'edit.too-many-operations', detail: `${w.ops.length} operations and ${ops.length - w.ops.length} named places that go with them: at most 256` } : { ...w, ops };
   };
   if (!req.world) {
-    const g = await grounded(req.ops), away = g.ok === false ? null : takenAway(g.ops, req.taking);
+    // of several to remove, one in another of them goes with it
+    const kept = req.taking && req.ops?.length > 1 ? new Set(removeOps(viewOf(copy).nodes, req.ops.map((o) => String(o.node))).map((o) => o.node)) : null, known = kept ? new Set(viewOf(copy).nodes.map((n) => n.id)) : null;
+    const g = await grounded(kept ? req.ops.filter((o) => kept.has(String(o.node)) || !known.has(String(o.node))) : req.ops), away = g.ok === false ? null : takenAway(g.ops, req.taking);
     if (g.ok === false || away?.ok === false) return g.ok === false ? g : away;
     const says = [away?.says, ownersAway(g.ops)].filter(Boolean).join('; ');
     return ridden({ ...g, ...(says ? { says } : {}) });

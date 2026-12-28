@@ -63,6 +63,28 @@ export function sideOf(text) {
 /** The turn that looks to each side, radians: +z, the way a thing faces unturned, is south. */
 const TOWARD = { s: 0, se: Math.PI / 4, e: Math.PI / 2, ne: (3 * Math.PI) / 4, n: Math.PI, nw: (-3 * Math.PI) / 4, w: -Math.PI / 2, sw: -Math.PI / 4 };
 
+/** Plain names of colours, as paint and cloth have them, not as a screen's. */
+const COLOURS = {
+  red: 'c0392b', orange: 'e07b28', yellow: 'e8c547', green: '4a8f4a', blue: '2f6fb5', purple: '7d4fa0', violet: '7d4fa0', pink: 'e79ab5', brown: '7a4f2e', black: '1f1f1f', white: 'f5f3ee',
+  grey: '8a8a8a', gray: '8a8a8a', beige: 'd9c7a3', cream: 'f1e6c8', tan: 'c9a678', navy: '1f3557', teal: '2a8c8c', turquoise: '3fb6b2', cyan: '35b5cf', gold: 'd4a63a', silver: 'c0c4c8', maroon: '6e2430',
+  olive: '7a7a3a', lilac: 'b79ad1', magenta: 'c2338f', lime: 'a4cc3c', coral: 'ef7b63', terracotta: 'c4633f', ochre: 'c98a2b', mint: '9fd8bd', charcoal: '36393d',
+};
+/** A colour as `#rrggbb`: `#F80`, `ff8800`, `rgb(255, 136, 0)`, `red`, `dark green`; null for anything else. */
+export function colourOf(text) {
+  const t = String(text ?? '').trim().toLowerCase(), hex = /^#?([0-9a-f]{6})$/.exec(t) ?? /^#([0-9a-f]{3})$/.exec(t), rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(t);
+  if (hex) return `#${hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1]}`;
+  if (rgb) return rgb.slice(1).every((n) => Number(n) < 256) ? `#${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : null;
+  const [, tone, name] = /^(?:(light|pale|dark|deep)[\s_-]*)?([a-z]+)$/.exec(t) ?? [];
+  if (!Object.hasOwn(COLOURS, name ?? '')) return null;
+  const to = /^(?:light|pale)$/.test(tone ?? '') ? 255 : 0;
+  return `#${COLOURS[name].match(/../g).map((c) => { const n = parseInt(c, 16); return Math.round(tone === undefined ? n : n + (to - n) * 0.45).toString(16).padStart(2, '0'); }).join('')}`;
+}
+/** `red`, `seat=red` as `#c0392b`, `seat=#c0392b`: `{ text, said? }`; null for what is no colour. A hex colour stays as it is written. */
+export function colourSaid(text) {
+  const [, part = '', c] = /^([\w-]+=)?([^=]+)$/.exec(String(text)) ?? [], v = c === undefined ? null : colourOf(c);
+  return v && { text: part + (/^#?[0-9a-f]{6}$/i.test(c) ? c : v), ...(/^[a-z]/i.test(c) && !/^(?:rgb\(|[0-9a-f]{6}$)/i.test(c) ? { said: `${c} as ${v}` } : {}) };
+}
+
 /** Minutes: `90`, `90min`, `2h`, `1h30`, `1.5 hours`, `2 days`; null for anything else. */
 export function minutesOf(text) {
   const t = String(text ?? '').trim().toLowerCase(), both = /^(\d+)\s*h(?:ours?)?\s*(\d{1,2})\s*(?:m|min|minutes?)?$/.exec(t);
@@ -104,10 +126,10 @@ function pathSaid(text) {
 /** `3m x 4m`, `3 by 4` as `3x4`; null for what is that already, or is no size. */
 const sizeSaid = (text) => { const m = new RegExp(`^(${NUMBER})${UNIT}\\s*(?:x|×|\\*|by)\\s*(${NUMBER})${UNIT}$`, 'i').exec(String(text).trim()); return m ? `${plain(m[1])}x${plain(m[2])}` : null; };
 
-const POINT = ['--at', '--near', '--from', '--to', '--by', '--step', '--face', '--facing', '--beside', '--gap'], TURNS = ['--yaw'];
+const POINT = ['--at', '--near', '--from', '--to', '--by', '--step', '--face', '--facing', '--beside', '--gap'], TURNS = ['--yaw', '--turn'];
 const SIDE = ['--facing', '--dir', '--toward'], LISTS = { '--rect': 4, '--circle': 3, '--box': 3, '--bounds': 4 }, PATHS = ['--path', '--area', '--along'];
 const LENGTHS = ['--dist', '--gap', '--step', '--radius', '--width', '--height', '--depth', '--level', '--amount', '--peak', '--edge', '--metres', '--ahead', '--pad', '--up'];
-const MINUTES = ['--minutes', '--for'], HOUR = ['--when'], OPEN = ['--open'], SIZES = ['--size'];
+const COLOUR = ['--colour', '--color', '--recolor'], MINUTES = ['--minutes', '--for'], HOUR = ['--when'], OPEN = ['--open'], SIZES = ['--size'];
 /** Commands whose first word may be a point. */
 const AT_FIRST = ['strike', 'where', 'clear', 'look'];
 /** A word that is one number of a list, with the comma or the bracket that stood by it. */
@@ -125,7 +147,7 @@ function plainly(flag, words) {
   };
   const withUnit = (read) => { for (const [text, take] of [[one2, 2], [one, 1]]) { const v = text === null ? null : read(text); if (v !== null && v !== undefined) return { take, ...v }; } return null; };
   if (SIDE.includes(flag)) { const s = sideOf(one); if (s) return { take: 1, text: s }; }
-  if (TURNS.includes(flag)) return withUnit((t) => { const v = turnOf(t); return v && { text: Number(t) === v.rad ? t : String(Math.round(v.rad * 1e6) / 1e6), ...(v.said ? { said: `--yaw ${v.said}` } : {}) }; });
+  if (TURNS.includes(flag)) return withUnit((t) => { const v = turnOf(t); return v && { text: Number(t) === v.rad ? t : String(Math.round(v.rad * 1e6) / 1e6), ...(v.said ? { said: `${flag} ${v.said}` } : {}) }; });
   if (POINT.includes(flag)) { const p = tryAll(pointSaid, 3); if (p) return p; }
   if (LISTS[flag]) return tryAll((t) => listSaid(t, LISTS[flag]), LISTS[flag]);
   if (PATHS.includes(flag)) {
@@ -136,6 +158,11 @@ function plainly(flag, words) {
     const text = pathSaid(one);
     return text === null ? null : { take: 1, text };
   }
+  if (COLOUR.includes(flag)) {
+    // `dark green` is two words
+    for (const n of [2, 1]) { const v = n <= words.length ? colourSaid(words.slice(0, n).join(' ')) : null; if (v) return { take: n, ...v }; }
+    return null;
+  }
   if (LENGTHS.includes(flag)) return withUnit((t) => { const v = metresOf(t); return v === null ? null : { text: numbersIn(t)?.[0].n ?? String(v) }; });
   if (MINUTES.includes(flag)) return withUnit((t) => { const v = minutesOf(t); return v === null ? null : { text: String(v) }; });
   if (HOUR.includes(flag)) return withUnit((t) => { const v = hourOf(t); return v && { text: v }; });
@@ -144,14 +171,15 @@ function plainly(flag, words) {
   return null;
 }
 
+/** `--at=-3,4` as `--at -3,4`. */
+export const flagsApart = (argv) => argv.flatMap((w) => { const m = /^(--[a-z][a-z-]*)=([^]*)$/.exec(w); return m ? [m[1], m[2]] : [w]; });
 /**
  * A command's words with each place, turn, side, length and hour in its one form: `{ words, said }`, `said` what was read
  * otherwise than it may have been meant, in words, or null. A point given to `place`, `move`, `strike`, `where`, `clear` or
  * `look` without a flag is its spot.
  */
 export function saidPlainly(given) {
-  // `--at=-3,4` is `--at -3,4`
-  const argv = given.flatMap((w) => { const m = /^(--[a-z][a-z-]*)=([^]*)$/.exec(w); return m ? [m[1], m[2]] : [w]; }), out = [], said = [];
+  const argv = flagsApart(given), out = [], said = [];
   for (let i = 0; i < argv.length; i++) {
     out.push(argv[i]);
     const flag = String(argv[i]);
@@ -166,7 +194,7 @@ export function saidPlainly(given) {
   }
   return { words: spotted(out), said: said.length ? said.join('; ') : null };
 }
-const KNOWN = new Set([...POINT, ...TURNS, ...SIDE, ...Object.keys(LISTS), ...PATHS, ...LENGTHS, ...MINUTES, ...HOUR, ...OPEN, ...SIZES]);
+const KNOWN = new Set([...POINT, ...TURNS, ...SIDE, ...Object.keys(LISTS), ...PATHS, ...LENGTHS, ...COLOUR, ...MINUTES, ...HOUR, ...OPEN, ...SIZES]);
 
 /** `words` with a point that has no flag where its verb looks for it, and the short forms of a turn and a lift. */
 function spotted(words) {
@@ -204,7 +232,7 @@ function spotted(words) {
     const up = words.indexOf('--up'), lift = up < 0 ? null : metresOf(words[up + 1]);
     if (lift !== null) return [...words.slice(0, up), '--by', `0,${lift},0`, ...words.slice(up + 2)];
     // to turn it where it stands
-    if (has('--yaw')) return [...words, '--by', '0,0'];
+    if (has('--yaw') || has('--turn')) return [...words, '--by', '0,0'];
   }
   if (verb === 'select' && !['--by', '--line-up', '--spread', '--face'].some(has)) {
     const k = words.indexOf('--facing'), side = k < 0 ? null : sideOf(words[k + 1]);

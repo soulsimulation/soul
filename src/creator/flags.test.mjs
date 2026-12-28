@@ -106,7 +106,7 @@ test('#9873: every creator command that changes something refuses a word or a fl
 test('#9873: the refusal names the word and the form', () => {
   refused(['remove', 'a:1', 'b:1'], /^b:1: not a word it knows.*select <filter> --remove/);
   refused(['move', 'a:1', 'b:1', '--at', '1,2'], /move <id> <id> --by/);
-  refused(['move', 'a:1', '--by', '1,0', '--turn', '2'], /^--turn: /);
+  refused(['move', 'a:1', '--by', '1,0', '--spin', '2'], /^--spin: /);
 });
 
 test('#9873: --yaw beside a relation says what turns a thing; with a spot, or alone, it is the way a moved thing faces (#11607)', () => {

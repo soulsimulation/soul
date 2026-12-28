@@ -366,7 +366,8 @@ import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
-import { hourOf, pointOf, saidPlainly, turnOf } from './said.mjs';
+import { colourSaid, flagsApart, hourOf, pointOf, saidPlainly, turnOf } from './said.mjs';
+import { asMeant, countMeant } from './meant.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
@@ -938,11 +939,12 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
   if (verb === 'about') return aboutOps(args);
   if (verb === 'remove') {
     if (!args[0]) throw usage('remove <id>');
-    noMore(args, 1, 'remove <id> [--owned], one at a time; many at once: select <filter> --remove');
-    return [{ op: 'remove', node: node(args[0]) }];
+    // several by their ids only: a word that is none is never one more thing to take away
+    if (!args.every((w) => /^[0-9a-f]+-\d+$/.test(w))) noMore(args, 1, 'remove <id> [<id> ...] [--owned]; many at once: select <filter> --remove');
+    return [...new Set(args)].map((id) => ({ op: 'remove', node: node(id) }));
   }
   if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
-  throw usage(`one of ${VERBS.join(', ')}`);
+  throw usage(`check tries place, move, remove, set, define, batch, make, scene and the world's own (land, weather, select, clone ...) and sends nothing; it does not try ${verb}`);
 }
 
 /** #3697: the record a define or define-kit sends, read from its file, and what a kit did not carry. */
@@ -1338,7 +1340,7 @@ export function worldVerbOf(verb, words) {
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds', 'title'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
-    move: ['by', 'yaw'],
+    move: ['by', 'yaw', 'turn'],
     clone: ['at', 'count', 'step', 'yaw'],
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
@@ -1454,8 +1456,17 @@ export function sizedOf({ at, size, path, area, rect, circle }) {
 
 /** The daemon request the arguments make, and the creator named; `read_as`, how a word was read that could mean another thing. */
 export function requestOf(argv) {
-  const { words, said } = saidPlainly(argv), asked = requestIn(words);
-  return said === null ? asked : { ...asked, read_as: said };
+  const meant = asMeant(flagsApart(argv), VERBS), plain = saidPlainly(meant.words), many = countMeant(plain.words), { words, colour } = colourTaken(many.words);
+  const asked = requestIn(words), said = [meant.said, plain.said, many.said].filter(Boolean).join('; ');
+  if (colour && asked.req) asked.req = { ...asked.req, ...(asked.req.ops ? { ops: asked.req.ops.map((o) => (o.op === 'place' ? { ...o, colour } : o)) } : {}), ...(asked.req.world ? { world: { ...asked.req.world, colour } } : {}) };
+  return said ? { ...asked, read_as: said } : asked;
+}
+/** `--colour '#rrggbb'` or `--colour <part>=#rrggbb` of a `place`, out of its words: `[[part or null, '#rrggbb'], ...]`, set in the same edit (`painting`, painted.mjs). */
+function colourTaken(given) {
+  const words = [...given], verb = words.find((w, k) => !['--creator', '--claim', 'check'].includes(w) && !['--creator', '--claim'].includes(words[k - 1]));
+  const asked = verb === 'place' ? takeAll(words, '--colour') : [];
+  if (!asked.length) return { words };
+  return { words, colour: asked.map((c) => { const v = colourSaid(c); if (!v) throw usage(`--colour '#rrggbb', a plain name (red, dark green) or <part>=<colour>, not ${c}`); const [part, hex] = v.text.includes('=') ? v.text.split('=') : [null, v.text]; return [part && part.toLowerCase(), `#${hex.replace('#', '')}`]; }) };
 }
 function requestIn(argv) {
   const args = [...argv];
