@@ -1,5 +1,6 @@
 // soulsimulation/soulsimulation#10029: a flag a command had no use for was left out and the rest sent: `act wave --to bo` waved at nobody in
 // particular. The table of ./command-flags.mjs says which command uses which; any other is refused, and every form the client prints goes through.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

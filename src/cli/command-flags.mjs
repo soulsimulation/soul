@@ -205,7 +205,7 @@ export const WORDS = {
   lie: [1, 'lie <bed id>'],
   list: [0, 'list [--account]'],
   listen: null, listening: null,
-  login: [0, 'login [<world url>] [--as <alias>]', undefined, URL],
+  login: [0, 'login [<world url>] [--as <alias>]', 'an address begins with https://', URL],
   logout: [0, 'logout [--as <alias>]'],
   look: [1, 'look [<assembly id>]', 'one thing: inspect <id or name>'],
   'look ladder': null,
