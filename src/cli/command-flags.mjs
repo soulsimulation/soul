@@ -178,6 +178,7 @@ export const WORDS = {
   listen: null, listening: null,
   logout: [0, 'logout [--as <alias>]'],
   look: [1, 'look [<assembly id>]', 'one thing: inspect <id or name>'],
+  'look ladder': null,
   'look set': [2, 'look set <preset|params file>'],
   memory: null, now: null, object: null,
   pair: [1, 'pair <world url> --name "<Name>"', QUOTED],
