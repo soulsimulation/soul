@@ -165,6 +165,14 @@ test('taken away it is gone with its rooms, and undone it stands again', () => {
   assert.equal(nodes().filter((n) => /:room/.test(n.kind) && /reading/i.test(JSON.stringify(node(n.id)))).length, 1);
 });
 
+/** Puts `kind` down on the first ground that is free, (the test world has buildings of its own), with the answer. */
+let lot = 0;
+function settle(kind) {
+  for (let tried = 0; ; tried++) {
+    const x = -30 - 24 * (lot % 6), z = 24 * Math.floor(lot++ / 6), said = cli(GOD, godHome, ['place', kind, '--in', groundId(), '--at', `${x},${z}`]);
+    if (said.ok || said.code !== 'edit.overlaps-thing' || tried === 8) { assert.equal(said.ok, true, JSON.stringify(said)); return { said, x, z }; }
+  }
+}
 /** Whether the body is in `room`: held by it or by a thing there, or on its floor within its walls (the world has a body that walks stand on the floor). */
 function isIn(room) {
   const b = spot(), on = b.in?.[0]?.id, r = node(room.id);
@@ -176,17 +184,18 @@ function isIn(room) {
 
 /** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
 const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
-for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the furnished ${name}, and out again`, async () => {
-  const x = -30 - 24 * (k % 6), z = 24 * Math.floor(k / 6), file = join(dir, `${name}.json`);
+for (const [name, building] of asked) test(`rooms inside a storey: the Soul walks into every room of the furnished ${name}, and out again`, async () => {
+  const file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify({ name, building }));
   const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
   assert.equal(said.ok, true, JSON.stringify(said));
-  tower = place(`mine:${name}`, `${x},${z}`);
+  const { said: set, x, z } = settle(`mine:${name}`);
+  tower = Object.values(set.names)[0];
   const rooms = within(/:room/), want = building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s]));
   assert.equal(rooms.length, want.length);
   const put = cli(GOD, godHome, ['furnish', tower]);
-  assert.equal(put.ok, true, JSON.stringify(put));
-  console.log(`# ${name}: ${put.says ?? ''}`);
+  assert.ok(put.ok || put.code === 'furnish.nothing', JSON.stringify(put)); // this world has few kinds
+  console.log(`# ${name}: ${put.says ?? put.code}`);
   for (const room of rooms) {
     const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
     assert.equal(cup.ok, true, JSON.stringify(cup));
