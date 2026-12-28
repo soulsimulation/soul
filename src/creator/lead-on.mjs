@@ -4,7 +4,7 @@
 import { nameWords } from '../cli/command-names.mjs';
 import { takeOpt } from './flags.mjs';
 import { madeIn, ownThings } from './scenes.mjs';
-import { copySpace } from './space.mjs';
+import { COMPASS, copySpace } from './space.mjs';
 import { sameWords, withId } from './which-one.mjs';
 
 /** How many things made by a definition a refusal names. */
@@ -36,19 +36,22 @@ async function spotSaid(answer, words, prefix, { kind, parent, op, ask }) {
   const said = `that free spot is in the metres of ${nameWords(name.trim().replace(/^"(.*)"$/, '$1'), room)}, not in the world's`;
   if (rest.some((w) => MANY.includes(w))) return { ...answer, fix: said };
   // a turn given with a spot of the world's is the world's too, `--facing n` as well as `--yaw`, and `--in <room>` takes both as the
-  // room's: in a turned house another. So it is written as the room has it (stands-in.mjs `turnIn`)
+  // room's: in a turned house another. So it is written as the room has it (stands-in.mjs `turnIn`). `--facing <id>` is that thing anywhere
+  const side = rest[rest.indexOf('--facing') + 1], compass = rest.includes('--facing') ? COMPASS[side] : undefined;
+  const ofWorld = kind ? rest.includes('--at') : rest[0] === 'place' && String(op?.in) !== room, meant = compass ? Math.atan2(...compass) : rest.includes('--yaw') && op?.yaw !== undefined ? op.yaw * MDEG : undefined;
   let turn;
-  if (!kind && rest[0] === 'place' && op?.yaw !== undefined && String(op.in) !== room) {
+  if (ofWorld && meant !== undefined) {
     const own = copySpace((await ask({ op: 'space' }, 15_000)).nodes ?? []).planOf(room)?.yaw;
     if (!Number.isFinite(own)) return { ...answer, fix: `${said}: --in ${room} --at ${at}, where --facing and --yaw are the room's own too` };
-    turn = Math.round(Math.atan2(Math.sin(op.yaw * MDEG - own), Math.cos(op.yaw * MDEG - own)) * 1e4) / 1e4;
+    turn = Math.round(Math.atan2(Math.sin(meant - own), Math.cos(meant - own)) * 1e4) / 1e4;
     for (const f of ['--facing', '--yaw']) takeOpt(rest, f);
   }
+  const turned = turn ? ['--yaw', String(turn)] : [];
   let again = null;
-  if (kind) { const side = takeOpt(rest, '--facing'); again = ['place', kind, ...(side === undefined ? [] : ['--facing', side]), '--in', room, '--at', at]; }
+  if (kind) { const kept = takeOpt(rest, '--facing'); again = ['place', kind, ...(kept === undefined ? [] : ['--facing', kept]), '--in', room, '--at', at, ...turned]; }
   else if (['place', 'move'].includes(rest[0])) {
     for (const f of WHERE) takeOpt(rest, f);
-    again = [...(check ? ['check'] : []), ...rest, ...(rest[0] === 'move' && parent === room ? [] : ['--in', room]), '--at', at, ...(turn ? ['--yaw', String(turn)] : [])];
+    again = [...(check ? ['check'] : []), ...rest, ...(rest[0] === 'move' && parent === room ? [] : ['--in', room]), '--at', at, ...turned];
   }
   const same = again && sameWords(again);
   return { ...answer, fix: same ? `${said}: ${prefix}${same}` : `${said}: --in ${room} --at ${at}` };
