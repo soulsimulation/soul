@@ -32,12 +32,16 @@ export function seatedAfter(form, answer, seated) {
 
 /** Whether every candidate act waits for a rise from the thing the body is in (`onId`, or null when the copy shows none):
  *  a walk, a sit or a lie elsewhere that `verdict(c)` (the world's move check on the copy, seated) refuses as held; or,
- *  `refused` (soul#196: the world has refused them as held), any act but a rise and one on that thing itself. */
-export function waitsForRise(candidates, { onId = null, refused = false, verdict }) {
+ *  `refused` (soul#196: the world has refused them as held), any act but a rise and one on that thing itself.
+ *  `alone`: an act waited for by itself. A sit or a lie of it that names its place (`seat=left`) is asked of the world
+ *  first: the check knows only that this Soul holds a place, the world looks whether the place named is taken before it
+ *  has anybody get up. Risen first, a Soul refused `place-taken` had given its own seat away. */
+export function waitsForRise(candidates, { onId = null, refused = false, verdict, alone = false }) {
   return candidates.length > 0 && candidates.every((c) => {
     const form = moveForm(c.verb);
     if (form === 'rise' || (onId !== null && c.this === onId)) return false;
     if (refused) return true;
+    if (alone && candidates.length === 1 && ['sit', 'lie'].includes(form) && Object.keys(c.args ?? {}).length) return false;
     return ['walk', 'sit', 'lie'].includes(form) && ['resource-held', 'place-already-held'].includes(verdict(c).reason);
   });
 }

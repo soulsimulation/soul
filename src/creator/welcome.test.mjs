@@ -46,7 +46,7 @@ test('souls-god sets the welcome and reads the visitors as the creator, and prin
   const run = (...args) => new Promise((ok) => execFile(process.execPath, [GOD, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME } }, (e, stdout) => ok({ code: e?.code ?? 0, stdout })));
   try {
     const set = await run('welcome', 'Tea at four.');
-    assert.deepEqual(JSON.parse(set.stdout), { ok: true, world: { name: 'garden', welcome: 'Tea at four.' } });
+    assert.deepEqual(JSON.parse(set.stdout), { ok: true, world: { name: 'garden', welcome: 'Tea at four.' }, say: 'said once, as a Soul is paired; what always holds here: `customs`' });
     const read = await run('visitors');
     assert.equal(JSON.parse(read.stdout).visitors[0].name, 'Rowan');
     assert.deepEqual(seen.map((s) => [s.path, s.body.world]), [['/v1/worlds/welcome', 'garden'], ['/v1/worlds/visitors', 'garden']]);

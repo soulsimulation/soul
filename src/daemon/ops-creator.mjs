@@ -5,8 +5,10 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { courseSpot } from '../check/aboard.mjs';
-import { kindsIn } from '../check/state.mjs';
+import { definedIn, kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
+import { weatherOf, weatherText } from '../clock/weather.mjs';
+import { calendarOf } from '../schedule/world.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
@@ -19,9 +21,12 @@ import { checkFile, exportOf, importOf, keptSaid, viewOf, standsUnboxed, thingSa
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
-import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
+import { bareHouses, bareSaid, checkedFurnish, furnishOps, putSaid } from '../creator/furnish.mjs';
+import { FURNISH_ALL_MS, furnishAfter } from '../creator/furnish-after.mjs';
+import { noWayIn, SHUT_NAMED } from '../creator/way-in.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
-import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
+import { movedOf, varyOps } from '../creator/vary.mjs';
+import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf, VARY_ACTS, VARY_LATER } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
 import { copySpace, kindFacts } from '../creator/space.mjs';
@@ -29,23 +34,27 @@ import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
+import { singles } from '../creator/lines.mjs';
+import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
+import { lowFloors, lowSaid, offLowFloors, walkedLift } from '../creator/low-floor.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
-import { metresFrom, placeOf } from './reads.mjs';
+import { metresFrom, placeOf, spotOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
-import { paintedOps } from '../creator/painted.mjs';
-import { F_TINT } from '../creator/recolor.mjs';
+import { paintedOps, partsOf } from '../creator/painted.mjs';
+import { F_TINT, wholeRows } from '../creator/recolor.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { walksServed } from '../pair/pair.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
+import { isOperator } from '../account/operator-id.mjs';
 import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 import { calledOf as writtenOf, cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
 
@@ -376,9 +385,13 @@ const leftOfBuild = (undone) => leftOf(undone, (a) => goneOf((a[TURNED]?.things 
 
 /** On an edit's answer: the number by which an undo names it (`of`). */
 const FIRST = Symbol('first');
+/** On an edit's answer, for this file: the buildings it put down with bare rooms, the kinds a furnishing put in. */
+const BARE = Symbol('bare houses'), PUT = Symbol('kinds put in');
 /** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
 const EXPORTS_MOST = 8;
 let exportedAt = new Map();
+/** What this creator's last edit touched, `{ ids, spots, ms }`: the things it named and those it made, and where the first were then (µm). */
+export let lastTouched = null;
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). With `at`, which one of the
  *  last exports said (soulsimulation/soulsimulation#10541), it is an edit of the world as that has it: what it touches or takes away
@@ -387,21 +400,71 @@ async function editOnce(req) {
   // Asking the world how it stands before an edit, and again after, was most of what an edit costs where the world is far
   // (five or six trips there and back for one bench). The world refuses an edit of anything that is another since the
   // copy it was planned on, and a change elsewhere does not matter to it. So a plain edit goes at once, on the copy the
-  // world last confirmed, when this creator's own last edit is in it; what that copy cannot place, or the world calls
-  // stale, is planned again on one brought current, as every edit was.
+  // world last confirmed; one right behind another waits first until that one is in the copy. What the copy cannot place,
+  // or the world calls stale, is planned again on one brought current, as every edit was.
   // What stands on the open ground is asked about first: its height is the ground's, which the edit does not name, so the
   // world would take one worked out on a ground that somebody has shaped since.
-  const held = plain(req) && !onOpenGround(req.ops) ? heldAge() : null;
+  let held = plain(req) && !onOpenGround(req.ops) ? heldAge() : null;
+  if (!held && plain(req)) { await ageAfter(); held = heldAge(); }
   if (held) {
     const a = await editOn(req, held);
     if (a.ok !== false || !(a.local === true || a.code === 'edit.stale')) return a;
   }
   return editOn(req, null);
 }
+/** The most new houses one `place` furnishes: each is an edit of its own. And the most sets of edits kept to be turned as one. */
+const FURNISHED_MOST = 16, SETS_MOST = 64;
+/** soulsimulation/soulsimulation#11592: a `place` that furnishes (`req.furnish`) the houses it puts down. The world makes a house's rooms in
+ *  the edit that places it, so what goes in them is an edit after it. The edits are kept as one set, which one undo takes back and one redo
+ *  brings back (`turnSet`). A house that could not be furnished stands bare, and the answer gives the command as before. */
+async function placeFurnished({ furnish: _, ...req }) {
+  const out = await editOnce(req), houses = out.ok === false ? [] : out[BARE] ?? [];
+  if (!houses.length) return out;
+  const answers = [], named = req.build === undefined ? {} : { build: req.build, step: req.step };
+  const said = await furnishAfter(houses.slice(0, FURNISHED_MOST), async (r) => { const a = await editOnce({ ...r, ...named }); if (a.ok) answers.push(a); return a; }, { all: FURNISH_ALL_MS });
+  const left = houses.filter((h) => !said.some((f) => f.ok && f.thing === h.thing)), why = said.find((f) => !f.ok), one = answers.length > 0 && await keepSet([out, ...answers].map((a) => a[FIRST]));
+  const { furnish: __, ...more } = out;
+  return { ...more, ...(answers.length ? { at: answers.at(-1).at, furnished: `${putSaid(answers.flatMap((a) => a[PUT] ?? []), answers.length)}; ${one ? 'one undo takes back house and furniture' : `${answers.length + 1} undos take it all back`}; \`--bare\` places a house empty` } : {}),
+    ...(left.length ? { furnish: `${bareSaid(left).furnish}${houses.length > FURNISHED_MOST ? `; one \`place\` furnishes ${FURNISHED_MOST} houses at most` : ''}${said.length < Math.min(houses.length, FURNISHED_MOST) ? '; there was no time for more in one go' : ''}${why ? ` (${why.code}${why.detail ? `: ${why.detail}` : ''})` : ''}` } : {}) };
+}
+/** What an edit in the world's list is known by, whoever undoes and redoes it: when it was made and its first thing. Its number is
+ *  another after each, and a world put back from an older copy gives the numbers again. */
+const editKey = (e) => `${e.at} ${e.things?.[0]?.id ?? ''}`;
+/** Keeps the edits numbered `firsts`, just made, as one set (`state.sets`); whether the world told of them all, so that it can be turned. */
+async function keepSet(firsts) {
+  if (!namesUndos() || firsts.includes(undefined)) return false;
+  const kept = (await keptPage())?.edits ?? [], set = firsts.map((n) => kept.find((e) => e.first === n && e.state === 'made'));
+  if (set.includes(undefined)) return false;
+  state.sets = [...(state.sets ?? []), set.map(editKey)].slice(-SETS_MOST);
+  save();
+  return true;
+}
+/** An undo or a redo that names nothing: where the edit the world would turn is one of a set (`placeFurnished`), every edit of the set that
+ *  is there to turn, by its number; null where it is not, or the world does not say. The world has one list of a creator's edits, those of
+ *  the page and of other helpers among them, so what stands and what is undone is read there and nowhere else. */
+async function turnSet(op) {
+  if (!state.sets?.length || !namesUndos()) return null;
+  // of this creator's side alone, as the world's own undo: an operator's edits are theirs to turn, and the other way round
+  const operator = isOperator(`${'0'.repeat(32)}-${seat.grant.counter}`), ours = (list) => (list ?? []).filter((e) => isOperator(e.by) === operator);
+  const setOf = (e) => (e ? state.sets.find((s) => s.includes(editKey(e))) : undefined);
+  const read = op === 'undo' ? (await standing((list) => { const all = ours(list), s = setOf(all[0]); return all.length > 0 && (!s || s.every((k) => all.some((e) => editKey(e) === k))); })).edits
+    : (await keptPage())?.edits.filter((e) => e.state === 'undone');
+  const edits = ours(read), set = setOf(edits[0]);
+  if (!set) return null;
+  const answers = [];
+  for (const e of edits.filter((x) => set.includes(editKey(x)))) {
+    const one = await editOnce({ op, of: e.first });
+    if (!one.ok) return answers.length ? { ...one, what: answers.map((y) => y.what).filter(Boolean).join('; ') } : one;
+    answers.push(one);
+  }
+  const what = answers.map((y) => y.what).filter(Boolean).join('; '), done = op === 'undo' ? 'undone' : 'redone';
+  const { stands: _, ...end } = answers.at(-1);
+  return { ...end, [done]: answers.some((y) => y[done]), ...(answers.every((y) => y.stands) ? { stands: true } : {}), ...(what ? { what } : {}), ...leftOfBuild(answers) };
+}
 /** Whether an edit is only what its operations say: no verb worked out from the whole copy, no undo, no check, no import. */
 const plain = (req) => req.op === 'edit' && !req.world && !req.going && req.check !== true && req.at === undefined;
 /** Whether a batch puts something on the open ground, or where the client is to find out what lies there. */
-const onOpenGround = (ops) => Array.isArray(ops) && ops.some((o) => o?.on_ground || (o?.op === 'place' && (o.in === undefined || o.in === null || isGround(rowsOf(copy).get(String(o.in))))));
+const onOpenGround = (ops) => Array.isArray(ops) && ops.some((o) => o?.on_ground || (o?.op === 'place' && (o.in === undefined || o.in === null || isGround(rowsOf(copy).get(String(o.in))) || isFloor(rowsOf(copy).get(String(o.in))))));
 const F_LINE = F_SHAPE.LINE;
 /** Whether a batch lays, moves or changes what is walked on planks the world lays along a line: its answer says how (`walkedIn`). */
 function laysWalk(ops) {
@@ -431,6 +494,11 @@ async function editOn(req, held) {
   // The version the batch is worked out on: a sync that ends meanwhile makes it no newer, or the world would take an old
   // turn or height for one of its newest state.
   const version = daemon.copyVersion;
+  // soulsimulation/soulsimulation#11526: `weather` with nothing after it says what it is, and changes nothing
+  if (!undo && req.world?.verb === 'weather' && ['kind', 'clouds', 'rain', 'wind', 'minutes'].every((k) => req.world[k] === undefined)) {
+    const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy)));
+    if (weather) return closing({ ok: true, sent: false, local: true, weather, set: 'weather --kind clear|cloudy|rain|wind|fog|storm [--minutes 5..360]' }, null, { age });
+  }
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
@@ -443,7 +511,7 @@ async function editOn(req, held) {
   }
   // soulsimulation/soulsimulation#9461: a plain name that fits several revisions places the newest, and the answer says which
   const meant = new Map();
-  const batch = undo ? null : batchOf(w.ops, req.claim, meant, req.going || check ? req.stood : undefined), off = undo ? {} : await offTopOf(batch);
+  const batch = undo ? null : batchOf(w.ops, req.claim, meant, req.going || check ? req.stood : undefined), off = undo ? {} : await offTopOf(batch), across = undo ? null : crossesOf(w.ops, batch);
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
@@ -482,14 +550,14 @@ async function editOn(req, held) {
   // minute on full Eden; its answer is awaited that long.
   const within = bytes.length > INTENT_MOST ? EDIT_BULK_WITHIN : EDIT_WITHIN;
   let frame = null; // the receipt as it came, for the entries an undo or a redo made
-  let asked = false; // the upload's own answer was lost, and the world was asked what became of the edit
-  const got = new Promise((ok) => {
-    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
+  let asked = false; // its own answer was lost, and the world was asked what became of the edit
+  const answered = (most) => new Promise((ok) => {
+    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, most);
     // `unread`: what it means when a world before #10541 refuses it unread (`unreadEdits`)
     const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : null;
     editsWaiting.set(sequence, Object.assign((a, f) => { if (asked && a?.reason === 'intent.seq-in-use') return; /* it is under way: its own answer comes */ clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
   });
-  const sent = performance.now();
+  const got = answered(within), sent = performance.now();
   if (bytes.length > INTENT_MOST) {
     // #3695: an edit over the agents' frame limit (a landform's tiles) goes by the gateway's creator route; its
     // answer comes on this socket as any edit's does.
@@ -505,9 +573,21 @@ async function editOn(req, held) {
       if (asked && a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))) return closing({ ok: false, code: r, sequence, sent: false, detail: 'the edit did not reach the world, and nothing changed' }, null, { now: true });
     }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
-  const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
-  // the gateway says these by itself while the world is away or silent, so they tell nothing of an edit that went out
-  if (!a || (asked && ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) || (!check && a.answer !== 1 && LATE.includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
+  let a = await got, late = false;
+  // soul#849: without an answer nobody knows whether it was done, and an agent that doesn't look does it twice. The world
+  // answers a number once, so it is asked under this one, once. An import does so itself, when it goes on (`settled`).
+  if (!check && !req.going && !asked && noWord(a)) {
+    await reached(EDIT_WITHIN / 2);
+    if (daemon.signedIn) { asked = late = true; const again = answered(EDIT_WITHIN); askAgain(sequence); a = await again; }
+  }
+  const ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
+  if (late && neverCame(a)) return closing({ ok: false, code: 'edit.not-done', sequence, detail: NOT_DONE, [SENT_MS]: ms }, null, { now: true });
+  const lost = !req.going && !check ? noWord(a, asked) : !a || (a.answer !== 1 && ((!check && LATE.includes(a.reason)) || (asked && SAYS_NOTHING.includes(a.reason))));
+  if (lost) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, ...(req.going || check ? {} : unknown(a)), [SENT_MS]: ms }, null, { now: true });
+  if (a.answer === 1 && req.op === 'edit' && !check) {
+    const ids = [...Object.values(a.names ?? {}), ...(w.ops ?? []).map((o) => o.node).filter((n) => typeof n === 'string')].slice(0, 8);
+    if (ids.length) { const rows = rowsOf(copy); lastTouched = { ids, spots: ids.map((id) => spotOf(rows, id)), ms: Date.now() }; }
+  }
   if (a.answer === 1 && !check) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
@@ -521,9 +601,14 @@ async function editOn(req, held) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.stands ? { stands_in: w.stands.map(({ name, ...s }) => ({ ...(a.names?.[name] === undefined ? {} : { id: a.names[name] }), ...s })), ...(sunkSaid(w.stands) ? { warning: sunkSaid(w.stands) } : {}) } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
-    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
-  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : byWorld(a) ? { detail: ENDED } : {}) };
+  if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
+  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
+  if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
+  // under a claim a building comes without its rooms: there is nothing to furnish
+  if (a.answer === 1 && !undo && !check && req.claim === undefined) { out[BARE] = bareHouses(w.ops, a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
+  if (req.world?.verb === 'furnish') out[PUT] = w.ops.map((o) => o.kind);
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -552,13 +637,14 @@ async function undoBuild(build, to, dry) {
   const what = [];
   let steps = 0, last = null, meant = null, byName = namesUndos(), missed = null, first = null; // `first`: of an import, the number of the first edit undone
   const back = []; // and of all that were
+  let gone = null; // the name of the step undone last
   const undone = [], whole = new Set(); // the answers of the steps undone: what each left is said, not the last one's alone; and the steps of which all stays
   const sum = () => ({ [BACK]: back, build, ...(to !== null ? { to } : {}), steps, ...(whole.size ? { steps_left: whole.size } : {}), ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
   const stop = (code, detail, more = {}) => closing({ ok: false, code, sent: last !== null, ...sum(), ...more, detail }, null, { now: true });
   const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
   const onTop = (e) => stop('undo.not-the-build', `newer than what is left of build ${build} is another edit: ${words(e)}; ${sofar()}`, { on_top: words(e) });
-  const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`);
+  const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`, steps ? { goes_on: goesOn(steps, null, gone) } : {});
   const another = (e) => stop('undo.took-another', `an edit came between, and the undo took ${e ? words(e) : 'another edit'}, not ${e && isTo(e) ? `a step after ${to}` : `a step of build ${build}`}`, e ? { took: words(e) } : {});
   const noStep = () => stop('rewind.no-step', `build ${build} has no step ${to} among the edits that stand${steps ? ` now; ${sofar()}` : ''}`);
   if (to !== null) {
@@ -596,7 +682,7 @@ async function undoBuild(build, to, dry) {
     // it was undone from elsewhere between the question and the undo, and nothing was taken: what stands is asked again
     if (one.code === 'undo.not-kept' && missed !== top.first) { missed = top.first; continue; }
     last = one;
-    if (!last.ok) return { ...last, ...sum() };
+    if (!last.ok) return { ...last, ...sum(), stopped_at: top.step, goes_on: goesOn(steps, top.step, gone, last.code !== 'edit.unanswered') };
     undone.push(last);
     first = editOf(top.step) ?? first;
     if (last.stands) { whole.add(top.first); continue; }
@@ -605,6 +691,7 @@ async function undoBuild(build, to, dry) {
     meant = went ? null : top.first;
     if (last.what) what.push(last.what);
     steps++;
+    gone = top.step;
     back.push(editOf(top.step));
   }
   const { stands: _, ...end } = last ?? {};
@@ -612,6 +699,8 @@ async function undoBuild(build, to, dry) {
   const before = to === null && first > 1 ? { edits_before: first - 1, note: [end.note, `the first ${first === 2 ? 'edit of this import is' : `${first - 1} edits of this import are`} no longer among those the world can undo: taken back before, or made before its last start, and then what ${first === 2 ? 'it' : 'they'} brought stands`].filter(Boolean).join('; ') } : {};
   return last ? { ...end, ...(whole.size ? { undone: steps > 0 } : {}), ...sum(), ...before } : closing({ ok: true, ...sum() }, null, { now: true });
 }
+/** What an undo of several steps that stopped says of the rest (soul#849): it is asked step by step, and goes on where it stopped. */
+const goesOn = (steps, at, gone, known = true) => `${steps ? `${steps} of its steps ${steps === 1 ? 'is' : 'are'} undone, ${gone} last` : `none of its steps ${known ? 'is' : 'before that was'} undone`}${at === null ? '' : known ? `; ${at} is not` : `; of ${at} it is not known yet`}, and all that is older stands: the same command goes on from there`;
 /** `undoBuild` in a world that cannot say which edits stand: by the edits this daemon sent. The answer says so. */
 async function undoBuildOwn(build, to, dry) {
   const own = (a) => ({ ...a, note: [a.note, 'this world does not say which edits stand, so only those sent from here were counted: one made on the page may have gone instead'].filter(Boolean).join('; ') });
@@ -629,18 +718,20 @@ async function undoBuildOwn(build, to, dry) {
     return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }), null, { now: true });
   }
   let steps = 0, last = null;
+  let gone = null, at = null;
   const what = [], undone = [], back = [];
   while (newest()?.build === build && !(to !== null && newest().step === to)) {
     const step = newest().step;
     last = await editOnce({ op: 'undo' });
-    if (!last.ok) break;
+    if (!last.ok) { at = step; break; }
     undone.push(last);
     if (last.what) what.push(last.what);
     steps++;
+    gone = step;
     back.push(editOf(step));
   }
   if (!last) return closing(own({ ok: true, build, to, steps: 0 }), null, { now: true });
-  return own({ ...last, [BACK]: back, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}) });
+  return own({ ...last, [BACK]: back, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}), ...(at === null ? {} : { stopped_at: at, ...(last.code === 'edit.unanswered' ? {} : { goes_on: goesOn(steps, at, gone) }) }) });
 }
 
 /** `stood`: an import's, what stands here already of its file (`plan.stoodHere`). */
@@ -834,11 +925,43 @@ let importing = null; // the record of the import under way
 /** What a gateway answers by itself (engine `gatewayd/src/world_link.rs`), late: the edit went out, and may be made yet. */
 const LATE = ['act.timed-out', 'intent.expired'];
 const NOT_ITS_WORD = [...LATE, 'world.restarting', 'agent.slow-down'];
+const SAYS_NOTHING = ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD]; // of the edit, as an answer to `askAgain`
 const NOWHERE = `${'0'.repeat(32)}-0`; // an id no world gives
+/** Whether `a` tells nothing of the edit: none came, or a gateway's own word while the world is away or silent. A world
+ *  that ends one for its time says so by the same name, and nothing of it is done: of these two reasons (no other) its
+ *  answer has a version, and a gateway's own has none. `asked`: the answer to `askAgain`. */
+const noWord = (a, asked = false) => !a || (a.answer !== 1 && (asked ? SAYS_NOTHING : LATE).includes(a.reason) && !byWorld(a));
+const byWorld = (a) => LATE.includes(a.reason) && Boolean(a.version), ENDED = 'the world ended it for its time: nothing of it was done';
+/** Whether `a`, the answer to `askAgain`, refuses the question itself: the edit never came, or the world had it open when it
+ *  was started again and takes nothing else under its number. Nothing of it was done, and it can never come any more. */
+const neverCame = (a) => a?.answer !== 1 && (a?.reason === 'intent-key-reused' || (a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))));
+const NOT_DONE = 'nothing of this edit was done, and it can\'t come any more';
+const unknown = (a) => (a?.reason === 'intent.stale-seq' ? { detail: 'the world has answered newer edits since and keeps this one\'s answer no longer', fix: 'look whether it stands before you send it again: `undo --list` gives your edits that stand, newest first' }
+  : { detail: 'it is not known yet whether it was done: the world has not said' });
+/** Until the world is reached again, `most` ms at the longest. */
+async function reached(most) { for (const end = performance.now() + most; !daemon.signedIn && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 250)); }
+/** `trace --edit <n>`: what became of the edit sent under the number `n` of an answer that said it is not known. */
+async function outcomeSaid(sequence) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > state.sequence) return { ok: false, code: 'trace.no-edit', local: true, detail: 'no edit went from here under that number' };
+  const say = (x) => closing({ ...x, sequence }, null, { now: true });
+  if (!daemon.signedIn || !daemon.copyVersion) return say({ ok: false, code: 'edit.unanswered', detail: `${UNREACHED}; ${unknown(null).detail}` });
+  const got = new Promise((ok) => {
+    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, EDIT_WITHIN);
+    editsWaiting.set(sequence, (a) => { if (a?.reason === 'intent.seq-in-use') return; clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
+  });
+  askAgain(sequence);
+  const a = await got;
+  if (neverCame(a)) return say({ ok: false, code: 'edit.not-done', detail: NOT_DONE });
+  if (noWord(a, true)) return say({ ok: false, code: 'edit.unanswered', ...unknown(a) });
+  return say(a.answer === 1 ? { ok: true, done: true, names: a.names ?? {} } : { ok: false, code: a.reason ?? 'edit.refused', done: false, ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : byWorld(a) ? { detail: ENDED } : {}) });
+}
 /** Sends something that changes nothing, under the number of an edit nobody answered (`outcomeOf`). */
 function askAgain(sequence) {
   const bytes = wire.wireEdit(scope, seat.grant.counter, true, BigInt(sequence), unhex(daemon.copyVersion), JSON.stringify([{ op: 'remove', node: NOWHERE }]));
-  state.unanswered = state.unanswered.filter((s) => s !== sequence);
+  const waiter = editsWaiting.get(sequence);
+  if (waiter) waiter.asks = true;
+  if (state.unanswered) state.unanswered = state.unanswered.filter((s) => s !== sequence);
   send(bytes, sequence, 1);
 }
 /** What became of an edit sent as `sequence` and not answered here: something that changes nothing is sent under the same
@@ -989,28 +1112,71 @@ async function liftOf() {
 /** souls#8059, soulsimulation/soulsimulation#9634: a thing given no height stands at the ground's height there, and a
  *  move given no turn keeps the thing's (`creator/things.mjs` groundedOps). */
 async function grounded(given) {
-  const { ops, stands } = parented(given), g = await onGround(ops);
+  const { ops, stands } = parented(given, await liftFor(given)), g = await onGround(ops);
   return g.ok === false || !stands.length ? g : { ...g, stands };
+}
+
+const oneByOne = singles();
+
+/** What an answer says of the room or deck each thing went into (`stands_in`), by its new id once it has one (`names`). */
+function standsSaid(stands, names) {
+  if (!stands?.length) return {};
+  const warning = sunkSaid(stands);
+  return { stands_in: stands.map(({ name, ...s }) => ({ ...(names?.[name] === undefined ? {} : { id: names[name] }), ...s })), ...(warning ? { warning } : {}) };
 }
 
 /** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it
  *  (`creator/stands-in.mjs`). */
-function parented(ops) {
+function parented(ops, lift) {
   const at = (o) => o?.op === 'place' && Array.isArray(o.at);
   if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
-  const rows = rowsOf(copy), ground = [...rows.values()].find(isGround)?.id;
+  const ground = groundRow()?.id;
+  return withParents(ops, { ground, low: () => lowHere(lift), ...floorsRead() });
+}
+
+const plainOf = (kind) => String(kind).split('@')[0], isFloor = (r) => Boolean(r) && plainOf(r.kind).endsWith(':floor');
+/** The open ground's row: the one with the tiles, or in a world with none the one of that kind. */
+const groundRow = () => { const all = [...rowsOf(copy).values()]; return all.find(isGround) ?? all.find((r) => plainOf(r.kind).endsWith(':ground')); };
+
+/** The copy as `stands-in.mjs` and `low-floor.mjs` read it: `{ laid, nodes, may }`. */
+function floorsRead() {
+  const rows = rowsOf(copy);
   // the pinned kinds are read only where a floor lies under the point, and once
   let read;
   const pinned = () => { if (!read) { const p = pins(); read = { kinds: { ...p.boot, ...p.own }, entries: heldKinds() }; } return read; };
   const of = (k) => { const { kinds } = pinned(); return kinds[k] ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1]; };
   const list = (k) => of(k)?.admits, owner = (k) => of(k)?.owner ?? pinned().entries[k]?.owner;
   const fieldsOf = (r) => { const out = {}; for (const f of [11, F_SURFACES, 173]) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
-  return withParents(ops, {
-    ground,
+  return {
     laid: (id) => { const f = rows.get(id)?.fields; return (f?.get(173) ?? f?.get(173n)) !== undefined; },
     nodes: () => [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, fields: fieldsOf(r), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     may: (id, kind) => { const a = list(rows.get(id)?.entry ?? rows.get(id)?.kind); return !a || a.some((x) => x === kind || x === String(kind).split('@')[0] || x === (owner(kind) ?? 'thing')); },
-  });
+  };
+}
+
+let lowRead = {};
+/** The floors walked as the open ground (`creator/low-floor.mjs`), read once for each state of the copy; `lift`: the ground's height. */
+function lowHere(lift) {
+  const rows = rowsOf(copy), flat = !lift;
+  if (lowRead.rows !== rows || lowRead.flat !== flat) lowRead = { rows, flat, low: lowFloors(floorsRead().nodes(), groundRow()?.id, lift) };
+  return lowRead.low;
+}
+
+/** The ground's height for a batch in which a low floor could be meant, by a thing given no parent; none for any other. */
+async function liftFor(ops) {
+  return Array.isArray(ops) && ops.some((o) => o?.op === 'place' && Array.isArray(o.at) && (o.in === undefined || o.in === null)) ? (await liftOf()).lift : undefined;
+}
+
+/** soulsimulation/soulsimulation#11699: the batch `w` of any verb with nothing new in a floor that is walked as the open
+ *  ground (`creator/low-floor.mjs`). An import (`going`) brings its things as its file has them. */
+async function offLow(req, w) {
+  if (w.ok === false || !Array.isArray(w.ops) || !copy) return w;
+  const parentOf = (id) => rowsOf(copy).get(id)?.parent, inFloor = (o) => isFloor(rowsOf(copy).get(String(o?.op === 'place' ? o.in : o?.op === 'move' ? parentOf(String(o.node)) : '')));
+  if (req.going || !w.ops.some(inFloor)) return w.stands ? { ...w, stands: lowSaid(w.stands) } : w;
+  const { lift } = await liftOf(), ground = groundRow()?.id, low = lowHere(lift);
+  const { ops, stands } = low.size ? offLowFloors(w.ops, { ground, low, parentOf, ...floorsRead() }) : { ops: w.ops, stands: [] };
+  const gone = new Set(stands.filter((s) => s.name !== undefined).map((s) => s.name)), said = lowSaid([...(w.stands ?? []).filter((s) => !gone.has(s.name)), ...stands]);
+  return { ...w, ops, ...(said.length ? { stands: said } : {}) };
 }
 
 async function onGround(ops) {
@@ -1018,14 +1184,17 @@ async function onGround(ops) {
   if (!flat && !(Array.isArray(ops) && ops.some((o) => o?.op === 'move'))) return { ops };
   // the ground's heights are read only for an edit that asks for them
   const lifted = flat ? await liftOf() : {};
+  // what stands on the ground stands on the low floors on it, which are walked as the ground
+  const low = flat && lifted.ok !== false ? lowHere(lifted.lift) : null;
+  if (low?.size) Object.assign(lifted, { ground: groundRow().id, lift: walkedLift(lifted.lift ?? (() => 0), low) });
   return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
 }
 
 /** A floor's walked surfaces (`v2/tools/import-eden`). */
 const F_SURFACES = 14;
 /** soulsimulation/soulsimulation#9581: what the edit's `ops` (`batch`: as the library read them) put wholly under the
- *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), a placed thing by its new id (`names`); `{}` for
- *  nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
+ *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), a placed thing by its new id (`names`), and the houses
+ *  nobody can walk into, as `{ no_way_in }` (`creator/way-in.mjs`, soulsimulation/soulsimulation#11591); `{}` for nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
 async function underGroundOf(ops, batch, names = {}) {
   try {
     const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
@@ -1036,16 +1205,34 @@ async function underGroundOf(ops, batch, names = {}) {
     const lifted = await liftOf();
     if (!lifted.lift) return {};
     const kinds = heldKinds(), defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
-    const found = underGround(list, {
+    const about = {
       ...lifted,
       entryOf: (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]],
       rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, fields: Object.fromEntries(fieldsOf(r)) }; },
       // from the rows the daemon holds already: an export of the copy would read every record again
       nodes: () => [...rows.values()].map((r) => ({ id: r.id, parent: r.parent, fields: { [F_SURFACES]: r.fields?.get(F_SURFACES) ?? r.fields?.get(BigInt(F_SURFACES)) }, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
-    });
-    return found.things.length ? { under_ground: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { under_ground_more: found.more } : {}) } : {};
+    }, found = underGround(list, about), shut = noWayIn(list, about);
+    return { ...(shut.length ? { no_way_in: shut.slice(0, SHUT_NAMED).map(({ name, ...h }) => (names[name] === undefined ? h : { ...h, id: names[name] })), ...(shut.length > SHUT_NAMED ? { no_way_in_more: shut.length - SHUT_NAMED } : {}) } : {}), ...(found.things.length ? { under_ground: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { under_ground_more: found.more } : {}) } : {}) };
   } catch { return {}; }
 }
+
+/** soulsimulation/soulsimulation#11484: what the edit's large things stand across that the world does not refuse, a path, water, the
+ *  ground at a door, read on the copy as it is before the edit (`creator/crosses.mjs`), or `refused`, where it could stand; null for words that cannot be made. */
+function crossesOf(ops, batch, refused = false) {
+  try {
+    const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
+    if (!list.some((o) => ['place', 'move'].includes(o.op) && Array.isArray(o.at))) return null;
+    const rows = rowsOf(copy), kinds = heldKinds(), defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
+    return crosses(list, {
+      ground: [...rows.values()].find(isGround)?.id,
+      entryOf: (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]],
+      rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, rot: r.rot?.map((c) => Number(c) / 2 ** 30), fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) }; },
+      space: () => copySpace(planRows([...rows.values()])), refused,
+    });
+  } catch { return null; }
+}
+/** The same in an answer, a placed thing by its new id (`names`). */
+const crossesSaid = (found, names = {}) => (found?.things.length ? { crosses: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { crosses_more: found.more } : {}) } : {});
 
 /** soulsimulation/soulsimulation#9634: what `batch`'s moves leave in the air beside what they stood on, read on the copy
  *  as it is before the edit: `{ off_top, off_top_more }`; `{}` for nothing, and for words that cannot be made. */
@@ -1096,8 +1283,10 @@ async function selectBatch(w) {
   if (radius !== undefined && !(radius > 0)) return { ok: false, code: 'select.flag', detail: '--radius is more than 0 m' };
   const lost = selectRefusal(w);
   if (lost) return { ok: false, code: 'select.flag', detail: `${lost}; nothing changed` };
-  const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false), arrange = acts.length > 0 && acts.every((k) => ARRANGE_ACTS.includes(k));
-  if (acts.length > 1 && !arrange) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set, --recolor, or --line-up, --spread and --face together, not ${acts.map((a) => `--${ARRANGE_FLAG[a] ?? a}`).join(' and ')}` };
+  const later = VARY_LATER.find((k) => w[k] !== undefined && w[k] !== false);
+  if (later) return { ok: false, code: 'select.flag', detail: `select takes no --${later}; nothing changed` };
+  const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false), arrange = acts.length > 0 && acts.every((k) => ARRANGE_ACTS.includes(k)), vary = acts.length > 0 && acts.every((k) => VARY_ACTS.includes(k));
+  if (acts.length > 1 && !arrange && !vary) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set, --recolor, or --line-up, --spread and --face together, or --turn, --shift, --colors and --shade together, not ${acts.map((a) => `--${ARRANGE_FLAG[a] ?? a}`).join(' and ')}` };
   const between = pair(w.between, 4, 'between'), { nodes, words } = viewOf(copy), byId = new Map(nodes.map((n) => [n.id, n]));
   if (between?.bad) return { ok: false, code: 'select.flag', detail: '--between x0,z0,x1,z1 in metres' };
   // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what
@@ -1125,7 +1314,7 @@ async function selectBatch(w) {
   // a point and a radius pick through walls: the answer says in which rooms they stand
   const rooms = roomsWords(ids, told);
   // what is in them may have come since the question: said each time, though the change is the same
-  const n = inThem.along, along = n ? `; ${n} thing${n === 1 ? '' : 's'} in ${rows.length === 1 ? 'it' : 'them'} ${inThem.moves ? `go${n === 1 ? 'es' : ''} along` : `stay${n === 1 ? 's' : ''} as ${n === 1 ? 'it is' : 'they are'}`}` : '', stand = `${rooms ? `; they stand${rooms}` : ''}${along}`;
+  const n = vary ? 0 : inThem.along, along = n ? `; ${n} thing${n === 1 ? '' : 's'} in ${rows.length === 1 ? 'it' : 'them'} ${inThem.moves ? `go${n === 1 ? 'es' : ''} along` : `stay${n === 1 ? 's' : ''} as ${n === 1 ? 'it is' : 'they are'}`}` : '', stand = `${rooms ? `; they stand${rooms}` : ''}${along}`;
   const large = countRefusal(rows.length, w.asked ? undefined : w.expect, { under: inThem.under, kinds: kindsCounted(rows), mark: inThem.mark, where: `${where}${stand}` });
   if (large && !w.asked) return large;
   let out;
@@ -1141,6 +1330,12 @@ async function selectBatch(w) {
     if (lifted.ok === false) return lifted;
     const num = (v) => (v === undefined ? undefined : Number(v));
     out = arrangeOps(nodes, ids, { lineUp: w.lineUp === true, spread: w.spread === true, between, face, gap: num(w.gap), yaw: num(w.yaw) }, { ...lifted, called });
+  } else
+  if (vary) {
+    const lifted = await liftOf(), entries = heldKinds(), records = new Map(), entryOf = (kind) => { if (!records.has(kind)) records.set(kind, kindFacts(kind, {}, entries).entry); return records.get(kind); };
+    if (lifted.ok === false) return lifted;
+    out = varyOps(nodes, ids, w, { ...lifted, entryOf, building: (id) => ROOMS.has(told.get(id)?.scale), rowsFor: (kind, rgb) => { const e = entryOf(kind); return e && wholeRows(e, partsOf(kind, e), rgb); }, calm: w.calm ?? {}, why: w.why ?? {} });
+    if (out.ok !== false) out.space = () => copySpace(planRows([...told.values()]));
   } else
   if (w.remove) out = { ops: removeOps(nodes, ids), says: `removed ${rows.length}${inThem.under ? `, and ${inThem.under} in ${rows.length === 1 ? 'it' : 'them'}` : ''}` };
   else if (w.by !== undefined) out = await moveBatch({ by: w.by, yaw: w.yaw, refs: ids });
@@ -1247,6 +1442,10 @@ function namingThing(v, w) {
     const spot = v.op === undefined ? w.blocking(v.detail) : w.spots[Number(v.op)];
     return { ...v, ...(spot ? { spot, kept: w.rest(spot) } : {}) };
   }
+  if (v.op === undefined && w.things) { // `select --lean` and its like: the one somebody uses, or that covers a seat's free place
+    const id = movedOf(v, w.things, (detail) => spotBlocking(detail, w.things, w.space()));
+    return id ? { ...v, thing: id } : v;
+  }
   if (v.op === undefined) return v;
   if (!w.called) return v;
   const id = nodeOfOp(w.ops, Number(v.op));
@@ -1277,7 +1476,7 @@ async function clonePlan(w) {
 
 /** What `worldBatch` made, with a colour set on a part only where the page paints that part (`paintedOps`); or its refusal. */
 async function batchFor(req) {
-  const w = await worldBatch(req);
+  const w = await offLow(req, await worldBatch(req));
   if (w.ok === false || !Array.isArray(w.ops)) return w;
   const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);
   const p = paintedOps(w.ops, {
@@ -1379,7 +1578,7 @@ export async function creatorOp(req) {
       const overOf = (r) => { const h = lift && r.pos && r.slot === undefined && r.parent === ground ? lift(Number(r.pos[0]), Number(r.pos[2])) : null; return h === null ? {} : { over: Number(r.pos[1]) - h }; };
       return closing({ ok: true }, (rows) => {
         // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
-        return { nodes: planRows([...rows.values()], overOf, req.written === true) };
+        return { nodes: planRows([...rows.values()], overOf, req.written === true), origins: true };
       }, { now: req.now === true });
     }
     case 'export': {
@@ -1418,8 +1617,8 @@ export async function creatorOp(req) {
       const w = await batchFor(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
-      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};
-      return closing({ ...namingThing(v, w), ...under, local: true, ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
+      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...crossesSaid(crossesOf(w.ops, kept.batch)) } : {};
+      return closing({ ...namingThing(v, w), ...under, local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ...(w.varied ? { varied: w.varied } : {}), ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
       // #3701: a node's fields from its record in the copy (`ownFields`).
@@ -1430,7 +1629,7 @@ export async function creatorOp(req) {
         // `apart`: and those held in records of their own, as a large record of a creator's kind is (soulsimulation/soulsimulation#10890)
         const pairs = ownFields(req.apart === true ? { fields: row.fields } : row);
         // #6449: and the public words its words fields hold, by field number (a field itself names only a reference)
-        return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.wordsWritten ?? row.words } : {}) };
+        return { id: row.id, kind: row.kind, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.wordsWritten ?? row.words } : {}) };
       }, { now: true });
     }
     // souls#6470: the held edits; one dropped; those sent or dropped, each with its answer
@@ -1452,9 +1651,11 @@ export async function creatorOp(req) {
         const out = await runPlan(c.plan, req);
         return out.ok ? { ...out, did: c.says, copies: c.copies.map((id) => c.plan.ids.get(id) ?? null) } : out;
       }
-      return editOnce(req);
+      const a = await (req.furnish === true ? placeFurnished(req) : editOnce(req));
+      // edits sent one by one that could go as one: said once there are three in a row (`creator/lines.mjs`)
+      return a.ok === false || req.check === true ? a : { ...a, ...oneByOne(typeof req.line === 'string' ? req.line : null) };
     }
-    case 'redo': return editOnce(req);
+    case 'redo': return (req.of === undefined ? await turnSet('redo') : null) ?? editOnce(req);
     // soulsimulation/soulsimulation#10541: a page of the edits the world keeps for undo, as the world tells them: the
     // undone ones first, then the newest first; `before`: those after the edit of that `first` in this order
     case 'kept': {
@@ -1466,8 +1667,10 @@ export async function creatorOp(req) {
       return closing(a.never ? { ok: false, code: 'kept.cannot-say', detail: 'this world, or this client\'s kit, cannot say which edits are kept' }
         : { ok: false, code: 'kept.unread', detail: `the world did not say which edits are kept${a.why ? ` (${a.why})` : ''}: ask again` }, null, { now: true });
     }
+    // soul#849: what became of an edit whose answer never came, asked by its number
+    case 'outcome': return outcomeSaid(Number(req.sequence));
     case 'undo': {
-      if (req.build === undefined) return editOnce(req);
+      if (req.build === undefined) return (req.of === undefined ? await turnSet('undo') : null) ?? editOnce(req);
       const a = await undoBuild(String(req.build), req.to === undefined ? null : String(req.to), !!req.dry);
       if (!req.dry) importUndone(home, String(req.build), (a[BACK] ?? []).filter((n) => n !== null));
       return a;

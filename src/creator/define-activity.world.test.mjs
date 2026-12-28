@@ -18,6 +18,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { CREATOR_PAGES_DIR, ENTRY_FORMAT } from './souls-god.mjs';
+import { withoutNotes } from './define-place.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -209,43 +210,60 @@ test('after a second revision the plain name places the newest, and each thing s
 });
 
 // soulsimulation/soulsimulation#10090: here and not in creator.test.mjs, whose world has no bodies: such a world
-// refuses every form that sets a timer (`effect-needs-the-runner`), and the chime falls silent by one.
-test('the record in `help acts`, copied as it stands, is defined and placed, and a Soul rings it, twice', async () => {
-  const text = /```json\n([\s\S]*?)```/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1];
-  const record = join(dir, 'guide-chime.json');
-  writeFileSync(record, text);
-  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
-  const defined = cli(GOD, godHome, ['define', record]);
-  assert.equal(defined.ok, true, JSON.stringify(defined));
-  assert.equal(defined.from_anywhere, undefined, 'one has to come to it');
-  const chime = placed(cli(GOD, godHome, ['place', 'garden:wind_chime', '--in', ground.id, '--at', '9,0,12']));
+// refuses every form that sets a timer (`effect-needs-the-runner`), and the loom comes to rest by one.
+// #11484: the page is what an agent has in place of the whole format, so all it shows is made and used here.
+test('the record in `help acts`, copied as it stands, is made and placed by the page\'s one command, and a Soul sits down and does its act, twice', async () => {
+  const page = readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'), text = /```json\n([\s\S]*?)```/.exec(page)[1];
+  const record = join(dir, 'guide-loom.json');
+  writeFileSync(record, text); // its `//` lines with it
+  // the command as the page writes it, but for the spot
+  const words = /`node ~\/\.souls\/soul\.mjs god (define loom\.json --place [^`]*)`/.exec(page)[1].split(' ').map((w) => ({ 'loom.json': record, '3,4': '9,12' })[w] ?? w);
+  const made = cli(GOD, godHome, words);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const loom = placed(made.placed), kind = made.defines[0].split('@')[0];
+  // the same words again: the kind is there already, and there is one more of it
+  const again = cli(GOD, godHome, words.map((w) => (w === '9,12' ? '14,12' : w)));
+  assert.deepEqual([again.ok, again.kind], [true, kind], JSON.stringify(again));
+  assert.notEqual(placed(again.placed), loom);
   if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
-  /** The chime as the Soul's copy has it, once `ringing` reads so. */
-  const when = (ringing) => waitFor(() => {
+  /** The thing as the Soul's copy has it, once it is so. */
+  let last;
+  const when = (so, id = loom) => waitFor(() => {
     cli(SOULS, soulHome, ['look']); // brings the copy current
-    const seen = cli(SOULS, soulHome, ['inspect', chime]);
-    return seen.ok && !!seen.state?.ringing === ringing ? seen : null;
-  }, 20_000);
-  for (let n = 0; n < 2; n++) {
-    const ring = (await when(false)).offers.find((o) => o.name === 'ring');
-    assert.equal(ring?.act, `ring:${chime}`);
-    done(cli(SOULS, soulHome, ['act', ring.act, '--wait'])); // the world's own answer: a refusal is printed by its name
-    await when(true);
+    last = cli(SOULS, soulHome, ['inspect', id]);
+    return last.ok && so(last.state ?? {}, last) ? last : null;
+  }, 30_000).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(last)}`); });
+  const offer = async (name, so = () => true, id = loom) => (await when((s, seen) => so(s) && seen.offers?.some((o) => o.name === name), id)).offers.find((o) => o.name === name);
+  // one who stands walks up and does it, at the other one
+  const other = placed(again.placed);
+  done(cli(SOULS, soulHome, ['act', (await offer('weave', () => true, other)).act, '--wait']));
+  await when((s) => s.rows === 1, other);
+  done(cli(SOULS, soulHome, ['act', (await offer('sit')).act, '--wait']));
+  for (let n = 1; n <= 2; n++) {
+    done(cli(SOULS, soulHome, ['act', (await offer('weave', (s) => !s.weaving)).act, '--wait'])); // the world's own answer: a refusal is printed by its name
+    assert.equal((await when((s) => !!s.weaving)).state.rows, n);
   }
-  await when(false); // it falls silent by itself
-  // from far off the Soul comes to it first; the same record without its walk says that it is done from anywhere
-  done(cli(SOULS, soulHome, ['act', 'walk:20,20', '--wait']));
-  done(cli(SOULS, soulHome, ['act', `ring:${chime}`, '--wait']));
-  const [x, , z] = cli(GOD, godHome, ['describe', cli(SOULS, soulHome, ['status']).body]).at;
-  assert.ok(Math.hypot(x - 9, z - 12) < 1.5, `it stands at ${x},${z}, the chime at 9,12`);
-  const far = JSON.parse(text); far.kind = 'garden:far_chime'; far.forms.ring.steps = [];
+  await when((s) => !s.weaving); // it comes to rest by itself
+  // The page's own record is come to first; the same without its step is done from anywhere, and its maker is told so.
+  assert.equal(made.from_anywhere, undefined, 'one has to come to it');
+  const far = JSON.parse(withoutNotes(text)); far.kind = 'mine:far_loom'; far.forms.weave.steps = [];
   writeFileSync(record, JSON.stringify(far));
   const warned = cli(GOD, godHome, ['define', record]);
-  assert.deepEqual([warned.ok, warned.from_anywhere], [true, { 'garden:far_chime': ['ring'] }], JSON.stringify(warned));
-  // A record with a mistake is refused with where the format is written.
+  assert.deepEqual([warned.ok, warned.from_anywhere], [true, { 'mine:far_loom': ['weave'] }], JSON.stringify(warned));
+  // The page's field that always moves, and its gate, in a record of their own.
+  const more = JSON.parse(withoutNotes(text)), mill = JSON.parse(`{${/`("unit": "count", "default": \{[^`]*)`/.exec(page)[1]}}`);
+  Object.assign(more, { kind: 'mine:mill' });
+  more.state.open = { ...more.state.weaving, n: 31 }, more.geometry.doorway = 'open'; // its gate
+  more.state.mill = { n: 30, type: 'timed', audience: { rule: 'everyone' }, ...mill };
+  more.looks.table.push({ do: 'rotate', part: 'light', axis: 'y', field: 'mill', range: [0, 9000000000000], to: [0, 9000000000000] });
+  writeFileSync(record, JSON.stringify(more));
+  const second = cli(GOD, godHome, ['define', record, '--place', '--near', loom]);
+  assert.equal(second.ok, true, JSON.stringify(second));
+  placed(second.placed);
+  // A record with a mistake is refused with where the format is written, and nothing is placed.
   writeFileSync(record, '{"format": "souls-entry/1", ');
-  const wrong = cli(GOD, godHome, ['define', record]);
+  const wrong = cli(GOD, godHome, ['define', record, '--place', '--at', '9,20']);
   assert.equal(wrong.code, 'kind.invalid', JSON.stringify(wrong));
   assert.ok(wrong.fix.includes(ENTRY_FORMAT) && wrong.fix.includes('help acts'), wrong.fix);
 });

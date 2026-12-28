@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { withoutNotes } from './define-place.mjs';
 import { fromAnywhere, fromAnywhereNote } from './from-anywhere.mjs';
 import { creatorPageText } from './souls-god.mjs';
 
@@ -33,5 +34,5 @@ test('the answer to a definition says so once for each kind, beside a warning it
 });
 
 test('the record `help acts` gives to copy has the Soul come to it', () => {
-  assert.deepEqual(fromAnywhere(JSON.parse(/```json\n([\s\S]*?)```/.exec(creatorPageText('acts'))[1])), []);
+  assert.deepEqual(fromAnywhere(JSON.parse(withoutNotes(/```json\n([\s\S]*?)```/.exec(creatorPageText('acts'))[1]))), []);
 });
