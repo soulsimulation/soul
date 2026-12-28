@@ -16,6 +16,8 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
+import { createConnection } from 'node:net';
+import { atSocket } from '../home/home.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
 import { PIN, browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
@@ -308,7 +310,8 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
   return withWorld({ address: o.hour ? atHour(address, o.hour) : address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits, most: MOST_MS, light: made }, async (page, drawn) => (made ? (await import('./made.mjs')).takeMade : takeShot)({ ...o, size: drawn.size }, { page, drawn, out, started }));
 }
 
-/** The shot itself, on a page that has drawn its world (`drawn`, as `drawnOf` says). */
+/** The shot itself, on a page that has drawn its world (`drawn`, as `drawnOf` says): `shoot`'s own, and that of the page
+ *  kept open between looks (`./keeper.mjs`). */
 export async function takeShot(o, { page, drawn, out, started = Date.now() }) {
   // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
   if (!drawn.capture) {
@@ -376,7 +379,9 @@ const DRAWN = () => {
   return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
 };
 /** What to do after a refusal: every one of them ends with a next step. */
-const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Give the same command once more: what the page fetched is kept. ${ONCE}`, SOON = `Give the same command again in a minute. ${ONCE}`;
+const ONCE = 'If it is refused again, go on without the picture and tell your owner so.';
+export const AGAIN = `Give the same command once more: what the page fetched is kept. ${ONCE}`;
+const SOON = `Give the same command again in a minute. ${ONCE}`;
 /** In the page: does it say it is loading, has its world come (its snapshot: a page whose server is gone marks the
  *  steps after it all the same), and how long ago did anything new come (a step of its arrival, or a file
  *  not fetched before: one asked for again and again is nothing new), ms; `seen`: its opening card is gone and it can
@@ -438,16 +443,31 @@ const worldIn = (address) => /^\/w\/([^/]+)/.exec(new URL(address).pathname)?.[1
  * `nearly`: as `drawnOf`'s. `prepare(page)` runs before the page loads (K57's clip: its routes and init script).
  * `waits`: other limits than `drawnOf`'s own, for a test.
  */
-export async function withWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {}, light = false, most = null }, f) {
+export async function withWorld({ most = null, ...world }, f) {
+  let close = null, late = null, over = false;
+  const tooLong = new Promise((_, no) => { if (most) late = setTimeout(() => { over = true; no(fail('page-not-drawing', `the page did not answer for ${Math.round(most / 1000)} s. ${AGAIN}`)); void close?.(); }, most); });
+  const work = async () => { const w = await openWorld({ ...world, began: (c) => { close = c; if (over) void c(); } }); return f(w.page, { ...w.drawn, size: w.size }); };
+  try {
+    const done = work();
+    done.catch(() => {}); // what is cut off by the time has nobody to tell
+    return await Promise.race([done, tooLong]);
+  } finally { clearTimeout(late); await close?.(); }
+}
+
+/** `withWorld`'s page, open and drawn: `{ page, size, drawn, close }`. Whoever opens it closes it; `began(close)` is told as soon as
+ *  there is a browser, so that it can be ended while its page still loads. */
+export async function openWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {}, keeper = false, light = false, began = null }) {
   if (!pw) throw fail('no-browser', NO_BROWSER);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
+  // one browser at a time on the profile: a page kept open between looks (which is `keeper` itself) lets go of it first
+  if (!keeper && (existsSync(keeperAt(profile)) || process.platform === 'win32')) await atKeeper(keeperAt(profile), { op: 'quit' }, 8_000).catch(() => {});
   const t0 = Date.now(), { ctx, page, browser, noCard } = await launch(pw, profile, size);
   if (timings) timings.launchMs = Date.now() - t0;   // #6086: what a picture costs, step by step
   // the browser is gone whatever happened; one that will not close is not waited for: it ends with this process
-  let closes = null, late = null;
+  let closes = null;
   const close = () => (closes ??= new Promise((ok) => { const t = setTimeout(ok, CLOSE_MS); ctx.close().catch(() => {}).then(() => { clearTimeout(t); ok(); }); }));
-  const tooLong = new Promise((_, no) => { if (most) late = setTimeout(() => { no(fail('page-not-drawing', `the page did not answer for ${Math.round(most / 1000)} s. ${AGAIN}`)); void close(); }, most); });
-  const work = async () => {
+  began?.(close);
+  try {
     if (prepare) await prepare(page);
     if (light && sizeFor(size, noCard) !== size) { const [width, height] = (size = sizeFor(size, noCard)); await page.setViewportSize({ width, height }); }
     await page.goto(anonymous(address, light && noCard), { waitUntil: 'domcontentloaded', timeout: READY_MS })
@@ -459,13 +479,23 @@ export async function withWorld({ address, profile, size, pw, fallback = false, 
     const drawn = await drawnOf(page, { fallback, nearly, noCard, ...waits });
     itsOwn();
     if (timings) timings.drawnMs = Date.now() - t0 - timings.launchMs - timings.loadMs;
-    return f(page, { ...drawn, browser, noCard, size });
-  };
-  try {
-    const done = work();
-    done.catch(() => {}); // what is cut off by the time has nobody to tell
-    return await Promise.race([done, tooLong]);
-  } finally { clearTimeout(late); await close(); }
+    return { page, size, drawn: { ...drawn, browser, noCard }, close };
+  } catch (e) { await close(); throw e; }
+}
+
+/** Where the page kept open on a profile listens (`./keeper.mjs`). */
+export const keeperAt = (profile) => `${profile}.sock`;
+/** One question to the page kept open between looks, listening at `socket`; its answer. */
+export function atKeeper(socket, req, ms) {
+  return new Promise((ok, no) => {
+    const c = atSocket(socket, (path) => createConnection(path)), t = setTimeout(() => { c.destroy(); no(fail('keeper-silent', 'no answer')); }, ms);
+    let said = '';
+    const over = (f, v) => { clearTimeout(t); c.destroy(); f(v); };
+    c.on('connect', () => c.write(`${JSON.stringify(req)}\n`));
+    c.on('data', (d) => { said += d; if (said.includes('\n')) { try { over(ok, JSON.parse(said.slice(0, said.indexOf('\n')))); } catch (e) { over(no, e); } } });
+    c.on('error', (e) => over(no, e));
+    c.on('close', () => over(no, fail('keeper-gone', 'it ended')));
+  });
 }
 
 /**

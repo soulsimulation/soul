@@ -176,11 +176,12 @@ export const besideOf = (out, word) => `${out.slice(0, -extname(out).length)}-${
  * what is to be seen is drawn and has come to rest. What did not come in time is said in `note`, never left for the agent to find out. A Soul, a large
  * place and a page that cannot say where its things are go by `takeShot`.
  */
-export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
+export async function takeMade(o, { page, drawn, out, started = Date.now(), kept = false }) {
   if (!drawn.capture) return takeShot({ ...o, name: o.name ?? o.made?.rows.find((r) => !r.gone)?.id ?? '' }, { page, drawn, out, started });
   const fresh = o.made ?? o.fresh, rows = fresh?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
   let late = rows.length ? await page.evaluate(notYet, rows) : [];
   for (const end = Date.now() + COMES_MS; late.length && Date.now() < end; late = await page.evaluate(notYet, rows)) await wait(40);
+  if (late.length && kept) throw Object.assign(new Error('the page kept open is behind the world'), { code: 'page-not-drawing' }); // its keeper loads it afresh, once
   if (late.length) notes.push(`the page does not show all of the last edit yet (${late.length} of ${rows.length}): look again in a moment`);
   if (fresh && !fresh.sure) await wait(Math.max(0, fresh.at + SHOWS_MS - Date.now()));
   let ids = (o.made?.rows ?? []).filter((r) => !r.gone).map((r) => r.id), spot = null;
