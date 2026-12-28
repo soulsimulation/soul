@@ -1,4 +1,4 @@
-// soulsimulation/soulsimulation#11484 on a real local world: a ship of one's own that Souls can do nothing with. `god check
+// soulsimulation/soulsimulation#11722 on a real local world: a ship of one's own that Souls can do nothing with. `god check
 // define` and `god define` say so in `use`, with the floor and the ladder for its deck. The rows are taken from the answer as
 // they stand and put into the record; then nothing more is said, and the seeded Soul climbs up and stands on the deck, 3 m up.
 // The ship as it was made has no floor to go to. Run as places.world.test.mjs is run (the kit's world programs, or WORLDD,

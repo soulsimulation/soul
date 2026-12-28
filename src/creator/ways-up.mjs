@@ -1,5 +1,5 @@
 // A creator's own thing that a Soul can do nothing with is told so where the maker can still change it: in the answer of
-// `check define`, `define`, `define-kit` and `adopt` (soulsimulation/soulsimulation#11484), and with it the way up,
+// `check define`, `define`, `define-kit` and `adopt` (soulsimulation/soulsimulation#11722), and with it the way up,
 // written out for that very record. The world gives a thing the floors, stairs and ladders its record names; a maker who is
 // not told so hands over a ship nobody gets aboard.
 //
