@@ -23,8 +23,9 @@ export function listed(source) {
 
 /** The words `god <verb> --help` prints, or null for a verb the list does not have. */
 export function formsOf(verb) {
+  if (!verb) return null;
   // a verb with no line of its own stands in another's: `where ... | clear ... | free ...`
-  const own = forms().filter((f) => f.verbs.includes(verb)), said = own.length || !/^[a-z-]+$/.test(verb) ? own : forms().filter((f) => new RegExp(`\\| ${verb}\\b`).test(f.text));
+  const own = forms().filter((f) => f.verbs.includes(verb)), said = own.length ? own : forms().filter((f) => f.text.split('| ').slice(1).some((part) => /^[a-z-]*/.exec(part)[0] === verb));
   return said.length ? `${said.map((f) => `god ${f.text}`).join('\n\n')}\n\nLengths are metres, x east, y up, z south; --yaw is radians. \`god check <an edit>\` tries it and makes nothing.\n` : null;
 }
 

@@ -343,3 +343,23 @@ test('a wish begins as the guide says: rough masses on the free spot, then a fin
   await waitFor(() => those(rough.defines[0]).length === 2 && !those(again.defines[0]).length, 10_000);
   assert.ok(!Object.keys(god('describe').kinds).includes(again.defines[0]), 'and the finer kind is gone with it');
 });
+
+test('a cup in one\'s own stand stands on the finer one\'s top, which is higher', async () => {
+  const file = join(dir, 'stand.json'), stand = (mm) => {
+    writeFileSync(file, JSON.stringify({
+      format: 'souls-entry/1', kind: 'mine:stand', owner: 'thing', geometry: { bounds_mm: [600, mm, 600], solids_mm: [[0, 0, 300, 300, 0, 0, mm]] }, children: { cup: { kind: 'eden:cup', most: 4 } },
+      looks: { shape: { shapes: [{ kind: 'box', at: [0, mm / 2, 0], size: [600, mm, 600], round: 0, tint: 'wood', pitch: 0 }], round: 0, palette: { wood: '#8a5a34' }, tags: ['stand'] } },
+      text: { card: 'A stand for cups.' }, card: { text: 'card', category: 'furniture' },
+    }));
+    return file;
+  };
+  const made = god('define', stand(700), '--place', '--at', '-60,60'), first = placed(made.placed);
+  await waitFor(() => god('describe').nodes.some((n) => n.id === first), 10_000);
+  const cup = placed(god('place', 'eden:cup', '--in', first, '--at', '0.1,0.7,0'));
+  await waitFor(() => god('describe').nodes.some((n) => n.id === cup), 10_000);
+  const again = god('define', stand(900), '--instead', first);
+  assert.deepEqual([again.ok, Object.keys(again.contents ?? {}), again.off_top], [true, [cup], undefined], JSON.stringify(again));
+  const now = await waitFor(() => { const n = god('describe', again.contents[cup]); return n.at ? n : null; }, 10_000);
+  assert.deepEqual([now.in[0].id, now.at], [again.now, [0.1, 0.9, 0]]);
+  assert.ok(!god('describe').nodes.some((n) => [first, cup].includes(n.id)), 'the cup is there once');
+});
