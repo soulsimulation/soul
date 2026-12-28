@@ -214,6 +214,7 @@ import { climbNamed, nothingToStandOn, placesIn, rowsWithPlaces } from '../view/
 import { mapOf } from '../home/map.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
+import { pointCheck, walkEnd } from '../view/at-point.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
@@ -1046,6 +1047,8 @@ const PLACE_WORDS = ['here', 'on', 'in', 'next_to', 'in_front_of', 'behind', 'ag
  *  change of a thing's state seen while its act goes, or within OWN_MS of its last answer, is this Soul's own. */
 const ownActs = new Map(), OWN_MS = 5000, OWN_GOING_MS = 600_000;
 const ownAct = (id, now) => { const o = ownActs.get(id); return !!o && (o.answered === null ? now - o.sent <= OWN_GOING_MS : now - o.answered <= OWN_MS); };
+/** A walk to a point is marked on its receipt, whose `in_place` is then of the point (`pointCheck`); no field of the answer. */
+const pointWalk = (sequence, keep) => { if (keep.length === 1 && keep[0].point) Object.defineProperty(receipts.get(sequence), 'toPoint', { value: true }); };
 function receiptSent(sequence, ranked, { target, replaces, words }) {
   if (target && words === undefined) for (const id of String(target).split(/\s+/)) if (ID.test(id)) {
     ownActs.delete(id); ownActs.set(id, { seq: sequence, sent: Date.now(), answered: null });
@@ -2528,7 +2531,7 @@ function onEntry(e, raw = null) {
     if (ev.name !== MOVE_ENDED || ev.fields?.[7] == null) continue;
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
     // A2-4: one done as near as the crowd allows names the other body nearest its point (field 11)
-    if (mine.includes(ev.fields[1])) { awayEnded.push({ sequence: Number(e.sequence), mm: Number(ev.fields[7]), ...(ev.fields[11] != null ? { by: ev.fields[11] } : {}) }); if (awayEnded.length > 20) awayEnded.shift(); }
+    if (mine.includes(ev.fields[1])) { awayEnded.push({ sequence: Number(e.sequence), ...walkEnd(ev.fields) }); if (awayEnded.length > 20) awayEnded.shift(); }
   }
   // #5063: an act of mine made from afar (its end's field 8), for that act's receipt (`from_afar`)
   for (const ev of events) {
@@ -4228,6 +4231,7 @@ async function answer(req, conn = null) {
       const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target, words, args, params, basis, expiry: req.expiry });
       // soulsimulation#8796: the things the act was on, for a refusal's next step (`suggestionFor`); no field of the answer
       if (keep[0].args) Object.defineProperty(receipts.get(sequence), 'args', { value: keep[0].args });
+      pointWalk(sequence, keep);
       // soulsimulation#4932: an act that is over once this Soul sits: its `--wait` waits for that (`actEnd`); no field of the answer
       if (keep.some(placesFor)) Object.defineProperty(receipts.get(sequence), 'places', { value: true });
       noteReplaced(serving, replacedBy, sequence, keep[0].verb); // #5670: before this act itself serves
@@ -4509,6 +4513,7 @@ async function answer(req, conn = null) {
       const away = walked ? endOf() : null;
       if (away) got.receipt.away_m = Math.round(away.mm / 100) / 10;
       if (away?.by != null) { const by = rowsOf(copy).get(away.by); got.receipt.held_off_by = `${nameSaid(by?.name, UNKNOWN_HERE)} (${away.by})`; }
+      const atPoint = r.toPoint ? pointCheck(r.answers.at(-1), away, (id) => rowsOf(copy).get(id)?.name) : null;
       const far = done ? afar() : null;
       if (far) got.receipt.from_afar = readableDetail(far, rowsOf(copy).values(), heldKinds());
       const sat = byKind ? satIn() : null;
@@ -4528,9 +4533,9 @@ async function answer(req, conn = null) {
         const held = refused && r.answers.at(-1)?.reason === 'hand_not_empty' ? holdingOf(rows, () => false).holding?.[0] : null;
         const why = aboard ?? (held ? `holding ${nameSaid(held.name)} (${held.id}): put it down first (set-down ${held.id} here), then send it again` : null);
         // #5946: a walk to one place, done or refused, says whether this Soul is in it now, and, not in a raised place,
-        // its way up (`try`) or why none (`../view/in-place.mjs`).
+        // its way up (`try`) or why none (`../view/in-place.mjs`); to a point, whether it came there (`at-point.mjs`).
         const one = String(r.target ?? '').split(' ').filter(Boolean);
-        const placed = r.verbs.some((v) => /:walk$/.test(v)) && one.length === 1 && !why && !got.receipt.why ? placeCheck(rows, heldKinds(), ME, one[0]) : null;
+        const placed = r.verbs.some((v) => /:walk$/.test(v)) && one.length === 1 && !why && !got.receipt.why ? (r.toPoint ? atPoint : placeCheck(rows, heldKinds(), ME, one[0])) : null;
         // Holding something, another offer of the body (a wave) is no answer; away from its stop, nor is a rise: the
         // `why` is what to do next.
         // souls#6442: getting on or off a thing away from its stop, the act again once it is back (a plan that waits that
@@ -5138,6 +5143,7 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
   send: (keep, listed) => {
     const { args, params } = intentArgs(keep, { listed });
     const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
+    pointWalk(sent.sequence, keep);
     beginDrive(sent.sequence, keep[0]);
     if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence: sent.sequence, car: keep[0].this });
     return sent;
