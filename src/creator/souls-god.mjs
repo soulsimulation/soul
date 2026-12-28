@@ -35,7 +35,7 @@
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
 //                         | --circle cx,cz,r [--in <id>] [--field n=v ...]   a road or an area laid on the open ground
 //                                                (metres), as today's place by a shape
-//   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
+//   souls-god.mjs place <kind> --at x,z --size <w>x<d>     a thing the size of the rectangle round --at (metres): an
 //                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]   to another spot, same parent, facing as it did (or --facing)
 //   souls-god.mjs move <id> --at x,z             onto the ground there; in a room or on a table, at the height it has
@@ -1401,9 +1401,9 @@ export function worldVerbOf(verb, words) {
     const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) }).fields);
     if (Object.keys(fields).length) out.fields = fields;
-    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
+    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
     out.kind = args.shift();
-    // souls#6480: `--at x,y,z --size <w>x<d>` (metres) is the thing's outline, the rectangle `--rect` writes round it;
+    // souls#6480: `--at x,z --size <w>x<d>` (metres, or x,y,z) is the thing's outline, the rectangle `--rect` writes round it;
     // an activity thing's places are laid out in it, as many as fit
     if (out.size !== undefined || out.at !== undefined) {
       out.rect = sizedOf(out).rect;
@@ -1447,16 +1447,16 @@ function arrangeRefusal(w) {
 /** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
 export const SIZE_LEAST_M = 0.56;
 
-/** souls#6480: `--at x,y,z --size <w>x<d>` (metres) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
+/** souls#6480: `--at x,z --size <w>x<d>` (metres, or x,y,z) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
  *  either flag alone, or with another shape, is refused. */
 export function sizedOf({ at, size, path, area, rect, circle }) {
-  const how = 'place <kind> --at x,y,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
+  const how = 'place <kind> --at x,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
   if (at === undefined || size === undefined || [path, area, rect, circle].some((v) => v !== undefined)) throw usage(how);
   const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size)), p = String(at).split(',').map(Number);
-  if (!m || p.length !== 3 || !p.every(Number.isFinite)) throw usage(how);
+  if (!m || ![2, 3].includes(p.length) || !p.every(Number.isFinite)) throw usage(how);
   const [w, d] = [Number(m[1]), Number(m[2])];
   if (w < SIZE_LEAST_M || d < SIZE_LEAST_M) throw usage(`a size of ${w}x${d} m holds no one: ${how}`);
-  return { rect: `${p[0]},${p[2]},${w},${d}` };
+  return { rect: `${p[0]},${p.at(-1)},${w},${d}` };
 }
 
 /** The daemon request the arguments make, and the creator named; `read_as`, how a word was read that could mean another thing. */
