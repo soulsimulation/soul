@@ -264,7 +264,7 @@ import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshK
 import { reachableEntry, unreachedForms, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
-import { answerNext, answerParted, stepTry } from './next-step.mjs';
+import { answerFree, answerNext, answerParted, stepTry } from './next-step.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
@@ -2108,8 +2108,8 @@ function dial() {
       // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
       const stand = answerStand(c, bytes);
       // soulsimulation/soulsimulation#9480: and its next step (field 10), the same way
-      const next = answerNext(c, bytes);
-      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...(next ? { step: next } : {}), ...left, ...edit };
+      const next = answerNext(c, bytes), free = answerFree(c, bytes);
+      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...(next ? { step: next } : {}), ...(free ? { free } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       if (said && !left) sentWords.set(answered, sentDetail(said, rowsOf(copy).values(), heldKinds(), parted));
       note(answered);

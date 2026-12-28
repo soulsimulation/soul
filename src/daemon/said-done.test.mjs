@@ -15,7 +15,7 @@ import { bind, creatorOp } from './ops-creator.mjs';
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), S = '4d'.repeat(16), id = (n) => [SCOPE, n], text = (n) => `${S}-${n}`;
 
 /** The gateway and the copy of `tree`, `[n, kind, { at, fields, under }]`, as the daemon reads them; what was sent. */
-function world(t, tree) {
+function world(t, tree, answer = () => [{ answer: 1, names: { 1: text(99) } }]) {
   const home = mkdtempSync(join(tmpdir(), 'souls-said-')), records = new Map(), sent = [], editsWaiting = new Map();
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
@@ -26,7 +26,7 @@ function world(t, tree) {
     ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
-    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(99) } })),
+    send: (_bytes, sequence) => queueMicrotask(() => { const [said, frame = null] = answer(); editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said }, frame); }),
     wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon: { copyVersion: '00', signedIn: true },
   });
   return { sent, god: (...words) => { const { req } = requestOf(words); return creatorOp(req); } };
@@ -44,6 +44,16 @@ test('a house goes with all that is in it, and the answer counts it; rooms and f
   assert.equal((await w.god('remove', text(200))).did, `removed eden:house (${text(200)}) at 200, 0`, 'an empty one: just done');
   assert.equal((await w.god('remove', text(40))).did, `removed eden:bench (${text(40)}) at 5, 0`);
   assert.equal(w.sent.length, 3);
+});
+
+test('#11587: a world that says what went is not said over: its words and its number, and ours without a count', async (t) => {
+  const words = 'with it went 3 things that were in or on it: chair (2) and lamp (1); next: an undo brings all of it back';
+  const frame = new Map([[2, new Map([[3, 1], [8, new TextEncoder().encode(words)], [14, new Map([[1, 3]])]])]]), tree = land(house(100, [chair(11), chair(12)]));
+  const out = await world(t, tree, () => [{ answer: 1, names: {} }, frame]).god('remove', text(100));
+  assert.deepEqual([out.ok, out.did, out.note, out.went], [true, `removed eden:house (${text(100)}) at 100, 0`, words, { things: 3 }], JSON.stringify(out));
+  // and the free spot a refusal names is in the answer as the world gives it
+  const free = { op: 0, atUm: [4_200_000, 0, -4_000_000] }, no = await world(t, tree, () => [{ answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: 'it goes through a table', free }]).god('move', text(100), '--at', '4,-4');
+  assert.deepEqual([no.ok, no.code, no.free], [false, 'edit.overlaps-thing', free], JSON.stringify(no));
 });
 
 test('a Soul\'s own things, and a Soul, are said before they go: refused once, with the command that does it all the same', async (t) => {

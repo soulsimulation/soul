@@ -50,6 +50,21 @@ export function nextOf(bytes) {
   return { act, this: on, ...(given.length ? { args } : {}) };
 }
 
+/** The daemon's read of a refused edit's free spot (`code` 2): the same field's fourth form, `{7: operation, 8: parent, 9: [x, y, z]}`
+ *  (soulsimulation/soulsimulation#11587): the operation, from 0, that would put a thing through another, and where that thing
+ *  stands clear, µm in the frame of `in`, which is left out on the open ground: `{ op, in?, atUm }`. Null for none, or one
+ *  not wholly read. It is the nearest spot the world found, not one that was asked for: who takes it says so. */
+export function answerFree(code, bytes) {
+  let frame;
+  if (Number(code) !== 2) return null;
+  try { frame = decode(bytes); } catch { return null; }
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null;
+  if (!(s instanceof Map) || !s.has(7)) return null;
+  const op = num(s.get(7)), at = Array.isArray(s.get(9)) ? s.get(9).map(num) : [], parent = s.has(8) ? idOf(s.get(8)) : undefined;
+  if (!Number.isSafeInteger(op) || op < 0 || at.length !== 3 || !at.every(Number.isSafeInteger) || parent === null) return null;
+  return { op, ...(parent === undefined ? {} : { in: parent }), atUm: at };
+}
+
 /** The answer frame `bytes`' words in their parts (a refusal's field 13, `{1: what, 2: own, 3: then, 4: step}`), `{what, own, then, step}`, each `''` where
  *  it has none: the world's words, the kind's own, what changes by itself, and what to do next. Null where the answer gives none, or not all as text. */
 export function partsOf(bytes) {

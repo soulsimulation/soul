@@ -1,7 +1,7 @@
 // What the world says beside a receipt, as a creator's answer carries it (receipt-note.mjs).
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { goneOf, leftOf, noteIn, STAYS_MOST, staysIn } from './receipt-note.mjs';
+import { goneOf, leftOf, noteIn, STAYS_MOST, staysIn, wentIn } from './receipt-note.mjs';
 
 const S = '1a'.repeat(16), id = (n) => [new Uint8Array(16).fill(0x1a), n];
 const frame = (...fields) => new Map([[2, new Map([[3, 1], ...fields])]]);
@@ -21,6 +21,15 @@ test('soulsimulation/soulsimulation#10439: what an undo left is said as facts, i
   // a world before the facts, one that left nothing, no frame, and what is no fact
   for (const f of [frame([8, new TextEncoder().encode('it stays')]), frame([12, []]), null, frame([12, [1, new Map([[2, 'place']])]])]) assert.deepEqual(staysIn(f), {});
   assert.deepEqual(noteIn(frame([8, new TextEncoder().encode('it stays')], [12, facts])), { note: 'it stays' });
+});
+
+test('soulsimulation/soulsimulation#11587: what went with a removal is a number, and names what was a Soul\'s own', () => {
+  const went = (...rows) => wentIn(frame([14, new Map(rows)]));
+  assert.deepEqual(went([1, 12n]), { went: { things: 12 } });
+  assert.deepEqual(went([1, 40], [2, [[id(7), id(77)], [id(8), id(78)]]], [3, 33]), { went: { things: 40, own: [{ thing: `${S}-7`, soul: `${S}-77` }, { thing: `${S}-8`, soul: `${S}-78` }], own_in_all: 33 } });
+  // a world before it, an edit with which nothing went, no frame, and what is no such fact
+  for (const f of [frame(), frame([14, new Map([[1, 0]])]), null, frame([14, 3]), frame([14, new Map([[1, 'many']])])]) assert.deepEqual(wentIn(f), {});
+  assert.deepEqual(went([1, 2], [2, [7, [id(7)], [id(8), 'ana']]]), { went: { things: 2 } }, 'rows that name no Soul');
 });
 
 test('soulsimulation/soulsimulation#10439: several undos say each note and each fact once, and count the facts over the most', () => {
