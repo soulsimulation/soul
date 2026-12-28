@@ -8,6 +8,9 @@ import { textOf } from '../daemon/stuck.mjs';
 /** How far from its point a walk may end and be there, mm: the world's own measure (worldd `bodies::STOPPED_SHORT_MM`). */
 export const AT_POINT_MM = 400;
 
+/** How far off a walk ended, in the metres its answer gives (`away_m`), from the world's mm. */
+export const endMetres = (mm) => Math.round(mm / 100) / 10;
+
 /** What a walk's end entry (`souls:move-ended`) says of where it ended, by its fields: how far off its target (7, mm),
  *  the other body nearest its point where a crowd held it off (11), and the thing whose doorway or stair the point lies
  *  in, with that passage's kind (9 and 10: the world keeps it free). */
@@ -21,8 +24,9 @@ export function pointCheck(answer, end, name) {
   if (answer?.answer === 'refused') return answer.reason === 'walk.stopped-short' ? { in_place: false } : null;
   if (answer?.answer !== 'receipt' || !Number.isFinite(end?.mm)) return null;
   if (end.mm <= AT_POINT_MM) return { in_place: true };
-  const said = (id) => `${nameSaid(name(id), UNKNOWN_HERE)} (${id})`, off = `you stand ${(end.mm / 1000).toFixed(1)} m from that point`;
-  if (end.by) return { in_place: false, why: `${off}: ${said(end.by)} is there, and this is as near as there is room` };
-  if (end.of) return { in_place: false, why: `${off}: it lies in the ${end.way ?? 'passage'} of ${said(end.of)}, which is kept free, and this is the nearest free spot by the way your walk took. Name a point clear of it` };
-  return { in_place: false, why: `${off}: the walk ended there. Name another point, or walk to a thing near it` };
+  // said of the walk, in the past: a receipt is read again later, when the Soul stands elsewhere
+  const said = (id) => `${nameSaid(name(id), UNKNOWN_HERE)} (${id})`, off = `the walk ended ${endMetres(end.mm).toFixed(1)} m from that point`;
+  if (end.by) return { in_place: false, why: `${off}: ${said(end.by)} was there, and this was as near as there was room` };
+  if (end.of) return { in_place: false, why: `${off}: it lies in the ${end.way ?? 'passage'} of ${said(end.of)}, which is kept free, and this was the nearest free spot by the way your walk took. Name a point clear of it` };
+  return { in_place: false, why: `${off}. Name another point, or walk to a thing near it` };
 }

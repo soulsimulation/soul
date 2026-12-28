@@ -214,7 +214,7 @@ import { climbNamed, nothingToStandOn, placesIn, rowsWithPlaces } from '../view/
 import { mapOf } from '../home/map.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
-import { pointCheck, walkEnd } from '../view/at-point.mjs';
+import { endMetres, pointCheck, walkEnd } from '../view/at-point.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
@@ -4511,7 +4511,7 @@ async function answer(req, conn = null) {
         await new Promise((ok) => { const t = setTimeout(ok, Math.max(until - Date.now(), 0)); entryWaiters.push(() => { clearTimeout(t); ok(); }); });
       }
       const away = walked ? endOf() : null;
-      if (away) got.receipt.away_m = Math.round(away.mm / 100) / 10;
+      if (away) got.receipt.away_m = endMetres(away.mm);
       if (away?.by != null) { const by = rowsOf(copy).get(away.by); got.receipt.held_off_by = `${nameSaid(by?.name, UNKNOWN_HERE)} (${away.by})`; }
       const atPoint = r.toPoint ? pointCheck(r.answers.at(-1), away, (id) => rowsOf(copy).get(id)?.name) : null;
       const far = done ? afar() : null;
