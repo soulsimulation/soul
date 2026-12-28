@@ -25,8 +25,8 @@ export function allowAsk(home, soul) {
   const urls = (list) => [...new Set(kin(list).map((w) => soft(() => siteOf(w.url), null)).filter(Boolean))];
   const souls = ids.filter((id) => !id.startsWith('c_')), builds = ids.length > souls.length, others = souls.length - 1;
   const name = nameSaid(row(souls.includes(soul) ? soul : souls[0])?.name) || 'your Soul', worlds = urls(ids);
-  // a world's gateway with a host of its own is one more it connects to
-  const doors = [...new Set(kin(ids).map((w) => soft(() => new URL(w.gateway).host, null)).filter((h) => h && !worlds.some((u) => new URL(u).host === h)))];
+  // a world's gateway or history with a host of its own is one more it connects to
+  const doors = [...new Set(kin(ids).flatMap((w) => [w?.gateway, w?.history]).map((u) => soft(() => new URL(u).host, null)).filter((h) => h && !worlds.some((u) => new URL(u).host === h)))];
   const site = soft(() => siteOfHome(config), null), at = worlds.includes(site);
   // An upgrade renews the copies of the guide that lie beside the home (upgrade/writes.mjs); it makes none.
   const copies = SKILL_COPIES.some((f) => { const file = join(dirname(home), f); return existsSync(file) && !holdsStub(file); });

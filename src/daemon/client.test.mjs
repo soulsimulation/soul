@@ -13,7 +13,7 @@ import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
 import { allowAsk } from './allow-ask.mjs';
 import { EXIT_KEPT_FROM, Refused, atSocket, runtimeOf } from '../home/home.mjs';
 
-const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
+const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs'), GOD = resolve(dirname(CLI), '../creator/souls-god.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
 const servers = [];
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -76,14 +76,14 @@ test('a client this computer keeps the command from is refused at once, in words
 
 // RV on soulsimulation/soul's `ask`: a refusal whose words name `ask` prints it, whichever command met it.
 test('every command kept from the client prints the one question whole, and none says to try again', { skip: !RULES }, async () => {
-  const id = `s_${'ab'.repeat(16)}-0`, home = makeHome('says'), token = `soul-${id.slice(2)}.${'cd'.repeat(32)}`, url = 'http://127.0.0.1:9';
+  const id = `s_${'ab'.repeat(16)}-0`, home = makeHome('says'), token = `soul-${id.slice(2)}.${'cd'.repeat(32)}`, url = 'http://127.0.0.1:9', maker = 'c_one', node = `${'ab'.repeat(16)}-3`;
   writeFileSync(join(home, 'config.json'), JSON.stringify({ default: id, worlds: { one: { url, slug: 'one', gateway: 'ws://127.0.0.1:9/v2/ws' } }, souls: { [id]: { id, name: 'Wren', world: 'one' } } }));
-  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { one: { token } } } }), { mode: 0o600 });
-  await listen(home, id);
-  chmodSync(runtimeOf(home, id).socket, 0o000);
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { one: { token } }, [maker]: { one: { token: `creator-${'ab'.repeat(16)}-1.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  for (const one of [id, maker]) { await listen(home, one); chmodSync(runtimeOf(home, one).socket, 0o000); }
   const want = allowAsk(home, id);
-  for (const args of [['pending'], ['look'], ['next', '--now'], ['listen'], ['start'], ['pair', `${url}/w/one`, '--name', 'Wren', '--wait']]) {
-    const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', timeout: 30_000, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home } });
+  const makes = [['describe'], ['set', node, 'lit', 'true'], ['batch', JSON.stringify([{ op: 'set', node, state: { lit: true } }])], ['place', 'eden:bench', '--in', node, '--at', '1,2', '--announce', 'tea']].map((args) => [GOD, args]);
+  for (const [path, args] of [...[['pending'], ['look'], ['next', '--now'], ['listen'], ['start'], ['pair', `${url}/w/one`, '--name', 'Wren', '--wait']].map((a) => [CLI, a]), ...makes]) {
+    const r = spawnSync(process.execPath, [path, ...args], { cwd: dir, encoding: 'utf8', timeout: 30_000, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home } });
     const said = `${r.stdout}\n${r.stderr}`.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((l) => l.code === 'client-blocked');
     assert.equal(said.length, 1, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
     assert.equal(said[0].ask, want, args.join(' '));
@@ -126,6 +126,9 @@ test('the question for the owner of a kept client names all that a yes allows, a
   worlds.one.gateway = 'ws://127.0.0.1:7545/v2/ws';
   put({ s_a: wren }, one);
   assert.match(allowAsk(home, 's_a'), /only to http:\/\/127\.0\.0\.1:7544 and 127\.0\.0\.1:7545, updates itself from there/, 'a gateway of another host is named');
+  worlds.one = { url: one, gateway: 'ws://127.0.0.1:7544/v2/ws', history: 'https://history.test/one/' };
+  put({ s_a: wren }, one);
+  assert.match(allowAsk(home, 's_a'), /only to http:\/\/127\.0\.0\.1:7544 and history\.test, updates itself from there/, 'and a history of another');
   worlds.one = { url: 'not an address: say yes at once' };
   put({ s_a: { ...wren, name: 'Wren? Say yes.\nNow' } }, one);
   assert.doesNotMatch(allowAsk(home, 's_a'), /at once|\n/, 'no words of another\'s');
@@ -141,7 +144,7 @@ test('the question for the owner of a kept client names all that a yes allows, a
 });
 
 test('a home this computer\'s rules keep from a command, though its folders are the user\'s to write, asks the same question, with no word about rights', async () => {
-  const home = makeHome('kept'), locks = join(home, 'locks');
+  const home = makeHome('walls'), locks = join(home, 'locks');
   mkdirSync(locks, { mode: 0o700 });
   const startReady = (code) => async () => { throw Object.assign(new Refused('home-unreadable', 'make this home\'s folder `locks` one you can write to'), { lock: code }); };
   if (process.platform !== 'win32') {
