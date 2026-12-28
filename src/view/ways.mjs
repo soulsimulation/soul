@@ -147,7 +147,9 @@ export function waysOf(rows, part, entry, kids = kidsOf(rows), kinds = null) {
   const half = (entry.geometry?.bounds_mm?.[2] ?? 0) / 2;
   for (const l of d.ladders) {
     const to = reach(l.top_mm, l.face === 'back' ? -1e9 : 1e9);
-    if (to && faceOf(to.z) === l.face) ways.push({ name: `ladder up ${part.name}'s ${l.face} face, to its ${metres(l.top_mm)} standing place`, kind: 'ladder', to: to.id });
+    // A deck of its own is reached from any side; a standing place only from its own face.
+    if (to && !to.standing) ways.push({ name: `ladder up ${part.name}'s ${l.face} face, to ${to.name}`, kind: 'ladder', to: to.id });
+    else if (to && faceOf(to.z) === l.face) ways.push({ name: `ladder up ${part.name}'s ${l.face} face, to its ${metres(l.top_mm)} standing place`, kind: 'ladder', to: to.id });
     // A ladder up to a standing place of its own that is not there now leads nowhere (the world's `link-end-off-ground`).
     else if (!to && part.parent && !d.floors.some((f) => f.top_mm === l.top_mm)) {
       const on = landing(rows, part, l, half, kids);
@@ -196,10 +198,10 @@ export function rowsWithPlaces(rows, kinds) {
   return out;
 }
 
-/** `object <part>`'s offers for its standing places and the places its ladders lead onto (a frame's: the deck):
- *  `climb to <place>`, sent as a walk to the place. */
+/** `object <part>`'s offers for its standing places, its own floors a ladder or stair of its leads to (a ship's deck),
+ *  and the places its ladders lead onto (a frame's: the deck): `climb to <place>`, sent as a walk to the place. */
 export function climbOffers(w) {
-  return [...(w?.places ?? []).filter((p) => p.standing), ...(w?.reached ?? [])].map((p) => ({ name: `climb to ${p.name}`, act: `walk:${p.id}`, place: p.id, usage: `act ${p.id}` }));
+  return [...(w?.places ?? []).filter((p) => p.standing || w.ways.some((x) => x.to === p.id)), ...(w?.reached ?? [])].map((p) => ({ name: `climb to ${p.name}`, act: `walk:${p.id}`, place: p.id, usage: `act ${p.id}` }));
 }
 
 /** Why `object <part> climb ...` is refused when the part has ladders and nothing to stand on at their tops (N14: a

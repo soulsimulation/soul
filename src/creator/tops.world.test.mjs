@@ -151,5 +151,7 @@ test('A1, A2: a model uploaded and defined with --tops: its 0.9 m top is told to
   const on = await waitFor(() => { const p = cli(GOD, godHome, ['describe', bodyId]).at; return Math.abs(p[1] - 0.3) <= 0.02 ? p : null; }, 10_000)
     .catch(() => assert.fail(`the Soul stands at ${cli(GOD, godHome, ['describe', bodyId]).at}, not on the deck's top (0.3 m)`));
   console.log(`the Soul stands on the deck at ${on} m`);
-  assert.ok(Math.abs(on[0] - (12 + DECK_X)) <= 1.5 && Math.abs(on[2] - 6) <= 1.5, `on the deck: ${on}`);
+  // a body on a floor gives its place in the frame of the thing that holds the floor
+  assert.ok(cli(GOD, godHome, ['describe', bodyId]).in.some((p) => p.id === deck), 'on the deck\'s own floor');
+  assert.ok(Math.abs(on[0] - DECK_X) <= 1.5 && Math.abs(on[2]) <= 1.5, `on the deck: ${on}`);
 });
