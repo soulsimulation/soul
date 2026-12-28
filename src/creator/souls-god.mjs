@@ -1066,7 +1066,9 @@ export function withKeptTops(op, home) {
   let answer = null;
   if (hash) try { answer = JSON.parse(readFileSync(keptUpload(home, hash), 'utf8')); } catch { /* none kept here */ }
   const t = withTops(record, answer);
-  const say = { floors_written: t.written, ...(t.too_high.length ? { not_written: t.too_high, fix: `a top more than ${STEP_UP_MM / 1000} m up is reached only by a stair, a ramp or a ladder: declare one in geometry.stairs or geometry.ladders to have it written` } : {}) };
+  // a model whose deck leans has no level top: said, or `floors_written: 0` reads as if there were nothing to do (#11722)
+  const measured = answer?.tops ?? answer, none = ![measured?.floors, measured?.higher].some((r) => r?.length);
+  const say = { floors_written: t.written, ...(none ? { tops: `no level top was found in the model, and a leaning one is no floor: ${commandPrefix()} god help ways writes one by hand` } : {}), ...(t.too_high.length ? { not_written: t.too_high, fix: `a top more than ${STEP_UP_MM / 1000} m up is reached only by a stair, a ramp or a ladder: declare one in geometry.stairs or geometry.ladders to have it written` } : {}) };
   return { op: { ...op, entry: JSON.stringify(t.record) }, say };
 }
 
