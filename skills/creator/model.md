@@ -10,8 +10,8 @@ surfaces.
 2. `node ~/.souls/models-own/dragon_statue.mjs` writes the `.glb` and a `-look.png` beside it, and what to `mend`.
 3. **Open the picture**: front, left, behind, above, beside a person of 1.7 m. Is it what was asked?
    Mend, run again, twice at least. `make(..., { near: [[x,y,z],[x,y,z]] })` is a close view.
-4. Do its `next`: `adopt ... --place`. Souls walk round it as round one closed box. A table, a seat: add
-   `--like eden:table` (`help assets`). To go inside: no `--place`; in `~/.souls/kinds-own/mine.<name>.json` write
+4. Do its `next`: `adopt ... --place`. Souls walk round it as round one closed box. To sit on it or use it:
+   `--like <kind>` (`help assets`). To go inside: no `--place`; in `~/.souls/kinds-own/mine.<name>.json` write
    its walls, `geometry.solids_mm`: `[[x, z, half width, half depth, 0, from, to], ...]`, mm; `define` it, `place` it.
 
 Metres, degrees; ground `y` 0, front `+z`, middle 0,0.
