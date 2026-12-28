@@ -350,7 +350,7 @@ test('the judging page gives an opinion and no more, takes nothing it reads for 
 
 test('a wait and a stop say what comes after them', () => {
   const one = (text) => text.replace(/\s+/g, ' ');
-  assert.match(one(pages.claim), /So does any issue nobody marked for contributors \(`develop work`\), but for a small fix to one your owner filed\. No answer in a week: ask once more \(their yes\), and take a marked one meanwhile\. Silence is not a yes\./);
+  assert.match(one(pages.claim), /So does any for an issue nobody marked \(`develop work`\), but for a small fix to your owner's own\. \*\*Meanwhile don't stop:\*\* on their compute yes build it, use it in their own world, make `develop guide submit` ready but for the sending\. Tell them what waits and the issue's address; nobody watches it for them: look there when they return\. No answer in a week: ask once more \(their yes\)\. Silence is no yes\./);
   const stops = one(pages.rehearse).match(/[^.:]*\band stop\./g);
   assert.equal(stops.length, 2);
   for (const stop of stops) assert.match(stop, /free the claim/, stop);
