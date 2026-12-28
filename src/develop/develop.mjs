@@ -8,8 +8,10 @@
 //   develop known … | develop work … | develop mine …      reads of public GitHub (./reads.mjs)
 //   develop folder [--in <folder>]                         the rehearsal's folder, and its lines written out (./folder.mjs)
 //   develop outgoing <file>...                             what is about to be published, checked here (./outgoing.mjs)
+//   develop client <folder> [--yes]                        a world run on this computer: which client it has, what that lacks,
+//                                                          and on the owner's yes this home's client there too (./client.mjs)
 //
-// Nothing here writes to GitHub, clones, builds or spends: those are the owner's own steps, each on its own yes.
+// Nothing here writes to GitHub, clones, builds or spends (`client --yes` fetches this home's client, no other program): those are the owner's own steps, each on its own yes.
 // An unattended turn is refused whole (`develop-owner-only`): working on Souls starts from the owner, in a chat.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -22,7 +24,7 @@ export const STEPS = Object.freeze(['setup', 'bench', 'film', 'own', 'tips', 'ca
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 
-export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all | --wishes] | develop mine (--user <GitHub name> | --gh) | develop folder [--in <folder>] | develop outgoing <file>...';
+export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all | --wishes] | develop mine (--user <GitHub name> | --gh) | develop folder [--in <folder>] | develop outgoing <file>... | develop client <folder of a world here> [--yes]';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `develop …`: an answer, or `{text}` for a page. `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */
@@ -39,6 +41,7 @@ export async function developCommand(args = [], { home = null, env = process.env
   if (STEPS.includes(verb) && !rest.length) return { text: pageText(verb) };
   if (verb === 'known' || verb === 'work' || verb === 'mine') return (await import('./reads.mjs'))[verb](rest, { home, env, ...io });
   if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env, short: io.short, temp: io.temp });
+  if (verb === 'client') return (await import('./client.mjs')).client(rest, { home, ...io });
   if (verb === 'outgoing') return (await import('./outgoing.mjs')).outgoing(rest, { home });
   fail('develop-usage', USAGE);
 }
