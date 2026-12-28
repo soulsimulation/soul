@@ -20,7 +20,7 @@ function measure() {
     build({ out, version: '0.0.0', commit: '0'.repeat(40) }); // stamped as a release stamps it
     const bytes = {};
     for (const name of ['instructions.md', 'skill.md', 'creator.md']) bytes[name] = statSync(join(out, name)).size;
-    bytes['creator.md start'] = Buffer.byteLength(creatorStart(readFileSync(join(out, 'creator.md'), 'utf8')) ?? '');
+    bytes['creator.md start'] = Buffer.byteLength(creatorStart(readFileSync(join(out, 'creator.md'), 'utf8')));
     for (const f of readdirSync(HELP).filter((f) => f.endsWith('.md')).sort()) bytes[`help/${f}`] = statSync(join(HELP, f)).size;
     return bytes;
   } finally {
