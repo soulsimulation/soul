@@ -55,8 +55,8 @@ const cli = (s, ...args) => {
   console.log(`${s.name}$ ${args.join(' ')}\n${last.slice(0, 700)}`);
   return JSON.parse(last);
 };
-/** What runs, asked at its socket: this starts nothing. */
-const runs = async (s) => Boolean(await request(s.rt.socket, { op: 'status' }, 2000).catch(() => null));
+/** What runs, asked at its socket: this starts nothing, and with `peek` takes nothing told only once. */
+const runs = async (s) => Boolean(await request(s.rt.socket, { op: 'status', peek: true }, 2000).catch(() => null));
 
 before(async () => {
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
@@ -82,7 +82,7 @@ before(async () => {
   chmodSync(join(home, 'credentials.json'), 0o600);
   for (const s of souls) {
     cli(s, 'status');
-    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }).catch(() => null); return r?.connected && !r.syncing; });
+    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status', peek: true }).catch(() => null); return r?.connected && !r.syncing; });
     assert.equal(cli(s, 'act', 'life:join').ok, true);
     await waitFor(() => cli(s, 'status').body, 20_000);
   }
@@ -109,7 +109,7 @@ test('the first command after all have stopped wakes each Soul with a rule; what
   console.log(`the first command answered after ${Date.now() - t0} ms`);
   await waitFor(async () => (await runs(habit)) && (await runs(timed)), 60_000);
   assert.equal(await runs(quit), false, 'one its owner quit stays quit');
-  await waitFor(async () => { const r = await request(timed.rt.socket, { op: 'status' }).catch(() => null); return r?.connected && !r.syncing; });
+  await waitFor(async () => { const r = await request(timed.rt.socket, { op: 'status', peek: true }).catch(() => null); return r?.connected && !r.syncing; });
   await sleep(10_000);
   const told = cli(timed, 'look');
   assert.equal(told.missed?.entries?.length, 1, JSON.stringify(told.missed));
@@ -118,9 +118,13 @@ test('the first command after all have stopped wakes each Soul with a rule; what
   assert.equal(cli(none, 'act', 'walk:7,7', '--wait').ok, true);
   await waitFor(() => cli(habit, 'rule').rules.find((r) => r.do === 'habit').done >= 1, 40_000);
   // `start`, what a world at home calls, does the same
+  assert.equal(cli(timed, 'rule', 'add', 'in 15s', 'act', 'wave').ok, true);
   for (const s of [none, habit, timed]) assert.equal((await request(s.rt.socket, { op: 'stop' })).ok, true);
   await waitFor(async () => !(await Promise.all(souls.map(runs))).some(Boolean));
-  assert.equal(cli(none, 'start').ok, true);
+  await sleep(25_000);
+  assert.equal(cli(timed, 'start').ok, true);
   await waitFor(async () => (await runs(habit)) && (await runs(timed)), 60_000);
   assert.equal(await runs(quit), false);
+  await sleep(5000);
+  assert.equal(cli(timed, 'look').missed?.entries?.length, 1, '`start` itself does not swallow what was missed');
 });
