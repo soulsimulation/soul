@@ -365,7 +365,7 @@ import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './ca
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
-import { drawable, kitEntry } from './kit.mjs';
+import { drawable, idleRows, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
@@ -2497,6 +2497,9 @@ if (isMain(import.meta.url)) {
       req = { ...req, ops: req.ops.map((o) => { if (o?.op !== 'define') return o; const t = withKeptTops(o, home); said.push(t.say); return t.op; }) };
       asked.say = { ...asked.say, ...said[0] };
     }
+    // soulsimulation/soulsimulation#11572: a looks row that names no part of the thing changes nothing, and nobody would say so
+    const idle = Array.isArray(req?.ops) ? req.ops.filter((o) => o?.op === 'define').map((o) => idleRows(recordIn(o.entry))).filter(Boolean) : [];
+    if (idle.length) asked.say = { ...asked.say, looks: idle.join(' ') };
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
     let moved = null;

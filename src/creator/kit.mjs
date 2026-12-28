@@ -8,6 +8,7 @@
 // `state`, ...) is reported as not carried, since a creator's kind says what it does as `forms` in a record (`define`).
 
 import { readFileSync } from 'node:fs';
+import { cleanName } from '../soul/clean.mjs';
 import { boxOf } from './kind.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
@@ -141,6 +142,23 @@ export function drawable(record) {
     }
   }
   return record;
+}
+
+/**
+ * What a record's looks table names and no page moves, in a sentence for its maker; null when every row has its part. A row finds its part
+ * by the `role` of a shape in `looks.shape.shapes`, and by nothing else (soulsimulation/soulsimulation, docs/soul-actions/entry-format.md,
+ * "The looks table"). Not of a row that only sounds, of a ride (its seats' ring brings its own parts), or of a look the library draws.
+ */
+export function idleRows(record) {
+  const { table, shape, model } = record?.looks ?? {}, shapes = Array.isArray(shape?.shapes) ? shape.shapes : null;
+  if (!Array.isArray(table) || record.ride || (!shapes && typeof model === 'string' && !model.startsWith('upload:'))) return null;
+  const roles = new Set((shapes ?? []).map((s) => s?.role));
+  const named = table.filter((w) => w && w.do !== 'sound').flatMap((w) => (w.do === 'pick' ? Object.values(w.at ?? {}) : [w.part])).filter((n) => typeof n === 'string');
+  const idle = [...new Set(named)].filter((n) => !roles.has(n)).map((n) => cleanName(n)).slice(0, 8);
+  if (!idle.length) return null;
+  const one = idle.length === 1;
+  return `looks.table names ${idle.join(', ')}, and no shape in looks.shape.shapes has ${one ? 'that role: its rows change' : 'those roles: their rows change'} nothing one sees. ${
+    shapes?.length ? `Write "role": "${idle[0]}" on the shape it means` : 'A page moves only shapes written there, no kit\'s parts and no part of a model'}, then define it again.`;
 }
 
 /** `record` without what a page takes and draws nothing of (`pattern`, `faces` on a single shape, most `arc`): what is made from
