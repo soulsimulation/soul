@@ -86,6 +86,8 @@ test('another of its kind the world refuses stays and is said; the thing itself 
   const no = await run('1-7', pair, { say: seat('1-7') });
   assert.deepEqual([no.sent.length, no.said.ok, no.said.code], [1, false, 'edit.body-support-changed']);
   assert.match(no.said.detail, /a Soul sits on it\. Nothing changed/);
+  const lost = { ok: false, code: 'edit.unanswered', sent: true, detail: 'no answer' };
+  assert.equal((await run('1-7', pair, { say: () => lost })).said, lost, 'nobody knows whether it went in: said as it came');
 });
 
 test('a record the world has already goes in by its full name; the very one that stands there changes nothing', async () => {

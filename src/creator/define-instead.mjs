@@ -163,6 +163,8 @@ export async function definedInstead(id, entry, { ask, world, entries = {}, unde
     if (at === undefined || at === pass.first) break;
     leave.set(at, `the world refused it: ${answer.detail ?? answer.code}`);
   }
+  // an edit nobody answered may have gone in: only a refusal says that nothing changed
+  if (answer.ok === false && (answer.code === 'edit.unanswered' || (answer.sent !== false && answer.op === undefined))) return answer;
   if (answer.ok === false) return { ...answer, detail: `${answer.detail ?? answer.code}. Nothing changed: ${id} stands as it was, and the kind is not defined` };
   const now = (list) => Object.fromEntries(list.map((x) => [x.was, answer.names?.[x.name] ?? null])), things = now(p.things), more = p.things.length - 1;
   const off = pass.offTop(p.things).map((x) => now(p.contents)[x] ?? x), { went, untied } = pass.ties(p.things), makers = pass.finer ? pass.makers() : [];
