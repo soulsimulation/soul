@@ -406,3 +406,23 @@ test('a cup put into a shelf of one\'s own stands on it, at that height, no part
   const batch = god('batch', `place eden:cup --in ${shelf} --at -0.5,1,0`);
   assert.deepEqual([batch.made, batch.stands?.[0].not_in], [1, shelf], JSON.stringify(batch));
 });
+
+// soulsimulation/soulsimulation#11484: one taken spot refused a whole row, and a list longer than one edit was refused.
+test('a row with a spot taken is placed but for that one; 300 things go as one build, and one undo takes them back', async () => {
+  const count = (kind) => god('describe').nodes.filter((n) => String(n.kind).startsWith(kind)).length, ground = god('describe').nodes.find((n) => /^eden:ground@/.test(n.kind)).id;
+  const first = placed(god('place', 'eden:bench', '--at', '-20,90'));
+  await waitFor(() => god('describe').nodes.some((n) => n.id === first), 10_000);
+  const was = count('eden:bench'), row = ['place', 'eden:bench', '--in', ground, '--at', '-20,0,90', '--row', '3', '--gap', '5'];
+  const all = god(...row, '--exact');
+  assert.deepEqual([all.ok, all.code, count('eden:bench')], [false, 'edit.overlaps-thing', was], JSON.stringify(all));
+  const a = god(...row);
+  assert.deepEqual([a.ok, a.left_out?.map((l) => l.n), Object.keys(a.names)], [true, [2], ['1', '3']], JSON.stringify(a));
+  assert.ok(a.says.startsWith('placed 2 of 3; number 2 left out'), a.says);
+  const cups = count('eden:cup'), ops = Array.from({ length: 300 }, (_, k) => ({ op: 'place', name: k + 1, kind: 'eden:cup', in: ground, at: [-140 + (k % 20), 0, 100 + Math.floor(k / 20)], on_ground: true }));
+  const long = god('batch', JSON.stringify(ops));
+  assert.deepEqual([long.ok, long.edits, Object.keys(long.names ?? {}).length], [true, 2, 300], JSON.stringify(long).slice(0, 600));
+  await waitFor(() => count('eden:cup') === cups + 300, 20_000);
+  const back = god(...long.undo.split(' '));
+  assert.equal(back.ok, true, JSON.stringify(back));
+  await waitFor(() => count('eden:cup') === cups, 20_000);
+});

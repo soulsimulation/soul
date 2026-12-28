@@ -524,7 +524,7 @@ export function removeOps(nodes, ids) {
 
 /** The most things one `select` changes (`--remove`, `--by`, `--replace`, `--set`, `--recolor`): past it, refused
  *  `select.too-many` whole, with the count. */
-export const SELECT_MOST = 128;
+export const SELECT_MOST = 512;
 
 /** Each of `ids` that is not under another of them (what is under one goes with it). */
 export const topsOf = (nodes, ids) => tops(new Map(nodes.map((n) => [n.id, n])), ids);

@@ -134,7 +134,7 @@ export function askInSession(home, send) {
     if (main || answer?.ok === true || answer?.sequence !== undefined) missed = { ...missed, ...recordEdit(home, under, answer) };
     return answer;
   };
-  return { ask, missed: () => missed, went: () => went };
+  return { ask, missed: () => missed, went: () => went, inBuild: () => first() !== null };
 }
 function keepEdit(home, req, answer, now) {
   const s = readSessions(home), b = s.builds[req.build];

@@ -675,7 +675,7 @@ test('many things in one sentence: lined up as one edit; a refusal names the thi
   assert.equal(sent.at(-1).length, 30);
 });
 
-test('place --each and --scatter read the world: helpers\' areas, Souls, doorways, where one stands to use a thing; at most 64; a refused spot is told, and not given again', async (t) => {
+test('place --each and --scatter read the world: helpers\' areas, Souls, doorways, where one stands to use a thing; at most 256; a refused spot is told, and not given again', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-spots-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4e)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4e'.repeat(16)}-${n}`;
@@ -686,14 +686,14 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   const bea = thing(3, 'souls:body', 30, 30, { links: [[1, new Map([[1, 'souls:body-of'], [2, [id(3), id(90)]]])]] }), shed = thing(4, 'eden:shed@1220aa', 47, 50, { kids: [thing(40, 'eden:floor@1220aa', 0, 0, { parent: 4, kids: [thing(41, 'eden:room@1220aa', 0, -3, { parent: 40, fields: [[11, [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]]], [22, [[1, 1, 3000, 0, 0, 900, 2100]]]] })] })] }), harp = thing(5, 'eden:harp@1220ab', 80, 80);
   const table = thing(6, 'eden:table@1220ac', 100, 100, { kids: [thing(7, 'eden:stool@1220bb', 0, 0, { parent: 6, y: 0.8 })] }), stool = thing(8, 'eden:stool@1220bb', 104, 100);
   let root = rootOf([bea, shed, harp, table, stool]);
-  const editsWaiting = new Map(), sent = [];
+  const editsWaiting = new Map(), sent = [], steps = [];
   let said = { answer: 1, names: {} };
   bind({
     ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({ 'eden:harp': { kind: 'eden:harp', geometry: { bounds_mm: [600, 1500, 600] }, slots: { player: { admits: 'body', stand: 'front' } }, points: { front: { role: 'stand', at_mm: [900, 0, 0] } } } }), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
-    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { steps.push({ ops: JSON.parse(a[5]), build: a[6], step: a[7] }); return new Uint8Array(8); }, definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
   });
   const place = (world, more = {}) => creatorOp({ op: 'edit', ...more, world: { verb: 'place', ...world } }), at = () => [sent.at(-1)].flatMap((v) => v.ops ?? v).map((o) => [o.at[0] / 1e6, o.at[2] / 1e6]);
   const clear = async (words, from, least, why) => { for (const gap of ['0', '0.1', '0.2']) { const a = await place({ ...words, gap }); assert.equal(a.ok, true, JSON.stringify(a)); for (const p of at()) assert.ok(Math.hypot(p[0] - from[0], p[1] - from[1]) >= least, `${why}: ${p}`); } };
@@ -732,10 +732,23 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   said = { answer: 1, names: {} };
   assert.equal((await place({ kind: 'eden:lamp', each: 'eden:stool', avoid: [first] })).ok, true);
   assert.ok(Math.hypot(at()[0][0] - first[0], at()[0][1] - first[1]) >= 0.3, `${at()[0]} is not ${first}`);
-  // at most 64
-  root = rootOf(Array.from({ length: 65 }, (_, k) => thing(100 + k, 'eden:stool@1220bb', k * 2, 40)));
+  // at most 256
+  root = rootOf(Array.from({ length: 257 }, (_, k) => thing(100 + k, 'eden:stool@1220bb', k * 2, 40)));
   const many = await place({ kind: 'eden:lamp', each: 'eden:stool' });
-  assert.deepEqual([many.code, many.count], ['select.too-many', 65], JSON.stringify(many));
+  assert.deepEqual([many.code, many.count], ['select.too-many', 257], JSON.stringify(many));
+  // soulsimulation/soulsimulation#11484: --exact is all or none; else those with no room are named and the rest is placed
+  root = rootOf([bea, shed, harp, table, stool, thing(9, 'eden:stool@1220bb', 0.5, 300), thing(10, 'eden:wall@1220bb', 0.5, 300)]);
+  const wood = { kind: 'eden:post', scatter: '20', circle: '30,30,2.2' };
+  assert.equal((await place({ ...wood, exact: true })).code, 'scatter.no-room');
+  const some = await place(wood);
+  assert.equal(some.ok, true, JSON.stringify(some));
+  assert.match(some.did, /^placed (\d+) of 20: eden:post x \1 .*; no room for \d+ more/);
+  // a list longer than one edit goes as two steps of one build, looked at the same way
+  const list = Array.from({ length: 300 }, (_, k) => ({ op: 'place', name: k + 1, kind: 'eden:cup@1220ab', in: text(6), at: [k, 0, 0] })), long = await creatorOp({ op: 'edit', ops: list });
+  assert.deepEqual([long.ok, long.edits, steps.map((s) => s.ops.length), new Set(steps.map((s) => s.build)).size], [true, 2, [256, 44], 1], JSON.stringify(long).slice(0, 300));
+  assert.equal(long.undo, `undo --build ${steps[0].build}`);
+  const looked = await creatorOp({ op: 'check', ops: list });
+  assert.deepEqual([looked.ok, looked.edits, steps.length], [true, 2, 2], JSON.stringify(looked).slice(0, 300));
 });
 
 test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s receipt reaches the creator, from one edit and from an import\'s several', async (t) => {

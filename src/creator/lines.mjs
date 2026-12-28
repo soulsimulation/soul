@@ -104,7 +104,7 @@ export function withEarlier(words, idFor) {
 
 /** Whether what a line asks can go in an edit with others: `edit`, or alone in its turn: `alone`; else why not. */
 export function sortOf(asked) {
-  const { req, relation, creator: _, exact: __, ...more } = asked;
+  const { req, relation, creator: _, exact: __, fits: ___, ...more } = asked;
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
   if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };
   if (req.world) return req.world.each === undefined && req.world.scatter === undefined && req.world.land !== 'bridge' ? { alone: true } : { no: 'it chooses its own spots' };
@@ -212,7 +212,8 @@ const boxOf = (entries, kind) => { const solids = solidsOf(entries?.[String(kind
  * stock, joints). `verb` `check` asks and makes nothing.
  * Returns `{ ok, lines, made, edits, ids, refused, … }`.
  */
-export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more = {}, exact = false }) {
+export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more: asked = {}, exact = false, many = null }) {
+  let more = asked;
   readable(lines, requestOf);
   if (verb === 'check' && lines.some((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone)) throw refused('usage', 'check batch takes no line laid along a path or over an area: check that one by itself');
   const done = new Map(), ids = {}, no = [], beside = {}, said = [], held = [];
@@ -255,6 +256,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       const g = gather(part, { requestOf, resolve, world: at, done, needs });
       if (g.no.length) { for (const { l, ...a } of g.no) refuse(l, a); continue; }
       if (g.ops.length > OPS_MOST) {
+        if (many && !edits && verb === 'edit' && more.build === undefined) more = { ...more, build: many, step: 'lines' };
         // more than one edit holds: the first half, then the rest on the world as it is then
         const half = Math.ceil(live.length / 2);
         if (live.length === 1) { refuse(live[0], { code: 'edit.ops-count', detail: `it alone is ${g.ops.length} operations; an edit holds ${OPS_MOST}` }); return null; }
@@ -290,9 +292,12 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       return (await together(live.slice(0, half))) ?? together(live.slice(half));
     }
   };
+  const alones = lines.map((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone === true);
+  // more than one edit: all of them steps of one build, so that one undo takes the whole back
+  if (many && verb === 'edit' && more.build === undefined && (lines.length > OPS_MOST || (lines.length > 1 && alones.includes(true)))) more = { ...more, build: many, step: 'lines' };
   let part = [], stop = null;
-  for (const l of [...lines, null]) {
-    const alone = l !== null && sortOf(requestOf(withEarlier(l.words, () => '1'))).alone;
+  for (const [k, l] of [...lines, null].entries()) {
+    const alone = alones[k] === true;
     if (l !== null && !alone) { part.push(l); continue; }
     if (part.length) stop = await together(part);
     part = [];
@@ -320,6 +325,6 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     ...(no.length ? { refused: no } : {}),
     ...(verb === 'check' || !Object.keys(ids).length ? {} : { ids }),
     ...beside, ...(held.length ? { held } : {}), ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),
-    ...(edits > 1 && !unsure.length ? { undo: `${edits} edits: god undo ${edits} times takes all back` } : {}),
+    ...(edits > 1 && !unsure.length ? { undo: many && more.build === many ? `${edits} edits: god undo --build ${many} takes all back` : `${edits} edits: god undo ${edits} times takes all back` } : {}),
   };
 }

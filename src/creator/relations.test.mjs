@@ -127,8 +127,14 @@ test('A3: --along a path --count 10 is one edit of ten places, spaced along it, 
   // with --step: centred, that far apart
   const t = of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '3', '--step', '2');
   assert.deepEqual(t.ops.map((o) => o.at[0]), [-2000, 0, 2000]);
-  assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '65'), /1 to 64/);
+  assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '257'), /1 to 256/);
   assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '11', '--step', '3.5'), (e) => e.code === 'place.no-room');
+  // soulsimulation/soulsimulation#11484: one of the ten taken on both sides: the nine others are the answer, by their numbers
+  const crate = (z) => ({ id: `c-${z}`, name: 'crate', kind: 'eden:crate@1', parent: 'g-1', pos: [1.5e6, 0, z * 1e6], solids: [[0, 0, 300, 300, 0]] }), taken = { ...WORLD, space: [...WORLD.space, crate(18.8), crate(21.2)] };
+  const row = requestOf(['place', 'eden:lamp_post', '--along', 'p-5', '--count', '10']);
+  let left; const nine = resolve(row.req, row.relation, { ...taken, fewer: (l) => { left = l; } });
+  assert.deepEqual([nine.ops.map((o) => o.name), left.map((l) => l.n)], [[1, 2, 3, 4, 5, 7, 8, 9, 10], [6]]);
+  assert.throws(() => resolve(row.req, row.relation, taken), { code: 'place.no-room' });
   // a row's --along x|z is still the row's
   assert.equal(requestOf(['place', 'lamp', '--in', 'g-1', '--at', '0,0,0', '--row', '3', '--gap', '1', '--along', 'z']).relation, undefined);
 });

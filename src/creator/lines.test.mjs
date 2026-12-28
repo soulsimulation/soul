@@ -110,6 +110,18 @@ test('more than one edit holds goes as two; check sends nothing to be made', asy
   assert.deepEqual([b.ok, b.ready, b.made, b.ids, c.sent[0].op], [true, 1, undefined, undefined, 'check']);
 });
 
+test('a batch of more than one edit is one build: one undo takes it back; not inside a build of somebody\'s own', async () => {
+  const lines = Array.from({ length: 300 }, (_, i) => `place eden:bench --at ${i},0`).join('\n'), w = worldOf();
+  const a = await run(lines, w, { many: 'many-x' });
+  assert.deepEqual([a.edits, a.undo, w.sent.map((r) => r.build)], [2, '2 edits: god undo --build many-x takes all back', ['many-x', 'many-x']]);
+  const two = worldOf(), b = await run('place eden:bench --at 1,2\nplace eden:footpath --path [[0,0],[9,0]]', two, { many: 'many-x' });
+  assert.deepEqual([b.edits, b.undo, two.sent.map((r) => r.build)], [2, '2 edits: god undo --build many-x takes all back', ['many-x', 'many-x']]);
+  const one = worldOf(), c = await run('place eden:bench --at 1,2', one, { many: 'many-x' });
+  assert.deepEqual([c.undo, one.sent[0].build], [undefined, undefined]);
+  const own = worldOf(), d = await run(lines, own, { many: 'many-x', more: { build: 'barn', step: 'floor' } });
+  assert.deepEqual([d.undo, own.sent.map((r) => r.build)], ['2 edits: god undo 2 times takes all back', ['barn', 'barn']]);
+});
+
 test('the third edit in a row sent by itself is answered with the three as one, and what it gives reads back', () => {
   const said = singles(), one = ['place', 'eden:bench', '--at', '1,2', '--title', "Ana's \"long\" bench"];
   assert.deepEqual([said(lineFrom(one), 0), said('set a-1 lit true', 1000)], [{}, {}]);

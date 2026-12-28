@@ -638,7 +638,7 @@ export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hyp
  * The spots a relation (`rel`: `{ near, dist, inside, against, along, count, step, between: [a, b], facing }`) picks
  * for a thing placed (`what`: `{ kind }`) or moved (`{ node }`) on `space` (a `copySpace`), with describe's `kinds`, the
  * home's kind `entries` and the open ground's id: `[{ in, of, at: [x, z] m in the plan, yaw }]`, one, or `count` for
- * `--along`. `yaw` is radians, or null for none chosen (a thing moved keeps its own); a `--facing` is that turn, and the spot is free for
+ * `--along` (with `rel.fewer`, called with those that have none, `[{ n, at, why }]`, the ones that are free). `yaw` is radians, or null for none chosen (a thing moved keeps its own); a `--facing` is that turn, and the spot is free for
  * the thing as it is turned. No
  * free spot is `place.no-room`, with the nearest free spot (plan metres) the finder saw, or in a room that room's name.
  * Beside a thing in a room is in that room, on its floor; `into` says that a thing moved goes there from another parent.
@@ -848,19 +848,21 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       if (!(gap > 0)) throw fail('usage', '--step is metres, more than 0');
       if ((n - 1) * gap > total + 1e-9) throw fail('place.no-room', `${n} things ${r1(gap)} m apart need ${r1((n - 1) * gap)} m; ${o.id} is ${r1(total)} m long`);
       const input = beside(o, alongLine(line, total / 2).p), host = seated(input, o), first = (total - (n - 1) * gap) / 2;
-      let blocked = null;
+      let blocked = null, most = null;
       for (const side of [1, -1]) { // to the line's left first, then its right
-        const spots = [];
+        const spots = [], out = [];
         for (let i = 0; i < n; i++) {
           const { p, n: left } = alongLine(line, first + i * gap);
           const { p: q, yaw } = settled((y) => step(p, left, side * (width + reachAlong(half, turn(y ?? yawAt(input, p, host)), left) + TOUCH_M)), (v) => yawAt(input, v, host));
-          if (!free(input, q, yaw)) { blocked ??= q; break; }
+          if (!free(input, q, yaw)) { blocked ??= q; if (!rel.fewer) break; out.push({ n: i + 1, at: q.map(r1), why: 'the spot is taken' }); continue; }
           const prev = spots.at(-1);
           if (prev && overlap(plan(prev.at, prev.yaw), plan(q, yaw))) throw fail('place.no-room', `${r1(gap)} m apart, ${full()} each would overlap the next: give a larger --step`);
-          spots.push({ ...host, ...(o.line ? { of: null } : {}), at: q, yaw });
+          spots.push({ ...host, ...(o.line ? { of: null } : {}), at: q, yaw, ...(rel.fewer ? { n: i + 1 } : {}) });
         }
         if (spots.length === n) return spots;
+        if (spots.length > (most?.spots.length ?? 0)) most = { spots, out };
       }
+      if (most && rel.fewer) { rel.fewer(most.out); return most.spots; }
       throw fail('place.no-room', `not every spot along ${o.id}${within(input)} is free for ${full()}`, nearest(input, blocked));
     }
     throw fail('usage', `a relation is one of --${SOLVED.join(', --')}`);

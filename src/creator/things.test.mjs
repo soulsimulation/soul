@@ -151,7 +151,7 @@ test('souls#8147: select --replace swaps 12 benches for logs in one batch, each 
   // What is under another match goes with it; a shape is not replaced.
   assert.equal(replaceOps(park, ['h', 'pew'], 'eden:log', { dropContents: true }).ops.length, 2);
   assert.equal(replaceOps(nodes, ['p'], 'eden:log').code, 'select.replace-shape');
-  assert.equal(SELECT_MOST, 128);
+  assert.equal(SELECT_MOST, 512);
 });
 
 // soulsimulation/soulsimulation#9921: what is in a replaced thing goes with it, so it is refused until told to; whose it is stays.
@@ -216,7 +216,7 @@ test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon
   assert.throws(() => requestOf(['select', '--kind', 'x', '--keep-title']), (e) => e.code === 'usage');
   const page = creatorPageText('many');
   assert.equal(creatorPageText('select'), page);
-  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'At most 128']) assert.ok(page.includes(flag), flag);
+  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'At most 512']) assert.ok(page.includes(flag), flag);
 });
 
 test('soulsimulation/soulsimulation#9634: a move given no turn keeps the thing\'s, its slot\'s with it when it leaves one; a turn or a slot given is sent as given', () => {
