@@ -194,7 +194,7 @@
 //                                                what lacks names, most useful first, a line each (200, at most 1,000);
 //                                                --json: a souls-named-batch/1 file of about ops to fill in (souls#6453)
 //   souls-god.mjs help [<topic>]                 the Soul command's help pages, as text
-//   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e, 1 m)
+//   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e; 1 m, or clear of it)
 //   place <kind> --on <id>                       in or on another: its first free slot for a thing, if it has one
 //                                                (so is --in <id> with no --at or --slot); slots, none free for it:
 //                                                place.no-free-slot, each slot tried (souls#7503)
@@ -394,7 +394,7 @@ import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
-import { COMPASS, copySpace, givesLight, parseLook, parseSpace, planOfCopy, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
+import { COMPASS, copySpace, givesLight, kindFacts, parseLook, parseSpace, planOfCopy, reachAlong, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
 import { sendVaried, varies, varyRefusal } from './vary.mjs';
 import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
@@ -1807,9 +1807,30 @@ const withoutRelation = (words) => {
   return args;
 };
 
+/** `--beside` with no `--dist`: the plan of the world is read, for how far apart the two stand. */
+export const besideClear = (r) => r?.beside !== undefined && r.dist === undefined;
+/**
+ * How far from `other`'s middle toward `dir` (e, sw …) a thing beside it stands when nobody says, mm: 1 m, or where the
+ * two are clear of each other. At 1 m a stool stood in a market stall 2.4 m wide: the world refused it, and in a batch
+ * the stall with it. `op`: the place or move as it is so far. 1 m too for what has no footprint in the copy (a place, a
+ * room), and where the plan was not read.
+ */
+function besideDist(other, dir, op, facing, { space: rows, kinds = {}, entries = {} }) {
+  const plan = rows?.length ? copySpace(rows) : null, there = plan?.planOf(other.id);
+  if (!there?.solid) return 1000;
+  const self = op.op === 'move' ? plan.planOf(op.node) : null, frame = plan.planOf(other.parent)?.yaw ?? 0;
+  const b = self ? null : kindFacts(op.kind, kinds, entries).entry?.geometry?.bounds_mm, own = self ? self.half : Array.isArray(b) ? [b[0] / 2000, b[2] / 2000] : null;
+  if (!own) return 1000;
+  const k = Math.hypot(...dir), u = [(dir[0] * Math.cos(frame) + dir[1] * Math.sin(frame)) / k, (dir[1] * Math.cos(frame) - dir[0] * Math.sin(frame)) / k];
+  // turned toward something, it may stand any way round
+  const mine = facing !== undefined ? Math.hypot(...own) : reachAlong(own, op.yaw !== undefined ? frame + (op.yaw * Math.PI) / 180_000 : self?.yaw ?? frame, u);
+  const [x, z] = plan.pointOf(other.id, [0, 0, 0]), off = (there.centre[0] - x) * u[0] + (there.centre[1] - z) * u[1];
+  return Math.max(1000, Math.ceil((off + reachAlong(there.half, there.yaw, u) + mine) * 10 + 0.1) * 100);
+}
+
 /**
  * The batch with its relation resolved on `world` (describe's answer: each node's parent and `at`, mm in it): beside
- * puts the thing `dist` metres (default 1) from the other toward `dir` (default e; north is −z), in the same parent;
+ * puts the thing `dist` metres (default `besideDist`) from the other toward `dir` (default e; north is −z), in the same parent;
  * on puts it in the other, in its first slot a thing may take and nothing holds; facing turns it about +y so its +z
  * faces the other, or the compass point. A relation that names what is not there is refused `relation-unknown`.
  */
@@ -1827,7 +1848,7 @@ export function resolve(req, relation, world) {
     const other = known(relation.beside);
     if (!other.at) throw Object.assign(new Error(`${other.id} has no place to stand beside`), { code: 'relation-unknown' });
     const [dx, dz] = COMPASS[relation.dir ?? 'e'] ?? (() => { throw usage('--dir is n, ne, e, se, s, sw, w or nw'); })();
-    const dist = mmOf(relation.dist ?? 1), k = Math.hypot(dx, dz);
+    const dist = relation.dist === undefined ? besideDist(other, [dx, dz], op, relation.facing, world) : mmOf(relation.dist), k = Math.hypot(dx, dz);
     if (!Number.isFinite(dist)) throw usage('--dist is metres');
     op.at = [Math.round(other.at[0] + (dx / k) * dist), other.at[1], Math.round(other.at[2] + (dz / k) * dist)];
     if (op.op === 'place') op.in = /^\d+$/.test(String(other.parent)) ? Number(other.parent) : other.parent;
@@ -2677,7 +2698,7 @@ if (isMain(import.meta.url)) {
       // a check resolves it on the copy as it is: nothing goes to the world (souls#7503 made `check place --in` one)
       const now = asked.req.op === 'check' ? { now: true } : {};
       // one question to the world: `describe` has it confirm the copy, and the plan is of that copy
-      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) || facesThing(asked.relation) ? await ask({ op: 'space', now: true }, 15_000) : null;
+      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) || facesThing(asked.relation) || besideClear(asked.relation) ? await ask({ op: 'space', now: true }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
       const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined ? { entries: kindsHere() } : {}) });

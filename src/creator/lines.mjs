@@ -241,7 +241,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     return live[from];
   };
   const together = async (part) => {
-    const planned = part.some((l) => PLANNED.some((k) => l.words.includes(`--${k}`)));
+    const planned = part.some((l) => PLANNED.some((k) => l.words.includes(`--${k}`)) || (l.words.includes('--beside') && !l.words.includes('--dist')));
     let at;
     try { at = await world({ planned }); } catch (e) { return { ok: false, code: e.code ?? 'failed', detail: e.message }; }
     for (let tries = 0; ; tries++) {
