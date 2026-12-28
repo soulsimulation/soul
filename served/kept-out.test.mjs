@@ -2,7 +2,7 @@
 // JSON and exit 1, no stack, no "check your connection". The refusals are a preload's; on a Mac also a real sandbox's.
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -16,24 +16,27 @@ before(() => { build({ out, version: '0.4.2' }); });
 after(() => removeDir(dir));
 
 /** The start page's `pair`, by a client fetched to `~/.souls/soul.mjs` of a person of its own. */
-async function pair(name, { preload = '', profile } = {}) {
+async function pair(name, { preload = '', profile, shut } = {}) {
   const person = join(dir, name), souls = join(person, '.souls'), pre = join(dir, `${name}.mjs`);
   mkdirSync(souls, { recursive: true });
   writeFileSync(join(souls, 'soul.mjs'), readFileSync(join(out, 'soul.mjs')));
   writeFileSync(pre, preload);
+  if (shut) { writeFileSync(join(souls, '.gitignore'), '*\n'); chmodSync(souls, 0o500); } // with its .gitignore it is no new folder, whose mode the client sets
   const node = [process.execPath, '--import', pathToFileURL(pre).href, join(souls, 'soul.mjs'), 'pair', 'https://world.invalid/w/eden', '--name', 'Fern', '--wait'];
   const [cmd, ...args] = profile ? ['/usr/bin/sandbox-exec', '-p', profile, ...node] : node;
   const p = spawn(cmd, args, { cwd: person, env: { PATH: process.env.PATH, HOME: person, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   p.stdout.on('data', (d) => { stdout += d; }); p.stderr.on('data', (d) => { stderr += d; });
   const code = await new Promise((ok) => p.on('close', ok));
+  if (shut) chmodSync(souls, 0o700);
   const lines = stdout.trim().split('\n');
   assert.deepEqual([code, stderr, lines.length], [1, '', 1], `${stdout}${stderr}`);
   return { souls, answer: JSON.parse(lines[0]) };
 }
-function noFolder({ souls, answer }, code) {
-  assert.equal(answer.code, 'client-blocked');
-  assert.ok(answer.detail.includes(`cannot write in its folder, ${souls} (${code}). Nothing was sent.`) && answer.detail.includes('start page\'s question'), answer.detail);
+function noFolder({ souls, answer }, code, sandbox = true) {
+  assert.equal(answer.code, sandbox ? 'client-blocked' : 'home-unreadable');
+  assert.ok(answer.detail.includes(`cannot write in its folder, ${souls} (${code}). Nothing was sent.`), answer.detail);
+  assert.deepEqual([/sandbox.*start page's question/.test(answer.detail), /one you can write to/.test(answer.detail)], [sandbox, !sandbox], answer.detail);
   assert.equal(existsSync(join(souls, 'bin')), false);
 }
 function asks({ souls, answer }) {
@@ -49,6 +52,10 @@ const patched = (body) => `import fs from 'node:fs'; import net from 'node:net';
 test('its folder is one this computer lets nobody write: one line that names the start page', { skip }, async () => {
   noFolder(await pair('readonly', { preload: patched(`for (const s of ['writeFileSync', 'mkdirSync']) { const was = fs[s];
     fs[s] = (p, ...a) => { if (String(p).includes('.souls')) throw Object.assign(new Error('EROFS'), { code: 'EROFS', syscall: 'open', path: p }); return was(p, ...a); }; }`) }), 'EROFS');
+});
+
+test('its folder shut by its own rights: told so, with no word of a sandbox', { skip: skip || process.getuid?.() === 0 }, async () => {
+  noFolder(await pair('rights', { shut: true }), 'EACCES', false);
 });
 
 test('no connection of any kind: the question for the owner, before any card', { skip }, async () => {
