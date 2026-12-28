@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { F_HOURS, hoursText } from '../schedule/hours.mjs';
-import { cleanAll, cleanName, cleanText } from '../soul/clean.mjs';
+import { cleanAll, cleanName, cleanText, plainWord } from '../soul/clean.mjs';
 import { roamOf } from './roams.mjs';
 
 const SIMPLE = { 20: false, 21: true, 22: null };
@@ -337,7 +337,7 @@ export function childrenOf(copy, m, read = (h) => { const b = copy.record(h); re
 }
 
 /** An id `[scope, counter]` as text: `<scope hex>-<counter>`. */
-export const idText = (v) => `${hex(v[0])}-${v[1]}`;
+export const idText = (v) => `${hex(v[0])}-${['number', 'bigint'].includes(typeof v[1]) ? v[1] : 0}`;
 /** A field's words reference (`{21: [scope, counter]}`) as id text, else null: a map whose 21 holds other numbers is not one. */
 const wordsRef = (v) => (v instanceof Map && Array.isArray(v.get(21)) && v.get(21)[0] instanceof Uint8Array ? idText(v.get(21)) : null);
 /** What a thing that goes from stop to stop says of itself (replica `schedule::calls::F_CALLS`): its stops, which is next, whom it waits for. */
@@ -380,7 +380,7 @@ export const WHAT_MOST = 2000;
 /** #5940: an imported thing's old id (import-eden `F_ORIGIN`), bytes. */
 export const F_ORIGIN = 1;
 /** A kind `namespace:name@hash` as its plain name. */
-export const plainKind = (k) => String(k).replace(/@.*$/, '');
+export const plainKind = (k) => plainWord(String(k).replace(/@.*$/, ''));
 /** souls#7240: the world's reservation link (sim `forms::RESERVES`), from a body to the thing its form is done at. */
 export const RESERVES = 'souls:reserves';
 /** A bay's field (sim `structure::F_WAITS`, #5374): what each of its empty slots waits on. */
@@ -468,10 +468,32 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
       const m = read(c);
       if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
       const f = fieldsButGround(copy, m), full = f.get(1) ?? f.get(1n);
-      if (typeof full === 'string') out.add(full);
+      if (typeof full === 'string' && plainWord(full) === full) out.add(full);
     }
   }
   return out;
+}
+
+/** Tells the copy the names of the rooms of a house of the kind that `record` describes, by their hashes, which is all a room's own
+ *  record holds; whether one was new. The world tells only the names it was seeded with, so those of a house placed since are
+ *  read where its kind says them (soulsimulation/soulsimulation#11591). */
+function nameRooms(copy, record) {
+  const names = namesOf(copy), rooms = record?.building?.rooms;
+  let fresh = false;
+  for (const r of Array.isArray(rooms) ? rooms : []) {
+    const said = typeof record.text?.[r?.name] === 'string' ? record.text[r.name] : r?.name;
+    if (typeof said !== 'string') continue;
+    const key = createHash('sha256').update(said).digest('hex');
+    if (!names.has(key)) { names.set(key, said); fresh = true; }
+  }
+  return fresh;
+}
+const ROOMS_OF = new WeakMap();
+/** The same of every kind of `entries` (the records a client holds of the world's library), read once for each such object. */
+export function rememberRooms(copy, entries) {
+  if (ROOMS_OF.get(copy) === entries) return;
+  ROOMS_OF.set(copy, entries);
+  if (Object.values(entries).map((e) => nameRooms(copy, e)).includes(true)) learned(copy); // the rows are read again
 }
 
 // #8395: the two optional ids used for world-run membership guidance are never printed as row data.
@@ -486,7 +508,7 @@ function membersAt(kind, fields) {
   const ms = fields.get(4) ?? fields.get(4n), state = Number(fields.get(2) ?? fields.get(2n));
   if (!Array.isArray(ms) || !ms.every((m) => Array.isArray(m) && m.length === 5 && typeof m[0] === 'string')) return {};
   const members = ms.map(([role, body, soul, , intent]) => {
-    const member = { role, body: idText(body), soul: idText(soul) };
+    const member = { role: plainWord(role), body: idText(body), soul: idText(soul) };
     if (activityId(intent)) Object.defineProperty(member, 'intent', { value: idText(intent) });
     return member;
   });
@@ -514,13 +536,15 @@ export function rowsOf(copy) {
     return d;
   };
   const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');
+  // a kind defined or undone changes only the rows of its own things (`nodeOf`'s entry): a scene that brings one kept Eden's daemon reading for 0.2 s
+  const same = !was || was.ownKey === ownKey, owned = (n) => { const full = String(n.d.m.get(2)); return own.has(full) === was.own.has(full); };
   const walk = (renames, prev) => {
     const rows = new Map(), nodes = new Map(), decoded = new Map();
     const todo = Object.values(JSON.parse(roots)).map((h) => [h, TOP]);
     while (todo.length) {
       const [hash, at] = todo.pop();
       let n = prev?.get(hash);
-      if (!n || !sameAt(n.at, at)) {
+      if (!n || !sameAt(n.at, at) || !(same || owned(n))) {
         const d = read(hash);
         if (!d) continue;
         n = nodeOf(copy, d, at, own, (h) => read(h)?.m.get(2), (h) => { const c = read(h)?.m; return c ? isBodyRecord(c) : false; }, (h) => read(h)?.m ?? null, renames, was?.rows);
@@ -535,12 +559,12 @@ export function rowsOf(copy) {
   // souls#7822: walked with the import names' titles the last read found; when they changed, walked once more with them
   // (a title applied or undone), so every row and every path below a renamed node reads the title.
   let renames = was?.renames ?? NO_RENAMES;
-  let out = walk(renames, was && was.gen === gen && was.ownKey === ownKey ? was.nodes : null);
+  let out = walk(renames, was && was.gen === gen ? was.nodes : null);
   const found = renamesOf(out.rows);
   if (!sameRenames(found, renames)) out = walk((renames = found), null);
   for (const hash of out.nodes.keys()) taken?.delete(hash);
   DECODED.set(copy, out.decoded);
-  ROWS.set(copy, { roots, gen, ownKey, renames, nodes: out.nodes, rows: out.rows });
+  ROWS.set(copy, { roots, gen, own, ownKey, renames, nodes: out.nodes, rows: out.rows });
   return out.rows;
 }
 const NO_RENAMES = new Map();
@@ -827,6 +851,8 @@ export function shapesOf(copy) {
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (s.line && get(17) !== undefined) s.width = Number(get(17));
     if (get(18) !== undefined) s.water = true;
+    // the id it had in the file it came from, by which a page finds it too
+    if (get(1) instanceof Uint8Array || typeof get(1) === 'string') s.origin = typeof get(1) === 'string' ? get(1) : Buffer.from(get(1)).toString();
     // In the building's frame, mm (sim `ground/scene.rs`): a room's doorways (22), [x, z, turn mdeg, width]; a floor's stairs
     // (21), [the level they lead to, width, [[x, z], ...]], and its own level (5)
     if (Array.isArray(get(22))) s.doors = get(22).filter((r) => Array.isArray(r) && r.length > 5).map((r) => nums(r.slice(2, 6)));

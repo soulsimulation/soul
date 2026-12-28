@@ -65,6 +65,15 @@ test('an entry is labelled by who made it, wherever the schedule is shown', (t) 
   assert.deepEqual(plans(h.digest()), [], 'the digest tells what happened, and shows no schedule');
 });
 
+test('the command line keeps what a refused step of a rule does: the policy named is not read as a refusal of the command', (t) => {
+  const h = made(t);
+  for (const [k, policy] of ['skip', 'stop', 'wake'].entries()) {
+    const a = h.cli('rule', 'add', `every ${k + 5}m`, 'act wave', 'wait 2s', '--refused', policy);
+    assert.deepEqual([a.ok, a.added?.refused], [true, policy], JSON.stringify(a));
+  }
+  assert.deepEqual(h.cli('rule').rules.map((e) => e.refused), ['skip', 'stop', 'wake']);
+});
+
 test('an away turn cannot change or remove the owner\'s entry, nor one that does not say whose it is; its own it can', (t) => {
   const h = made(t), theirs = h.owner('add', 'every day 09:00', 'act wave', '--name', 'garden').added, own = h.away('add', 'every day 08:00', 'wake', 'rest').added;
   writeFileSync(h.file, `${h.text()}- s9 · every day 10:00 · wake an older entry\n`);

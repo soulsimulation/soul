@@ -2,7 +2,10 @@
 // tool that reduced it. Points are laid over each surface evenly and always the same way, so the same files give the same numbers.
 import { tooMuch } from './problem.mjs';
 
-/** A shape to ask: `nearest(x, y, z)` puts the distance, the triangle and the place on it into `out`. */
+/**
+ * A shape to ask: `nearest(x, y, z)` puts the distance, the triangle and the place on it into `out`. Who only wants to know how far it is
+ * may say beyond what distance it doesn't matter (`within`: that is the answer then, with no triangle) and what is near enough (`enough`: the first place as near).
+ */
 export class Shape {
   constructor({ at, index }) {
     const n = index.length / 3, mid = new Float32Array(n * 3);
@@ -86,9 +89,10 @@ export class Shape {
     this.out = { d: 0, t: 0, a: 1, b: 0, c: 0 };
     this.looks = 0; // triangles looked at so far, over all questions
   }
-  nearest(x, y, z) {
-    const { at, index, order, box, out, stack, far } = this;
-    let best = Infinity, n = 1;
+  nearest(x, y, z, within = Infinity, enough = -1) {
+    const { at, index, order, box, out, stack, far } = this, least = enough > 0 ? enough * enough : -1;
+    let best = within * within, n = 1;
+    out.t = -1;
     stack[0] = 0;
     far[0] = 0;
     const away = (id) => {
@@ -125,8 +129,9 @@ export class Shape {
           out.a = 1 - BARY[0] - BARY[1];
         }
       }
+      if (best <= least) break;
     }
-    out.d = Math.sqrt(best);
+    out.d = out.t < 0 ? within : Math.sqrt(best);
     return out;
   }
 }
@@ -191,8 +196,8 @@ function close(x, y, z, p, A, B, C) {
   return ex * ex + ey * ey + ez * ez;
 }
 
-/** `n` places spread evenly over the surface: `[triangle, a, b]` each, by the golden steps (no chance in it). */
-export function spread({ at, index }, n) {
+/** `n` places spread evenly over the surface: `[triangle, a, b]` each, by the golden steps (no chance in it). With `weight`, a loose part gets as many as if it were that much larger. */
+export function spread({ at, index }, n, weight = null) {
   const m = index.length / 3, sum = new Float64Array(m + 1);
   for (let t = 0; t < m; t++) {
     const A = index[t * 3] * 3,
@@ -204,7 +209,7 @@ export function spread({ at, index }, n) {
       vx = at[C] - at[A],
       vy = at[C + 1] - at[A + 1],
       vz = at[C + 2] - at[A + 2];
-    sum[t + 1] = sum[t] + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    sum[t + 1] = sum[t] + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2 * (weight ? weight[index[t * 3]] ** 2 : 1);
   }
   const t = new Uint32Array(n), a = new Float32Array(n), b = new Float32Array(n), total = sum[m];
   let k = 0;
@@ -229,7 +234,7 @@ const LOOKS = 40_000_000;
 const LEAST = 2_000;
 /**
  * `each(i)` for the numbers under `n`, scattered (never the first part of them only), until `shape` has looked at LOOKS triangles:
- * how many were done. Counted and not timed, so the same files give the same numbers on every computer.
+ * how many were done. Counted and not timed, so the same files give the same numbers on every computer. `each` ends it with false.
  */
 function through(n, shape, each) {
   const from = shape.looks, shared = (a, b) => (b ? shared(b, a % b) : a);
@@ -240,7 +245,7 @@ function through(n, shape, each) {
       if (i < LEAST) throw tooMuch('its triangles that lie over one another', shape.index.length / 3, Math.floor(LOOKS / LEAST));
       return i;
     }
-    each(k);
+    if (each(k) === false) return i + 1;
   }
   return n;
 }
@@ -249,12 +254,18 @@ function through(n, shape, each) {
  * `{ most, usual, nearly, turned, other }`: the largest distance found between the two surfaces, the middle one, the one 99 of 100
  * stay under (all in the model's own length; a loose part that is gone counts as its own size), and by how many degrees the surface's direction is off on the average; `other`: the share of places that show another material;
  * `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
+ * `weighted`: places and distances by what each loose part counts (`weight`, reduce.mjs), not evenly.
+ * `limits`: `{ nearly, most }`, for one who only asks whether they hold: null as soon as one of them surely doesn't.
  */
-export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now) } = {}) {
+export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now), weighted = false, limits = null } = {}) {
+  const counts = weighted ? was.weight : null, some = 2 * points - Math.floor(2 * points * 0.99);
+  let beyond = 0, broken = false; // places farther off than `nearly` allows; whether a limit is surely passed
+  const passes = (x) => limits && (x > limits.most || (x > limits.nearly && ++beyond >= some)) && (broken = true);
   let d = new Float32Array(points * 2), asked = 0, there = 0;
   let turn = 0, seen = 0, other = 0;
   [[was, now, nowShape], [now, was, wasShape]].forEach(([one, two, shape], way) => {
-    const s = spread(one, points);
+    if (broken) return;
+    const s = spread(one, points, weighted ? one.weight : null);
     const done = through(points, shape, (i) => {
       const t = s.t[i] * 3,
         A = one.index[t] * 3,
@@ -265,7 +276,9 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
         a = 1 - b - c,
         on = (p, k) => a * p[A + k] + b * p[B + k] + c * p[C + k],
         q = shape.nearest(on(one.at, 0), on(one.at, 1), on(one.at, 2));
-      d[asked++] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
+      d[asked] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
+      if (counts) d[asked] *= counts[was.index[way ? q.t * 3 : t]];
+      if (passes(d[asked++])) return false;
       if (!way && one.skin && two.skin && one.skin[one.index[t]] !== two.skin[two.index[q.t * 3]]) other++;
       if (way || !one.towards || !two.towards) return;
       const u = q.t * 3,
@@ -282,15 +295,18 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
     });
     if (!way) there = done;
   });
+  if (broken) return null;
   // Small things cover too little to be met by even points: the original's own corners are asked too, so a lost one is seen.
   let far = 0;
   const n = was.at.length / 3, step = Math.max(Math.floor(n / points), 1);
   through(Math.ceil(n / step), nowShape, (i) => {
-    const v = i * step;
-    const q = nowShape.nearest(was.at[v * 3], was.at[v * 3 + 1], was.at[v * 3 + 2]);
-    const x = was.reach ? Math.min(q.d, was.reach[v]) : q.d;
+    const v = i * step, most = was.reach ? was.reach[v] : Infinity, count = counts ? counts[v] : 1;
+    if (most * count <= far) return; // it can't be the farthest
+    const x = nowShape.nearest(was.at[v * 3], was.at[v * 3 + 1], was.at[v * 3 + 2], most, far / count * (1 - 1e-9)).d * count;
     if (x > far) far = x;
+    if (limits && far > limits.most) return !(broken = true);
   });
+  if (broken) return null;
   d = d.subarray(0, asked).sort();
   return {
     most: Math.max(d[d.length - 1], far),

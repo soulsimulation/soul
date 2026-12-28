@@ -77,7 +77,7 @@ export function intentArgs(keep, { listed = keep, params } = {}) {
   // climb test sends it.
   const place = keep.length === 1 && first.verb === `${NS}:walk` && !first.form && params?.[1] === undefined ? placeAt(rows, kinds, first.this) : null;
   if (place) params = { ...params, 1: place.point };
-  return { ...wireArgs(first.args, kinds, rows, params), gait };
+  return { ...wireArgs(first.args, kinds, rows, params, first.this), gait };
 }
 
 /** Whether `acts` can be read only on the copy: a bare word (`wave`) is an act of the body it is. An act that names its
@@ -399,7 +399,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       // the refusal names each as the act on its id, in one line
       const ready = said ? bodyChoices(verb, said, wrong()) ?? readyChoices?.(verb, said) ?? [] : [];
       const e = needsAnId(verb, said, wrong(), ready);
-      if (ready.length) e.choices = ready;
+      if (ready.length && !e.named) e.choices = ready;
       throw said ? resolvable(e) : e;
     } else if (/^[a-z][a-z_-]*:[^:]+$/i.test(w) && !ID.test(tail) && !isNamespace(w.slice(0, k))) {
       // souls#7288: a word no act here goes by, on a thing's name (`music:bandstand`, `fly:windmill`): refused as

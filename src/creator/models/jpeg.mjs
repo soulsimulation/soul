@@ -32,8 +32,8 @@ function table(lengths, values) {
   return { quick, first, last, at, values };
 }
 
-/** `{ width, height, data }` (r g b a), at 1/`shrink` (1, 2, 4 or 8) of the size, rounded up. */
-export function readJpeg(b, shrink = 1) {
+/** `{ width, height, data }` (r g b a), at 1/`shrink` (1, 2, 4 or 8) of the size, rounded up; at most `points` points. */
+export function readJpeg(b, shrink = 1, points = 2 ** 28) {
   const N = 8 / shrink, quant = [], dc = [], ac = [];
   let frame = null, every = 0, adobe = -1, damaged = false, passes = 0;
   const parts = () => frame.parts;
@@ -74,7 +74,7 @@ export function readJpeg(b, shrink = 1) {
       const n = b[q + 5];
       if (n !== 1 && n !== 3) throw odd(`${n} colours`);
       if (!frame.height || !frame.width) throw odd('no height');
-      if (frame.width * frame.height > 2 ** 28) throw problem('picture.too-large', 'more than 268 million points');
+      if (frame.width * frame.height > points) throw problem('picture.too-large', `more than ${points === 2 ** 28 ? '268 million' : points} points`);
       for (let i = 0; i < n; i++) {
         frame.parts.push({ id: b[q + 6 + i * 3], h: b[q + 7 + i * 3] >> 4, v: b[q + 7 + i * 3] & 15, q: b[q + 8 + i * 3], last: 0 });
       }

@@ -1545,7 +1545,7 @@ export const unheard = (listener) => Boolean(listener) && !listener.next && !(li
 export function valuesHelp(entry, form) {
   const takes = entry?.forms?.[form]?.takes ?? {};
   const bare = mustWords(entry, form).split(' ').some((w) => { const [, n, t] = /^(\w+)=<([^|>]*)>$/.exec(w) ?? []; return n && n !== 'words' && t !== 'id' && t === takes[n]?.type; });
-  return bare && Object.keys(entry.howtos ?? {}).length ? `help ${local(plainKind(entry.kind)).replace(/_/g, ' ')}` : null;
+  return bare && Object.keys(entry.howtos ?? {}).length ? `help ${local(plainKind(entry.kind)).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()}` : null;
 }
 /** What `valuesHelp` names, in words after a command: ` (\`help chess table\` says what to write)`. */
 export const valuesText = (help) => (help ? ` (\`${help}\` says what to write)` : '');
@@ -1942,6 +1942,8 @@ async function openBuild(ask, asked, plan, end, { tries = 50, sleep }) {
     }
     if (now?.ok === false) return { answer: { ...now, joined: false } };
   }
+  // another's, open there and not on this copy in all that time: never "nothing is opened"
+  if (comes && p?.ok !== true) return { answer: { ...p, ok: false, joined: false, ...moved, note: `not joined: another Soul has opened the ${word} of ${what}, and this copy does not hold it yet`, next: `\`${cmd}\` once more` } };
   if (p?.ok === true) return { answer: { ok: false, code: `${word}-unseen`, joined: false, ...moved, detail: `the ${word} of ${what} is opened, but this copy does not hold it yet`, next: `\`${cmd}\` once more` } };
   return { answer: { ...p, ok: false, joined: false, ...moved, note: `no ${word} opened: ${what} is as it was`, next: `\`look\`, then \`${cmd}\` once more`, ...farNext(p, walked, cmd.slice('join '.length)) } };
 }

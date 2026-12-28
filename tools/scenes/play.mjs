@@ -21,7 +21,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { constants as os, homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandScene } from '../../src/creator/scenes.mjs';
@@ -102,7 +102,7 @@ async function main() {
       });
       chat = spawn('claude', claudeArgs(a.name, session, wrote), { cwd: h.dir, stdio: 'inherit', env: { ...process.env, SOULS_HOME: h.home } });
       chat.on('error', (e) => { console.error(`Claude Code did not start: ${e.message}`); end(1); });
-      chat.on('exit', (code) => end(code ?? 1));
+      chat.on('exit', (code, signal) => end(code ?? 128 + (os.signals[signal] ?? 0))); // a closed window hangs up the chat too: the same code whichever is seen first
       return;
     }
     log(`Open your agent in ${h.dir} and say:\n\n  ${sentenceOf(a.name)}\n${process.env.SOULS_HOME ? '\nYour shell sets SOULS_HOME, another home: `unset SOULS_HOME` before you open the agent there.\n' : ''}\nThe world is ${world.url} ; Ctrl-C ends it.`);

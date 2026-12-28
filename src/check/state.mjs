@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { shownEntries, shownEntry } from '../soul/clean.mjs';
+import { arePlain, shownEntries, shownEntry } from '../soul/clean.mjs';
 import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
@@ -27,10 +27,25 @@ export function kindsIn(dir, body) {
   for (const f of names) {
     try {
       const e = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-      if (e?.format === 'souls-entry/1' && typeof e.kind === 'string') kinds[e.kind] = e;
+      if (e?.format === 'souls-entry/1' && typeof e.kind === 'string' && arePlain(e.kind)) kinds[e.kind] = e;
     } catch { /* not an entry */ }
   }
   return withBody(kinds, body);
+}
+/**
+ * The entries of these kinds alone, each read from the file its name gives; all of `dir` (`kindsIn`) when one is not
+ * found so. A home holds some 600, and a command that needs four read them all, 0.1 s of its answer.
+ */
+export function kindsNamed(dir, kinds) {
+  const out = {};
+  try {
+    for (const kind of kinds) {
+      const e = /^[\w-]+:[\w-]+$/.test(kind) ? JSON.parse(readFileSync(join(dir, `${kind.replace(':', '.')}.json`), 'utf8')) : null;
+      if (e?.format !== 'souls-entry/1' || e.kind !== kind) throw new Error('not there');
+      out[kind] = e;
+    }
+    return out;
+  } catch { return kindsIn(dir); }
 }
 /** `kindsIn` with each entry as it is printed (`shownEntry`); a creator's own edit reads `kindsIn`. */
 export const shownKindsIn = (dir, body) => shownEntries(kindsIn(dir, body));

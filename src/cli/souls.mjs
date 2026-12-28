@@ -113,7 +113,7 @@
 //   souls.mjs give accept|decline <offer id>   takes an offered thing into a free hand, or declines it
 //   souls.mjs together kinds                  the activities the world serves: each one's word, card, how many it asks,
 //                                             how near they stand and where it is played (anywhere, or at a thing)
-//   souls.mjs together offer <word> <body id|name> [...]   offers it (`hug`, `dance` to up to seven, `follow`, ...); one
+//   souls.mjs together offer <word> <body id|name> [...]   offers it (`hug`, `dance-together` to up to seven, `follow`, ...); one
 //                                             played at a thing is offered at the nearest of that kind (0.134 T1, 0.135)
 //   souls.mjs together accept|decline|leave <offer id | word>   answers the newest offer of it, or leaves it
 //   souls.mjs together withdraw <offer id | activity>   takes back your own offer before it is answered (#4700); an
@@ -258,7 +258,8 @@ import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from
 import { ADDS, Refused, findHome, namedHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { slugOf } from '../home/world-key.mjs';
 import { TAKEN, takenFrom } from '../home/taken.mjs';
-import { worldOf } from '../pair/address.mjs';
+import { addressOf, worldOf } from '../pair/address.mjs';
+import { commandName, commandWord } from './command-names.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
 import { chooseCommandSoul, chooseSoul, HOME_COMMANDS, homeCommand, listSouls } from '../home/commands.mjs';
@@ -298,6 +299,7 @@ import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
+import { ifRead, printWhole } from './whole.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 import { cleanLine, refusalSaid } from '../soul/clean.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
@@ -463,14 +465,14 @@ async function pairing(home, url, { name, words, look, soul } = {}) {
   const asked = look === undefined ? {} : lookParams(look);
   // souls#6416: under --wait the answer's line goes to stderr with the link and code (first-day readers look for it).
   const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(soul ? { soul } : {}), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
-    say: (v) => process.stderr.write(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : '')) });
+    say: (v) => printWhole(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : ''), process.stderr) });
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
   // under --wait this answer is not printed: a refused look is said on stderr beside the link and code
   if (answer.look_refused) {
     answer.look_refused += answer.look_refused.startsWith('look-unconfirmed:')
       ? '; inspect its look after arrival (`look set` changes it later)'
       : '; it arrives with its seeded look (`look set` changes it later)';
-    if (words) process.stderr.write(`${JSON.stringify({ look_refused: answer.look_refused })}\n`);
+    if (words) printWhole(`${JSON.stringify({ look_refused: answer.look_refused })}\n`, process.stderr);
   }
   return answer;
 }
@@ -643,7 +645,7 @@ export function homeSoulsNote(souls) {
   const names = souls.map((s) => (s.name && souls.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id));
   const one = names.find((n) => /^[A-Za-z][\w-]*$/.test(n)) ?? names[0];
   return `\n## This computer's Souls\n\n${names.join(', ')}. Your owner's line names the one this chat runs (\`${one}: …\`): `
-    + `put that name first in every command, \`node ~/.souls/soul.mjs ${one} look\`. A line that names none: ask which.\n`;
+    + `put that name first in every command, \`node ~/.souls/soul.mjs ${commandWord(one)} look\`. A line that names none: ask which.\n`;
 }
 function skillFor(home) {
   const tokens = home ? new Set(soulsWithTokens(home)) : new Set(), note = home ? homeSoulsNote(listSouls(home).filter((x) => tokens.has(x.id))) : '';
@@ -708,7 +710,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
   let paired = null;
   if (askedIn(home) || soulsWithTokens(home).length === 0) {
     const held = askedIn(home);
-    const { exit, ...answer } = await startWait({ home, within, ...(words ? { words } : {}), tell: (t) => process.stderr.write(t) });
+    const { exit, ...answer } = await startWait({ home, within, ...(words ? { words } : {}), tell: (t) => printWhole(t, process.stderr) });
     if (exit !== 0) return { exit, answer };
     paired = { ...answer, world: worldsOf(home, answer.soul)[0] ?? held?.world ?? null };
   }
@@ -769,7 +771,7 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   if (elsewhere && takenFrom(home, elsewhere.id) && readSeat(home, elsewhere.id).slug === address.world) return { soul: elsewhere.id, name: elsewhere.name };
   if (elsewhere) {
     throw new Refused('name-here', `${elsewhere.name} is already a Soul of this computer${elsewhere.world ? ` (in ${elsewhere.world})` : ''}, and ` +
-      `\`--soul ${elsewhere.name}\` must mean one Soul: nothing was asked; pair again with another name`);
+      `\`--soul ${commandWord(elsewhere.name)}\` must mean one Soul: nothing was asked; pair again with another name`);
   }
   if (!souls.length) return null;
   const same = name ? souls.find(named) : another ? null : souls[0];
@@ -812,10 +814,9 @@ function seeOf(home, soul, world) {
   } catch { return null; }
 }
 /** souls#6416: the command `pair --wait` was, as an agent runs it again: its url, name and words, nothing else. */
-function sameCommand(req) {
-  const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
-  return [commandPrefix(), 'pair', ...(req.url ? [word(req.url)] : []), ...(req.name ? ['--name', JSON.stringify(req.name)] : []), '--wait',
-    ...(req.within !== undefined ? ['--within', String(req.within)] : []), ...(req.look !== undefined ? ['--look', word(req.look)] : []), ...(req.another ? ['--another'] : [])].join(' ');
+export function sameCommand(req) {
+  return [commandPrefix(), 'pair', ...(req.url ? [commandWord(addressOf(req.url))] : []), ...(req.name ? ['--name', commandName(req.name)] : []), '--wait',
+    ...(req.within !== undefined ? ['--within', commandWord(req.within)] : []), ...(req.look !== undefined ? ['--look', commandWord(req.look)] : []), ...(req.another ? ['--another'] : [])].join(' ');
 }
 
 /** souls#6416: at most this many bytes in `pair --wait`'s answer, which replaces look, listening and the skill's read. */
@@ -846,7 +847,7 @@ export function severalOf(home, soul) {
   const tokens = new Set(soulsWithTokens(home)), rows = listSouls(home).filter((r) => tokens.has(r.id) || r.id === soul);
   if (rows.length < 2) return null;
   const me = rows.find((r) => r.id === soul), shared = (n) => rows.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length > 1;
-  const word = me?.name && !shared(me.name) ? (/\s/.test(me.name) ? JSON.stringify(me.name) : me.name) : soul;
+  const word = me?.name && !shared(me.name) ? commandWord(me.name) : soul;
   const first = rows.find((r) => r.default);
   return { names: rows.map((r) => r.name ?? r.id), word, login: hasAccount(home), ...(first ? { first: first.name ?? first.id } : {}) };
 }
@@ -877,7 +878,7 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   // A Soul just started joins within a few seconds: its first look holds no room yet, so it is asked again, bounded.
   let look = null;
   for (const until = Date.now() + within; ; await new Promise((ok) => setTimeout(ok, 500))) {
-    look = await ask({ op: 'look', fresh: true }, Math.max(500, until - Date.now())).catch(() => null);
+    look = await ask({ op: 'look', fresh: true, quiet: true }, Math.max(500, until - Date.now())).catch(() => null); // `quiet`: read here, not by the agent
     if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() + 500 > until) break;
   }
   const where = look?.place?.name ?? look?.room?.name ?? null;
@@ -1061,7 +1062,7 @@ async function moveListener(home, argv, carry) {
   const n = globalThis[STREAM_MOVES] = (globalThis[STREAM_MOVES] ?? 0) + 1;
   await import(`${pathToFileURL(file).href}?moved=${encodeURIComponent(carry.moved.to)}-${n}`);
   // The moved stream ends the process itself; one that never started (the home's client could not run it) says so.
-  process.stdout.write(JSON.stringify({ v: 1, kind: 'error', code: 'listener-not-moved', fatal: true, soul: null,
+  printWhole(JSON.stringify({ v: 1, kind: 'error', code: 'listener-not-moved', fatal: true, soul: null,
     detail: `the home's client ${carry.moved.to} did not take this listener over: run the listen command again` }) + '\n');
   process.exit(1);
 }
@@ -1070,7 +1071,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands. souls#7208:
   // not awaited here, so this module finishes loading first: the server's own modules import it, in this one process.
   import('../mcp/local.mjs').then(({ serveLocal }) => serveLocal({ script: fileURLToPath(import.meta.url), version: RUNNING ?? 'source' }))
-    .then(() => process.exit(0), (e) => { process.stderr.write(`${e?.stack ?? e}\n`); process.exit(1); });
+    .then(() => process.exit(0), (e) => { printWhole(`${e?.stack ?? e}\n`, process.stderr); process.exit(1); });
 } else if (isMain(import.meta.url) && process.argv[2] === 'hook') {
   // souls#7210: the Claude Code plugin's hooks (wake/hooks.mjs): the app's JSON on stdin; nothing said, exit 0, on any fault.
   const stdin = []; process.stdin.on('data', (d) => stdin.push(d));
@@ -1086,7 +1087,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
   // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
   // soulsimulation/soulsimulation#8283: in a home of several Souls, the one this command acts as, named in its answer
-  let acting = null;
+  let acting = null, unread = false; // whether its reader has gone
   const out = (given) => {
     const v = withWho(given, acting);
     if (acting?.named) acting = { ...acting, who: acting.named }; // how to name one is said once, however many lines follow
@@ -1102,7 +1103,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
     const text = cleanLine(fitChars ? fitAnswer(v, fitChars - 1) : JSON.stringify(v));
-    process.stdout.write(text + '\n');
+    unread = !printWhole(text + '\n');
     return text;
   };
   // 0.133 Q2: `--home <path>` names the home; a command that adds to a home never takes a parent folder's
@@ -1129,7 +1130,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const page = pageAsked(asked.topic, asked.command);
     try {
       const home = page === 'skill' ? findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed }) : null;
-      process.stdout.write(page === 'skill' ? skillFor(home) : inShape(pageText(page)));
+      printWhole(page === 'skill' ? skillFor(home) : inShape(pageText(page)));
     } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
     process.exit(0);
   }
@@ -1144,7 +1145,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     try {
       const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed });
       const answer = await (await import('../develop/develop.mjs')).developCommand(process.argv.slice(3), { home: existsSync(home) ? home : null });
-      if (typeof answer.text === 'string' && answer.ok === undefined) process.stdout.write(answer.text); else out(answer);
+      if (typeof answer.text === 'string' && answer.ok === undefined) printWhole(answer.text); else out(answer);
       if (answer.ok === false) process.exit(1); // `develop outgoing`: something was found, or something was not read
     } catch (e) { out({ ok: false, code: e.code ?? 'develop-failed', detail: e.code ? e.message.replace(`${e.code}: `, '') : String(e.message).slice(0, 200) }); process.exit(1); }
     process.exit(0);
@@ -1178,7 +1179,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     // K52 (#6204): `turn` and `direct` (wake/turn.mjs), printed whole and alone: no news or help is added to a turn's read.
     if (process.argv[2] === 'turn' || process.argv[2] === 'direct') {
       const { answer, printed } = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3), fitChars) : { answer: directCommand(home, process.argv.slice(3)) };
-      const lost = () => { process.stderr.write(`${process.argv[2]}: its answer could not be printed\n`); process.exit(1); };
+      const lost = () => { printWhole(`${process.argv[2]}: its answer could not be printed\n`, process.stderr); process.exit(1); };
       process.stdout.once('error', lost); // its reader is gone: what a turn would show is not taken
       await new Promise((ok) => process.stdout.write(cleanLine(JSON.stringify(answer)) + '\n', (e) => (e ? lost() : ok())));
       await printed?.();
@@ -1195,7 +1196,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const io = castIo(home, { label: agentLabel(), ask: (soul, r) => ask(soul)(r),
         dress: async (soul, r) => actEnd(ask(soul), await ask(soul)(r), { ms: actWaitMs(r), mail: false }) });
       const { exit, ...answer } = await up({ home, cast, owner: a.owner, names: machineNamesHere(home), io });
-      if (answer.step === 'approve-login') process.stderr.write(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`);
+      if (answer.step === 'approve-login') printWhole(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`, process.stderr);
       out(answer); process.exit(exit);
     }
     // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 40 s.
@@ -1256,7 +1257,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       }
       if (!back && (req.as || hasAccount(home))) {
         const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true, look: req.look });
-        if (req.wait && paired?.look_refused) process.stderr.write(`${JSON.stringify({ look_refused: paired.look_refused })}\n`);
+        if (req.wait && paired?.look_refused) printWhole(`${JSON.stringify({ look_refused: paired.look_refused })}\n`, process.stderr);
         // Paired at once by the account: its name now, so its first join carries it.
         if (paired?.paired && paired.soul && req.name) paired.profile = await soulProfile(home, paired.soul, ['name', req.name]).then((p) => p.profile, (e) => ({ failed: e.code ?? 'profile' }));
         if (!req.wait || !paired?.paired) { out(paired); process.exit(0); }
@@ -1276,7 +1277,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const again = sameCommand(req), words = waitWords(again);
       if (req.url) await pairing(home, req.url, back ? { name: back.name, words, soul: back.grant } : { name: req.name, words, look: req.look });
       else if (!askedIn(home)) throw Object.assign(new Error('pair <world url> --name "<Name>" --wait'), { code: 'pair-names-a-world' });
-      else process.stderr.write(approvalText(askedIn(home)));
+      else printWhole(approvalText(askedIn(home)), process.stderr);
       const { exit, answer, paired, soul, name } = await startHere(home, named, { within: req.within ?? PAIR_WAIT_S, words, again });
       if (exit === 2) answer.try = again;
       if (exit !== 0 || !paired) { out(answer); process.exit(exit); }
@@ -1319,7 +1320,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // soulsimulation#9773: with a character budget the answer may be cut: the daemon is told after which words were shown whole;
       // `listen` prints that kept words wait, not the words
       if (fitChars && ['pending', 'wait', 'look'].includes(req.op)) req.tell = true;
-      if (req.op === 'listen') { await listen(untilQuit((r, within) => ask({ ...r, tell: 'never' }, within), quitSince(home, soul)), out, { follow: req.follow === true }); process.exit(0); }
+      if (req.op === 'listen') { await listen(untilQuit((r, within) => ask({ ...r, tell: 'never' }, within), quitSince(home, soul)), (v) => { out(v); if (unread) process.exit(0); }, { follow: req.follow === true }); process.exit(0); }
       if (req.op === 'stream-stop') {
         // #5921: the owner said stop: every stream of this Soul ends, and the answer is kept as no (D2).
         const r = await ask(req, DAEMON_PATIENCE_MS);
@@ -1348,7 +1349,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
           for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.removeListener(s, stop);
           process.stdout.removeListener('error', stop);
           if (!controller.signal.aborted) await moveListener(home, given, { ...code.carry, moved: { from: RUNNING, to: code.moved } });
-        } else process.exit(code);
+        } else {
+          // its last lines too; a reader that has gone or takes nothing holds up no stop
+          await Promise.race([new Promise((ok) => process.stdout.write('', ok)), new Promise((ok) => setTimeout(ok, 2_000))]);
+          process.exit(code);
+        }
       }
       // #5375: `join` and `carry open` are several steps, each waited for to its end, in one call.
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
@@ -1397,7 +1402,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const listener = (await ask({ op: 'status', peek: true }, ms).catch(() => null))?.listener;
         if (unheard(listener)) {
           const { several, name } = lineName(home, soul), listen = pairListening(process.env).command;
-          Object.assign(answer, offerOnce(home, 'awake', { awake: awakeText({ listen: `${commandPrefix()} ${several ? `${name} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' }) }));
+          Object.assign(answer, offerOnce(home, 'awake', { awake: awakeText({ listen: `${commandPrefix()} ${several ? `${commandWord(name)} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' }) }));
         }
       }
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
@@ -1436,12 +1441,12 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         process.exitCode = answer.due ? 0 : 1;
       } else {
         const text = out(answer);
-        if (req.tell) await ask({ op: 'told', whole: shownWhole(answer, JSON.parse(text)) }, DAEMON_PATIENCE_MS).catch(() => null);
+        if (req.tell) await ifRead(!unread, () => ask({ op: 'told', whole: shownWhole(answer, JSON.parse(text)) }, DAEMON_PATIENCE_MS).catch(() => null));
       }
     }
   } catch (e) {
     if (req?.op === 'pending' && !req.list) {
-      process.stderr.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }) + '\n');
+      printWhole(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }) + '\n', process.stderr);
       process.exitCode = 2;
     } else {
       const update = await updating; await feeding;

@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
 import { cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
+import { commandName } from '../cli/command-names.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -55,7 +56,7 @@ function stanceOf(row, slots) {
  * scene's things), and which way a thing moved faces. Gives { ops } or a refusal by name, its operation in `op`;
  * `rowOf(id)` is a thing's row on the copy, `{ parent, pos, rot, slot, slots }`.
  *
- * On the open ground (`ground`, its id; `lift(xUm, zUm)`, its height there in µm, null off it) each thing stands on the
+ * On the open ground (`ground`, its id; `lift(xUm, zUm, moved)`, its height there in µm, null off it) each thing stands on the
  * ground under its own spot, as a place picked on the page (souls#8059, soulsimulation/soulsimulation#9581, #9634): the
  * ground itself, not a deck or a water over it. Its `at`'s y is its height over the ground, 0 for one that rests on it;
  * `on_ground: 'kept'` (a move by a relation) is the height over it the thing has now.
@@ -77,9 +78,9 @@ export function groundedOps(ops, { ground, lift } = {}, rowOf = () => undefined)
     if (!flat || !Array.isArray(o.at)) { out.push(o); continue; }
     const x = Math.round(Number(o.at[0]) * 1000), z = Math.round(Number(o.at[2]) * 1000);
     if (!ground || String(parent) !== String(ground)) { out.push(y ? { ...o, atUm: [x, y, z] } : o); continue; }
-    const h = lift(x, z);
+    const self = move ? String(given.node) : undefined, h = lift(x, z, self);
     if (h === null) return { ...no(`${given.op}.off-the-ground`, `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`), op: i };
-    const was = flat === 'kept' && row.pos ? lift(Number(row.pos[0]), Number(row.pos[2])) : null;
+    const was = flat === 'kept' && row.pos ? lift(Number(row.pos[0]), Number(row.pos[2]), self) : null;
     const over = flat !== 'kept' ? Math.round(Number(o.at[1]) * 1000) : was === null ? 0 : y - was;
     out.push({ ...o, atUm: [x, h + over, z], ...(over === 0 ? { support: { which: 1, node: ground, height: 0 } } : {}) });
   }
@@ -266,7 +267,7 @@ export function framesOf(nodes) {
 export const AREA_CHOICES_MOST = 8;
 const plainWords = (t) => String(t ?? '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** Edits between `a` and `b` (Levenshtein). */
-function distance(a, b) {
+export function distance(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
@@ -330,7 +331,7 @@ export function areasOf(nodes, names) {
 export function areaNamed(nodes, names, asked) {
   const areas = areasOf(nodes, names), want = plainWords(asked);
   const hit = areas.filter((a) => a.names.includes(want)), titles = [...new Set(hit.map((a) => a.name))];
-  const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in "${choices[0]}" ...; the areas: ${choices.join(', ')}` } : {}) });
+  const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in ${commandName(choices[0])} ...; the areas: ${choices.join(', ')}` } : {}) });
   if (titles.length > 1) return refuse('select.area-ambiguous', `"${asked}" names ${titles.length} areas: choose one by its name`, titles.slice(0, AREA_CHOICES_MOST));
   if (titles.length === 1) {
     const rings = hit.map((a) => a.ring), apart = groupsOf(rings);
@@ -406,8 +407,13 @@ export function idsOf(nodes, { ids, not } = {}) {
   return out;
 }
 
+/** The words of `select` that change each thing a little differently (`vary.mjs`), all of which go together, and those that go with them. */
+export const VARY_ACTS = ['lean', 'turn', 'shift', 'fall', 'colors', 'shade'], VARY_WITH = ['toward', 'seed'];
+/** Those of them nobody is offered yet, and the world's program takes from nobody: soul.game draws a thing that is turned and leans
+ *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out. */
+export const VARY_LATER = ['lean', 'fall', 'toward'];
 /** What a `select` does with what it picks, and the filters that pick it. */
-export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face', ...VARY_ACTS], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
 /** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
 export const ARRANGE_ACTS = ['lineUp', 'spread', 'between', 'face'], ARRANGE_FLAG = { lineUp: 'line-up' };
 /**
@@ -434,7 +440,7 @@ export function underOf(nodes, ids) {
 /** The mark of a change: of the `world`, of every thing it takes in (`ids`, in any order), of what `w`'s words do to them and, for
  *  a move, of where they are (`at`), so that `--expect` holds for this change, once. It says what was read, not who said yes. */
 export const markOf = (ids, w, { world = null, at = null } = {}) => createHash('sha256').update(JSON.stringify([world, [...ids].sort(), DOES.map((k) => [k, w[k] === false ? undefined : w[k]]), at])).digest('hex').slice(0, 8);
-const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap'], MOVES = ['by', ...ARRANGE_ACTS];
+const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap', ...VARY_WITH], MOVES = ['by', ...ARRANGE_ACTS, 'lean', 'turn', 'shift', 'fall'];
 /**
  * What `w`'s change of `ids` takes in: `under`, how many things in them go with it (a removal, a replacement), `along`, how
  * many stay in them (they ride along on a move, and are not recoloured), and its mark. A move is marked by where each of

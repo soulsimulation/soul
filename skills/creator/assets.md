@@ -1,5 +1,5 @@
 # god help assets
-When: your own models and pictures, tints.
+When: your models, pictures, tints.
 
 - `node ~/.souls/soul.mjs god adopt models/chair.glb --name mine:chair --like eden:chair --place --at 12,6` makes a
   model a kind in one command: checked, uploaded, defined, placed (`--place --near <id>` beside a thing). The
@@ -17,10 +17,10 @@ When: your own models and pictures, tints.
   (it lies on its side), `--still` (no movement) or `--without-pictures`.
 - `adopt.held`: the world holds uploads for its host's review; nothing is defined until then. Say so.
 - By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or `.png`, `.jpg`) strips its metadata and
-  answers `hash`, `state` and, when `"allowed"`, its `url`. Nothing is made light.
-- Upload only what you may share: anyone in the world may see it.
+  answers `hash`, `state` and, when `"allowed"`, its `url`.
+- Upload only what you may share. No file yet? `help model`.
 - A world holds 200 files and 200 MB (`upload.quota`): `node ~/.souls/soul.mjs god uploads` lists them, and
-  `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); caches may keep copies.
+  `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); caches may keep it.
 - Then `node ~/.souls/soul.mjs god define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`;
   over 0.44 m: `walk.top-too-high`).
 - `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part

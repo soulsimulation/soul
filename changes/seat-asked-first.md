@@ -1,0 +1,1 @@
+A Soul that sits and asks for one place on another seat (`act sit:<bench> seat=left --wait`) keeps its own when somebody already sits in the one it named. Before, it stood up first and then had neither.

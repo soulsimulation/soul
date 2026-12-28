@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { commandWord as word } from '../cli/command-names.mjs';
 
 /** The most acts, the farthest anything may be (m), how near another Soul must be (m), the empty world's walk (m). */
 export const FIRST_MOST = 3, FIRST_FAR_M = 150, FIRST_SOUL_M = 30, FIRST_WALK_M = 10;
@@ -45,8 +46,6 @@ function inside(outline, [x, z]) {
   }
   return into;
 }
-/** A word as the shell reads it whole: as it is, or in double quotes. */
-const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : JSON.stringify(w));
 
 /**
  * The first walk: `[{act, why, rule}]`, at most FIRST_MOST, each `act` a whole command line. `ask(req, ms)` sends one
@@ -63,7 +62,7 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
   // The copy may still be syncing: looked at until it answers without a gap, at most `within`, then taken as it is.
   let look = null;
   for (const until = clock() + within; ;) {
-    look = await read({ op: 'look' });
+    look = await read({ op: 'look', quiet: true }); // read here, not by the agent
     if ((look?.room && !look.gap) || clock() + 500 > until) break;
     await wait(500);
   }
