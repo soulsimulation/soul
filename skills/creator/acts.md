@@ -1,5 +1,5 @@
 # god help acts
-When: a whole thing to copy; what moves, glows, does something.
+When: what moves, glows, does something.
 
 - Look first: `node ~/.souls/soul.mjs god find <words> --has form:ring`. Place a kind that does it, if there is one.
 - Else write a record (`souls-entry/1`), this whole page is what most need. Here is a loom: each `//` line says

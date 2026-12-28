@@ -1,5 +1,5 @@
 # god help places-and-parts
-When: names of places and parts, a thing's words.
+When: names and words of places, parts, things.
 
 - "That room is Chiba's kitchen": `--room <id>`, a thing or a Soul in it. The building's own room takes the name; its old
   one stays an alias; `about <room id> --clear` takes it off.

@@ -1,5 +1,5 @@
 # god help export
-When: a world to a file; a reviewed batch; a naming pass.
+When: a world to a file; a naming pass.
 
 - `node ~/.souls/soul.mjs god export [file]` writes every node of the world (not its Souls) to a file,
   `world.souls.json` by default: kinds with the models uploaded for them, places, fields, poses, the world's public
