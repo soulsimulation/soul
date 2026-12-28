@@ -15,7 +15,7 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { actAsks, ASKED_AGAIN, notKnownSaid, REPLAYED_WITHIN, SAID_WITHIN } from './act-asks.mjs';
+import { actAsks, ASKED_AGAIN, ASKED_AT_ONCE, notAskedSaid, notKnownSaid, REPLAYED_WITHIN, SAID_WITHIN } from './act-asks.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
@@ -227,4 +227,10 @@ test('not known yet: asked again after a while, and at the next sign-in', () => 
   assert.deepEqual(a.said.slice(4), ['ask 5', 'ask 6'], 'not the one answered meanwhile');
   a.read(6, no('order-not-open'));
   assert.equal(a.said.at(-1), 'never 6');
+  // three hundred acts lost in one long cut: the newest are asked about, not all of them at once
+  const b = asking();
+  const older = b.back(Array.from({ length: 300 }, (_, i) => i + 10), () => true);
+  b.tick(REPLAYED_WITHIN);
+  assert.deepEqual([b.said.length, b.said[0], b.said.at(-1)], [ASKED_AT_ONCE, 'ask 294', 'ask 309']);
+  assert.match(notAskedSaid(older), /^284 older acts of yours have no answer, and the world was not asked about them \(numbers 10 to 293\): `receipt <n>` asks it about one$/);
 });

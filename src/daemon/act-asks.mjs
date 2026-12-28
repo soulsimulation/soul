@@ -9,6 +9,8 @@ export const SAID_WITHIN = 9000;
 export const ASKED_AGAIN = 30_000;
 /** How long an answer the gateway replays at a sign-in may take to come before the world is asked for it, ms. */
 export const REPLAYED_WITHIN = 1500;
+/** Asked at a sign-in without anybody asking: the newest, as many as a gateway keeps answers for. Older ones: `receipt <n>`. */
+export const ASKED_AT_ONCE = 16;
 
 /** What a gateway says of an intent by itself when the world has not answered it in time (engine `gatewayd/src/world_link.rs`
  *  `deadlines`). It has no version then; the world's own, by the same names, has one and is the act's end. */
@@ -19,6 +21,8 @@ const NOT_NOW = new Set(['world.restarting', 'agent.slow-down', 'agent.replaced'
 export const NOT_DONE = 'act.not-done', NOT_KNOWN = 'act.not-known', UNANSWERED = 'act.unanswered';
 export const NOT_DONE_SAID = 'the world never had it: nothing of it was done, and it can\'t come any more. Send it again if you still want it';
 const LOOK = 'It may be done, or done in part: look at what it was to change before you do it again';
+/** Of the older acts without an answer, how many there are and how one is asked about. */
+export const notAskedSaid = (acts) => `${acts.length} older act${acts.length === 1 ? ' of yours has' : 's of yours have'} no answer, and the world was not asked about ${acts.length === 1 ? 'it' : 'them'} (number${acts.length === 1 ? ` ${acts[0]}` : `s ${acts[0]} to ${acts.at(-1)}`}): \`receipt <n>\` asks it about one`;
 /** Why nobody can say any more what became of an act, by the answer to the question. */
 export const notKnownSaid = (reason) => `${reason === 'intent-key-reused' ? 'the world was started again while it was under way, and it did not go on'
   : reason === 'intent.stale-seq' ? 'the world has answered newer acts of yours since and keeps this one\'s answer no longer' : 'this world can\'t be asked what became of it'}. ${LOOK}`;
@@ -74,10 +78,13 @@ export function actAsks({ ask, cancels, never, lost, open, later = setTimeout, s
       settle(s, kind !== 3);
       return false;
     },
-    /** Signed in again: what was not known is asked, and so is each of `sent`, once an answer kept for it would have come. */
+    /** Signed in again: what was not known is asked, and so is each of `sent`, once an answer kept for it would have come. Answers
+     *  the older ones, which are not asked about. */
     back(sent, still) {
+      const older = sent.slice(0, -ASKED_AT_ONCE).filter((s) => !acts.has(s));
       for (const [s, o] of acts) { o.out = false; at(s, REPLAYED_WITHIN, about); }
-      for (const s of sent) if (!acts.has(s)) later((n) => { if (still(n) && !acts.has(n)) about(n); }, REPLAYED_WITHIN, s)?.unref?.();
+      for (const s of sent.slice(-ASKED_AT_ONCE)) if (!acts.has(s)) later((n) => { if (still(n) && !acts.has(n)) about(n); }, REPLAYED_WITHIN, s)?.unref?.();
+      return older;
     },
     /** Asked now, by a person or an agent: once the world has said, or it is not known yet. */
     async now(s) {

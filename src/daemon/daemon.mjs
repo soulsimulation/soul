@@ -276,7 +276,7 @@ import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
-import { actAsks, NOT_DONE, NOT_DONE_SAID, NOT_KNOWN, notKnownSaid, notYetSaid, SAID_WITHIN } from './act-asks.mjs';
+import { actAsks, NOT_DONE, NOT_DONE_SAID, NOT_KNOWN, notAskedSaid, notKnownSaid, notYetSaid, SAID_WITHIN } from './act-asks.mjs';
 import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, lastTouched, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -1328,6 +1328,8 @@ const asks = actAsks({
   },
   open(s) { const r = receipts.get(s); if (r && !(r.answers.length && r.answers.at(-1).answer !== 'accepted')) { r.not_known = notYetSaid(s); log(`act ${s}: not known yet whether it was done; the world is asked again`); } },
 });
+/** The older acts without an answer that a sign-in did not ask about. */
+let notAsked = [];
 /** Which acts are asked about: a Soul's own, and not its join, which has its own way back (`joinStands`). */
 const askable = (s) => seat.grant.actor !== 'creator' && !joinsOf.has(s) && receipts.get(s)?.verbs[0] !== 'life:join';
 /** `receipt <s>` of an act with no end here: the world is asked, when it has had the time to answer it itself. */
@@ -1434,7 +1436,8 @@ function current() {
   if (linesAgain || away >= MISSED_MS) for (const [thing, place] of lines.places) note({ kind: 'line', what: 'place', thing, place, role: lines.roles.get(thing), again: true, ...(away >= MISSED_MS ? { off_s: Math.round(away / 1000) } : {}) });
   linesAgain = false;
   // #851: what went on a socket before this one and has no answer. An own one still kept for it comes first.
-  asks.back(state.unanswered.filter((s) => askable(s) && !ws.sent?.some((x) => x.sequence === s)), (s) => signedIn && state.unanswered.includes(s));
+  notAsked = asks.back(state.unanswered.filter((s) => askable(s) && !ws.sent?.some((x) => x.sequence === s)), (s) => signedIn && state.unanswered.includes(s));
+  if (notAsked.length) log(notAskedSaid(notAsked));
   while (queued.length > 0 && signedIn) {
     const q = queued.shift();
     try { awayControl.authorize(q.authority, q.automatic); send(q.bytes, q.sequence, q.ranked, q.world); awayControl.sent(q.authority, q.sequence, q.verbs); }
@@ -3864,7 +3867,7 @@ async function answer(req, conn = null) {
         ok: true, ...(req.peek === true || req.keep === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
         ...(replacedAt !== null ? { replaced: { at: new Date(replacedAt).toISOString(), say: `Another client of this Soul connected (the last to connect wins). This one signs in again at its next command, or by itself once the other has gone (it checks every ${Math.round(REPLACED_RETRY_MS / 60_000) || 1} min).` } } : {}),
         ...(archived ? { archived: { at: new Date(archived.at).toISOString(), say: archivedWords() } } : {}), // soulsimulation#9693
-        sequence: state.sequence, unanswered: state.unanswered, queued: queued.length, ...counts,
+        sequence: state.sequence, unanswered: state.unanswered, ...((notAsked = notAsked.filter((s) => state.unanswered.includes(s))).length ? { not_asked: { acts: notAsked.length, say: notAskedSaid(notAsked) } } : {}), queued: queued.length, ...counts,
         syncing: syncing !== null, syncs, roots: JSON.parse(copy.roots()),
         hearing: ws?.hearing ?? null, viewGrants, viewKinds: [...viewKinds],
         // The Soul's own body in the copy, once born (a joined body is minted, not the Soul's id): `act wave:<body>`.
