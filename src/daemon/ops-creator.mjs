@@ -37,6 +37,7 @@ import { singles } from '../creator/lines.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
+import { lowFloors, lowSaid, offLowFloors, walkedLift } from '../creator/low-floor.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -410,7 +411,7 @@ async function editOnce(req) {
 /** Whether an edit is only what its operations say: no verb worked out from the whole copy, no undo, no check, no import. */
 const plain = (req) => req.op === 'edit' && !req.world && !req.going && req.check !== true && req.at === undefined;
 /** Whether a batch puts something on the open ground, or where the client is to find out what lies there. */
-const onOpenGround = (ops) => Array.isArray(ops) && ops.some((o) => o?.on_ground || (o?.op === 'place' && (o.in === undefined || o.in === null || isGround(rowsOf(copy).get(String(o.in))))));
+const onOpenGround = (ops) => Array.isArray(ops) && ops.some((o) => o?.on_ground || (o?.op === 'place' && (o.in === undefined || o.in === null || isGround(rowsOf(copy).get(String(o.in))) || isFloor(rowsOf(copy).get(String(o.in))))));
 const F_LINE = F_SHAPE.LINE;
 /** Whether a batch lays, moves or changes what is walked on planks the world lays along a line: its answer says how (`walkedIn`). */
 function laysWalk(ops) {
@@ -1055,7 +1056,7 @@ async function liftOf() {
 /** souls#8059, soulsimulation/soulsimulation#9634: a thing given no height stands at the ground's height there, and a
  *  move given no turn keeps the thing's (`creator/things.mjs` groundedOps). */
 async function grounded(given) {
-  const { ops, stands } = parented(given), g = await onGround(ops);
+  const { ops, stands } = parented(given, await liftFor(given)), g = await onGround(ops);
   return g.ok === false || !stands.length ? g : { ...g, stands };
 }
 
@@ -1070,22 +1071,56 @@ function standsSaid(stands, names) {
 
 /** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it
  *  (`creator/stands-in.mjs`). */
-function parented(ops) {
+function parented(ops, lift) {
   const at = (o) => o?.op === 'place' && Array.isArray(o.at);
   if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
-  const rows = rowsOf(copy), ground = [...rows.values()].find(isGround)?.id;
+  const ground = groundRow()?.id;
+  return withParents(ops, { ground, low: () => lowHere(lift), ...floorsRead() });
+}
+
+const plainOf = (kind) => String(kind).split('@')[0], isFloor = (r) => Boolean(r) && plainOf(r.kind).endsWith(':floor');
+/** The open ground's row: the one with the tiles, or in a world with none the one of that kind. */
+const groundRow = () => { const all = [...rowsOf(copy).values()]; return all.find(isGround) ?? all.find((r) => plainOf(r.kind).endsWith(':ground')); };
+
+/** The copy as `stands-in.mjs` and `low-floor.mjs` read it: `{ laid, nodes, may }`. */
+function floorsRead() {
+  const rows = rowsOf(copy);
   // the pinned kinds are read only where a floor lies under the point, and once
   let read;
   const pinned = () => { if (!read) { const p = pins(); read = { kinds: { ...p.boot, ...p.own }, entries: heldKinds() }; } return read; };
   const of = (k) => { const { kinds } = pinned(); return kinds[k] ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1]; };
   const list = (k) => of(k)?.admits, owner = (k) => of(k)?.owner ?? pinned().entries[k]?.owner;
   const fieldsOf = (r) => { const out = {}; for (const f of [11, F_SURFACES, 173]) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
-  return withParents(ops, {
-    ground,
+  return {
     laid: (id) => { const f = rows.get(id)?.fields; return (f?.get(173) ?? f?.get(173n)) !== undefined; },
     nodes: () => [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, fields: fieldsOf(r), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     may: (id, kind) => { const a = list(rows.get(id)?.entry ?? rows.get(id)?.kind); return !a || a.some((x) => x === kind || x === String(kind).split('@')[0] || x === (owner(kind) ?? 'thing')); },
-  });
+  };
+}
+
+let lowRead = {};
+/** The floors walked as the open ground (`creator/low-floor.mjs`), read once for each state of the copy; `lift`: the ground's height. */
+function lowHere(lift) {
+  const rows = rowsOf(copy), flat = !lift;
+  if (lowRead.rows !== rows || lowRead.flat !== flat) lowRead = { rows, flat, low: lowFloors(floorsRead().nodes(), groundRow()?.id, lift) };
+  return lowRead.low;
+}
+
+/** The ground's height for a batch in which a low floor could be meant, by a thing given no parent; none for any other. */
+async function liftFor(ops) {
+  return Array.isArray(ops) && ops.some((o) => o?.op === 'place' && Array.isArray(o.at) && (o.in === undefined || o.in === null)) ? (await liftOf()).lift : undefined;
+}
+
+/** soulsimulation/soulsimulation#11699: the batch `w` of any verb with nothing new in a floor that is walked as the open
+ *  ground (`creator/low-floor.mjs`). An import (`going`) brings its things as its file has them. */
+async function offLow(req, w) {
+  if (w.ok === false || !Array.isArray(w.ops) || !copy) return w;
+  const parentOf = (id) => rowsOf(copy).get(id)?.parent, inFloor = (o) => isFloor(rowsOf(copy).get(String(o?.op === 'place' ? o.in : o?.op === 'move' ? parentOf(String(o.node)) : '')));
+  if (req.going || !w.ops.some(inFloor)) return w.stands ? { ...w, stands: lowSaid(w.stands) } : w;
+  const { lift } = await liftOf(), ground = groundRow()?.id, low = lowHere(lift);
+  const { ops, stands } = low.size ? offLowFloors(w.ops, { ground, low, parentOf, ...floorsRead() }) : { ops: w.ops, stands: [] };
+  const gone = new Set(stands.filter((s) => s.name !== undefined).map((s) => s.name)), said = lowSaid([...(w.stands ?? []).filter((s) => !gone.has(s.name)), ...stands]);
+  return { ...w, ops, ...(said.length ? { stands: said } : {}) };
 }
 
 async function onGround(ops) {
@@ -1093,6 +1128,9 @@ async function onGround(ops) {
   if (!flat && !(Array.isArray(ops) && ops.some((o) => o?.op === 'move'))) return { ops };
   // the ground's heights are read only for an edit that asks for them
   const lifted = flat ? await liftOf() : {};
+  // what stands on the ground stands on the low floors on it, which are walked as the ground
+  const low = flat && lifted.ok !== false ? lowHere(lifted.lift) : null;
+  if (low?.size) Object.assign(lifted, { ground: groundRow().id, lift: walkedLift(lifted.lift ?? (() => 0), low) });
   return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
 }
 
@@ -1382,7 +1420,7 @@ async function clonePlan(w) {
 
 /** What `worldBatch` made, with a colour set on a part only where the page paints that part (`paintedOps`); or its refusal. */
 async function batchFor(req) {
-  const w = await worldBatch(req);
+  const w = await offLow(req, await worldBatch(req));
   if (w.ok === false || !Array.isArray(w.ops)) return w;
   const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);
   const p = paintedOps(w.ops, {
