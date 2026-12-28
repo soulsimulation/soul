@@ -158,3 +158,16 @@ test('soulsimulation/soulsimulation#11699: a deck with more on it than one edit 
   const long = await go([{ op: 'move', node: text(100), at: [100_000, 0, 0], on_ground: true }, ...ids.slice(0, 280).map((node, k) => ({ op: 'move', node, at: [(k % 20) * 1000, 0, 50_000 + Math.floor(k / 20) * 1000], on_ground: true }))]);
   assert.deepEqual(once(long.sent, 'move'), [text(100), ...ids].sort());
 });
+
+test('soulsimulation/soulsimulation#11699: a list that moves a deck and puts a bench in its floor puts it where the deck comes to, whichever line is first', async (t) => {
+  const deck = [84, 'yard:slab_150_6@1', { at: [-4, 0, -32], under: [[85, 'eden:floor@1', { at: [0, 0, 0], fields: [[14, [[150, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]]]] }]] }];
+  const w = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { at: [0, 0, 0], under: [deck] }]] }]);
+  const move = { op: 'move', node: text(84), at: [3000, 0, -32_000] }, bench = { op: 'place', name: 1, kind: 'eden:bench', in: text(85), at: [-1500, 150, 0] };
+  const by = [move, { ...move, on_ground: true }, { ...move, yaw: 180_000 }].flatMap((m) => [[m, bench], [bench, m]]);
+  for (const ops of by) {
+    const out = await creatorOp({ op: 'edit', ops });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const [put] = w.sent.at(-1).filter((o) => o.op === 'place'), [went] = w.sent.at(-1).filter((o) => o.op === 'move');
+    assert.deepEqual([went.at, put.in, put.at], [[3e6, 0, -32e6], text(2), [ops.some((o) => o.yaw) ? 4.5e6 : 1.5e6, 150_000, -32e6]], JSON.stringify(ops));
+  }
+});
