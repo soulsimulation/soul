@@ -231,7 +231,7 @@ test('A3: a table moved --in another room is one table there, with its title, al
 test('soulsimulation/soulsimulation#11583: the size a thing was placed with goes with it into a room', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
   // field 23, millionths: no `set` gives a standing thing another one
-  const candle = placed(cli(GOD, godHome, ['batch', JSON.stringify([{ op: 'place', name: 1, kind: 'eden:candle', in: ground.id, at: [10, 0, 9], fields: { 23: 900_000 } }])]));
+  const candle = placed(cli(GOD, godHome, ['batch', JSON.stringify([{ op: 'place', name: 1, kind: 'eden:candle', in: ground.id, at: [14, 0, 14], fields: { 23: 900_000 } }])]));
   const had = await fieldsOf(candle, (f) => f['23'] !== undefined);
   let moved;
   for (const r of roomsOf(nodes)) { moved = cli(GOD, godHome, ['move', candle, '--in', r.id, '--at', '0,0,0']); if (moved.ok) break; }
