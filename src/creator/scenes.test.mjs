@@ -234,6 +234,8 @@ test('the footprint: free ground takes it; a thing or a building there refuses i
   const tall = [...nodes, ...[['s-10', 3], ['s-11', 0], ['s-12', -3]].flatMap(([id, y]) => [{ id: `${id}0`, name: 'floor', kind: 'eden:floor@x', parent: 's-0', pos: um(0, y, 0) }, { id, name: 'room', kind: 'eden:room@x', parent: `${id}0`, outline: [[60000, 0], [70000, 0], [70000, 10000], [60000, 10000]] }])];
   assert.equal(spotOf(copySpace(tall), tall, { at: [65, 5] }, [4, 4]).parent, 's-11');
   assert.equal(spotOf(copySpace(tall), tall, { in: 's-10' }, [4, 4]).parent, 's-10');
+  const byRoom = tall.map((n) => ({ ...n, ...(/^s-1[012]0$/.test(n.id) ? { pos: um(0, 0, 0) } : /^s-1[012]$/.test(n.id) ? { pos: tall.find((f) => f.id === `${n.id}0`).pos } : {}) }));
+  assert.equal(spotOf(copySpace(byRoom), byRoom, { at: [65, 5] }, [4, 4]).parent, 's-11', 'the height may be in the rooms');
   // A named place is not a parent: the ground under its middle
   const plaza = spotOf(space, nodes, { in: 'plaza' }, [6, 6]);
   assert.deepEqual([plaza.parent, plaza.world], ['s-0', [-30, 30]]);

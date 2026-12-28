@@ -506,7 +506,8 @@ export function spotOf(space, nodes, asked, footprint) {
   const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind)));
   let parent, world, holder = null, parentYaw = 0, worldYaw = asked.yaw;
   // a building's rooms lie over each other on the plan: the one on its ground storey
-  const floorOf = (id) => space.aboveOf(id, 'eden:floor'), up = (room) => Math.abs(Number(nodes.find((n) => String(n.id) === floorOf(room.id))?.pos?.[1] ?? 0));
+  const floorOf = (id) => space.aboveOf(id, 'eden:floor'), risen = (id) => Number(nodes.find((n) => String(n.id) === String(id))?.pos?.[1] ?? 0);
+  const up = ({ id }) => Math.abs(risen(id) + risen(floorOf(id))); // a storey's height is in its floor's place or in its rooms'
   const roomAt = ([x, z]) => space.gather(`${x},${z}`, 1).rooms.filter((r) => inside(r.outline, [x, z])).sort((a, b) => up(a) - up(b))[0];
   const roomy = asked.at && roomAt(asked.at);
   if (roomy) { // soulsimulation/soulsimulation#11656: in the room there, as `--in` it, and not on the ground under its floor
