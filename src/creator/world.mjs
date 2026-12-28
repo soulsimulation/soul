@@ -119,8 +119,10 @@ export function weatherOps(world, a, now) {
   if (!(minutes >= 5 && minutes <= 360)) return no('weather.minutes', `--minutes is 5 to 360 world minutes, not ${a.minutes}; --until changed holds it until you set another`);
   const levels = KINDS[kind].map((l, i) => given[i] ?? l);
   const until = a.until === 'changed' ? UNTIL_CHANGED : now + Math.round(minutes * MINUTE_US);
+  // every weather that stays has the same end, so an earlier one's fog would come back with this one: it is taken off
+  const left = world.fields.get(F_FOG)?.length ? [set(F_FOG, [])] : [];
   return {
-    ops: [set(SKY.WEATHER, `souls:${kind}`), set(SKY.CLOUD, levels[0]), set(SKY.RAIN, levels[1]), set(SKY.WIND, levels[2]), set(SKY.WEATHER_UNTIL, until), ...(fog === undefined ? [] : [set(F_FOG, [fog, until])])],
+    ops: [set(SKY.WEATHER, `souls:${kind}`), set(SKY.CLOUD, levels[0]), set(SKY.RAIN, levels[1]), set(SKY.WIND, levels[2]), set(SKY.WEATHER_UNTIL, until), ...(fog === undefined ? left : [set(F_FOG, [fog, until])])],
     says: `${kind}: clouds ${levels[0]}%, rain ${levels[1]}%, wind ${levels[2]}%${fog === undefined ? '' : `, fog ${fog}%`} ${a.until === 'changed' ? 'until you change it' : `for ${minutes} world minutes`}`,
   };
 }

@@ -75,6 +75,8 @@ test('a weather has as much fog as asked and holds until it is changed', () => {
   const now = new Map([...sets, [79, UNTIL_CHANGED]]);
   assert.equal(weatherText(weatherOfFields(now), null, 0), 'cloudy (fog 70%) until its creator changes it');
   const held = { id: 'w1', fields: now };
+  const rain = setsOf(weatherOps(held, { kind: 'rain', until: 'changed' }, 6_000_000));
+  assert.deepEqual([rain.get(SKY.WEATHER_UNTIL), rain.get(F_FOG)], [UNTIL_CHANGED, []], 'an earlier fog does not come back with a later weather');
   const back = setsOf(weatherOps(held, asked(['weather', '--clear']), 7_000_000));
   assert.deepEqual([...back], [[SKY.WEATHER, 'souls:cloudy'], [SKY.CLOUD, 75], [SKY.RAIN, 0], [SKY.WIND, 20], [SKY.WEATHER_UNTIL, 12_000_000]]);
   assert.equal(weatherOps(world(), { clear: true }, 7).code, 'weather.none');
