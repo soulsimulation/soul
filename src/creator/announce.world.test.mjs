@@ -116,8 +116,8 @@ test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson
   const off = Math.hypot(notice.at[0] - floor.at[0], notice.at[2] - floor.at[2]);
   assert.ok(off > 0 && off < 8, `beside the floor, ${off} m from its middle`);
   // a solid thing: with the notice at its own spot the world refused both, wherever it was put
-  const stool = placed(cli(GOD, godHome, ['place', 'eden:stool', '--at', '34,24', '--announce', 'A new stool']));
-  assert.deepEqual([34, 24], [0, 2].map((k) => cli(GOD, godHome, ['describe', stool[1]]).at[k]), 'the stool where it was asked for');
+  const table = placed(cli(GOD, godHome, ['place', 'eden:table', '--at', '34,24', '--announce', 'A new table']));
+  assert.deepEqual([34, 24], [0, 2].map((k) => cli(GOD, godHome, ['describe', table[1]]).at[k]), 'the table where it was asked for');
   assert.equal(cli(GOD, godHome, ['undo']).ok, true);
   assert.equal(notices().length, before + 1);
   const row = await onFor('Dancing here tonight');

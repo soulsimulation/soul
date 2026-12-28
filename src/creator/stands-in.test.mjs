@@ -111,5 +111,5 @@ test('the words: a refusal says what is missing; a line takes a title; a thing m
   assert.deepEqual(resolve(free.req, free.relation, known).ops, [{ op: 'move', node: 'b', in: 'deck', yaw: 0 }], 'its spot is chosen after');
   const to = requestOf(['move', 'b', '--in', 'deck', '--facing', 'c']);
   assert.throws(() => resolve(to.req, to.relation, known), /cannot face c from here/);
-  assert.throws(() => requestOf(['move', 'b', '--in', 'deck', '--beside', 'c']), /no --slot and no other relation/);
+  assert.throws(() => requestOf(['move', 'b', '--in', 'deck', '--beside', 'c']), /no other relation/);
 });

@@ -125,6 +125,10 @@ test('A3: move --in is one batch: the thing removed and placed again in the new 
   ], 'its kind, title, aliases, description, its state (a bool as one) and its owner; not field 2');
   assert.deepEqual(not_carried, []);
   assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no other relation/);
+  // into a place of the new parent, by its number: a table with places takes a thing nowhere else (soulsimulation/soulsimulation#11484)
+  const [into] = opsOf(['move', 'aa-5', '--in', 'aa-3', '--slot', '2']), [, put] = reparentOps({ ...into, into: into.in }, world, entries).ops;
+  assert.deepEqual([into.slot, put.in, put.slot, 'at' in put], [2, 'aa-3', 2, false]);
+  for (const bad of [['--slot', 'x'], ['--slot', '2', '--at', '1,0,2']]) assert.throws(() => opsOf(['move', 'aa-5', '--in', 'aa-3', ...bad]), /--at x,y,z \| --slot n/);
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'aa-1' }, world, entries)).code, 'usage', 'its own parent: move --at');
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
 });
