@@ -168,6 +168,31 @@ test('taken away it is gone with its rooms, and undone it stands again', () => {
   assert.equal(nodes().filter((n) => /:room/.test(n.kind) && /reading/i.test(JSON.stringify(node(n.id)))).length, 1);
 });
 
+test('soulsimulation/soulsimulation#11667: the Soul goes in by the door that was asked for, stands at the window that was asked for, and sees through it what stands outside', async () => {
+  const [X, Z] = [30, 24], file = join(dir, 'garden_house.json');
+  writeFileSync(file, JSON.stringify({ name: 'garden_house', building: { size: [8, 6], storeys: ['living room'], openings: { south: [{ door: 1.2, at: 2 }, { window: 2.4, sill: 0.5, at: 5.5 }], north: [] } } }));
+  const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  const put = cli(GOD, godHome, ['place', 'mine:garden_house', '--in', groundId(), '--at', `${X},${Z}`, '--bare']);
+  assert.equal(put.ok, true, JSON.stringify(put));
+  tower = Object.values(put.names)[0];
+  const [door, ...more] = await waitFor(() => { const d = within(/:door/); return d.length && d; }), [room] = within(/:room/);
+  assert.equal(more.length, 0, 'one way in');
+  // an own place in the house or on the ground: the house isn't turned
+  const inHouse = (n) => { const [x, , z] = node(n).at; return [x > X / 2 ? x - X : x, z > Z / 2 ? z - Z : z]; };
+  assert.ok(Math.abs(inHouse(door.id)[0] + 2) < 0.1, `the door is 2 m from the left end: ${JSON.stringify(node(door.id))}`);
+  const lamp = place('eden:floor_lamp', `${X + 1.5},${Z + 8}`), cup = cli(GOD, godHome, ['place', 'eden:cup', '--in', room.id, '--at', '1.5,2.1']);
+  assert.equal(cup.ok, true, JSON.stringify(cup));
+  const went = act(`walk:${Object.values(cup.names)[0]}`);
+  assert.notEqual(went.ok, false, JSON.stringify(went));
+  await waitFor(() => { const b = spot().in?.[0]?.id; return b === room.id || nodes().find((n) => n.id === b)?.parent === room.id; }, 60_000).catch(() => assert.fail(`the Soul is not inside: ${JSON.stringify(spot())}`));
+  const [x, z] = inHouse(bodyId), over = (2.9 - z) / (8 - z), at = x + (1.5 - x) * over;
+  assert.ok(z < 2.9 && Math.abs(at - 1.5) < 1.2, `from [${x}, ${z}] the lamp is seen through the window, not the wall`);
+  const looked = act(`look_at:${lamp}`);
+  assert.notEqual(looked.ok, false, JSON.stringify(looked));
+  await walksOut(`${X - 2},${Z + 9}`);
+});
+
 /** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): steps at the piece `id`, the last one shows it was used. */
 const USE = {
   washbasin: ['walk', 'turn_on'], sink: ['walk', 'turn_on'], stove: ['walk', 'switch_on'], bathtub: ['walk', 'fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'],

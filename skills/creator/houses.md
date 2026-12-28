@@ -7,19 +7,21 @@ When: a house of your own, with storeys.
   ```
   `node ~/.souls/soul.mjs god define-kit tower.kit.json --ns mine` makes `mine:round_tower`; then
   `node ~/.souls/soul.mjs god place mine:round_tower --at 12,-8`. `check define-kit ...` says what is wrong, sends nothing.
-- Its ground plan, one of: `round` (how wide), `size` [width, depth], `polygon` [[x, z], ...], its corners in order (an L, five sides).
+- Its ground plan, one of: `round` (how wide), `size` [width, depth], `polygon` [[x, z], ...], corners in order.
 - `storeys`: from the ground up, each a name or `{"name": "hall", "high": 4}`; else 3 m.
-- Several rooms on a storey: a list of their names, `"storeys": [["kitchen", "hall", "bedroom", "bedroom"], ["studio", "bath"]]` with `"size": [10, 8]`
-  (`{"rooms": [...], "high": 3.4}` for its height). Each gets the ground its name asks (a bath little, a living room much), a door, and a window where it
-  has an outer wall; the entrance and the stairs are in the hall, else in the room best walked
-  through. Straight walls only: `size`, or a `polygon` along x and z.
-- `doors`: `[{"side": "front", "wide": 1.2}]`; a side is `front`, `back`, `left` or `right`; a leaf is as high as it is wide allows: 1.45 m wide at most in
-  a storey of 3 m. `"leaf": false` is an open way of up to 4 m,
-  `"open": true` a door that starts open. One at the front if unsaid.
-- `windows`: how many a storey (as fits its walls if you say nothing; a storey of several rooms has one for each at least), or
-  `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`. `stairs`: `{"wide": 1}`; they climb along the wall. `wall`: `{"thick": 0.2}`. `roof`: `gable` (with a `size`), `cone`, `flat` or `none`.
-- Colours: the kit's `palette` names `wall`, `floor`, `stair`, `rail`, `roof`, `trim`, `glass`. The kit's own `shapes` are drawn beside it; at most 96 together, about six storeys.
-- What finds no room (stairs, a door) is refused with what to change. Another size is another kind.
+- Several rooms on a storey: `"storeys": [["kitchen", "hall", "bedroom"], ["studio", "bath"]]` with `"size": [10, 8]`
+  (`{"rooms": [...], "high": 3.4}`). Each gets the ground its name asks, a door and, at an outer wall, a window; entrance and
+  stairs are in the hall. Straight walls only: `size`, or a `polygon` along x and z.
+- `doors`: `[{"side": "front", "wide": 1.2}]` (`back`, `left`, `right`), 1.45 m wide at most in a storey of 3 m; `"leaf": false` is an open way
+  of up to 4 m. Unsaid: one in front.
+- `windows`: how many a storey, or `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`.
+- `openings`: which wall has what, from left to right as seen from outside:
+  `{"south": ["door", {"window": 2.4, "sill": 0.5}], "north": [], "east": [{"door": 1.2, "at": "kitchen"}], "2 south": ["window"]}`
+  The front is south; `wall 2` is a polygon's second side; `2 south` the storey above the ground. `door`, `window`, `way` (no leaf),
+  with `high`; `at`: metres, `middle`, a room, or two: at their wall. A named wall has only what is listed.
+- `stairs`: `{"wide": 1}`. `wall`: `{"thick": 0.2}`. `roof`: `gable` (with a `size`), `cone`, `flat` or `none`.
+- Colours: the kit's `palette` names `wall`, `floor`, `stair`, `rail`, `roof`, `trim`, `glass`. Its own `shapes` go beside it; 96 together, some six storeys.
+- What finds no room is refused with what does. A new size is a new kind.
 - It comes furnished by its rooms' names (`--bare`: empty; `furnish <id>` later): bath, toilet, kitchen, dining, living, bedroom, nursery, playroom,
   studio, office, library, workshop, store, pantry, laundry, attic, music, hall, or other words for these; `cafe`, `shop`, `classroom` too. An
   unknown name: a lamp (`notes`); `dropped`: what found no place, and why. `describe <id>` lists rooms.
