@@ -950,6 +950,7 @@ const quietly = new WeakSet();
  */
 function worldsStep(e) {
   if (e.kind !== 'activity' && e.kind !== 'followed' && e.kind !== 'build') return false;
+  if (e.what === 'another-way') return true; // also for one whose leave is asked: nothing for it to do
   const rows = rowsOf(copy), run = workGoesOn(rows, mineIn(rows));
   if (!run) return false;
   if (e.kind === 'build') return e.what === 'going-on';
