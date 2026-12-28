@@ -1,4 +1,4 @@
-// soulsimulation/soulsimulation#11707: // What an act is done to is the thing its words name, or nothing. In a Mars camp's kitchen `take:prep-spoon` put a second
+// soulsimulation/soulsimulation#11707: what an act is done to is the thing its words name, or nothing. In a Mars camp's kitchen `take:prep-spoon` put a second
 // bowl in the Soul's hands: the spoon's kind offered no take, and the bowl's description has "spoonfuls" in it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const id = (n) => `${'ab'.repeat(16)}-${n}`, ME = id(1), body = id(2), table = i
 function kitchen({ spoonKind = 'eden:mars_spoon', bowls = true, more = [] } = {}) {
   const kinds = {
     'eden:humanoid': { forms: { pick_up: { takes: { thing: { type: 'thing' } }, needs: [{ need: 'moves', by: 'carry' }] }, look_at: { takes: { thing: { type: 'thing' } } } } },
-    'eden:table': { forms: {} }, 'eden:spoon': { motion: { how: 'one_hand' }, forms: {} }, 'eden:post': { motion: { how: 'fixed' }, forms: { paint: {} } },
+    'eden:table': { forms: {} }, 'eden:spoon': { motion: { how: 'one_hand' }, forms: {} }, 'eden:post': { motion: { how: 'fixed' }, forms: { paint: {} } }, 'eden:radio': { motion: { how: 'fixed' }, forms: { louder: {}, softer: {}, switch_off: {}, switch_on: {}, tune: {} } },
     'eden:bowl': { motion: { how: 'one_hand' }, forms: { take: {}, eat: {} }, card: { text: 'card' }, text: { card: 'A bowl with four spoonfuls of a warm stew.' } },
   };
   const on = (n, name, kind) => ({ id: n, name, kind, parent: table, path: ['prep-table'] });
@@ -49,9 +49,14 @@ test('the same with no bowl there whose description has the word', () => {
   refused('take:red post', 'red post', id(71));
 });
 
-test('a refusal names the acts the thing does have', () => {
-  kitchen({ more: [[id(71), 'stew spoonful post', 'eden:post']] });
-  assert.throws(() => act('eat:stew spoonful post'), (e) => e.message.includes(`paint:${id(71)}`) && e.choices[0].act === `paint:${id(71)}`);
+test('a refusal names every act the thing does have, and gives the first with its id', () => {
+  kitchen({ more: [[id(71), 'stew spoonful post', 'eden:post'], [id(73), 'stew radio', 'eden:radio']] });
+  assert.throws(() => act('eat:stew spoonful post'), (e) => e.message.includes('(it offers walk, paint)') && e.choices[0].act === `paint:${id(71)}`);
+  assert.throws(() => act('eat:stew radio'), (e) => {
+    assert.match(e.message, /"stew radio" offers no eat \(it offers walk, louder, softer, switch_off, switch_on, tune\)/);
+    assert.equal(e.choices.length, 4);
+    return true;
+  });
 });
 
 test('a spoon hands can carry is taken, though its kind offers no take itself and the bowl does', () => {

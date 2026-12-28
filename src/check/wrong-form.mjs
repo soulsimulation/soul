@@ -354,15 +354,20 @@ export function needsAnId(verb, words, ctx, ready = []) {
   return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near)}`, acts, 'intent.not-a-form-on-a-node');
 }
 
+/** What a thing called `name` does offer, where it offers no `form`: every act of it by its word. */
+const offersNo = (name, form, own) => `${nameSaid(name)} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})`;
+/** For a Soul with no body in the world: how to come in, since the act may be its body's own. */
+const awaySays = (ctx) => (ctx.away ? `. An act of your Soul's own body needs it in the world. ${ctx.away.say}` : '');
+
 /** The refusal where `words` name things (`namedInstead`) and `verb` can be done to none of them, or to several: it speaks
  *  of these alone, and no other thing is named as the one to send. */
 function namedCannot(verb, words, named, ctx) {
   const can = named.filter((r) => r.can).slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres, dir: r.dir }));
   if (can.length) return Object.assign(helped('act-needs-an-id', `${verb}:${words} names ${can.length} things, so nothing was sent; send one: ${line(can)}`, can, 'intent.not-a-form-on-a-node'), { named: true });
   const [{ id, name }] = named, row = ctx.rows.get(id), entry = ctx.kinds[row.entry ?? row.kind];
-  const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:')).map((o) => ({ act: o.act, name }));
-  const acts = [...own.slice(0, CHOICES_MOST - 1), { act: `walk:${id}`, name }];
-  const e = helped('act-not-offered', `nothing was sent: ${nameSaid(name)} offers no ${snakeOf(verb)}. What it offers: ${acts.map((a) => a.act).join(', ')}`, acts, 'bad_input');
+  const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
+  const acts = [...own.slice(0, CHOICES_MOST - 1).map((o) => ({ act: o.act, name })), { act: `walk:${id}`, name }];
+  const e = helped('act-not-offered', `nothing was sent: ${offersNo(name, snakeOf(verb), own)}${awaySays(ctx)}`, acts, 'bad_input');
   delete e.try; e.choices = acts; e.named = true;
   return e;
 }
@@ -422,11 +427,11 @@ export function notOffered(form, id, ctx) {
   }
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
-  const near = nearActs(own, form, entry, ctx.kinds), offers = `${nameSaid(name)} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})`;
+  const near = nearActs(own, form, entry, ctx.kinds), offers = offersNo(name, form, own);
   const mine = (o) => ({ act: o.act, name });
   const acts = [...near.map(mine), ...elsewhere, ...own.filter((o) => !near.includes(o)).map(mine)].slice(0, CHOICES_MOST);
   if (!near.length && !elsewhere.length) {
-    const e = helped('act-not-offered', `${offers}${ctx.away ? `. An act of your Soul's own body needs it in the world. ${ctx.away.say}` : ''}`, acts, 'bad_input');
+    const e = helped('act-not-offered', `${offers}${awaySays(ctx)}`, acts, 'bad_input');
     delete e.try; return e;
   }
   // whose each act is: another thing's is said to be, since two things may go by one name
