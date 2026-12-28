@@ -178,7 +178,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `define` | `define <record.json> [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>]]` | `names`, `defines`, `build`, `step`, `kind`, `already`, `placed` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>] [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>]]` | `names`, `defines`, `not_carried`, `kind`, `already`, `placed` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
-| `describe` | `describe [<id>\|<kind>]` | `nodes`, `kinds`; with a kind: `kind`, `what`, `also`, `size_m`, `parts`, `souls`, `holds`, `top_m`, `state`, `souls_can`, `place`, `make`, refused `near`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path` | skills/creator.md | 0.1.0 |
+| `describe` | `describe [<id>\|<kind> [--record]]` | `nodes`, `kinds`; with a kind: `kind`, `what`, `also`, `size_m`, `parts`, `souls`, `holds`, `top_m`, `state`, `souls_can`, `place`, `make`, refused `near`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path`; with `--record`: `kind`, `revision`, `saved`, `already`, `beside`, `edit` | skills/creator.md | 0.1.0 |
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `export` | `export [<file>]` | `file`, `nodes`, `bodies`, `models`, `without_model`, `weather_rule` | skills/creator.md | 0.1.0 |

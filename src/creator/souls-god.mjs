@@ -14,6 +14,8 @@
 //   souls-god.mjs describe                       what is there (id, kind, parent, `at`: `moving` where it last was) and
 //                                                what each kind admits
 //   souls-god.mjs describe <kind>                a kind before one stands: size, parts, places, state (kind.mjs)
+//   souls-god.mjs describe <kind|id> --record    the record of a kind of your own, from the world, as a file in kinds-own/
+//                                                to edit and define again (record-back.mjs)
 //   souls-god.mjs describe <id>                  one thing: its kind and card, each frame it is in, its spot, its fields
 //                                                by name, its slots and what holds each, what is in it, its marks (R8b),
 //                                                its place path (souls#6455: as `search` prints it)
@@ -424,6 +426,7 @@ import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { CUSTOMS_MOST, customsOf, customsToCreator } from '../brief/customs.mjs';
 import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
+import { recordBack } from './record-back.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
@@ -564,6 +567,8 @@ export const FIX = {
   'upload.unchecked': 'the world did not say which kinds use it: try again in a moment',
   'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
   'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
+  'kind.library': 'only the record of a kind you made comes back; `god describe <kind>` says what one of the library has',
+  'record.file-there': 'look at that file, move or delete it, and ask again',
   'kind.unknown': 'find <words> or recommend <what you want> names kinds; `near` has the closest',
   'kind.not-drawn': 'the world would keep it and a page show nothing: change the shapes the detail names, or `make` one from a kind that exists',
   'make.unknown-kind': '`near` has the closest; find <words> names kinds, describe the things that stand here: --like takes either',
@@ -1581,7 +1586,11 @@ export function requestOf(argv) {
     return { req: { op: 'answer', id: rest[0], words: rest.slice(1).join(' ') }, creator };
   }
   // R8b: one thing, read from the copy (thing.mjs)
-  if (verb === 'describe' && rest.length) { if (rest.length !== 1) throw usage('describe [<id>]'); return { thing: rest[0], creator }; }
+  if (verb === 'describe' && rest.length) {
+    const back = rest.includes('--record'), of = rest.filter((w) => w !== '--record'); // the record of a kind of one's own, as a file (record-back.mjs)
+    if (of.length !== 1 || rest.length > 2) throw usage('describe [<id or kind> [--record]]');
+    return { thing: of[0], ...(back ? { back } : {}), creator };
+  }
   // R8d: the world at a glance, read from the copy (map.mjs)
   if (verb === 'map') { if (rest.length) throw usage('map'); return { map: true, creator }; }
   // `quit` ends the daemon, as souls.mjs's `quit` does a Soul's (#4700); `stop` is kept, a creator having no act to stop
@@ -2740,6 +2749,13 @@ if (isMain(import.meta.url)) {
     if (asked.search) {
       // souls#6455: the daemon's `find` on this copy (never a second index), then its kinds from the home's library
       const said = searchAnswer(asked.search, await ask(asked.search, 15_000), libraryOf(home, worldsOf(home, creator)[0]));
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    if (asked.back) {
+      const one = namesKind(asked.thing) || FULL_ID.test(asked.thing) ? null : (await planOfCopy(ask)).find(asked.thing);
+      const said = await recordBack(one ? String(one.id) : asked.thing, { home, ask: (r) => ask(r, 15_000) });
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
