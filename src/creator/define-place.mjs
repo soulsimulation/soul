@@ -19,7 +19,7 @@ import { turnOf } from './said.mjs';
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
 
-const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it (beside --at also --yaw 90deg in place of --facing); or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
+const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it (with --at also --yaw 90deg instead of --facing); or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
 /** `--place --at x,z | --near <id> [--facing w]` (`--at` also with `--yaw 90deg`), or `--instead <id>`, taken out of a define's words: `{ at | near,
  *  facing?, yaw?, exact? }`, `{ instead }` (define-instead.mjs), or null. */
 export function putOf(words) {

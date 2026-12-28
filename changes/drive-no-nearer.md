@@ -1,1 +1,1 @@
-A driver whose car has no room at a place and already stands as near as it can come is told so, and to walk the rest.
+When your car can come no nearer to a place than about where it stands, you are told so, and to get out and walk the rest.
