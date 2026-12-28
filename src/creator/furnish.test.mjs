@@ -1,8 +1,10 @@
 // A creator's furnish (#3728): today's recipes on an export of the copy, with no daemon and no world. The served
 // proof (a full-Eden townhouse emptied and furnished again through `node eden.mjs god furnish`) is in the pull request.
 import { strict as assert } from 'node:assert';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkedFurnish, furnishOps, kindFor, roomKindOf, styleOf } from './furnish.mjs';
+import { bareHouses, bareSaid, checkedFurnish, furnishOps, kindFor, putSaid, roomKindOf, styleOf } from './furnish.mjs';
+import { requestOf } from './souls-god.mjs';
 
 const S = '0'.repeat(32);
 const hex = (t) => ({ hex: Buffer.from(t).toString('hex') });
@@ -169,4 +171,82 @@ test('#5006 row 22: a piece turned east or west is checked by its own footprint 
   const free = furnishOps(bedroom(900), `${S}-4`, bed);
   assert.deepEqual(free.ops.map((o) => [o.kind, o.at, o.orientation]), [['eden:bed@1', [-350, 0, -130], [1 << 30, 0, 0, 0]]]);
   assert.notEqual(free.ops[0].orientation[2], Q90);
+});
+
+/** The library's records by kind, as the kit has them. */
+const library = () => {
+  const dir = new URL('../../kit/share/content/kinds/', import.meta.url);
+  return Object.fromEntries(readdirSync(dir).flatMap((d) => readdirSync(new URL(`${d}/`, dir)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(`${d}/${f}`, dir), 'utf8')))).map((e) => [e.kind, e]));
+};
+/** The rows of one `eden:<kind>` as the world puts it down: a floor a level, its rooms, their doorways, its stairs. */
+function putDown(kind, all) {
+  const b = all[`eden:${kind}`].building, id = (n) => `${S}-${n}`, ids = Object.fromEntries(b.rooms.map((r, i) => [r.id, id(10 + i)]));
+  const turned = (mdeg) => { const a = (mdeg / 1000) * (Math.PI / 360); return [Math.round(Math.cos(a) * 2 ** 30), 0, Math.round(Math.sin(a) * 2 ** 30), 0]; };
+  return [
+    { id: id(1), kind: 'eden:ground@1', parent: null, fields: {} },
+    { id: id(2), kind: `eden:${kind}@1`, parent: id(1), fields: { 2: hex(b.def) }, pose: pose(id(1)) },
+    ...[...new Set(b.rooms.map((r) => r.floor))].map((level) => ({ id: id(50 + level), kind: 'eden:floor@1', parent: id(2), pose: pose(id(2)),
+      fields: { 5: level, 14: b.floors.filter((f) => f.level === level).map((f) => [f.y, f.polygon]), 21: (b.stairs ?? []).filter((s) => s.from === level).map((s, i) => [{ id: id(200 + i) }, 'eden:stairs', s.to, s.width, s.y0, s.y1, s.path]) } })),
+    ...b.rooms.map((r) => {
+      const doors = b.openings.map((o, i) => ({ ...o, link: id(100 + i) })).filter((o) => o.kind === 'door' && o.from === r.id);
+      return { id: ids[r.id], kind: 'eden:room@1', parent: id(50 + r.floor), pose: { ...pose(id(50 + r.floor), r.pose.slice(0, 3).map((v) => v * 1000)), orientation: turned(r.pose[3]) },
+        fields: { 1: hex(`e_1/${r.id}`), 11: r.polygon, 22: doors.map((o) => [{ id: o.link }, 'eden:door', ...o.at, o.yaw, o.width, o.height]) },
+        links: doors.map((o) => ({ id: o.link, type: 'eden:doorway', ends: [ids[r.id], ids[o.to] ?? id(1)], owner: 0 })) };
+    }),
+  ];
+}
+/** What `furnish` puts in a new `kind` of the library, whole. */
+function furnished(kind, all) {
+  const pinned = Object.fromEntries([...Object.keys(all), 'eden:room'].map((k) => [`${k}@1`, { owner: k === 'eden:room' ? 'room' : 'thing', admits: k === 'eden:room' ? ['thing'] : [], slots: {} }]));
+  const out = furnishOps(putDown(kind, all), `${S}-2`, { kinds: pinned, entries: all });
+  assert.equal(out.ok, undefined, JSON.stringify(out));
+  assert.equal(out.notes?.length ?? 0, 0, `${kind} has a recipe of its own`);
+  return out;
+}
+
+test('soulsimulation/soulsimulation#11592: a cafe and a bar furnished have places to sit at a table or counter, and the cafe has coffee', () => {
+  const all = library(), stands = (kind) => furnished(kind, all).ops.map((o) => o.kind.split('@')[0]);
+  const cafe = stands('cafe'), bar = stands('bar'), seats = (list, k) => list.filter((x) => x === k).length;
+  assert.ok(seats(cafe, 'eden:chair') >= 3 && seats(cafe, 'eden:round_table') === 2, cafe.join(' '));
+  assert.ok(seats(bar, 'eden:stool') >= 2 && seats(bar, 'eden:chair') >= 2 && seats(bar, 'eden:round_table') >= 1, bar.join(' '));
+  assert.ok(all['eden:chair'].forms.sit && all['eden:stool'].forms.sit, 'a Soul sits on both');
+  assert.ok(cafe.includes('eden:counter'), cafe.join(' '));
+  assert.equal(all['eden:counter'].stock.cups.kind, 'eden:cup_of_coffee', 'whose cups are coffee');
+});
+
+test('soulsimulation/soulsimulation#11592: a building placed has bare rooms, said with what fills them; anything else is none', () => {
+  const all = library(), id = `${S}-7`, bare = (ops, names, entries = () => all) => bareHouses(ops, names, entries);
+  const one = bare([{ op: 'place', name: 1, kind: 'eden:cafe@1220ab' }], { 1: id });
+  assert.deepEqual(one, [{ name: 1, thing: id }]);
+  assert.deepEqual(bareSaid(one), { furnish: `its rooms are empty: \`furnish ${id}\` puts in what belongs there` });
+  assert.equal(bareSaid(bare([{ op: 'place', name: 1, kind: 'eden:cafe' }, { op: 'place', name: 2, kind: 'eden:lighthouse' }], { 1: id, 2: `${S}-8` })).furnish, `the rooms of 2 buildings are empty: \`furnish <id>\` puts in what belongs there, for each of ${id}, ${S}-8`);
+  assert.match(bareSaid(Array.from({ length: 40 }, (_, i) => ({ thing: `t-${i}` }))).furnish, /t-31 and the 8 after them in `names`$/);
+  assert.deepEqual(bare([{ op: 'place', name: 1, kind: 'eden:cafe' }, { op: 'place', name: 2, kind: 'eden:floor', in: 1 }], { 1: id, 2: `${S}-8` }), [], 'a copy of a furnished one');
+  assert.deepEqual(bare([{ op: 'place', name: 1, kind: 'eden:chair' }, { op: 'set', node: id, field: 1, value: 2 }], { 1: id }, () => assert.fail('no record is read for it')), []);
+  assert.deepEqual(bareSaid([]), {});
+});
+
+test('soulsimulation/soulsimulation#11592: what went into new houses is said in one line, the most of a kind first', () => {
+  assert.equal(putSaid(['eden:bed@1', 'eden:chair@1', 'eden:round_table@1', 'eden:chair@1'], 1), 'its rooms got 4 things: 2 chairs, bed, round table');
+  assert.equal(putSaid(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'h'].map((k) => `eden:${k}@1`), 2), 'the rooms of 2 houses got 9 things: 2 hs, a, b, c, d, e and 2 more');
+});
+
+test('soulsimulation/soulsimulation#11592: `place` asks for furniture, `--bare` for none, and a check, a place that waits or another verb never does', () => {
+  const at = ['eden:cottage', '--in', 'aa-1', '--at', '12,0,-4'], furnish = (...argv) => requestOf(argv).furnish;
+  assert.equal(furnish('place', ...at), true);
+  assert.deepEqual(requestOf(['place', ...at, '--bare']), (({ furnish: _, ...r }) => r)(requestOf(['place', ...at])), 'the same edit');
+  assert.deepEqual([furnish('check', 'place', ...at), furnish('check', 'place', ...at, '--bare'), furnish('move', 'aa-3', '--at', '1,0,1')], [undefined, undefined, undefined]);
+});
+
+test('soulsimulation/soulsimulation#11592: a round house with a winding stair is furnished in the middle of its rooms, on their floors', () => {
+  const all = library(), out = furnished('lighthouse', all), rooms = new Set(out.placed.map((p) => p.room));
+  assert.equal(rooms.size, 5, JSON.stringify(out.dropped));
+  // over the stair there is no floor: upstairs every corner of a thing lies on the floor's own surface
+  const ring = all['eden:lighthouse'].building.floors[1].polygon, r = Math.min(...ring.map(([x, z], i) => { const [a, b] = ring[(i + 1) % ring.length]; return Math.hypot((x + a) / 2, (z + b) / 2); }));
+  for (const [i, o] of out.ops.entries()) {
+    if (out.placed[i].room === 'e_1/entrance') continue;
+    const [w, , d] = all[o.kind.split('@')[0]].geometry.bounds_mm, turned = Math.abs(o.orientation[2]) > 2 ** 29 && Math.abs(o.orientation[0]) > 2 ** 29, [hx, hz] = turned ? [d / 2, w / 2] : [w / 2, d / 2];
+    assert.ok(Math.hypot(Math.abs(o.at[0]) + hx, Math.abs(o.at[2]) + hz) <= Math.hypot(...ring[0]) && Math.max(Math.abs(o.at[0]) + hx, Math.abs(o.at[2]) + hz) <= r + 1, `${out.placed[i].name} at ${o.at}`);
+  }
+  assert.ok(out.placed.some((p) => p.name === 'e_1/lantern-stool'));
 });

@@ -19,6 +19,7 @@
 // Not here: today's check of every seat's way on and off (the world's own placement rules still hold), a recipe's
 // params (a kind has no size of its own to set), and prices.
 
+import { countOf } from '../history/kept.mjs';
 import { RECIPES } from './recipes.mjs';
 import { waysOf } from './ways.mjs';
 
@@ -30,6 +31,10 @@ const OPS_MOST = 256;
 /** A recipe's double bed, and the single bed placed where it does not fit with room to reach it (#5006 row 22): the
  *  world's only bed one body wide (`eden:bunk`, 1.01 m; the double is 1.47 m). */
 const DOUBLE_BED = 'eden:bed', SINGLE_BED = 'core/bunk@1';
+
+/** Poses all over a room, the nearest to its middle first. */
+const ANYWHERE = [0.5, 0.35, 0.65, 0.2, 0.8, 0.05, 0.95].flatMap((x, _, all) => all.flatMap((z) => ['s', 'e', 'n', 'w'].map((f) => [x, z, f])))
+  .sort((a, b) => Math.hypot(a[0] - 0.5, a[1] - 0.5) - Math.hypot(b[0] - 0.5, b[1] - 0.5));
 
 const no = (code, detail) => ({ ok: false, code, detail });
 const plain = (k) => String(k ?? '').split('@')[0];
@@ -58,6 +63,29 @@ const inside = (poly, [x, z]) => {
 
 /** The style of today's def ref (`core-townhouse@3` → `townhouse`). */
 export const styleOf = (def) => text(def).replace(/@.*/, '').replace(/^[a-z0-9]+-/, '');
+/** The buildings the edit `ops` puts down with bare rooms (`names`: the ids the world gave), each `{ name, thing }`: of a kind that
+ *  is named as a recipe is and has rooms (`entries()`, read only for such a one); a copy of a house brings what is in it. */
+export function bareHouses(ops, names, entries) {
+  const may = ops.filter((o) => o.op === 'place' && names?.[o.name] && RECIPES[plain(o.kind).replace(/^.*:/, '').replaceAll('_', '-')]), all = may.length ? entries() : {};
+  return may.filter((o) => all[plain(o.kind)]?.building?.rooms?.length && !ops.some((q) => q.in === o.name)).map((o) => ({ name: o.name, thing: names[o.name] }));
+}
+/** The most empty houses that are named by id. */
+const BARE_NAMED = 32;
+/** What an answer says of `bare` ones: the command that fills their rooms, with every id it goes with, or `{}` (soulsimulation/soulsimulation#11592). */
+export function bareSaid(bare) {
+  if (bare.length < 2) return bare.length ? { furnish: `its rooms are empty: \`furnish ${bare[0].thing}\` puts in what belongs there` } : {};
+  const more = bare.length - BARE_NAMED;
+  return { furnish: `the rooms of ${bare.length} buildings are empty: \`furnish <id>\` puts in what belongs there, for each of ${bare.slice(0, BARE_NAMED).map((b) => b.thing).join(', ')}${more > 0 ? ` and the ${more} after them in \`names\`` : ''}` };
+}
+/** The most kinds that are named of what went into a house. */
+const PUT_NAMED = 6;
+/** What went into the rooms of `houses` new houses, in one line: `kinds`, one for each thing. */
+export function putSaid(kinds, houses) {
+  const by = new Map();
+  for (const k of kinds) { const n = plain(k).replace(/^.*:/, '').replaceAll('_', ' '); by.set(n, (by.get(n) ?? 0) + 1); }
+  const all = [...by].sort((a, b) => b[1] - a[1]), more = all.slice(PUT_NAMED).reduce((s, [, n]) => s + n, 0);
+  return `${houses > 1 ? `the rooms of ${houses} houses` : 'its rooms'} got ${kinds.length} thing${kinds.length === 1 ? '' : 's'}: ${all.slice(0, PUT_NAMED).map(([n, c]) => countOf(c, n)).join(', ')}${more ? ` and ${more} more` : ''}`;
+}
 /** A room's recipe kind from today's room id (`e_…/bedroom-2` → `bedroom`), as today's `kindOf`. */
 export const roomKindOf = (origin) => text(origin).split('/').pop().replace(/-\d+$/, '').replace(/-room$/, '');
 /** The world's pinned kind for a recipe def (`core/bench-seat@1` → `eden:bench_seat@…`), or null. */
@@ -132,8 +160,10 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
   // Stairs: their flights, and their ends on the floors they join.
   const stairs = floors.flatMap((f) => (Array.isArray(f.fields?.[21]) ? f.fields[21] : []).map(([, , to, width, , , path]) => {
     const pts = (path ?? []).map((p) => inFloor(f.id, p.map(Number)));
-    const [x0, z0, x1, z1] = boxOf(pts), w = Number(width) / 2;
-    return { from: floorAt.get(f.id).level, to: Number(to), flight: [x0 - w, z0 - w, x1 + w, z1 + w], foot: pts[0], head: pts.at(-1) };
+    const w = Number(width) / 2;
+    // a stretch at a time: a winding stair leaves the room's middle free (soulsimulation/soulsimulation#11592)
+    const flight = pts.slice(1).map((p, i) => boxOf([pts[i], p])).map(([x0, z0, x1, z1]) => [x0 - w, z0 - w, x1 + w, z1 + w]);
+    return { from: floorAt.get(f.id).level, to: Number(to), flight, foot: pts[0], head: pts.at(-1) };
   })).filter((s) => s.foot);
   const sizeOf = (kind) => entries[plain(kind)]?.geometry?.bounds_mm;
   const solid = (size) => size[1] > 60;
@@ -160,14 +190,14 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
     const zones = [
       ...doors.filter((d) => d.level === level).map((d) => turned(d.c, [d.width / 2 + 100, 800], d.a)),
       ...stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).map((p) => [p[0] - 900, p[1] - 900, p[0] + 900, p[1] + 900]),
-      ...stairs.filter((s) => s.from === level || s.to === level).map((s) => s.flight),
+      ...stairs.filter((s) => s.from === level || s.to === level).flatMap((s) => s.flight),
     ];
     const ways = waysOf(outline, doors.filter((d) => d.level === level), stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).filter((p) => inside(outline, p)));
     /** The recipe item's first pose for a piece of `size` that stays in the room, out of every doorway and the stairs,
      *  clear of every piece and of the room's ways; else why none does. */
-    const fit = (it, size) => {
+    const fit = (it, size, tries = it.try ?? [[...(it.at ?? [0.5, 0.5]), it.face ?? 's']]) => {
       let why = 'no pose fits';
-      for (const [fx, fz, face = 's'] of it.try ?? [[...(it.at ?? [0.5, 0.5]), it.face ?? 's']]) {
+      for (const [fx, fz, face = 's'] of tries) {
         const fyaw = FRONT_YAW[face] ?? 0, side = face === 'e' || face === 'w';
         const hx = (side ? size[2] : size[0]) / 2 + 40, hz = (side ? size[0] : size[2]) / 2 + 40;
         if (ax1 - ax0 < 2 * hx || az1 - az0 < 2 * hz) { why = 'too big for the room'; continue; }
@@ -178,14 +208,25 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
         if (solid(size) && zones.slice(0, doors.filter((d) => d.level === level).length).some((z) => meets(box, z))) { why = 'in a doorway'; continue; }
         if (zones.slice(doors.filter((d) => d.level === level).length).some((z) => meets(box, z))) { why = 'at the stairs'; continue; }
         if (solid(size) && taken.some((t) => meets(box, t))) { why = 'overlaps another piece'; continue; }
+        if (tries === ANYWHERE && !floored(box)) { why = 'no floor under it'; continue; }
         const yaw = fyaw + th, depth = (side ? size[0] : size[2]) / 2 + 300, front = [p[0] + Math.sin(yaw) * depth, p[1] + Math.cos(yaw) * depth];
         if (solid(size)) { const w = ways.ok(taken, box, fronts, front); if (!w.ok) { why = w.why; continue; } }
         return { got: { p, box, yaw: fyaw + th, front }, why };
       }
       return { got: null, why };
     };
-    const named = {};
-    for (const it of items) {
+    const surfaces = (Array.isArray(f.fields?.[14]) ? f.fields[14] : []).map(([, ring]) => ring.map((p) => inFloor(f.id, p.map(Number))));
+    const floored = ([a, b, c, d]) => !surfaces.length || [[a, b], [c, b], [c, d], [a, d]].every((p) => surfaces.some((s) => inside(s, p)));
+    const named = {}, before = [ops.length, dropped.length], bare = !taken.length && stairs.some((s) => s.from === level || s.to === level);
+    /** The recipe's items; and in a room with stairs that would stay bare once more, each wherever it fits: a winding stair takes
+     *  the walls the recipe stands them at (soulsimulation/soulsimulation#11592). */
+    const each = function* () {
+      yield* items.map((it) => [it]);
+      if (!bare || ops.length > before[0]) return;
+      dropped.length = before[1];
+      yield* items.map((it) => [it, ANYWHERE]);
+    };
+    for (const [it, tries] of each()) {
       const name = `${origin}-${it.name ?? 'item'}`.slice(0, 48);
       if (names.has(name)) { notes.push(`${name} already there`); continue; }
       let kind = (Array.isArray(it.def) ? it.def : [it.def]).map((d) => kindFor(d, kinds)).find(Boolean);
@@ -204,12 +245,12 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
       if (!admits(kinds, r.kind, kind)) { dropped.push({ name, why: `a room does not admit ${plain(kind)}` }); continue; }
       let size = sizeOf(kind);
       if (!size) { dropped.push({ name, why: `no size known for ${plain(kind)}` }); continue; }
-      let { got, why } = fit(it, size);
+      let { got, why } = fit(it, size, tries);
       // #5006 row 22: a double bed with no pose that leaves room to reach it gives way to a single bed in the same
       // poses; with neither, the bed is dropped saying no bed fits, and why for each. The clearances stay as they are.
       if (!got && plain(kind) === DOUBLE_BED) {
         const single = kindFor(SINGLE_BED, kinds), small = single && admits(kinds, r.kind, single) ? sizeOf(single) : null;
-        const second = small ? fit(it, small) : null;
+        const second = small ? fit(it, small, tries) : null;
         if (second?.got) { instead.push({ name, kind: plain(single), for: plain(kind), why }); kind = single; size = small; got = second.got; }
         else why = `no bed fits: ${plain(kind)} ${why}; ${second ? `${plain(single)} ${second.why}` : 'no single bed among the world\'s kinds'}`;
       }
