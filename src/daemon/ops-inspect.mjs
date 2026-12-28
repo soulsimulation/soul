@@ -211,7 +211,10 @@ function freePlace(r, t, verb) {
   const to = free.find((p) => plain(p) && !slots[p.slot].by_name);
   if (to) {
     const { [word]: _, ...rest } = args, more = argWords(rest);
-    return { act: `${verb}:${t.row.id} ${word}=${to.slot}${more ?? ''}`, name: verb, checked: 'unknown', why: `${lost && plain(lost) ? `${word}=${lost.slot}` : 'that place'} is taken, ${word}=${to.slot} is free${more === null ? ': send it with all you gave it' : ''}` };
+    // a place asked for by name stays the one asked for: the free one is another (`other`), for whom any place will do
+    const all = more === null ? ', with all you gave it' : '', why = bare ? `that place is taken, ${word}=${to.slot} is free${all && `: send it${all}`}`
+      : `${word}=${lost.slot} is taken, ${word}=${to.slot} is free: send this only if that one will do too${all}; else keep to ${word}=${lost.slot} and wait until it is free`;
+    return { act: `${verb}:${t.row.id} ${word}=${to.slot}${more ?? ''}`, name: verb, checked: 'unknown', ...(bare ? {} : { other: true }), why };
   }
   if (free.some((p) => !slots[p.slot].by_name)) return null; // free, under a name no command can hold
   const only = free.find(plain);

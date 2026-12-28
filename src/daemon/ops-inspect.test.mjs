@@ -414,7 +414,7 @@ test('soulsimulation#11484: a place that is taken: the step offered names the ne
   at('seating/bench', { 2: 1 });
   for (const seat of ['left', `${id(3)}/left`, { node: id(3), slot: 'left' }, { 23: 'left' }]) {
     const s = step('sit', { seat });
-    assert.deepEqual([s.act, s.why], [`sit:${id(3)} seat=right`, 'seat=left is taken, seat=right is free'], JSON.stringify(seat));
+    assert.deepEqual([s.act, s.why], [`sit:${id(3)} seat=right`, 'seat=left is taken, seat=right is free: send this only if that one will do too; else keep to seat=left and wait until it is free'], JSON.stringify(seat));
     const [act] = actsOf(s.act.split(' '));
     assert.equal(waitsForRise([act], { onId: id(9), alone: true, verdict: () => ({ verdict: 'no', reason: 'place-already-held' }) }), false, 'whoever sits elsewhere keeps that seat until this one is sure');
   }
@@ -441,7 +441,7 @@ test('soulsimulation#11484: a place that is taken: the step offered names the ne
   // the form asked for stays, with what else it was given
   at('rest/bunk', { 2: 2 });
   assert.equal(step('sleep', { berth: 'upper' }).act, `sleep:${id(3)} berth=lower`);
-  assert.match(step('sleep', { berth: 'upper', words: { 23: 'good night' } }).why, /send it with all you gave it$/);
+  assert.match(step('sleep', { berth: 'upper', words: { 23: 'good night' } }).why, /will do too, with all you gave it; else keep to berth=upper/);
   // both taken: no act there
   at('seating/bench', { 1: 2, 2: 1 });
   assert.deepEqual([full(step('sit', { seat: 'left' })), full(step('sit')), full(step('sit', undefined, `bench (${id(3)}): held by Ada, Bo`))], [[undefined, true], [undefined, true], [undefined, true]]);
@@ -450,4 +450,21 @@ test('soulsimulation#11484: a place that is taken: the step offered names the ne
   assert.equal(step('sit', { seat: 'left' }).act, `sit:${id(3)}`);
   at('seating/bench', { 2: 1 });
   assert.equal(step('sit', { seat: 'middle' }).act, `sit:${id(3)}`);
+});
+
+test('soulsimulation#11484: a place asked for by name is never changed for another unasked: the free one is an offer apart, and one taken meanwhile costs no seat', () => {
+  const step = (args) => suggestionFor(refused('eden:sit', id(3), 'place-taken', args));
+  const row = kindAt('seating/theatre_seats.json');
+  roomWith(row, {}, { 2: 6 });
+  const offer = step({ seat: 'back_3' });
+  assert.deepEqual([offer.act, offer.other, /else keep to seat=back_3 and wait until it is free$/.test(offer.why)], [`sit:${id(3)} seat=back_2`, true, true], 'told apart from the place asked for');
+  // the offer taken up: it asks for that very place, with nobody getting up for it before the world has said yes
+  const [act, ...more] = actsOf(offer.act.split(' '));
+  assert.deepEqual([more.length, suggestionFor(refused(act.verb, act.this, 'thing-reserved', act.args)).act], [0, offer.act]);
+  assert.equal(waitsForRise([act], { onId: id(9), alone: true, verdict: () => ({ verdict: 'no', reason: 'place-already-held' }) }), false);
+  // somebody was quicker: refused again, and again only an offer
+  const again = step({ seat: 'back_2' });
+  assert.deepEqual([again.act, again.other], [`sit:${id(3)} seat=back_1`, true]);
+  // whoever named no place asked for any: no place of its own to keep to
+  assert.equal(step().other, undefined);
 });
