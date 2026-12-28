@@ -291,7 +291,7 @@ import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, lastTouched, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
-import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
+import { historyAnswer, inspect, noneNamed, privateToOther, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes, followSaid } from '../together/follow.mjs';
@@ -299,6 +299,7 @@ import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, li
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
+import { amountsNow, amountsSaid } from '../check/amounts.mjs';
 import { openOrders } from './open-orders.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -4757,7 +4758,10 @@ async function answer(req, conn = null) {
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
         const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
-        const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(stands ? { stands } : {}), ...(aboard && done ? { aboard } : {}), ...(off ? { off } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
+        // an act that moves an amount is done with nothing moved too: what each thing of it holds, once the copy has its end
+        const amounts = done && r.verbs.length === 1 && one.length === 1 && atNow() >= before
+          ? amountsSaid(amountsNow(verb, one[0], r.args, { rows, kinds: heldKinds(), now: worldNowOrReal(), hidden: (id) => privateToOther(rows, id) })) : null;
+        const more = { ...(amounts ? { amounts } : {}), ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(stands ? { stands } : {}), ...(aboard && done ? { aboard } : {}), ...(off ? { off } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
       } : null, { now: !done });

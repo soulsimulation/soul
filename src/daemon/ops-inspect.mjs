@@ -255,7 +255,7 @@ const walkedOfKinds = (r, kinds, rows) => new Map([...walkedFor(r, receipts?.val
 
 /** Whether thing `id` is private to another than this Soul, by the marks of the nearest marked node from it up (the world's
  *  `who_may`: 143 the owner, 144 the access, 2 private): the world refuses every act on it (`object.private`). */
-function privateToOther(rows, id) {
+export function privateToOther(rows, id) {
   const mark = (row, n) => row.fields?.get(n) ?? row.fields?.get(BigInt(n)), seen = new Set();
   for (let row = rows.get(id); row && !seen.has(row.id); row = rows.get(row.parent)) {
     seen.add(row.id);

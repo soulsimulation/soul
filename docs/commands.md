@@ -40,8 +40,8 @@ themselves say which forms, and `src/away/owner.test.mjs` lists every one. A wak
 most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
-`receipt`, `holding`, `held`, `away_m`, `stands`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `off`, `in_place`,
-`why`, `stillRunning`, `arrived`, `message`, `ends_by`. An act without an answer is asked about under its own number: `phase` is
+`receipt`, `holding`, `held`, `away_m`, `stands`, `held_off_by`, `from_afar`, `sat_in`, `amounts`, `aboard`, `off`,
+`in_place`, `why`, `stillRunning`, `arrived`, `message`, `ends_by`. An act without an answer is asked about under its own number: `phase` is
 then `done`, the world's refusal, `refused` with `act.not-done` (the world never had it: nothing of it was done), or
 `not-known`, which is neither: `act.unanswered` (not yet: `try` is the `receipt` that asks again) or `act.not-known`
 (nobody can say any more: look before doing it again).
