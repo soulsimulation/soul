@@ -94,7 +94,37 @@ test('a thing is found by what its acts give, with the act: coffee by the counte
   // a thing that only stands in a place called so comes after the counter there
   const cafe = { ...row('h', 'Cafe', 'eden:cafe'), scale: 'building', aliases: ['coffee shop'] }, chair = { ...row('s', 'chair 4', 'eden:chair'), parent: 'h' }, there = { ...counter, parent: 'h' };
   assert.equal(find([cafe, chair, there], 'coffee', { kinds }).found[0].id, 'c');
+  // both are called so, and one gives it
+  const shelf = { 'eden:binding_bench': {}, 'eden:bookcase': { forms: { take: { who: 'anyone', starts: 'act', effects: [{ change: 'create', kind: 'eden:book', into: 'actor_hand' }] } } } };
+  assert.deepEqual(find([row('b', 'bookbinding bench 1', 'eden:bookbinding_bench'), row('k', 'bookcase 2', 'eden:bookcase')], 'book', { kinds: shelf }).found.map((x) => x.id), ['k', 'b']);
   assert.deepEqual(find([counter], 'tray', { kinds }).found, [], 'what only the world makes is no act of a Soul');
+});
+
+test('soulsimulation/soulsimulation#11592: something to eat, to wear: what gives it now, then what has run out or only speaks of it; no kind is named in it', () => {
+  const by = (n, form) => ({ [form]: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'left', at_least: 1 }, { need: 'hand', free: true }], effects: [{ change: 'create', kind: n, into: 'actor_hand' }] } }), left = (d) => ({ left: { n: 29, type: 'int', default: d } });
+  const kinds = {
+    // a creator's own, made up today
+    'mine:cake_tree': { state: left(2), forms: by('mine:moon_cake', 'pluck') }, 'mine:moon_cake': { card: { text: 'card' }, text: { card: 'A round cake: eat it in two bites.' } },
+    'mine:rag_line': { state: left(1), forms: by('mine:cloak', 'unhook') }, 'mine:cloak': { card: { synonyms: ['clothes'] } },
+    'mine:oven': { card: { text: 'card' }, text: { card: 'Bake a cake, and somebody will eat it.' } }, 'mine:roll': { card: { text: 'card' }, text: { card: 'Eat it warm.' }, forms: { take: { who: 'anyone', starts: 'act', effects: [{ change: 'reparent', what: 'this', into: 'actor_hand' }] } } },
+  };
+  const at = (id, kind, m, fields) => ({ ...row(id, `${kind} ${id}`, `mine:${kind}`), m, ...(fields ? { fields: new Map(fields) } : {}) }), ask = (list, words) => { const a = find(new Map(list.map((r) => [r.id, r])), words, { kinds, metres: (r) => r.m }); return [a.found.map((x) => x.id), a.note, a.found[0]?.why]; };
+  const oven = at('o', 'oven', 9), full = at('f', 'cake_tree', 50), bare = at('b', 'cake_tree', 5, [[29, 0]]), roll = at('r', 'roll', 20);
+  assert.deepEqual(ask([oven, bare, full, roll], 'something to eat'), [['r', 'f', 'o', 'b'], undefined, ['card: eat']]);
+  assert.deepEqual(ask([oven, full], 'anything to eat')[2], ['gives: moon cake (pluck)']);
+  assert.deepEqual(ask([bare, oven], 'something to eat').slice(0, 2), [['o', 'b'], 'Nothing here gives you something to eat now: "cake_tree b" (5 m) has run out, and the nearest that could help is "oven o" (9 m).']);
+  assert.deepEqual(ask([oven], 'something to eat').slice(0, 2), [['o'], 'Nothing here gives you something to eat now: the nearest that could help is "oven o" (9 m).']);
+  assert.deepEqual(ask([at('l', 'rag_line', 3)], 'something to eat').slice(0, 2), [[], 'Nothing here gives you something to eat now.']);
+  assert.deepEqual(ask([oven, at('l', 'rag_line', 3)], 'something to wear'), [['l'], undefined, ['gives: cloak (unhook)']]);
+  // by its name: the full tree before the bare one, whichever is nearer
+  assert.deepEqual(ask([bare, full], 'moon'), [['f', 'b'], undefined, ['gives: moon cake (pluck)']]);
+  assert.deepEqual(ask([bare], 'moon')[2], ['gives: moon cake (pluck), none left now']);
+});
+
+test('soulsimulation/soulsimulation#11592: a book to read: of the book itself and what gives one, the nearer', () => {
+  const kinds = { 'eden:book': { forms: { read: {} } }, 'eden:bookcase': { forms: { read: {}, take: { who: 'anyone', starts: 'act', effects: [{ change: 'create', kind: 'eden:book', into: 'actor_hand' }] } } } };
+  const ask = (book, shelf) => find([{ ...row('b', 'book 1', 'eden:book'), m: book }, { ...row('s', 'bookcase 2', 'eden:bookcase'), m: shelf }], 'a book to read', { kinds, metres: (r) => r.m }).found.map((x) => x.id);
+  assert.deepEqual([ask(1, 100), ask(100, 1)], [['b', 's'], ['s', 'b']]);
 });
 
 /** The turns of the loop an index of `n` rows takes to build. */
