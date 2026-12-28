@@ -488,11 +488,11 @@ test('a building\'s part gets another measure under its own name: the loose ones
   const again = god('define', text, '--instead', a2);
   assert.equal(again.ok, true, JSON.stringify(again));
   await there(again.sites[site]);
-  // a frame that stands in the site: its measure stays, and nothing is sent
-  const frame = records.find((r) => r.kind === 'garden:frame'), post = god('place', 'garden:frame', '--in', again.sites[site], '--slot', '1');
-  assert.equal(post.ok, true, JSON.stringify(post));
-  await there(placed(post));
-  const no = god('define', JSON.stringify({ ...frame, geometry: { ...frame.geometry, bounds_mm: [1900, 1960, 100] } }), '--instead', placed(post));
+  // two frames and their rails that stand in the site (a frame alone nobody holds, and the world refuses it): the measure stays, and nothing is sent
+  const frame = records.find((r) => r.kind === 'garden:frame'), stand = god('batch', JSON.stringify(['garden:frame', 'garden:frame', 'garden:rail', 'garden:rail'].map((kind, k) => ({ op: 'place', name: k + 1, kind, in: again.sites[site], slot: k + 1 }))));
+  const post = placed(stand);
+  await there(post);
+  const no = god('define', JSON.stringify({ ...frame, geometry: { ...frame.geometry, bounds_mm: [1900, 1960, 100] } }), '--instead', post);
   assert.deepEqual([no.ok, no.code, no.sent], [false, 'part.built-in', false], JSON.stringify(no));
-  assert.ok(is(placed(post)) && is(again.sites[site]), 'nothing changed');
+  assert.ok(is(post) && is(again.sites[site]), 'nothing changed');
 });
