@@ -118,7 +118,7 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
     return null;
   };
 }
-const WHY = { water: 'water', road: 'a road', court: 'a court or a bed', door: 'a door', soul: 'a Soul', claim: 'another helper\'s area', edge: 'the edge of the ground', steep: 'a steep bank', thing: 'other things', over: 'the edge of the place asked for' };
+export const WHY = { water: 'water', road: 'a road', court: 'a court or a bed', door: 'a door', soul: 'a Soul', claim: 'another helper\'s area', edge: 'the edge of the ground', steep: 'a steep bank', thing: 'other things', over: 'the edge of the place asked for' };
 
 /** How many of `kinds` stand in `rings` already. */
 export const standingIn = (rings, kinds, rows, space) => rows.filter((r) => kinds.some((k) => plain(k) === plain(r.kind)) && ((c) => c && rings.some((g) => inside(g, c)))(space.planOf(r.id)?.centre)).length;

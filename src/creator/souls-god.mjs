@@ -345,6 +345,9 @@
 //   place, move, remove, batch ... --when-clear [--within <minutes>]   souls#6470: while a Soul stands where the edit
 //                                                goes (or uses what it changes), held here and sent once it has moved
 //                                                (10 min, at most 60); answers at once: `held` n and the Souls in the way
+//   place, move, clone, batch, scene place ... --keep-land   a house set on sloping land gets level ground under it in the
+//                                                same edit (the answer's `land` says how much earth moved, and one undo
+//                                                takes both); with this the land stays as it lies
 //   souls-god.mjs held | held cancel <n> | held --done   what is held; one dropped, nothing sent; what was sent or
 //                                                dropped, each with its answer. `listen --follow` prints a line when one
 //                                                goes; a held edit is dropped when the client stops (`status` says so)
@@ -1491,7 +1494,10 @@ export function requestOf(argv) {
   const args = argv.flatMap((w) => { const m = /^(--[a-z][a-z-]*)=([^]*)$/.exec(w); return m ? [m[1], m[2]] : [w]; });
   const creator = takeOpt(args, '--creator');
   const claim = takeOpt(args, '--claim');
-  const under = claim === undefined ? {} : { claim: claimId(claim) };
+  // soulsimulation/soulsimulation#11568: the ground under a house stays as it lies
+  const kept = args.indexOf('--keep-land');
+  if (kept >= 0) args.splice(kept, 1);
+  const under = { ...(claim === undefined ? {} : { claim: claimId(claim) }), ...(kept >= 0 ? { land: 'kept' } : {}) };
   const [verb = 'status', ...rest] = args;
   if (asksForms(rest) && formsOf(verb)) return { forms: formsOf(verb), creator };
   if (!VERBS.includes(verb)) throw Object.assign(new Error(`one of ${VERBS.join(', ')}`), { code: 'unknown-command' });
@@ -1593,7 +1599,7 @@ export function requestOf(argv) {
   if (verb === 'quit') return { req: { op: 'stop' }, creator };
   if (verb === 'status' || verb === 'stop' || verb === 'describe') return { req: { op: verb }, creator };
   // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
-  if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator };
+  if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator, ...(kept >= 0 ? { land: 'kept' } : {}) };
   if (verb === 'pack') return { pack: packArgs(rest), creator };
   if (verb === 'apply-batch') {
     const t = rest.indexOf('--terrain'), terrain = t >= 0 ? rest[t + 1] : undefined;
@@ -2581,7 +2587,7 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, asked.land && ['edit', 'check'].includes(req.op) ? { ...req, land: asked.land } : req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : req.op === 'edit' || ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
     asking = ask;
     // where a house nobody can walk into would stand well
     const levelNear = (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000));

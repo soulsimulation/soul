@@ -29,8 +29,8 @@ import { arrangeOps } from '../creator/arrange.mjs';
 import { movedOf, varyOps } from '../creator/vary.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf, VARY_ACTS, VARY_LATER } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
-import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
-import { copySpace, kindFacts } from '../creator/space.mjs';
+import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn, WHY } from '../creator/many-places.mjs';
+import { blocking, copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
@@ -504,6 +504,9 @@ async function editOn(req, held) {
   const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
   if (w.list) return closing({ ok: true, sent: false, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { age });
+  // Refused with the ground levelled under it (a Soul walked onto it, somebody shaped it, so large an edit did not get through):
+  // the house goes in without it, as asked, and its answer is that edit's
+  const withoutLand = async (why) => { const again = await editOn({ ...req, land: 'kept' }, held); return again.ok ? { ...again, land: `the ground under it is not level, and was left as it is: ${why}` } : again; };
   // K3: a definition whose look is an uploaded model names an allowed upload of this world, else nothing is sent
   if (!undo) {
     const m = modelsOf(w.ops);
@@ -565,13 +568,13 @@ async function editOn(req, held) {
     const r = await sendBulk(bytes, sequence);
     // soulsimulation/soulsimulation#10986: refused by the gateway, it never went on; but an upload whose answer was lost (a
     // timeout, a cut line, a proxy's page) may have reached the world, which is asked before anybody sends it again
-    if (r && !r.startsWith('edit.bulk-')) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
+    if (r && !r.startsWith('edit.bulk-')) { editsWaiting.get(sequence)?.(null); return w.asked ? withoutLand(r) : closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
     if (r) {
       for (const end = performance.now() + REACHED_WITHIN; !daemon.signedIn && editsWaiting.has(sequence) && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 250));
       if (!daemon.signedIn) editsWaiting.get(sequence)?.(null);
       else if (editsWaiting.has(sequence)) { asked = true; askAgain(sequence); }
       const a = await got;
-      if (asked && a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))) return closing({ ok: false, code: r, sequence, sent: false, detail: 'the edit did not reach the world, and nothing changed' }, null, { now: true });
+      if (asked && a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))) return w.asked ? withoutLand(r) : closing({ ok: false, code: r, sequence, sent: false, detail: 'the edit did not reach the world, and nothing changed' }, null, { now: true });
     }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   let a = await got, late = false;
@@ -605,7 +608,8 @@ async function editOn(req, held) {
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : byWorld(a) ? { detail: ENDED } : {}) };
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
-  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
+  if (a.answer !== 1 && w.asked) return withoutLand(a.detail ?? out.code);
+  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names), w.land ? { land: w.land } : {});
   if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
   if (a.answer === 1 && !check) madeWith(req, w.ops, a.names);
   // an agent that sees what it made mends it: the next step, said once something new stands
@@ -830,7 +834,7 @@ async function inTheWay(plan, stood) {
     const { ops, of, went } = plan.trial(some), now = some.slice(0, went);
     if (!went) { lists.push(some.slice(1)); continue; } // too large for one edit
     if (went < some.length) lists.push(some.slice(went));
-    const a = await answer({ op: 'edit', check: true, ops, ...stood });
+    const a = await answer({ op: 'edit', check: true, land: 'kept', ops, ...stood });
     if (a.ok) continue;
     if (a.code === 'edit.not-as-it-stood') { stood = {}; lists.push(now); continue; }
     if (['edit.unanswered', 'agent.replaced', ...NOT_ITS_WORD].includes(a.code) || (a.sent === false && ['edit.check-unavailable', 'edit.no-copy', 'edit.no-connection'].includes(a.code))) return found;
@@ -867,7 +871,7 @@ async function takenBack(build, firsts, stood, record) {
  *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
  *  any edit does (#3701, #3694). With `record` it is an import: nothing goes in while somebody is in its way. */
 async function runPlan(plan, under = {}, record = null, ask = answer) {
-  const named = Object.fromEntries(['claim', 'build', 'step'].filter((k) => under[k] !== undefined).map((k) => [k, under[k]]));
+  const named = { ...Object.fromEntries(['claim', 'build', 'step'].filter((k) => under[k] !== undefined).map((k) => [k, under[k]])), ...(under.land === 'kept' ? { land: 'kept' } : {}) };
   // things of one file may stand through each other, as they did there: a world from before takes no such edit, nor one under a claim
   let asItStood = !!record && under.claim === undefined && kindsText().split('\n').includes(TAKES_STOOD);
   const step = () => (typeof under.step === 'function' ? { step: under.step() } : {});
@@ -907,7 +911,13 @@ async function runPlan(plan, under = {}, record = null, ask = answer) {
     edits++;
     tries = 0;
   }
-  return { ok: plan.left() === 0, ...(plan.left() ? { code: 'import.unplaced', detail: `${plan.left()} nodes or links name a parent, support, end or door that was not placed` } : {}), ...summary(plan, edits, started), ...noteOf(made), [FIRST]: made.map((a) => a[FIRST]) };
+  return { ok: plan.left() === 0, ...(plan.left() ? { code: 'import.unplaced', detail: `${plan.left()} nodes or links name a parent, support, end or door that was not placed` } : {}), ...summary(plan, edits, started), ...noteOf(made), ...housesOf(made), [FIRST]: made.map((a) => a[FIRST]) };
+}
+
+/** What the answers `made` say of houses: the ground levelled for them, and those nobody can walk into. */
+function housesOf(made) {
+  const lands = [...new Set(made.map((a) => a.land).filter(Boolean))], shut = made.flatMap((a) => a.no_way_in ?? []), more = made.reduce((n, a) => n + (a.no_way_in_more ?? 0), Math.max(0, shut.length - SHUT_NAMED));
+  return { ...(lands.length ? { land: lands.join('; ') } : {}), ...(shut.length ? { no_way_in: shut.slice(0, SHUT_NAMED) } : {}), ...(more ? { no_way_in_more: more } : {}) };
 }
 
 /** soulsimulation/soulsimulation#11040: what a copy of a world whose weather comes from a rule of its creator's is without, and
@@ -1364,6 +1374,8 @@ function roomsWords(ids, rows) {
 }
 /** The world's root field with the live claims (souls-god.mjs `claimsIn`): `[id, part, x0, z0, x1, z1]`, mm. */
 const F_CLAIMS = 141;
+/** The live claims, `[{ id, area: [x0, z0, x1, z1] m }]`. */
+const claimsOf = (nodes) => (nodes.find((n) => n.parent === null && Array.isArray(n.fields?.[F_CLAIMS]))?.fields[F_CLAIMS] ?? []).map(([id, , ...area]) => ({ id, area: area.slice(0, 4).map((v) => Number(v) / 1000) }));
 /** `place --each` and `place --scatter` (creator/many-places.mjs): one of a kind beside each thing picked, or so many over
  *  open ground, each spot chosen on the copy; `w.avoid`: spots the world has refused. Metres. */
 async function manyBatch(w, claim, checking) {
@@ -1376,7 +1388,7 @@ async function manyBatch(w, claim, checking) {
   const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = heldKinds(), ground = String(under);
   const entryOf = (k) => kindFacts(k, {}, entries).entry, avoid = Array.isArray(w.avoid) ? w.avoid : [];
   const inside = (words) => selectIn(nodes, new Map([...rows.values()].map((r) => [r.id, writtenOf(r)])), words);
-  const claims = (nodes.find((n) => n.parent === null && Array.isArray(n.fields?.[F_CLAIMS]))?.fields[F_CLAIMS] ?? []).map(([id, , ...area]) => ({ id, area: area.slice(0, 4).map((v) => Number(v) / 1000) }));
+  const claims = claimsOf(nodes);
   const guardIn = (within) => guardOf({
     space, nodes, claims, claim, within, coverOf: (k) => !!entryOf(k)?.ground, souls: [...rows.values()].filter((r) => r.soul).map((r) => space.planOf(r.id)?.centre).filter(Boolean),
     ...(lifted.lift ? { lift: (x, z) => { const h = lifted.lift(Math.round(x * 1e6), Math.round(z * 1e6)); return h === null ? null : h / 1e6; } } : {}),
@@ -1482,6 +1494,49 @@ async function clonePlan(w) {
 async function batchFor(req) {
   const w = await offLow(req, await worldBatch(req));
   if (w.ok === false || !Array.isArray(w.ops)) return w;
+  const made = paintedBatch(w);
+  // an import, and an export sent back, bring their land with them
+  return made.ok === false || req.going || req.at !== undefined || req.land === 'kept' ? made : levelled(made, req.claim);
+}
+
+/** soulsimulation/soulsimulation#11568: a batch that sets a house on sloping land, with the ground under it levelled in the
+ *  same edit (`creator/level.mjs`), and `land`, what to say of it. The house is never refused for its land: where that
+ *  cannot be levelled the batch goes as it was, with why. */
+async function levelled(w, claim) {
+  const set = w.ops.filter((o) => ['place', 'move'].includes(o?.op) && (o.at || o.atUm));
+  if (!set.length) return w;
+  try {
+    const rows = rowsOf(copy), kinds = heldKinds(), defined = new Map(w.ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
+    const entryOf = (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]];
+    const rowOf = (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) }; };
+    const { footOf, housesOn, levelOps, othersOn } = await import('../creator/level.mjs');
+    // the kinds' pins and the ground's heights are read only for an edit that sets a house
+    if (!set.some((o) => footOf(entryOf(o.op === 'move' ? rowOf(String(o.node))?.kind : o.kind)))) return w;
+    const read = JSON.parse(batchOf(w.ops, claim, new Map())), list = Array.isArray(read) ? read : read.ops;
+    const { ground, lift } = await liftOf(), houses = housesOn(list, { ground, lift, entryOf, rowOf });
+    if (!houses.length) return w;
+    const { groundOf } = await import('../creator/terrain/land.mjs'), gone = new Set(list.filter((o) => ['move', 'remove'].includes(o.op)).map((o) => String(o.node)));
+    const standing = [...rows.values()].flatMap((r) => {
+      const foot = r.parent === ground && r.pos && !gone.has(r.id) ? footOf(entryOf(r.entry ?? r.kind)) : null;
+      return foot ? [{ foot, at: r.pos.map(Number), q: (r.rot ?? [2 ** 30, 0, 0, 0]).map((c) => Number(c) / 2 ** 30), scale: Number(rowOf(r.id).fields[23] ?? 1e6) / 1e6 }] : [];
+    });
+    const { nodes } = viewOf(copy), there = [...rows.values()].filter((r) => !gone.has(r.id)), space = copySpace(planRows(there)), entries = heldKinds();
+    const guard = guardOf({ space, nodes: nodes.filter((n) => !gone.has(String(n.id))), claims: claimsOf(nodes), claim, coverOf: (k) => !!kindFacts(k, {}, entries).entry?.ground });
+    const inputs = houses.map((h) => ({ ...space.gather(`${h.at[0] / 1e6},${h.at[2] / 1e6}`, 40), named: null }));
+    const taken = (p, size) => { const g = guard(p, size), [c] = g === 'court' ? space.outlinedNear(p, size[0] / 2) : []; if (g) return c ? `${c.name ?? WHY[g]} (${c.id})` : WHY[g] ?? g; const t = inputs.flatMap((input) => blocking(input, p, size))[0]; return t ? `${t.name ?? 'a thing'} (${t.id})` : null; };
+    const made = levelOps(houses, { g: groundOf(copy), gone, standing, taken, others: othersOn(list, { ground, lift, houses }) });
+    const left = (why) => ({ ...w, land: `the ground under it is not level, and was left as it is: ${why}` });
+    if (made.no) return left(made.no);
+    if (!made.ops.length) return w;
+    const to = new Map(made.heights), ops = [...w.ops.map((o, i) => { if (!to.has(i)) return o; const { at, ...rest } = o, [x, , z] = list[i].at; return { ...rest, atUm: [Number(x), to.get(i), Number(z)] }; }), ...made.ops];
+    if (ops.length > 256) return left('one edit has room for 256 operations, and this one is full');
+    const v = checkOn(ops, claim);
+    return !v.ok && checkOn(w.ops, claim).ok ? left(v.detail ?? v.code) : { ...w, ops, asked: w.ops, land: made.says };
+  } catch { return w; } // the land verbs' model is not here: the house goes in as it was asked
+}
+
+/** The batch `w` with its colours as the fields that hold them (`creator/painted.mjs`). */
+function paintedBatch(w) {
   const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);
   const p = paintedOps(w.ops, {
     kindOf: (id) => (placed(id) ?? rowOf(id))?.kind, entryOf: (kind) => heldKinds()[kind],
@@ -1663,7 +1718,7 @@ export async function creatorOp(req) {
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...crossesSaid(crossesOf(w.ops, kept.batch)) } : {};
-      return closing({ ...namingThing(v, w), ...under, local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ...(w.varied ? { varied: w.varied } : {}), ops: w.ops } : {}) }, null, { now: true });
+      return closing({ ...namingThing(v, w), ...under, ...(v.ok && w.land ? { land: w.land } : {}), local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ...(w.varied ? { varied: w.varied } : {}), ops: w.asked ?? w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
       // #3701: a node's fields from its record in the copy (`ownFields`).

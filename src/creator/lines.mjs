@@ -104,7 +104,7 @@ export function withEarlier(words, idFor) {
 export function sortOf(asked) {
   const { req, relation, creator: _, furnish: _house, ...more } = asked; // a house in a batch stands empty, and the answer says how it is furnished
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
-  if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };
+  if (req.whenClear || req.build || req.claim || req.land) return { no: '--when-clear, --build, --claim and --keep-land go with the whole batch, not with a line' };
   if (req.world) return req.world.each === undefined && req.world.scatter === undefined && req.world.land !== 'bridge' ? { alone: true } : { no: 'it chooses its own spots' };
   if (!Array.isArray(req.ops)) return { no: 'it is no list of operations' };
   if (req.ops.some((o) => o.op === 'move' && o.in !== undefined)) return { no: 'a move into another parent makes a new thing' };
@@ -224,7 +224,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     return a.ok === false && req.op === 'edit' && (a.code === 'edit.unanswered' || a.sent === true) ? { ...a, unsure: ls.map((l) => l.line) } : a;
   };
   const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}), ...(a.choices?.length ? { choices: a.choices.slice(0, 6) } : {}) }); };
-  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'crosses', 'no_way_in', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.no_way_in_more) beside.no_way_in_more = (beside.no_way_in_more ?? 0) + a.no_way_in_more; if (a.furnish) beside.furnish = [beside.furnish, a.furnish].filter(Boolean).join('; '); if (a.warning) said.push(a.warning); };
+  const keep = (a) => { if (a.land && !beside.land?.includes(a.land)) beside.land = beside.land ? `${beside.land}; ${a.land}` : a.land; for (const k of ['stands_in', 'under_ground', 'off_top', 'crosses', 'no_way_in', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.no_way_in_more) beside.no_way_in_more = (beside.no_way_in_more ?? 0) + a.no_way_in_more; if (a.furnish) beside.furnish = [beside.furnish, a.furnish].filter(Boolean).join('; '); if (a.warning) said.push(a.warning); };
   const took = (ls, a, here) => {
     // held until a Soul has moved (--when-clear): nothing is made yet
     if (a.sent === false && a.held !== undefined) { held.push({ held: a.held, lines: [...new Set(ls)].map((l) => l.line), ...(a.say ? { say: a.say } : {}) }); return; }
