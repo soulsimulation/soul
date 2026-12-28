@@ -16,7 +16,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { soulsWithTokens } from './home.mjs';
 import { chooseSoul, listSouls } from './commands.mjs';
-import { commandWord as quoted } from '../cli/command-names.mjs';
+import { commandWord as quoted, typedWord } from '../cli/command-names.mjs';
 
 const CHATS = 'chats.json', CHATS_KEPT = 50;
 
@@ -95,4 +95,4 @@ export function withWho(answer, acting) {
 }
 
 /** The command as given, once with each named Soul's name first: a `which-soul` refusal's `try`. */
-export const tryEach = (names, words) => names.map((n) => [n, ...words].map(quoted).join(' '));
+export const tryEach = (names, words) => names.map((n) => [quoted(n), ...words.map((w) => typedWord(w))].join(' '));

@@ -12,7 +12,8 @@ import { crewTry } from '../daemon/refusal.mjs';
 import { resolved } from '../find/resolve.mjs';
 import { onElsewhere } from '../together/gathering.mjs';
 import { gatheringStep, presentAt, talkersAt, talkText } from '../together/join.mjs';
-import { commandName, commandPath, commandWord, nameArg, nameCalled, nameWords, quotedWords } from './command-names.mjs';
+import { tryEach } from '../home/acting.mjs';
+import { commandName, commandPath, commandWord, nameArg, nameCalled, nameWords, quotedWords, typedWord } from './command-names.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`, ODD = 'Bo "x" $(a) $HOME `b`; c & d | e > f % g ! \\ h\nnext \'i';
 /** `command` is plain words and quoted text and nothing else; `<words>` is what the agent fills in. */
@@ -27,6 +28,17 @@ test('a name in a command: a plain one as it is, quoted where it is more than on
   assert.match(nameWords(ODD, id(4)), /^Bo x a HOME b c d e f g h next 'i \(\S+\)$/);
   assert.deepEqual([nameArg(nameWords(ODD, id(4))), nameCalled(nameWords(ODD, id(4))), nameArg(nameWords('Ada', id(4)))], [id(4), 'Bo x a HOME b c d e f g h next \'i', 'Ada']);
   assert.equal(quotedWords('5 $ "now" `x` \\', { platform: 'linux' }), '"5 \\$ \\"now\\" \\`x\\` \\\\"');
+});
+
+test('a command printed again keeps its flags; a name that looks like one is still a word', () => {
+  const said = ['look', '--fresh', '--at=-3,4', '--title=the old mill', 'Rosa Lee', '-- well', '--a=--b', '--', '--$(two) x'];
+  assert.deepEqual(said.map((w) => typedWord(w, { platform: 'linux' })), ['look', '--fresh', '--at=-3,4', '--title="the old mill"', '"Rosa Lee"', '"-- well"', '--a=--b', '--', "'--$(two) x'"]);
+  assert.deepEqual(said.map((w) => typedWord(w, { platform: 'win32' })), ['look', '--fresh', '--at="-3,4"', '--title="the old mill"', '"Rosa Lee"', '"-- well"', '--a=--b', '--', '"<it, as it is written>"']);
+  assert.equal(commandWord('--fresh'), 'fresh');
+  // the names in front of it stay words, whatever signs they begin with or hold
+  const names = ['Juniper', '--drop', 'one & $(two)', "Rosa's `x`"];
+  assert.deepEqual(tryEach(names, ['look', '--fresh']), names.map((n) => `${commandWord(n)} look --fresh`));
+  if (process.platform !== 'win32') assert.deepEqual(tryEach(names.slice(1), ['look', '--in=a;b']), ["drop look --in='a;b'", "'one & $(two)' look --in='a;b'", "'Rosa'\\''s `x`' look --in='a;b'"]);
 });
 
 test('quoting on Windows: cmd and PowerShell each hand a program the word that was printed', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
