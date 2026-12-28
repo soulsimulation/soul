@@ -10,7 +10,7 @@
 import { extname, join, resolve } from 'node:path';
 import { readSeat, soulsWithTokens } from '../home/home.mjs';
 import { chooseSoul } from '../home/commands.mjs';
-import { CAMERAS, findPlaywright, globalNodeModules, pageOf, picture, playwrightRoots, settle, withWorld } from '../shoot/shoot.mjs';
+import { CAMERAS, findPlaywright, globalNodeModules, pageOf, picture, playwrightRoots, settle, wholeOf, withWorld } from '../shoot/shoot.mjs';
 import { computeSight } from './sight.mjs';
 
 export const USAGE = 'view [--alt-only] [--out view.jpg] [--map] [--small] [--page <url>] [--of <Soul>]  |  map [--out map.jpg]';
@@ -200,9 +200,10 @@ export async function runView(args, { home, env = {}, cwd = process.cwd(), ask =
         }, [x, y, z, MAP_UP]);
       }
       await settle(p);
+      const whole = await wholeOf(p, drawn, o.map ? null : input.me.id);
       if (!o.map) await p.evaluate((id) => globalThis.v2.capture.aim(id, true), input.me.id); // a body moves
       await picture(p, out);
-      return { ...answer, saved: out, browser: drawn.browser, camera: o.map ? { mode: 'overhead', is: 'straight down over this Soul, north up' } : { mode: 'eyes', is: CAMERAS.eyes },
+      return { ...answer, saved: out, ...(whole.note ? { note: whole.note } : {}), browser: drawn.browser, camera: o.map ? { mode: 'overhead', is: 'straight down over this Soul, north up' } : { mode: 'eyes', is: CAMERAS.eyes },
         picture: o.map ? 'overhead, north up, this Soul in the middle' : 'first person, from this Soul\'s eyes' };
     });
   } catch (e) {
