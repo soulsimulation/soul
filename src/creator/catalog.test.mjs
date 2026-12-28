@@ -166,6 +166,7 @@ test('#6474 A3, soulsimulation/soulsimulation#11627: a place of an undrawn kind 
   assert.equal(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:clothes_line,eden:drying_line', scatter: '4' } }, () => more, {}, 'souls').note.split('. ')[0], 'eden:drying_line has no shape of its own, nobody will see it');
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:hug' }] }, () => more, {}, 'souls'), { note: 'this has no shape of its own, nobody will see it' });
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'mars:rack' }] }, () => more, {}, 'souls'), { note: 'this is a building plan: it shows as its parts are built' });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'mars:site' }] }, () => ({ ...more, 'mars:site': { ...entry('mars:site', 'construction', 'Where a shade goes.'), children: { build: {} } } }), {}, 'souls').note, 'this is a building plan: it shows as its parts are built');
 });
 
 test('souls#6723: "sit" names a kind Souls sit on at rest (its form), never a word inside another use\'s synonym', () => {

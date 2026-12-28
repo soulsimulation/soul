@@ -255,7 +255,7 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
 }
 
 /** A building plan (a rack's bay, a deck): its marks are for its builders, and it shows as its parts are built. */
-export const isPlan = (e) => tagsOf(e).includes('plan');
+export const isPlan = (e) => tagsOf(e).includes('plan') || e?.children?.build !== undefined;
 /** The drawn kind that comes nearest to `e`: the best match of its name or another name of it, of its own sort and with a
  *  word of it in its own names (a drying line: a laundry line); undefined where none has (a handshake). */
 export function nearestDrawn(entries, e) {
