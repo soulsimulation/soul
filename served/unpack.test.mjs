@@ -22,23 +22,29 @@ const run = (cwd, words) => new Promise((ok) => {
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });
-  p.on('exit', (code) => ok({ code, out, err }));
+  // not `exit`: of several that end together, Node may tell one's end before it has read its last words
+  let early;
+  p.on('exit', () => { early = out.length; });
+  p.on('close', (code) => ok({ code, out, err, early }));
 });
 const clientDir = (cwd) => join(cwd, '.souls', 'bin', 'client');
 
-test('#6344 A2: six commands started together on a home with no unpacked client all run, twenty rounds', async () => {
+test('#6344 A2: six commands started together on a home with no unpacked client all run, twenty rounds', async (t) => {
   const failed = [];
+  let early = 0;
   for (let round = 0; round < 20; round++) {
     const cwd = join(dir, `round-${round}`);
     mkdirSync(cwd);
     const all = await Promise.all(Array.from({ length: 6 }, () => run(cwd, ['help', 'find'])));
     for (const r of all) {
-      if (r.code !== 0 || /ERR_MODULE_NOT_FOUND/.test(r.err) || !r.out.startsWith('# help find')) failed.push(`round ${round}: exit ${r.code}: ${r.err.slice(0, 300)}`);
+      if (r.early < r.out.length) early++;
+      if (r.code !== 0 || /ERR_MODULE_NOT_FOUND/.test(r.err) || !r.out.startsWith('# help find') || r.out !== all[0].out) failed.push(`round ${round}: exit ${r.code}, ${r.out.length} characters: ${r.err.slice(0, 300)}`);
     }
     // One whole tree, no temporary copy left beside it.
     const left = readdirSync(clientDir(cwd));
     if (left.length !== 1 || !existsSync(join(clientDir(cwd), left[0], '.whole'))) failed.push(`round ${round}: left ${left.join(', ')}`);
   }
+  t.diagnostic(`${early} of 120 had ended before all they printed was read`);
   assert.deepEqual(failed, [], `${failed.length} of 120 failed`);
 });
 
