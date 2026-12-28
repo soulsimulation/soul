@@ -127,10 +127,14 @@ export function sideOf(at, middle) {
   return Math.hypot(x, z) < 1 ? null : `${SIDES[(Math.round(Math.atan2(z, x) / (Math.PI / 4)) + 8) % 8]} side`;
 }
 
+const asTyped = (w) => (/^[\w./:=,@+-]+$/.test(w) ? w : quotedWords(w));
+/** `words`, the command as it was given, to be typed again; null when it is longer than `most` characters. */
+export function sameWords(words, most = 400) { const s = words.map(asTyped).join(' '); return s && s.length <= most ? s : null; }
+
 /** `words` (the command as it was given) with the first word that is `asked` made `id`; null when it is none of them. */
 export function withId(words, asked, id) {
   const k = words.indexOf(asked);
-  return k < 0 ? null : words.map((w, i) => (i === k && !/\s/.test(id) ? id : i === k ? quotedWords(id) : /^[\w./:=,@+-]+$/.test(w) ? w : quotedWords(w))).join(' ');
+  return k < 0 ? null : words.map((w, i) => (i === k && !/\s/.test(id) ? id : i === k ? quotedWords(id) : asTyped(w))).join(' ');
 }
 
 /**

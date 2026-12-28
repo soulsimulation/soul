@@ -29,8 +29,8 @@ How to read a row:
 `old_copy` (first of all, on a read, until the world has confirmed the copy the client kept from before it started: in
 words, how old what follows is, why, and what helps),
 `changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`, `owner`; a refusal's
-`code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`. In a home of several Souls a command
-of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
+`code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`; a creator's edit whose answer
+came only when it was asked about again: `late`. In a home of several Souls a command of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
 to the home's default and how to name another.
 
 **In an away turn** (one the Soul takes while its owner is not there) what is the owner's is refused and changes nothing:
@@ -228,8 +228,8 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `strike` | `strike <x,z\|id>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
 | `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
-| `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
-| `undo` | `undo [--edit <n>\|--build <name>]` \| `undo --list [<how many>]` | `edits` and `undone` (the list: each with `edit`, its number, `yours`, `did`, `when`, `things`, `build`, `step`), `older`; `undone`, `what`, `closed`, `note` (the world's words of what is not as it was before the edit), `stays` (the same as facts, in the world's own names: `thing`, `fact`, `why`, `field`, `other`. The fact was left as it is now, but for `there`, why `gone-on`: the thing is back, by itself, for `other` has gone on without it), `stays_more` (how many more a build's undo left, at least: of one undo the world says 32 as facts and counts the rest in `note`), `build`, `steps`, `edits_before` (of an import that went on after the world had started anew: how many edits before those the world can no longer undo: taken back before, or made before its last start), `steps_left` (how many of its steps stand whole, for all of each is in use or changed since: asked again once it isn't, they go), `to`, `on_top`, `took` | skills/creator.md | 0.1.0 |
+| `trace` | `trace [<n>]` \| `trace --edit <n>` (what became of the edit of that `sequence`, when its answer never came) | `kept`, `most`, `refused`, `rows`; `done`, `names` | skills/creator.md | 0.1.0 |
+| `undo` | `undo [--edit <n>\|--build <name>]` \| `undo --list [<how many>]` | `edits` and `undone` (the list: each with `edit`, its number, `yours`, `did`, `when`, `things`, `build`, `step`), `older`; `undone`, `what`, `closed`, `note` (the world's words of what is not as it was before the edit), `stays` (the same as facts, in the world's own names: `thing`, `fact`, `why`, `field`, `other`. The fact was left as it is now, but for `there`, why `gone-on`: the thing is back, by itself, for `other` has gone on without it), `stays_more` (how many more a build's undo left, at least: of one undo the world says 32 as facts and counts the rest in `note`), `build`, `steps`, `edits_before` (of an import that went on after the world had started anew: how many edits before those the world can no longer undo: taken back before, or made before its last start), `steps_left` (how many of its steps stand whole, for all of each is in use or changed since: asked again once it isn't, they go), `to`, `on_top`, `took`, `stopped_at` and `goes_on` (a build's undo that stopped: the step it stopped at, which are undone, and that the same command goes on from there) | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |

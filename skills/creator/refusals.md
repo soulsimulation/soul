@@ -10,7 +10,7 @@ When: codes, `trace`.
 | `edit.stale` | changed since your copy saw it: `describe`, then send again |
 | `edit.not-the-creator` | this token is not the creator's |
 | `edit.checker-busy` | 8 earlier edits are still being checked: wait for their answers, send again |
-| `edit.too-large` | the batch's fields are over 16 MB: split it, or the field is as large as it can be |
+| `edit.too-large` | the batch's fields are over 16 MB: split it (one field can be no larger) |
 | `kind.invalid` · `kind.too-large` | not a record the world can keep (`detail` names the part); over 64 KiB, or a `bounds_mm` over 1 km |
 | `kind.effects` | a form would always fail: it creates a kind the world lacks (use its full name), into a slot not admitting it, a kind with solids into a slot not a hand, or its timers start each other in a ring under 50 ms |
 | `kind.audience` · `kind.namespace` | a kind is defined for everyone; that namespace is not yours |
@@ -21,7 +21,7 @@ When: codes, `trace`.
 | `solid-into-slot` | a Soul's form would put your kind's solid thing into a fixed slot unjudged: it goes to a hand, set down judged |
 | `edit.arrival-unknown`, `arrival.unknown-place` | not a place of the world (an area or a line on the open ground): one `describe` lists, or `--clear` |
 | `edit.arrival-cut-off`, `edit.arrival-no-ground` | Souls born there could not leave (walled in from the entry, or no ground in 16 m): open a way in, or name another |
+| `edit.not-done` · `edit.unanswered` | send it again · first `trace --edit <n>` |
 
-- `trace [n]`: your last `n` commands (20, up to 200), newest first: time, verb, result, refusal. The same refusal
-  again: stop, read its `fix`.
-- `status`: your daemon (connected, its copy); `quit` ends it until your next command.
+- `trace [n]`: your last `n` commands (20, up to 200), newest first. The same refusal again: stop, read its `fix`.
+- `status`: your daemon; `quit` ends it until your next command.
