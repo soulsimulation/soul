@@ -626,7 +626,7 @@ export function repair(home, problems, { drop = [], ...options } = {}) {
  * souls#6348: each Soul with a login whose dead lock or damaged state this repair removed is started (asked `status`),
  * so `doctor --fix` never says healthy while its client cannot start. Souls it did not repair are not started.
  */
-async function startProblems(home, fixed, { start = (soul) => call(home, soul, { op: 'status' }) } = {}) {
+async function startProblems(home, fixed, { start = (soul) => call(home, soul, { op: 'status', peek: true }) } = {}) {
   const held = logins(home).held;
   const souls = [...new Set(fixed.filter((f) => f.case === 'dead-lock' || f.case === 'state-damaged').map((f) => f.soul))].filter((s) => held[s]);
   const out = [], { config } = readConfig(home);

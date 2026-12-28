@@ -106,7 +106,7 @@ export async function released(folder, { within = RELEASE_WITHIN, probe = movabl
  */
 export async function stopSoul(home, soul, { within = RELEASE_WITHIN, probe = movable, ask = request, isAlive = alive } = {}) {
   const rt = runtimeOf(home, soul);
-  const pid = (await ask(rt.socket, { op: 'status' }, 1000).catch(() => null))?.pid ?? null;
+  const pid = (await ask(rt.socket, { op: 'status', peek: true }, 1000).catch(() => null))?.pid ?? null;
   const said = await ask(rt.socket, { op: 'stop' });
   if (said?.ok !== true) throw new Refused('daemon-not-stopped', `the Soul has not stopped: ${JSON.stringify(said)}`);
   for (const until = Date.now() + 5000; pid !== null && isAlive(pid);) {

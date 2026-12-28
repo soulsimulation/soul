@@ -2368,9 +2368,11 @@ function busyFor(rows, body, walk) {
   if (joinedIn(rows)) return 'it was in something it had joined';
   if (rideNow(rows)) return 'it was on a ride';
   if (holdingOf(rows, () => false).holding?.length) return 'it was carrying something';
-  const kinds = heldKinds(), at = looksOf(body, stateDefsOf(kinds[body.entry ?? body.kind]), rows, aroundOf(rows, { kinds }));
+  const kinds = heldKinds(), own = kinds[body.entry ?? body.kind], at = looksOf(body, stateDefsOf(own), rows, aroundOf(rows, { kinds }));
   if (at.posture === 'lie' || at.on?.posture === 'lie') return 'it was lying down';
-  return walk && inBodySlot(rows) ? 'it was sitting' : null;
+  // a walk gets up from the ground as from a seat: a Soul that sat down, knelt or leans there stays
+  const stands = [undefined, 'stand', own?.state?.posture?.default].includes(at.posture);
+  return walk && (inBodySlot(rows) || !stands) ? 'it was not standing' : null;
 }
 /** The habits `event` is for, one event after the other: the copy is brought current first, as for any act checked here. */
 let habitTurn = Promise.resolve(), habitWaits = 0;

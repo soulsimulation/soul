@@ -16,17 +16,21 @@ jobs:
       matrix:
         include:
           - name: habit, 3 Souls
-            commit: 3ad0e1a6a2c912a42fbd3bfafbeb16a788e6a6f2
+            commit: 6cdb972e2d6d3b5706ff3fad1a3cf3af8f4bde18
             souls: 3
-            files: src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs src/cli/act-wait.test.mjs src/cli/rule.test.mjs
+            files: src/reflex/habit.test.mjs src/upgrade/auto.test.mjs src/home/commands.test.mjs src/home/daemons.test.mjs src/creator/pair-wait.test.mjs src/wake/hooks.test.mjs src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs src/cli/act-wait.test.mjs src/cli/rule.test.mjs
           - name: habit, 10 Souls
-            commit: 3ad0e1a6a2c912a42fbd3bfafbeb16a788e6a6f2
+            commit: 6cdb972e2d6d3b5706ff3fad1a3cf3af8f4bde18
             souls: 10
             files: src/daemon/habit.world.test.mjs src/schedule/plan.world.test.mjs src/schedule/world.test.mjs src/schedule/schedule.test.mjs src/home/automation.test.mjs src/home/dashboard-data.test.mjs src/home/startup.test.mjs src/home/startup.world.test.mjs
           - name: every Soul with rules wakes
-            commit: a18e647dd1b0b8802203686e3bd2a298562b38ac
+            commit: 7e18324540d5a2d69b24eeb648ecc35d150cae9d
             souls: 3
             files: src/away/dispatcher.test.mjs src/reflex/habit.test.mjs src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs src/pair/another.world.test.mjs src/pair/converse.test.mjs
+          - name: the one question
+            commit: c193f1460f79d8ca61ff22e9963f90f4f72d08f0
+            souls: 3
+            files: src/daemon/client.test.mjs src/cli/skill.test.mjs src/cli/shape.test.mjs src/cli/commands.test.mjs src/cli/stream.test.mjs src/home/doctor.test.mjs src/help/develop.test.mjs served/instructions.test.mjs src/home/automation.test.mjs src/home/first-day.test.mjs
     name: ${{ matrix.name }}
     env:
       BRAIN_MODE: fake
