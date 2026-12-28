@@ -7,7 +7,7 @@
 // K12: a creator's own kinds (`souls:kind` records, #3697) are in the Soul's copy, not the folder, so the Soul's
 // running client answers `help <activity>` from every kind it holds (`clientHelp`); with none running, the folder.
 
-import { drivenOf } from '../check/offers.mjs';
+import { drivenOf, needsOf } from '../check/offers.mjs';
 import { shownKindsIn } from '../check/state.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
@@ -96,13 +96,29 @@ export function entriesNamed(kinds, words) {
     .sort((a, b) => a[0] - b[0] || String(a[1].kind).localeCompare(String(b[1].kind))).map(([, e]) => e);
 }
 
+/** An act of the body's own, by its exact name (`push`, `pick up`), from its family's entry; null when it has none.
+ *  soulsimulation/soulsimulation#11169: `help push` told of push-ups only, the kinds whose name has the word. The family is
+ *  the served one, when there is exactly one (as `withBody`): never a kind a creator defined, held by its full name too. */
+function ownAct(kinds, words) {
+  const name = wordsOf(words).join('_'), made = new Set(Object.entries(kinds).filter(([k]) => k.includes('@')).map(([, e]) => e));
+  const families = [...new Set(Object.values(kinds))].filter((e) => e?.owner === 'family' && !made.has(e));
+  const e = families.length === 1 ? families[0] : null, f = Object.hasOwn(e?.forms ?? {}, name) ? e.forms[name] : null;
+  if (!f || f.who === 'world') return null;
+  // what it is done to is its target; the world chooses what has a `select` by itself
+  const takes = Object.entries(f.takes ?? {}).filter(([, t]) => !t?.select), at = takes.find(([, t]) => t?.type === 'thing');
+  const args = takes.filter((t) => t !== at).map(([k, t]) => ` ${k}=<${t?.type ?? 'value'}>`).join(''), needs = needsOf(e, f);
+  const held = at && (f.effects ?? []).some((x) => x.change === 'reparent' && x.what?.arg === at[0] && x.into === 'actor_hand');
+  return { kind: e.kind, what: 'an act of your own body', ...(held ? { how: ['It is in your hand then and goes where you go, until `set-down <its id> here`.'] } : {}),
+    acts: [`act ${name}${at ? ':<its id>' : ''}${args}`], ...(needs?.length ? { needs } : {}) };
+}
+
 /** `help <activity>`: the how-to of each entry the words name (at most HOWTO_MOST), or null when none does. `kinds`:
  *  the entries to look in, by default this home's folders, whichever world has the kind; the daemon passes every kind
  *  its Soul holds. */
 export function activityHelp(home, words, kinds = Object.assign({}, ...kindsDirs(home).map((d) => shownKindsIn(d)))) {
-  const found = entriesNamed(kinds, words);
+  const own = ownAct(kinds, words), found = [...(own ? [own] : []), ...entriesNamed(kinds, words).map(howToOf)];
   if (!found.length) return null;
-  return { ok: true, activity: words, howto: found.slice(0, HOWTO_MOST).map(howToOf), note: '<id>: the thing\'s id, from `find` or `look`. The world admits or refuses each act.' };
+  return { ok: true, activity: words, howto: found.slice(0, HOWTO_MOST), note: '<id>: the thing\'s id, from `find` or `look`. The world admits or refuses each act.' };
 }
 
 /** K12: `help <activity>` answered by the Soul's running client, which holds the creator's own kinds too; null when

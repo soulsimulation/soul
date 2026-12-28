@@ -148,3 +148,20 @@ test('soulsimulation#10336: help says who holds a thing in words, and drives a b
   assert.deepEqual(h.how, ['Get on, then steer. (act ride:<id>, then act drive:<place>)']);
   assert.deepEqual(h.acts, ['act ride:<id>   anyone', 'act drive:<place>   whoever sits in its saddle']);
 });
+
+test('soulsimulation#11169: help <an act of the body\'s own> says that act first, then the kinds whose name has the word', () => {
+  const read = (e) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${e}.json`, import.meta.url), 'utf8'));
+  const kinds = Object.fromEntries(['body/humanoid', 'calisthenics/group_push_ups'].map((e) => { const k = read(e); return [k.kind, k]; }));
+  const push = activityHelp('', 'push', kinds).howto;
+  assert.deepEqual(push.map((h) => h.kind), ['eden:humanoid', 'eden:group_push_ups']);
+  assert.deepEqual(push[0], { kind: 'eden:humanoid', what: 'an act of your own body', how: ['It is in your hand then and goes where you go, until `set-down <its id> here`.'],
+    acts: ['act push:<its id>'], needs: ['a free hand', 'the thing moved by push', 'within reach of the thing'] });
+  assert.deepEqual([activityHelp('', 'pick up', kinds).howto[0].acts, activityHelp('', 'bow', kinds).howto[0].acts], [['act pick_up:<its id>'], ['act bow']]);
+  assert.deepEqual(activityHelp('', 'push ups', kinds).howto.map((h) => h.kind), ['eden:humanoid', 'eden:group_push_ups']);
+  assert.equal(activityHelp('', 'frobnicate', kinds), null);
+  // A creator's own kind is held by its full name, its plain one too, and before the world's (`kindsHeld`): never one's body.
+  const mine = { format: 'souls-entry/1', kind: 'my:body', owner: 'family', card: {}, text: {}, forms: { read_your_mail: { who: 'anyone' }, bow: { who: 'anyone', takes: { gold: { type: 'thing' } } } } };
+  const held = { [`my:body@${'a'.repeat(64)}`]: mine, 'my:body': mine, ...kinds };
+  assert.deepEqual([activityHelp('', 'read your mail', held), activityHelp('', 'bow', held)], [null, activityHelp('', 'bow', kinds)]);
+  assert.equal(activityHelp('', 'bow', { ...kinds, 'eden:bird': { ...mine, kind: 'eden:bird' } }), null, 'of two families it is not known which is one\'s own');
+});
