@@ -208,6 +208,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(r?.receipt?.held ? { held: r.receipt.held } : {}),
           // 0.133: a walk's end, how far from its target it stood, metres
           ...(r?.receipt?.away_m != null ? { away_m: r.receipt.away_m } : {}),
+          // a walk to a thing with an area (a lawn): on it, or beside it and how far from its edge
+          ...(phase === 'done' && r?.receipt?.stands ? { stands: r.receipt.stands } : {}),
           // A2-4: done as near as the crowd allows, the other body nearest its point
           ...(r?.receipt?.held_off_by ? { held_off_by: r.receipt.held_off_by } : {}),
           // #5063: a look or a point at a thing seen beyond its reach, made from afar: the world's words for it

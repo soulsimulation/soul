@@ -8,8 +8,9 @@
 // named as acts to send (`try`); any other is named in `why` (the walk just sent did not climb it), so the agent stops
 // trying on foot. Routing a walk up such a stair is the engine's walk, not this.
 import { bodyOf, strictRoomOnFloor } from '../brief/brief.mjs';
-import { metresFrom, placeOf } from '../daemon/reads.mjs';
+import { hasArea, metresFrom, placeOf } from '../daemon/reads.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { THERE } from './where.mjs';
 
 /** How far from the place's part a way up may stand, metres. */
 export const WAY_M = 8;
@@ -41,6 +42,9 @@ export function placeCheck(rows, kinds, me, id) {
   // soulsimulation/soulsimulation#11421: a standing body and the rooms on its floor are siblings, so the tree alone misses the room.
   if (/:room$/.test(target.kind) && body.parent === target.parent &&
       strictRoomOnFloor(rows, rows.get(body.parent), body) === target) return { in_place: true };
+  // Over an area on the ground (a lawn) that is not raised: the body stands on the ground's own node, and on it all the same.
+  const over = hasArea(rows, target) ? metresFrom(rows, body.id) : null;
+  if (over?.(target) === 0 && over.dir(target) === THERE) return { in_place: true };
   const out = { in_place: false };
   // Raised: every floor of it is above a step (a deck at 2 m; not a building whose ground floor is walked into).
   const high = floors.length && floors.every((f) => heightOf(f) >= RAISED_MM) ? Math.min(...floors.map(heightOf)) : null;
@@ -64,4 +68,16 @@ export function placeCheck(rows, kinds, me, id) {
     ? `${name} is raised (${metresText(high)} up). ${up.r.id === part.id ? `${nameSaid(up.r.name)} (${up.r.id}) is a stair` : `${nameSaid(up.r.name)} (${up.r.id}) stands beside it`}, but the walk did not climb it: no way up on foot is known here`
     : `${name} is raised (${metresText(high)} up) and nothing beside it leads up: there is no way up on foot`;
   return out;
+}
+
+/**
+ * For a walk of body `me` to `id`, a thing with an area on the ground (a lawn, a pond): `you stand there`, or `you stand beside it, 2.1 m from
+ * its edge`. Null for any other thing (the walk's `away_m` says all), and under a raised one (`placeCheck` says its way up).
+ */
+export function onOrBeside(rows, me, id) {
+  const target = rows.get(String(id ?? '')), body = bodyOf(rows, me);
+  if (!target || !body || target.id === body.id || !hasArea(rows, target)) return null;
+  const from = metresFrom(rows, body.id), m = from?.(target);
+  if (m === 0) return from.dir(target) === THERE ? 'you stand there' : null;
+  return m > 0 ? `you stand beside it, ${Math.max(0.1, Math.round(m * 10) / 10).toFixed(1)} m from its edge` : null;
 }

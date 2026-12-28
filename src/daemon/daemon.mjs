@@ -219,7 +219,7 @@ import { mapOf } from '../home/map.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { endMetres, pointCheck, walkEnd } from '../view/at-point.mjs';
-import { placeCheck } from '../view/in-place.mjs';
+import { onOrBeside, placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, courseSpot, nextReturn, offWords, onCourse } from '../check/aboard.mjs';
@@ -4733,6 +4733,7 @@ async function answer(req, conn = null) {
         // its way up (`try`) or why none (`../view/in-place.mjs`); to a point, whether it came there (`at-point.mjs`).
         const one = String(r.target ?? '').split(' ').filter(Boolean);
         const placed = r.verbs.some((v) => /:walk$/.test(v)) && one.length === 1 && !why && !got.receipt.why ? (r.toPoint ? atPoint : placeCheck(rows, heldKinds(), ME, one[0])) : null;
+        const stands = walked && one.length === 1 && !r.toPoint ? onOrBeside(rows, ME, one[0]) : null; // on a lawn, or beside it and how far
         // Holding something, another offer of the body (a wave) is no answer; away from its stop, nor is a rise: the
         // `why` is what to do next.
         // souls#6442: getting on or off a thing away from its stop, the act again once it is back (a plan that waits that
@@ -4745,7 +4746,7 @@ async function answer(req, conn = null) {
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
         const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
-        const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(off ? { off } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
+        const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(stands ? { stands } : {}), ...(aboard && done ? { aboard } : {}), ...(off ? { off } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
       } : null, { now: !done });

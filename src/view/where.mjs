@@ -16,8 +16,10 @@ const SAME_M = 0.3;
 /** The compass word for a step of `dx`, `dz` metres; undefined for one too short to have a direction. */
 export const dirOf = (dx, dz) => (Math.hypot(dx, dz) < HERE_M ? undefined : WINDS[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8]);
 
-/** A distance as every line prints it: `2.3 m NE`, `45 m W`; without `dir` the metres alone. */
-export const metresText = (m, dir) => `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m${dir ? ` ${dir}` : ''}`;
+/** Said in place of a way (`dir`) where the one who asks stands in a thing's area, 0 m from it: true of a pond and a wood as of a lawn. */
+export const THERE = 'you are there';
+/** A distance as every line prints it: `2.3 m NE`, `45 m W`; without `dir` the metres alone; on a thing's area, that it is so. */
+export const metresText = (m, dir) => (dir === THERE ? THERE : `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m${dir ? ` ${dir}` : ''}`);
 /** The same in a sentence: `4 m NE`, or `4 m away` where there is no way to name. */
 export const awayText = (m, dir) => `${metresText(m, dir)}${dir ? '' : ' away'}`;
 

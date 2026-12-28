@@ -1,7 +1,7 @@
 // #5946: a walk to a place says whether this Soul is in it, and, not in a raised place, its way up or why none.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { placeCheck } from './in-place.mjs';
+import { placeCheck, onOrBeside } from './in-place.mjs';
 
 const M = 1e6;
 /** A camp's ground with a 2 m deck (placed by its outline: at the ground's origin), its floor, a building with a
@@ -56,4 +56,20 @@ test('A3: a stair the walk did not climb, or none, is named in why', () => {
   // A flight with `go_up` comes before a plain stair nearer by.
   const both = camp({ extra: [stair, { id: 'f2', name: 'flight', kind: 'eden:stair_flight', parent: 'g', pos: [16 * M, 0, 0] }] });
   assert.equal(placeCheck(both, FLIGHT, 's_ada', 'd').try, 'act go_up:f2, then act d');
+});
+
+test('a walk to a thing with an area says whether this Soul stands on it or beside it, and how far from its edge', () => {
+  const ring = [[0, 0], [20_000, 0], [20_000, 10_000], [0, 10_000]], lawn = (extra = {}) => ({ id: 'l', name: 'lawn', kind: 'eden:lawn', parent: 'g', outline: ring, ...extra });
+  const says = (at, ...extra) => onOrBeside(camp({ at: ['g', at], extra: [lawn(), ...extra] }), 's_ada', 'l');
+  assert.equal(says([10, 0, 5]), 'you stand there');
+  assert.equal(says([10, 0, 12.1]), 'you stand beside it, 2.1 m from its edge');
+  assert.equal(says([10, 0, 10.02]), 'you stand beside it, 0.1 m from its edge');
+  const floor = (level, y) => ({ id: 'lf', name: 'floor 7', kind: 'eden:floor', parent: 'l', level, surfaces: [[y, ring]] });
+  assert.deepEqual(placeCheck(camp({ at: ['g', [10, 0, 5]], extra: [lawn(), floor(0, 50)] }), {}, 's_ada', 'l'), { in_place: true });
+  // Under a deck at 2 m it stands neither on it nor beside it: the way up is what is said.
+  assert.equal(says([10, 0, 5], floor(1, 2000)), null);
+  assert.equal(placeCheck(camp({ at: ['g', [10, 0, 5]], extra: [lawn(), floor(1, 2000)] }), {}, 's_ada', 'l').in_place, false);
+  // In a house that stands on the lawn it is on the house's floor.
+  assert.equal(onOrBeside(camp({ at: ['hf', [0, 0, 0]], extra: [lawn({ outline: [[20_000, -10_000], [40_000, -10_000], [40_000, 10_000], [20_000, 10_000]] })] }), 's_ada', 'l'), null);
+  assert.equal(onOrBeside(camp(), 's_ada', 'c'), null, 'a chair has no area');
 });

@@ -40,8 +40,8 @@ themselves say which forms, and `src/away/owner.test.mjs` lists every one. A wak
 most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
-`receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `off`, `in_place`, `why`,
-`stillRunning`, `arrived`, `message`, `ends_by`. An act without an answer is asked about under its own number: `phase` is
+`receipt`, `holding`, `held`, `away_m`, `stands`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `off`, `in_place`,
+`why`, `stillRunning`, `arrived`, `message`, `ends_by`. An act without an answer is asked about under its own number: `phase` is
 then `done`, the world's refusal, `refused` with `act.not-done` (the world never had it: nothing of it was done), or
 `not-known`, which is neither: `act.unanswered` (not yet: `try` is the `receipt` that asks again) or `act.not-known`
 (nobody can say any more: look before doing it again).
@@ -90,7 +90,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
 | `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
-| `inspect` | `inspect <id or name> [--fresh]` | `resolved` (by a name), `id`, `name`, `kind`, `parent`, `metres`, `dir`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `take_down`, `in`, `card`, `about_what`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
+| `inspect` | `inspect <id or name> [--fresh]` | `resolved` (by a name), `id`, `name`, `kind`, `parent`, `metres`, `dir` (which way, a compass word; `you are there` in a place's own area), `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `take_down`, `in`, `card`, `about_what`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `invite` | `invite <name or body id> --to <event id>` | `invited`, `event`, `next`, `note`; refused by a limit: `may_ask_at` | help talk | 0.6.36 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <plan id>` \| `join <thing id> down` \| `join <thing id> [<role>\|any]` | `joined`, `opened`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over`, `part_ended` | help together | 0.1.0 |
 | `leave` | `leave [<id>\|<its name>]` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
