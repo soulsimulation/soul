@@ -66,6 +66,7 @@ export function request(socket, req, ms = 5000) {
     c.on('error', (e) => { errs = e.code; settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : !CUT.includes(e.code) ? e : reached ? closed() : Object.assign(e, { code: 'ECONNREFUSED' })); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
     c.on('close', () => { settle(); fail(closed());
+      if (buf.indexOf('\n') < 0 && !errs) globalThis.__who?.('CUT', req?.op, `connected ${atC !== null}`, `after ${Math.round(performance.now() - at0)}`, String(socket).split(/[\\/]/).slice(-6).join('/'));
       if (buf.indexOf('\n') < 0 && !errs && req?.op !== 'probe' && process.env.CUTS) {
         const row = { op: req?.op, connected: atC === null ? null : Math.round(atC - at0), ms: Math.round(performance.now() - at0), got: buf.length, wrote: c.bytesWritten, late: late !== null };
         const p = createConnection(atSocket(socket, (x) => x)); let said = '';

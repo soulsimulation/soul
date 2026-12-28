@@ -8,10 +8,10 @@ concurrency: { group: "first-read-why-${{ github.ref }}", cancel-in-progress: tr
 jobs:
   why:
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { on: [windows-2025], beside: [3, 6, 10] }
+      matrix: { on: [windows-2025], part: [1, 2, 3] }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,13 +24,10 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: Requests cut off with no answer, and whether the program is still there
+      - name: The real set, and who ends whom
         shell: bash
         run: |
-          export CUTS="$RUNNER_TEMP/cuts.txt"; : > "$CUTS"
-          for k in 1 2 3; do node pipe-micro.mjs 60 & done; wait
-          end=$((SECONDS + 900)); : > reds.txt
-          worker() { n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); node --test --test-reporter=tap "$2" > "out-$1.txt" 2>&1 || { echo "RED $2"; grep -aE "^not ok|code:|error:" "out-$1.txt" | head -6; }; done; echo "RUNS $2 $n"; }
-          for k in $(seq ${{ matrix.beside }}); do worker $k src/daemon/repeat.test.mjs & done
-          worker f src/daemon/first-read.test.mjs & worker e src/daemon/start-ending.test.mjs &
-          wait; sort "$CUTS" | uniq -c | sort -rn | head -60
+          end=$((SECONDS + 1000)); k=0
+          while [ $SECONDS -lt $end ]; do k=$((k+1)); export WHOLOG="$RUNNER_TEMP/who-$k.txt"; : > "$WHOLOG"
+            npm run check -- --part=${{ matrix.part }}/3 > out.txt 2>&1 && c=0 || c=$?; echo "RUN $k part ${{ matrix.part }} exit $c"
+            grep -aE "^not ok|code: 'daemon|error:" out.txt | head -12 || true; node who.mjs "$WHOLOG" | cut -c1-420 | head -150 || true; done

@@ -80,7 +80,7 @@ if (process.env.SOULS_HOME && persons(real(resolve(process.env.SOULS_HOME)))) de
 /** Where the disk has `path`, as given: folded first (`resolve`), `link/..` would be this folder, and the disk goes up from where the link leads. */
 const onDisk = (path) => real(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
 const ownAt = (at) => OWN.some((dir) => within(dir, at)) && !persons(at), own = (path) => { try { return ownAt(onDisk(path)); } catch { return false; } };
-const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}) };
+const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}), ...(process.env.WHOLOG ? { WHOLOG: process.env.WHOLOG } : {}) };
 const withGuard = (env) => ({ ...PASSED, ...env, NODE_OPTIONS: String(env.NODE_OPTIONS ?? '').includes(HERE) ? env.NODE_OPTIONS : `${env.NODE_OPTIONS ?? ''} --import=${HERE}`.trim() });
 Object.assign(process.env, withGuard(process.env)); // for a program started with this process's own environment
 
@@ -178,4 +178,20 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
     setTimeout(() => { try { writeSync(2, `${basename(process.argv[1])} took longer than ${most} minutes and is ended (tools/test.mjs, LIMIT)\n`); } catch { /* nobody reads it */ } exit.call(process, 1); }, most * 60_000).unref();
   }
   setImmediate(() => { process.off('exit', endsRed); process.on('exit', endsRed); }).unref(); // after the test runner's own, which sets the code
+}
+
+// TRIAL (never to land): who starts, ends and kills whom
+if (process.env.WHOLOG && isMainThread) {
+  const say = (...w) => { try { appendFileSync(process.env.WHOLOG, `${Date.now()} ${process.pid} ${w.join(' ').replace(/\s+/g, ' ').slice(0, 700)}\n`); } catch { /* none */ } };
+  globalThis.__who = say;
+  say('START', process.ppid, process.argv.slice(1).map((a) => a.split(/[\\/]/).slice(-4).join('/')).join(' '));
+  process.on('exit', (code) => say('EXIT', code));
+  process.on('uncaughtExceptionMonitor', (e) => say('THROWN', e?.stack ?? e));
+  const kill = process.kill;
+  process.kill = function (pid, sig) { if (sig !== 0) say('KILL', pid, sig, new Error().stack.split('\n').slice(2, 5).map((l) => l.trim().split(/[\\/]/).slice(-2).join('/')).join(' < ')); return kill.call(process, pid, sig); };
+  const P = child.ChildProcess.prototype, was = P.spawn, wasKill = P.kill;
+  P.spawn = function (o) { const r = was.call(this, o), pid = this.pid; this.once('exit', (c, sig) => say('GONE', pid, String(c), String(sig), (o.args ?? []).map((a) => String(a).split(/[\\/]/).slice(-3).join('/')).join(' ').slice(0, 300))); return r; };
+  P.kill = function (sig) { say('HANDLEKILL', this.pid, sig, `ended ${this.exitCode}`); return wasKill.call(this, sig); };
+  for (const f of ['execFileSync', 'execFile', 'spawnSync', 'execSync']) { const fn = child[f]; const w = function (cmd, ...a) { if (/taskkill|Stop-Process/i.test(`${cmd} ${JSON.stringify(a[0] ?? '')}`)) say('TASKKILL', cmd, JSON.stringify(a[0])); return fn.call(this, cmd, ...a); }; child[f] = Object.assign(w, fn); if (fn[promisify.custom]) w[promisify.custom] = fn[promisify.custom]; }
+  syncBuiltinESMExports();
 }
