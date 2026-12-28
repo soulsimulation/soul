@@ -80,12 +80,12 @@ export function placeCheck(rows, kinds, me, id) {
 
 /**
  * For a walk of body `me` to `id`, a thing with an area on the ground (a lawn, a pond): `you stand there`, or `you stand beside it, 2.1 m from
- * its edge`. Null for any other thing (the walk's `away_m` says all), and under a raised one (`placeCheck` says its way up).
+ * its edge`, without "beside it" where the walk ended farther off (`BESIDE_M`: a sea's place starts far from the shore). Null for any other thing (the walk's `away_m` says all), and under a raised one (`placeCheck` says its way up).
  */
 export function onOrBeside(rows, me, id) {
   const target = rows.get(String(id ?? '')), body = bodyOf(rows, me);
   if (!target || !body || target.id === body.id || !hasArea(rows, target)) return null;
   const from = metresFrom(rows, body.id), m = from?.(target);
   if (from?.dir(target) === THERE) return indoors(rows, target) ? null : 'you stand there';
-  return m > 0 && !/^(up|down)$/.test(from.dir(target)) ? `you stand beside it, ${Math.max(0.1, Math.round(m * 10) / 10).toFixed(1)} m from its edge` : null;
+  return m > 0 && !/^(up|down)$/.test(from.dir(target)) ? `you stand ${m <= BESIDE_M ? 'beside it, ' : ''}${Math.max(0.1, Math.round(m * 10) / 10).toFixed(1)} m from its edge` : null;
 }

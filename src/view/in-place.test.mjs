@@ -85,6 +85,8 @@ test('a walk to a thing with an area says whether this Soul stands on it or besi
   assert.equal(says([10, 0, 5]), 'you stand there');
   assert.equal(says([10, 0, 12.1]), 'you stand beside it, 2.1 m from its edge');
   assert.equal(says([10, 0, 10.02]), 'you stand beside it, 0.1 m from its edge');
+  assert.equal(says([10, 0, 13]), 'you stand beside it, 3.0 m from its edge');
+  assert.equal(says([10, 0, 52.6]), 'you stand 42.6 m from its edge', 'a sea whose place starts far from the shore: not beside it');
   const floor = (level, y) => ({ id: 'lf', name: 'floor 7', kind: 'eden:floor', parent: 'l', level, surfaces: [[y, ring]] });
   assert.deepEqual(placeCheck(camp({ at: ['g', [10, 0, 5]], extra: [lawn(), floor(0, 50)] }), {}, 's_ada', 'l'), { in_place: true });
   // Under a deck at 2 m it stands neither on it nor beside it: the way up is what is said.
