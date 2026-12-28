@@ -20,6 +20,7 @@ import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outda
 import { takeHomeLock } from '../home/lock.mjs';
 import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
+import { allowAsk } from './allow-ask.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PKG = resolve(here, '../../kit/lib');
@@ -38,9 +39,10 @@ function notAnswering(req, ms) {
 }
 
 /** The refusal when this computer's rules keep a command from the daemon's socket, or the daemon from making it
- *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round. */
-export const blocked = (rule) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). `
-  + 'Nothing was sent, your Soul is as it was. Whether to allow it is your owner\'s to decide: ask, and wait'), { code: 'client-blocked' });
+ *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round; from
+ *  `call` it carries `ask`, the one question for the owner, filled in (allow-ask.mjs). */
+export const blocked = (rule, ask) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). Nothing was sent. `
+  + (ask ? 'Your owner decides: put `ask` to them as it stands, and wait' : 'Whether to allow it is your owner\'s to decide: ask, and wait')), { code: 'client-blocked', rule, ...(ask ? { ask } : {}) });
 
 /** Its process ended with the request unanswered: the system says that as an end, a reset or a broken pipe. */
 const CUT = ['ECONNRESET', 'EPIPE'];
@@ -239,7 +241,10 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * A command that started one also wakes the home's other Souls that have rules
  * (`wakeRest`; null where the caller asks each itself). `startReady` is for tests.
  */
-export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady, wakeRest = wakeTheRest } = {}) {
+export async function call(home, soul, req, how) {
+  try { return await started(home, soul, req, how); } catch (e) { throw e.code === 'client-blocked' ? blocked(e.rule, allowAsk(home, soul)) : e; }
+}
+async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady, wakeRest = wakeTheRest } = {}) {
   const rt = runtimeOf(home, soul);
   // soulsimulation/soulsimulation#11063: its owner took this Soul from this computer; asked again of the world now and then
   const taken = req?.op === 'stop' ? null : takenFrom(home, soul);
