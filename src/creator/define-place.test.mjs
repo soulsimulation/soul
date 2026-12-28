@@ -97,8 +97,9 @@ test('placed once the world has the kind, the same one again too; a refused kind
   const bad = { ok: false, code: 'kind.invalid', detail: 'n' };
   assert.equal(await definedAndPlaced(bad, 'mine:loom', at, place({ ok: true })), bad);
   assert.deepEqual(spots, [['mine:loom@1', at], ['mine:loom', at]]);
-  const no = await definedAndPlaced(made, 'mine:loom', at, place({ ok: false, code: 'space.taken', detail: 'a wall' }));
+  const no = await definedAndPlaced({ ...made, names: { 1: '1-7' } }, 'mine:loom', at, place({ ok: false, code: 'space.taken', detail: 'a wall' }));
   assert.deepEqual([no.ok, no.code, no.detail, no.defines], [false, 'space.taken', 'mine:loom is defined; it was not placed: a wall', made.defines]);
+  assert.deepEqual([no.thing, no.names, no.definition], [undefined, undefined, '1-7'], 'no thing: the one id there is is not taken for one');
 });
 
 test('an earlier record again is placed as that revision, not as the newest of its name', async () => {

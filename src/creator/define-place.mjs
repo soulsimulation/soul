@@ -43,11 +43,9 @@ export async function definedAndPlaced(answer, kind, where, place) {
   if (answer.ok === false && !there) return answer;
   const placed = await place(revisionOf(answer, kind), where), said = there ? { ok: true, kind, already: 'the very same kind was defined before' } : answer;
   // the kind stands, the thing does not: said as a refusal, with what is left to do
-  return placed.ok === false ? { ...said, ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...thingFirst(said, placed), placed };
+  return placed.ok === false ? { ...thingFirst(said, placed), ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...thingFirst(said, placed), placed };
 }
 function thingFirst(said, placed) {
-  const thing = placed.names?.[1];
-  if (thing === undefined) return said;
-  const { ok, names, ...rest } = said;
-  return { ok, thing, names: placed.names, ...(names?.[1] === undefined ? {} : { definition: names[1] }), ...rest };
+  const thing = placed.names?.[1], { ok, names, ...rest } = said;
+  return { ok, ...(thing === undefined ? {} : { thing, names: placed.names }), ...(names?.[1] === undefined ? {} : { definition: names[1] }), ...rest };
 }

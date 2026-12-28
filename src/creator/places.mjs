@@ -187,7 +187,7 @@ export function holdsOf(at, { nodes, rows = [] }) {
   };
   const out = [];
   for (const n of nodes) {
-    if (n.parent === null || n.id === at.in || /:(ground|floor|place|extent|room|world)$/.test(plain(n.kind))) continue;
+    if (n.parent === null || n.id === at.in || n.id === at.id || /:(ground|floor|place|extent|room|world)$/.test(plain(n.kind))) continue;
     const s = spots.get(n.id);
     if (inside(at.area, s.x, s.z) && on(n.parent)) out.push({ id: n.id, ...(names.get(n.id) ? { name: names.get(n.id) } : {}), kind: plain(n.kind) });
   }
@@ -229,7 +229,7 @@ function areaAgain(n, at, world) {
   if (at.in) return no('place.where', `${n.id}, of kind ${plain(n.kind)}, lies on the open ground: give its new outline there, with --rect, --circle or --area and no --in`);
   const f = framesOf(world.nodes)(n), c = Math.cos(f.yaw), s = Math.sin(f.yaw);
   const value = at.area.map(([x, z]) => [((x - f.x) * c - (z - f.z) * s) * 1000, ((x - f.x) * s + (z - f.z) * c) * 1000].map((v) => Math.round(v) + 0));
-  const view = { id: n.id, ...viewOf(at, world) };
+  const view = { id: n.id, ...viewOf({ ...at, id: n.id }, world) };
   return { ops: [{ op: 'set', node: n.id, field: F.OUTLINE, value }], says: `reshaped ${plain(n.kind)} ${n.id}: ${said(view)}`, place: view };
 }
 

@@ -127,6 +127,7 @@ test('reshape redraws a wood on the open ground too; what has no outline there i
   const r = to(31, '--area', '[[46,40],[90,40],[90,60],[46,60]]');
   assert.deepEqual(r.ops, [{ op: 'set', node: id(31), field: 11, value: m([[46, 40], [90, 40], [90, 60], [46, 60]]) }], 'its outline alone: its trees are of the same kinds, as dense');
   assert.match(r.says, /^reshaped eden:woodland ab.*-31: 44 x 20 m round 68, 50/);
+  assert.equal(r.place.holds.things.some((t) => t.id === id(31)), false, 'it does not hold itself');
   // one that stands moved and turned: the same ground, in its own frame
   const f = { x: 10, z: 0, yaw: Math.PI / 2 }, back = to(32, '--rect', '20,30,4,6').ops[0].value.map(([x, z]) => { const p = put(f, x / 1000, z / 1000); return [Math.round(p.x), Math.round(p.z)]; });
   assert.deepEqual(back, [[18, 27], [22, 27], [22, 33], [18, 33]]);
