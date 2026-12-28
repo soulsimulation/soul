@@ -11,6 +11,7 @@ const ground = { parent: '1-1' }, room = { parent: '1-5', indoors: true };
 test('the free spot is the world\'s fact, else its words', () => {
   assert.deepEqual(freeIn(no(4.2, 4)), { at: [4200, 0, 4000] });
   assert.deepEqual(freeIn({ free: { op: 0, in: '1-1', atUm: [4.2e6, 0, -4e6] }, detail: 'free spot: (9, 0, 9)' }), { parent: '1-1', at: [4200, 0, -4000] });
+  assert.equal(freeIn({ free: { op: 0, atUm: [0, 0, 0] } }).parent, null, 'the open ground');
   for (const none of [{}, null, { detail: 'no room at all' }, { free: { op: 0 } }]) assert.equal(freeIn(none), null);
 });
 
@@ -25,6 +26,9 @@ test('up to 2 m on the open ground, 0.5 m in a room or by the thing it was put b
 
 test('never into another parent, to another height in a room, or where the guard says no', () => {
   assert.match(stepAside(op(), { ...no(3.2, 4), free: { op: 0, in: '1-9', atUm: [3.2e6, 0, 4e6] } }, room).no, /not in the same place/);
+  const out = { ...no(3.2, 4), free: { op: 0, atUm: [3.2e6, 0, 4e6] } };
+  assert.match(stepAside(op(), out, room).no, /not in the same place/, 'a room\'s thing is not put out on the ground');
+  assert.equal(stepAside(op(), out, ground).by_mm, 200);
   assert.match(stepAside(op(), no(3.2, 4, { detail: 'free spot: (3.2, 0.8, 4)' }), room).no, /another height/);
   assert.equal(stepAside(op(), no(3.2, 4, { detail: 'free spot: (3.2, 0.8, 4)' }), ground).by_mm, 200, 'the ground rises');
   for (const [why, words] of [['road', /on a way/], ['door', /before a door/], ['water', /in water/], ['room', /out of its room/]]) {

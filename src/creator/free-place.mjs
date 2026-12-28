@@ -13,11 +13,11 @@ export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 
 export const OUTSIDE_MM = 2000, INSIDE_MM = 500, LEVEL_MM = 50;
 const WAY = { water: 'in water', road: 'on a way', court: 'on a court or a bed', door: 'before a door', soul: 'where a Soul stands', claim: 'in another helper\'s area', edge: 'over the edge of the ground', steep: 'on a steep bank', room: 'out of its room', thing: 'where a Soul stands to use something' };
 
-/** The free spot a refusal names, `{ parent?, at: [x, y, z] mm }`, or null: the world's fact (`answer.free`: `in`, `atUm`),
- *  else its words. */
+/** The free spot a refusal names, `{ parent?, at: [x, y, z] mm }`, or null: the world's fact (`answer.free`: `in`, null here
+ *  when it is left out, the open ground; `atUm`), else its words, which name no parent. */
 export function freeIn(answer) {
   const f = answer?.free;
-  if (Array.isArray(f?.atUm) && f.atUm.length === 3) return { ...(f.in === undefined ? {} : { parent: String(f.in) }), at: f.atUm.map((v) => Math.round(Number(v) / 1000)) };
+  if (Array.isArray(f?.atUm) && f.atUm.length === 3) return { parent: f.in === undefined ? null : String(f.in), at: f.atUm.map((v) => Math.round(Number(v) / 1000)) };
   const m = /free spot: \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)/.exec(String(answer?.detail ?? ''));
   return m ? { at: m.slice(1).map((v) => Math.round(Number(v) * 1000)) } : null;
 }
@@ -33,7 +33,7 @@ export function stepAside(op, answer, { parent, indoors = false, close = false, 
   const free = freeIn(answer);
   if (!free) return null;
   const by_mm = Math.round(Math.hypot(free.at[0] - op.at[0], free.at[2] - op.at[2])), most = indoors || close ? INSIDE_MM : OUTSIDE_MM, said = { to: free.at, by_mm };
-  if (free.parent !== undefined && free.parent !== String(parent)) return { no: 'the free spot is not in the same place' };
+  if (free.parent === null ? indoors : free.parent !== undefined && free.parent !== String(parent)) return { no: 'the free spot is not in the same place' };
   if (by_mm > most) return { ...said, no: `it is ${(by_mm / 1000).toFixed(1)} m away` };
   if (indoors && Math.abs(free.at[1] - op.at[1]) > LEVEL_MM) return { ...said, no: 'it is at another height' };
   const why = guard(free.at);
