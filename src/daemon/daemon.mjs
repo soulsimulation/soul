@@ -190,6 +190,7 @@ import { exactlyNamed } from '../find/exact.mjs';
 import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
+import { thereOf, withThere } from '../find/there.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { aroundOf, postureSaid, stateDefsOf, stateOf as looksOf, thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
@@ -4048,8 +4049,10 @@ async function answer(req, conn = null) {
       return closing({ ok: true }, (rows) => {
         const metres = metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
-        return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, hour: hourNow(), state: req.state, path: req.path === true,
+        const all = rowsWithPlaces(namedRows(rows), heldKinds()), ask = (words, at) => find(all, words, { limit, kindRows: req.kinds === true, in: at, verb: req.verb, self: ME, hour: hourNow(), state: req.state, path: req.path === true,
           metres, kinds: heldKinds(), spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true });
+        const kept = [req.in, req.verb, req.state].some((x) => x != null) || req.kinds === true; // asked its own way: only that is answered
+        return withThere(ask(req.words, req.in), kept ? null : thereNow(all, req.words, metres), ask);
       }, { age });
     }
     case 'resolve': {
@@ -4059,7 +4062,7 @@ async function answer(req, conn = null) {
       if (!String(req.words ?? '').trim()) return { ok: false, code: 'resolve.words', detail: 'resolve "<your owner\'s words>"' };
       const age = await readAge(req);
       if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
-      return closing({ ok: true }, (rows) => ({ asked: String(req.words).slice(0, 200), ...readyIn(rows, req.words, { limit }) }), { age });
+      return closing({ ok: true }, (rows) => ({ asked: String(req.words).slice(0, 200), ...readyIn(rows, req.words, { limit, there: true }) }), { age });
     }
     case 'wait': {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
@@ -5465,13 +5468,18 @@ const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(r
  * souls#7175: `words` as the copy's things meant, made ready (`find/resolve.mjs`): find's answer, each with its place,
  * what it is on and holds, its state and its acts. `verb`: only things that offer it (`find`'s own).
  */
-function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
+function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null, there = false, wish = false } = {}) {
   const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds = heldKinds();
   const all = rowsWithPlaces(namedRows(rows), kinds), kids = new Map();
   for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
-  const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true,
-    ...(verb ? { verb } : {}) });
+  const ask = (said, at) => find(all, said, { limit, self: ME, path: true, metres, kinds, spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true,
+    ...(at ? { in: at } : {}), ...(verb ? { verb } : {}) });
+  const answer = withThere(ask(words), there ? thereNow(all, words, metres, wish) : null, ask);
   return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME, unreached: unreachedNow() });
+}
+/** What is known, before the walk, of a thing named with its place (`find/there.mjs`), on the rows `find` reads; null where the copy can't tell. Never stops an answer. */
+function thereNow(all, words, metres, wish = false) {
+  try { return thereOf(words, all, { kinds: heldKinds(), self: ME, hour: hourNow(), metres, wish }); } catch (e) { log(`there: ${String(e.message ?? e).slice(0, 160)}`); return null; }
 }
 /** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
  *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
@@ -5482,9 +5490,11 @@ function meantFor(m) {
     if (!rows.size || !String(m.text ?? '').trim()) return about;
     // an id in the message is the thing meant, and no other of its name; of a list of them the first few that are here
     const ids = idsIn(m.text), read = (words) => readyIn(rows, words, { limit: MEANT_MOST }).found;
+    // a wish to fetch one thing from a place: whether it is there, before the walk
+    const wished = ids.length ? null : readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST, there: true, wish: true });
     const here = ids.map((id) => rows.get(id) ?? [...rows.values()].find((r) => r.soul === id)).filter(Boolean).slice(0, MEANT_MOST);
-    const meant = meantOf(ids.length ? here.flatMap((r) => read(r.id).filter((f) => f.id === r.id)) : read(String(m.text).slice(0, 500)), m.text, { forId: m.id });
-    return { ...about, ...(meant.length ? { meant } : {}) };
+    const meant = meantOf(ids.length ? here.flatMap((r) => read(r.id).filter((f) => f.id === r.id)) : wished.found, m.text, { forId: m.id });
+    return { ...about, ...(meant.length ? { meant } : {}), ...(wished?.there ? { there: wished.there } : {}) };
   } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
 }
 /** What a creator's message says it is about (`about`, mail-about.mjs), as the copy has it now; none when it says nothing. `how`: `{ again }`, the short form. */

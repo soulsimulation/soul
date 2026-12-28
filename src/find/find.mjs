@@ -316,6 +316,8 @@ export function givesOf(e, kinds = null) {
 }
 /** Whether `row` has now what the act `g` of `givesOf` gives: the counts it needs are there. */
 const hasNow = (row, g) => g.needs.every((d) => Number(fieldAt(row.fields, d.n) ?? d.from) >= d.least);
+/** Of `given` (`givesOf`), what `row` gives now, each with `left`, how many, where one count of its own says it. */
+export const givesNow = (row, given) => (row ? given.filter((g) => hasNow(row, g)).map((g) => (g.needs.length === 1 && g.needs[0].least === 1 ? { ...g, left: Number(fieldAt(row.fields, g.needs[0].n) ?? g.needs[0].from) } : g)) : []);
 /** What a kind's things let one do, in their entry's own words: their acts, what a how-to is named for (`howto_eat`), their
  *  other names of one word (a garment is "clothes"), and of a thing taken in the hand (`inHand`, or by an act of its own) what its card
  *  says: bread is eaten, while a stove's card only speaks of eating. */
