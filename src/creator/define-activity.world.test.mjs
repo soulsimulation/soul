@@ -255,8 +255,11 @@ test('the record in `help acts`, copied as it stands, is made and placed by the 
   const second = cli(GOD, godHome, ['define', record, '--place', '--near', loom]);
   assert.equal(second.ok, true, JSON.stringify(second));
   placed(second.placed);
-  // A record with a mistake is refused with where the format is written, and nothing is placed.
+  // A record that ends too early is refused with that, one with a mistake with where the format is written, and nothing is placed.
   writeFileSync(record, '{"format": "souls-entry/1", ');
+  const short = cli(GOD, godHome, ['define', record, '--place', '--at', '9,20']);
+  assert.deepEqual([short.code, /it ends before it is whole/.test(short.detail), /close what is open/.test(short.fix)], ['kind.invalid', true, true], JSON.stringify(short));
+  writeFileSync(record, JSON.stringify({ ...more, price: {} }));
   const wrong = cli(GOD, godHome, ['define', record, '--place', '--at', '9,20']);
   assert.equal(wrong.code, 'kind.invalid', JSON.stringify(wrong));
   assert.ok(wrong.fix.includes(ENTRY_FORMAT) && wrong.fix.includes('help acts'), wrong.fix);
