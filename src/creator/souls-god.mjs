@@ -2513,7 +2513,7 @@ if (isMain(import.meta.url)) {
         const made = n.revision ? await madeIn(ask, d) : new Map(), full = ownThings({ nodes: [n] }, made).get(id);
         return full ? JSON.parse(made.get(full).record) : kindsOf(home, who)[String(n.kind).split('@')[0]] ?? null;
       };
-      const release = who ? releaseKept(home, readConfig(home).worlds?.[worldsOf(home, who)[0]]?.url) : null;
+      const release = who ? releaseKept(home, readConfig(home).worlds?.[worldsOf(home, who)[0]]) : null;
       out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null, lit, recordOf, release }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
@@ -2822,7 +2822,7 @@ if (isMain(import.meta.url)) {
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
     const said = await withNoWayIn(answer, asked.creator, levelNear);
-    out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : { ...undrawnNote(req, kindsHere, answer), ...movesOfDefines(req?.ops, () => releaseKept(home, readConfig(home).worlds?.[worldsOf(home, creator)[0]]?.url)) }), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : { ...undrawnNote(req, kindsHere, answer), ...movesOfDefines(req?.ops, () => releaseKept(home, readConfig(home).worlds?.[worldsOf(home, creator)[0]])) }), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)
