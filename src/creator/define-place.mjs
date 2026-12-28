@@ -17,12 +17,17 @@ import { takeOpt, usage } from './flags.mjs';
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
 
-const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> with it';
-/** `--place --at x,z | --near <id> [--facing w]` taken out of a define's words: `{ at | near, facing? }`, or null. */
+const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> with it; or --instead <id> alone: where that thing stands, as it faces';
+/** `--place --at x,z | --near <id> [--facing w]`, or `--instead <id>`, taken out of a define's words: `{ at | near,
+ *  facing? }`, `{ instead }` (define-instead.mjs), or null. */
 export function putOf(words) {
   const k = words.indexOf('--place');
   if (k >= 0) words.splice(k, 1);
-  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing');
+  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing'), instead = takeOpt(words, '--instead');
+  if (instead !== undefined) {
+    if (k >= 0 || at !== undefined || near !== undefined || facing !== undefined || instead === '') throw usage(HOW);
+    return { instead };
+  }
   if (k < 0 && at === undefined && near === undefined && facing === undefined) return null;
   if ((at === undefined) === (near === undefined)) throw usage(HOW);
   const where = facing === undefined ? {} : { facing };

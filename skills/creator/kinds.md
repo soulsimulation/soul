@@ -22,7 +22,9 @@ When: shapes of your own (a kit); the library's.
   permille). Its `forms` pass the world's checks; a `create` names the made kind's full name
   (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
-- **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old.
+- **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old, unless you
+  define with `--instead <id>`: it takes that thing's place and that of all others of its revision; one `undo`.
+  `now` is its new id, `stayed` what did not change and why.
   `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it.
 - **Removing:** `remove <its souls:kind id>` once none is left and no form creates it, or in the batch that removes
   the last (`kind.in-use`).

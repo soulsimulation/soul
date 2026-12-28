@@ -60,8 +60,8 @@ do with it. Many things? A `batch` of the nearest kinds, largest first.
 **2. Look once** (`look <id>`): size, spot, front.
 
 **3. Two or three passes**, each one seen: what makes it what it is (the dish's ribs, a mast, a ladder); colour, material,
-detail (`help shapes`); what it does (`help acts`). Send the whole kit again, finer, under the same name, without
-`--place`; `god select --ids <id> --replace mine:radio_dish` puts it where the rough one stood (a new id).
+detail (`help shapes`); what it does (`help acts`). Send the whole kit again, finer, same name, with
+`--instead <id>` for `--place`: it stands where the rough one stood (`now`: its id); `undo` takes it back.
 
 **After each, one short sentence:** what stands now, what comes next. At the end, what you left out or could not try.
 

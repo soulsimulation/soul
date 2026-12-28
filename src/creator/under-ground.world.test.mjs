@@ -312,7 +312,8 @@ test('a cottage across a path is made and told so, by a check too, and the comma
 });
 
 // soulsimulation/soulsimulation#11484: the guide's own first commands for a wish, as they stand there: a free spot, the
-// rough masses with the kit in the command's own words; then the finer kit under the same name takes its place.
+// rough masses with the kit in the command's own words; then the finer kit under the same name takes its place and that
+// of the other one of it, in one edit, which one undo takes back, the kind too.
 test('a wish begins as the guide says: rough masses on the free spot, then a finer kit where they stood', async () => {
   const guide = readFileSync(join(v2, 'skills/creator.md'), 'utf8');
   const [, size] = /god free (\S+) --near 0,0/.exec(guide), [, kit] = /define-kit '([^']+)' --ns mine --place --at/.exec(guide);
@@ -324,13 +325,21 @@ test('a wish begins as the guide says: rough masses on the free spot, then a fin
   await waitFor(() => god('describe').nodes.some((n) => n.id === first), 10_000);
   const finer = JSON.parse(kit);
   finer.shapes.push({ kind: 'sweep', path: [[0, 9.5, 1.2], [0, 12.5, 3.2]], r: 0.1 });
-  const again = god('define-kit', JSON.stringify(finer), '--ns', 'mine');
+  const second = placed(god('place', 'mine:radio_dish', '--at', god('free', size, '--near', spot.join(',')).at.join(',')));
+  const those = (kind) => god('describe').nodes.filter((n) => n.kind === kind).map((n) => n.id).sort();
+  await waitFor(() => those(rough.defines[0]).length === 2, 10_000);
+  const again = god('define-kit', JSON.stringify(finer), '--ns', 'mine', '--instead', first);
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.notEqual(again.defines[0], rough.defines[0]);
-  const swapped = god('select', '--ids', first, '--replace', 'mine:radio_dish');
-  assert.equal(swapped.ok, true, JSON.stringify(swapped));
-  const there = await waitFor(() => { const all = god('describe').nodes.filter((n) => n.kind.startsWith('mine:radio_dish')); return all.length === 1 && all[0].id !== first && all[0]; }, 10_000);
-  const { at, revision } = god('describe', there.id);
+  assert.deepEqual([Object.keys(again.replaced).sort(), again.now, again.stayed], [[first, second].sort(), again.replaced[first], undefined], JSON.stringify(again));
+  await waitFor(() => those(again.defines[0]).length === 2 && !those(rough.defines[0]).length, 10_000);
+  const { at, revision } = god('describe', again.now);
   assert.ok(Math.hypot(at[0] - spot[0], at[2] - spot[1]) < 0.01, `${at} for ${spot}`);
   assert.ok(again.defines[0].startsWith(`mine:radio_dish@1220${revision.split('@')[1]}`), `${revision} is the finer one, ${again.defines[0]}`);
+  // the very same again changes nothing
+  assert.equal(god('define-kit', JSON.stringify(finer), '--ns', 'mine', '--instead', again.now).sent, false);
+  const back = god('undo');
+  assert.equal(back.ok, true, JSON.stringify(back));
+  await waitFor(() => those(rough.defines[0]).length === 2 && !those(again.defines[0]).length, 10_000);
+  assert.ok(!Object.keys(god('describe').kinds).includes(again.defines[0]), 'and the finer kind is gone with it');
 });
