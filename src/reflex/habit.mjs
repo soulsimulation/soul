@@ -184,7 +184,8 @@ export function habitWhen(r) {
 /** A habit's act in words. A place stands in quotes: whoever wrote the command chose its words, and an owner is asked with them. */
 export function habitActSaid(act) {
   const [, word, on] = HAS_THING.exec(act);
-  return `${word.replace(/[_-]/g, ' ')}${on === 'them' ? (word === 'walk' ? ' up to them' : ' at them') : on ? ` to ${saidWords(on)}` : ''}`;
+  const plain = word.replace(/[_-]/g, ' '); // a word long enough to be a sentence stands in quotes too
+  return `${plain.split(' ').length <= 3 ? plain : saidWords(word)}${on === 'them' ? (word === 'walk' ? ' up to them' : ' at them') : on ? ` to ${saidWords(on)}` : ''}`;
 }
 /** What a habit does and when, without what became of it. */
 export const habitDoes = (r) => `${habitWhen(r)}: ${habitActSaid(r.act)}`;
