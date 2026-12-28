@@ -1,0 +1,50 @@
+# A trial, on its own branch only and never merged: habits, and the waking of every Soul with rules, in real worlds with
+# fake minds (soulsimulation/soulsimulation#11655). Each job runs the exact commit its row names.
+name: trial-habit
+on:
+  push:
+    branches: [trial/l11-habit]
+permissions:
+  contents: read
+concurrency: { group: "trial-habit", cancel-in-progress: true }
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: habit, 3 Souls
+            commit: 35b738ff9b7f05218f23c01d08b71f4b3167c2e6
+            souls: 3
+            files: src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs
+          - name: habit, 10 Souls
+            commit: 35b738ff9b7f05218f23c01d08b71f4b3167c2e6
+            souls: 10
+            files: src/daemon/habit.world.test.mjs src/schedule/plan.world.test.mjs src/schedule/world.test.mjs src/schedule/schedule.test.mjs src/home/automation.test.mjs src/home/dashboard-data.test.mjs src/home/startup.test.mjs src/home/startup.world.test.mjs
+          - name: every Soul with rules wakes
+            commit: 0ebde81298ed552d6614d36d28d0f27cb234ec6b
+            souls: 3
+            files: src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs
+    name: ${{ matrix.name }}
+    env:
+      BRAIN_MODE: fake
+      HABIT_SOULS: ${{ matrix.souls }}
+      FILES: ${{ matrix.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: "${{ matrix.commit }}" }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Each file by itself; all are run, and one red one makes the job red
+        run: |
+          git log -1 --format='commit %H'
+          red=0
+          for t in $FILES; do
+            echo "::group::$t"; set +e; node tools/test.mjs "$t"; c=$?; set -e; echo "::endgroup::"
+            echo "RESULT $c $t"; [ "$c" = 0 ] || red=1
+          done
+          exit $red
