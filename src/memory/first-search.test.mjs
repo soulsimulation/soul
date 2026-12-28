@@ -1,0 +1,50 @@
+// A Soul that was just paired asks its memory before it has kept anything: it was told that no such Soul lives here, or was given the
+// other Soul's to choose. It has nothing to remember yet, and asking makes no folder.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { local } from '../cli/souls.mjs';
+
+const A = `s_${'a'.repeat(32)}-1`, B = `s_${'b'.repeat(32)}-1`;
+/** A home with these Souls paired; `first`: its default. */
+function homeOf(t, { souls = { [A]: 'Ada', [B]: 'Bea' }, first } = {}) {
+  const home = mkdtempSync(join(realpathSync(tmpdir()), 'souls-first-search-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const by = (f) => Object.fromEntries(Object.entries(souls).map(([id, name]) => [id, f(name)]));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/' } }, souls: by((name) => ({ name, world: 'local' })), ...(first ? { default: first } : {}) }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: by(() => ({ local: { token: 'x' } })) }), { mode: 0o600 });
+  const asks = (soul, ...args) => local({ local: 'memory', soul, args }, home, {}), keeps = (soul, line) => local({ local: 'remember', soul, args: ['--self', line] }, home, {});
+  return { home, asks, keeps, folder: (id) => join(home, 'souls', id, 'memory') };
+}
+const none = (soul, query) => ({ ok: true, soul, query, matches: [], note: 'your Soul remembers nothing yet' });
+
+test('before the first memory the answer is that there is none yet, and asking writes nothing', async (t) => {
+  const { home, asks } = homeOf(t);
+  for (const by of ['Ada', 'ada', A]) assert.deepEqual(await asks(by, 'front', 'door'), none(A, 'front door'));
+  assert.equal(existsSync(join(home, 'souls')), false);
+  await assert.rejects(asks('Ada'), { code: 'memory-usage' });
+  const one = homeOf(t, { souls: { [A]: 'Ada' } });
+  assert.deepEqual(await one.asks(undefined, 'home'), none(A, 'home'), 'the only one here need not be named');
+});
+
+test('it is never the other Soul\'s memory: not by name, not by default; of two, neither the default, it asks which', async (t) => {
+  const { asks, keeps } = homeOf(t);
+  await keeps('Bea', 'I like tea');
+  assert.deepEqual(await asks('Ada', 'tea'), none(A, 'tea'));
+  assert.equal((await asks('Bea', 'tea')).matches.length, 1);
+  assert.deepEqual([(await asks('Bea', 'coffee')).matches, (await asks('Bea', 'coffee')).note], [[], undefined], 'kept something, but not that');
+  await assert.rejects(asks(undefined, 'tea'), { code: 'which-soul' });
+  await assert.rejects(asks('Cy', 'tea'), { code: 'no-such-soul' });
+  const first = homeOf(t, { first: A });
+  await first.keeps('Bea', 'I like tea');
+  assert.deepEqual(await first.asks(undefined, 'tea'), none(A, 'tea'));
+});
+
+test('a memory that cannot be read is an error, never "nothing yet"', { skip: process.getuid?.() === 0 && 'root reads all' }, async (t) => {
+  const { home, asks } = homeOf(t);
+  mkdirSync(join(home, 'souls', A), { recursive: true });
+  chmodSync(join(home, 'souls', A), 0);
+  try { await assert.rejects(asks('Ada', 'tea'), { code: 'EACCES' }); } finally { chmodSync(join(home, 'souls', A), 0o700); }
+});

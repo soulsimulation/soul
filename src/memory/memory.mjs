@@ -15,7 +15,7 @@
 // The feeder writes a new id that has an alias as its old one, so a person or a place known before keeps one file and
 // one row; reading goes the other way, and an old id with no alias reads as "formerly <id>".
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROJECTION_BUDGETS, openMemoryFolder } from '../soul/memory-folder.mjs';
 import { openSoulMemory } from '../soul/memory.mjs';
@@ -130,7 +130,10 @@ export function memoryOf(home, soul, { now } = {}) {
 /** `memory <words>`: every line holding every word, each with where it came from and `untrusted` when a world wrote it. */
 export function searchIn(home, soul, words) {
   if (!words.length) throw Object.assign(new Error('memory <words to find>'), { code: 'memory-usage' });
-  return memoryOf(home, soul).search(words.join(' '));
+  const query = words.join(' ');
+  // A Soul that has kept nothing yet has no folder: opening its records would make one. A folder that cannot be read is an error, never "nothing".
+  if (!lstatSync(join(soulDirOf(home, soul), 'memory'), { throwIfNoEntry: false })) return { query, matches: [], note: 'your Soul remembers nothing yet' };
+  return memoryOf(home, soul).search(query);
 }
 
 const REMEMBER_USAGE = 'remember --person <id|name> "<note>" | --place <id|name> "<note>" | --goal <id> "<note>" [--horizon today|week|month] [--metric "..."] [--next "..."] | --self "<line>" | --person <id> --promise "<what>" [--by me|them] [--replaces <promise id>] | --kept <promise id> --evidence <receipt or conversation id> | --correct <ref from digest --refs> "<what is right, in the owner\'s words>" [--closed: the promise <ref> is over]';

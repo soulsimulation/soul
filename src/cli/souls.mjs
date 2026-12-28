@@ -506,7 +506,7 @@ export function approvalText({ link, code }) {
     'The card also appears on the world page if it is open.\n';
 }
 
-/** A local command: the Soul named, else the home's only Soul with a memory folder. */
+/** A local command: the Soul named, else the home's default, else its only Soul with a memory folder (`remember`, `memory`: its only one). */
 export async function local({ local: op, soul: named, since, refs, force, source = null, ...asked }, home, env = process.env) {
   if (op === 'schedule') return schedule(home, named, asked, env);
   if (op === 'routine') return routine(home, named, asked, env);
@@ -517,8 +517,8 @@ export async function local({ local: op, soul: named, since, refs, force, source
   if (op === 'listening') return listening(home, named, asked.args);
   if (op === 'first') return firstHere(home, named, asked);
   const kept =existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls')).filter((s) => existsSync(join(soulDirOf(home, s), 'memory'))) : [];
-  // A newly paired Soul has no memory folder yet, and may still remember.
-  const souls = op === 'remember' ? [...new Set([...kept, ...soulsWithTokens(home)])] : kept;
+  // A newly paired Soul has no memory folder yet, and may still remember, and ask what it remembers.
+  const souls = op === 'remember' || op === 'memory' ? [...new Set([...kept, ...soulsWithTokens(home)])] : kept;
   const soul = chooseSoul(home, named, souls);
   if (op === 'memory') return { ok: true, soul, ...searchIn(home, soul, asked.args) };
   if (op === 'remember') return { ok: true, soul, ...rememberIn(home, soul, asked.args, { env }) };
