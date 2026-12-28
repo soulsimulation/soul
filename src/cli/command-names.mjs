@@ -25,10 +25,19 @@ export const nameCalled = (name) => nameWords(String(name ?? '').replace(ID_AFTE
  *  `--x` as a flag of its own. On Windows never in single quotes, which cmd takes for signs of the word: in double quotes,
  *  as cmd, PowerShell and Git Bash all read them, and a word no quotes hold in all three is one to write oneself. */
 export function commandWord(w, { platform = process.platform } = {}) {
-  const s = String(w ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/^\s*--[\s-]*/u, '');
+  return oneWord(onOneLine(w).replace(/^\s*--[\s-]*/u, ''), platform);
+}
+const onOneLine = (w) => String(w ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
+function oneWord(s, platform) {
   const plain = /^(?![~=])(?!.*[=:]~)[\w@%+=:,./~-]+$/.test(s);
   if (platform === 'win32') return plain && !/^@|[%,]/.test(s) ? s : onWindows(s);
   return plain ? s : SPACED.test(s) ? `"${s}"` : `'${s.replaceAll("'", "'\\''")}'`;
+}
+/** A word of the command as it was typed, to be typed again: quoted as `commandWord` quotes, its dashes kept. Only for the
+ *  words of the command itself, never for a name or a value from elsewhere. */
+export function typedWord(w, { platform = process.platform } = {}) {
+  const [, flag = '', rest] = /^(--[a-z][\w-]*=)?([^]*)$/.exec(onOneLine(w));
+  return `${flag}${oneWord(rest, platform)}`;
 }
 /** A folder or a file as that one word, with `/` on Windows too: Git Bash reads `\` as an escape. */
 export const commandPath = (p, { platform = process.platform } = {}) => commandWord(platform === 'win32' ? String(p).replaceAll('\\', '/') : p, { platform });
