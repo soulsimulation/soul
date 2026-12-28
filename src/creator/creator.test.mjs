@@ -1430,6 +1430,27 @@ test('souls#6471: uploads lists the world\'s files and its quota; a used one is 
   assert.equal((await god('uploads', 'extra')).code, 'usage');
 });
 
+test('soulsimulation/soulsimulation#11484: a thing is placed by the name of a kind the same list defines, and another of the name is told', async () => {
+  await connected();
+  const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
+  const made = await god('place', 'room', '--in', place.id, '--at', '151,0,151');
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const roomId = made.names['1'];
+  const record = (high) => ({ format: 'souls-entry/1', kind: 'q:lantern', owner: 'thing', geometry: { bounds_mm: [300, high, 300] }, text: { card: `A lantern ${high} mm high.` } });
+  const list = (high, kind, x) => JSON.stringify([{ op: 'define', name: 1, entry: record(high) }, { op: 'place', name: 2, kind, in: roomId, at: [x, 0, 2] }]);
+  const checked = await god('check', 'batch', list(400, 'q:lantern', 1));
+  assert.deepEqual([checked.ok, checked.revisions], [true, undefined], JSON.stringify(checked));
+  const first = await god('batch', list(400, 'q:lantern', 1));
+  assert.deepEqual([first.ok, first.revisions], [true, undefined], JSON.stringify(first));
+  const second = await god('batch', list(500, 'lantern', 2)); // the world has a lantern now: this list's is meant, and it is said
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.ok(second.defines[0].split('@1220')[1].startsWith(second.revisions['q:lantern'].split('@')[1]) && second.defines[0] !== first.defines[0], JSON.stringify(second));
+  const nodes = await god('describe'), kinds = [first, second].map((a) => nodes.nodes.find((n) => n.id === a.names['2'])?.kind);
+  assert.ok(kinds.every((k) => /lantern/.test(k)), JSON.stringify(kinds));
+  assert.equal((await god('describe', second.names['2'])).revision, second.revisions['q:lantern'], 'and it is the second one that stands there');
+  for (const a of [first, second]) assert.equal((await god('remove', a.names['2'])).ok, true);
+});
+
 test('#4022: in a world that holds uploads for review, souls-god reports a held upload as held, and it is not served', async () => {
   await connected();
   // A second gateway that holds every upload (`--uploads-hold`), its own uploads folder; the upload asks no world. Its

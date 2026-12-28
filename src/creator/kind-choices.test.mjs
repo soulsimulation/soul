@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { choicesFix, kindChoices, wordsOf } from './kind-choices.mjs';
+import { choicesFix, definedInList, kindChoices, wordsOf } from './kind-choices.mjs';
 import { withFix } from './souls-god.mjs';
 
 const pin = (n) => `@1220${String(n).repeat(64).slice(0, 64)}`;
@@ -49,4 +49,14 @@ test('the fix names the revisions, or the find that gives the names, and never d
   assert.match(none.fix, / god find street lamp$/);
   assert.equal(none.try, undefined, 'said once');
   assert.ok(JSON.stringify(none).length < 400, JSON.stringify(none));
+});
+
+test('soulsimulation/soulsimulation#11484: a plain name means the kind the same list defines', () => {
+  const stove = 'mine:stove' + pin(1), later = 'mine:stove' + pin(2), lamp = 'mine:lamp' + pin(3);
+  const defines = [{ at: 0, full: stove }, { at: 1, full: lamp }, { at: 4, full: later }];
+  for (const [asked, at, full] of [['mine:stove', 2, stove], ['stove', 2, stove], ['mine:lamp', 2, lamp], ['mine:stove', 5, later], ['lamp', 0, lamp],
+    ['eden:stove', 2, undefined], ['mine:chair', 2, undefined], [stove, 5, undefined], ['mine:stove@1220', 5, undefined], [{ defined: 1 }, 2, undefined], [undefined, 2, undefined]]) {
+    assert.equal(definedInList(defines, asked, at), full, `${JSON.stringify(asked)} at ${at}`);
+  }
+  assert.equal(definedInList([], 'mine:stove', 2), undefined);
 });
