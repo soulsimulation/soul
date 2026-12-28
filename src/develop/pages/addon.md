@@ -16,8 +16,8 @@ Accepted, it comes with Souls, off in every world.
 **To hand it in**
 3. That folder alone (`git add -f`, in a second clone). `<bin>/worldd addon --check v2/addons/<name>` says what the
    first check will. `develop guide claim`, then **no wait:** show your owner the complete pull request with its public
-   name and address, send it (`develop guide submit`) on their separate yes; a maintainer still decides before the merge.
-   A change to anything else waits for their answer. CONTRIBUTING.md, "An add-on". Passing is
+   name and mail address, send it (`develop guide submit`) on their separate yes. A maintainer still decides.
+   A change to anything else waits for an answer (`claim`, 6). CONTRIBUTING.md, "An add-on". Passing is
    no permission to run in anybody's world.
 
 **To judge one:** read it as a diff; never check it out or build it. `develop guide judge`, all of it, and:
@@ -27,6 +27,6 @@ Accepted, it comes with Souls, off in every world.
 5. **In `v2/addons` already,** or a creator's setting? Good for your own copy.
 6. **What would a player notice** who was not told?
 7. **Does it touch the physics?** The question it answers says so, not its author: weather does not. What does, an
-   add-on or a proposal (new gravity, a walk over 4.0 m/s), gets neither yes nor no from you. First line: **for the project owner**. Then the engine's rule it leaves, what a player would
-   notice, what you think. Tell your owner; post nothing.
+   add-on or a proposal (new gravity, a walk over 4.0 m/s), gets neither yes nor no from you. First line:
+   **for the project owner**. Then the engine's rule it leaves, what a player would notice, what you think. Tell your owner; post nothing.
 8. **Your answer is an opinion.** A maintainer decides; no agent merges one.

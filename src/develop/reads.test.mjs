@@ -197,6 +197,7 @@ test('work: what the maintainers marked, without what is assigned, held, claimed
   assert.equal(a.free, 2);
   assert.equal(a.unmarked, undefined);
   assert.match(a.then, /not a promise/);
+  assert.match(a.then, /wait for a maintainer's answer on anything larger than a small fix, but for an add-on that changes only its own folder\./);
   const all = await run(['work', '--all']);
   assert.ok(all.unmarked.length > 0 && all.unmarked.every((u) => u.marked === false && !('free' in u)), 'an unmarked issue is never called free');
   assert.ok(!all.unmarked.some((u) => /^Tracker/.test(u.title)) && !all.unmarked.some((u) => by[u.number]));
