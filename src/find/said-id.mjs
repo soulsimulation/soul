@@ -43,6 +43,8 @@ export const plainName = (s) => String(s ?? '').trim().replace(/^["“'‘](.*)[
 const wordsOf = (s) => plainName(s).normalize('NFKD').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w && !SMALL.has(w));
 /** Every name row `r` is shown by: its own, the page's, its others, and each as this client prints it. */
 const namesOf = (r) => [r.name, r.page, ...(r.aliases ?? []), ...(r.called ?? [])].filter((n) => typeof n === 'string' && n).flatMap((n) => [plainName(n), plainName(cleanName(n))]);
+/** Whether row `r` is called `name`, just so. */
+export const calledSo = (r, name) => Boolean(r) && namesOf(r).includes(plainName(name));
 const kindOf = (r) => String(r.kind ?? '').replace(/^.*:|@.*$/g, '').replace(/_/g, ' ');
 
 /** Whether row `r` goes by `name`: one of its names, or words that are all in them or in its kind ("the bench"), as long as nothing
