@@ -543,6 +543,11 @@ test('a building marked furnish is furnished once it stands, the next edit of th
   // furnished, its answer no longer says that its rooms are empty; not furnished, it does
   const put = async (ok) => runScene({ act: 'place', scene: 'cafe', at: [0, 40] }, async (r) => (r.op === 'space' ? { ok: true, nodes: street() } : r.world?.verb === 'furnish' ? (ok ? { ok: true, says: 'done' } : { ok: false, code: 'furnish.none', detail: 'no room' }) : { ...named(r), furnish: 'its rooms are empty' }), { entries });
   assert.deepEqual([(await put(true)).furnish, (await put(false)).furnish], [undefined, 'its rooms are empty']);
+  // of two houses only one is marked: the other's rooms are empty still, and it alone is named
+  const two = loadScene('cottage'), house = two.ops.find((o) => o.furnish), { furnish: _, ...bare } = house, mine = mkdtempSync(join(tmpdir(), 'scene-two-'));
+  writeFileSync(join(mine, 'two.json'), JSON.stringify({ ...two, name: 'two', footprint_m: [60, 60], ops: [{ ...house, at: [-14, 0, 0] }, { ...bare, name: 'other', at: [14, 0, 0] }] }));
+  const mixed = await runScene({ act: 'place', scene: 'two', at: [0, 40] }, async (r) => (r.op === 'space' ? { ok: true, nodes: street() } : r.world ? { ok: true, says: 'done' } : { ...named(r), furnish: 'the rooms of 2 buildings are empty' }), { entries, mine });
+  assert.equal(mixed.furnish, `its rooms are empty: \`furnish ${mixed.things.other}\` puts in what belongs there`);
   const one = loadScene('cottage');
   // soulsimulation/soulsimulation#11592: one limit for them all: the houses not come to are left out
   let clock = 0; // the test's own: each house takes 30 ms of it
