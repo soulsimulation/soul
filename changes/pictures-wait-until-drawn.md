@@ -1,0 +1,1 @@
+A picture by `shoot` or `view` waits until everything in it is drawn: before, people could sit on air, or a Soul wore somebody else's looks. It takes longer only while something is still on its way, at most 20 s (a minute on a computer without a graphics card), and `note` names what did not come.

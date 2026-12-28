@@ -14,8 +14,9 @@ export const UNLISTED_MS = 1_500;
 
 /**
  * Runs in the page (serialized: it uses nothing from this module): what of the view is not drawn yet, `asked` (a node's id)
- * and what it holds counted wherever they are. `{ things, looks, unlisted }`: things being built or whose model is on its
- * way; Souls not drawn in their own look; things the page has said nothing of. Each by name. Null: a page that cannot say.
+ * and what it holds counted wherever they are. `{ things, looks, unlisted, blocks }`: things being built or whose model is on its
+ * way; Souls not drawn in their own look; things the page has said nothing of; and what stands there as
+ * a plain block, its file not loaded. Each by name. Null: a page that cannot say.
  */
 export function unfinished([asked]) {
   const e = globalThis.__soulsEntity, world = globalThis.v2?.world, layer = e?.layer, built = layer?.drawn, model = layer?.model, c = e?.camera;
@@ -34,13 +35,17 @@ export function unfinished([asked]) {
   const named = (n) => n.placeName ?? n.name ?? `${n.kind.replace(/@.*$/, '').replace(/^.*:/, '')} ${n.id.split('.').pop()}`;
   // The page's own marks on what it built (gen-mesh/mesh.mesh.ts): `fills` until its model has landed; with a lighter version
   // for far away, `lodAsset` once one of the two stands there. A model may wait seconds for its turn before it is even asked for.
+  // In a shut cupboard, on a storey not shown, in a house too far off: the page asks for no model there, and nobody misses it.
+  const hidden = (o) => { for (; o; o = o.parent) if (o.visible === false) return true; return false; };
+  const blank = (obj) => (obj?.children ?? []).some((o) => o.name === 'asset missing' || o.children?.some((c) => c.name === 'asset missing'));
   const empty = ({ obj }, make) => {
+    if (hidden(obj)) return false;
     if (obj?.userData?.fills) return true; if (make?.kind !== 'mesh') return false;
     const kids = obj?.children ?? [], waits = kids.some((o) => o.name === 'asset frame hook'), stage = stages[make.asset];
     if (kids.some((o) => /^lod[01]$/.test(o.name)) || (make.lod1 && waits)) return !obj.userData.lodAsset;
-    return stage ? stage !== 'done' && !kids.some((o) => o.name === 'asset missing' || o.children?.some((c) => c.name === 'asset missing')) : waits;
+    return stage ? stage !== 'done' && !blank(obj) : waits;
   };
-  const things = [], looks = [], unlisted = [], people = e.scene?.getObjectByName?.('engine humans')?.children ?? null;
+  const things = [], looks = [], unlisted = [], blocks = [], people = e.scene?.getObjectByName?.('engine humans')?.children ?? null;
   // until a figure is made a plain capsule stands where the body is, in a group of its own
   const plain = people ? e.scene.children.flatMap((g) => (g.children ?? []).filter((o) => o.geometry?.type === 'CapsuleGeometry')) : [];
   // figure and capsule go by the body's name on the page (v2-engine/bridge.ts `entityOf`), with a letter for the look it has: two on a bench sit too near to be told by place
@@ -60,11 +65,12 @@ export function unfinished([asked]) {
     const key = built.has(n.origin) ? n.origin : own(n.id), d = built.get(key), thing = model.entities.get(key) ?? model.entities.get(n.origin), make = thing && model.resolvedDef?.(thing.def)?.make;
     if (d) {
       if ((empty(d, make) || now < d.t0 + d.dur * 1000) && seen(n)) things.push(named(n));
+      else if (blank(d.obj) && !hidden(d.obj) && seen(n)) blocks.push(named(n));
     } else if (thing) {
       if (make && make.kind !== 'none' && !/^(landform|lake|cliff|terrace|channel|brush)\//.test(make.gen ?? '') && seen(n)) things.push(named(n));
     } else if (!n.origin && seen(n)) unlisted.push(named(n)); // one of the template's (`origin`) came with the world, or is never built
   }
-  return { things, looks, unlisted };
+  return { things, looks, unlisted, blocks };
 }
 
 const listed = (names) => { const some = names.slice(0, 4).map((n) => nameSaid(n, 'one without a name')); return some.length < names.length ? `${some.join(', ')} and ${names.length - some.length} more` : some.join(some.length === 2 ? ' and ' : ', '); };
@@ -81,7 +87,7 @@ export async function untilWhole(page, asked = null, { noCard = false, upTo = no
     if (!left?.things) return { waited: rounds > 0, note: null };
     const holds = (left.things.length && ms < upTo) || (left.looks.length && ms < looksFor) || (left.unlisted.length && ms < Math.min(upTo, unlisted));
     if (!holds) {
-      const late = [...(left.things.length ? [`still being drawn after ${Math.round(ms / 1000)} s: ${listed(left.things)}`] : []), ...(left.looks.length ? [`not shown in their own look yet: ${listed(left.looks)}`] : [])];
+      const late = [...(left.things.length ? [`still being drawn after ${Math.round(ms / 1000)} s: ${listed(left.things)}`] : []), ...(left.looks.length ? [`not shown in their own look yet: ${listed(left.looks)}`] : []), ...(left.blocks?.length ? [`a plain block stands where a model did not load: ${listed(left.blocks)}`] : [])];
       return { waited: rounds > 0, note: late.length ? `the picture was taken before all of it was drawn (${late.join('; ')}). Run the same command again for a new picture` : null };
     }
     await new Promise((r) => setTimeout(r, every));
