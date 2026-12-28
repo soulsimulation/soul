@@ -326,6 +326,20 @@ test('the nearest spot the world names is said only where it is nearer than the 
   assert.doesNotMatch(d.said[0][2] ?? '', /act drive:60/);
 });
 
+test('a car that has no room at the place and stands as near as it can come is told so, never the world\'s own next command', () => {
+  const d = drive({}); d.v.at = [92, 0];
+  d.k.answered(1, 2, 'no-way-for-its-size', 'it has no room at (100.0, 0.0) m; next: carrier:steer to the nearest place that has, if it can come to (91.8, 0.0) m');
+  assert.deepEqual(d.said, [[1, 'no-way-for-its-size', 'it has no room at "the inn", and where it stands, 8 m from it, is about as near as it can come: act rise and walk the rest, or act drive:<another place>']]);
+});
+
+test('at a place with an outline the nearest spot is measured from the place, not from the point in it that was asked for', () => {
+  const goal = { name: 'the lake', id: 'l', at: [60, 0], region: true }, gap = (_, p) => Math.max(0, 52 - p[0], p[0] - 148);
+  const put = (at, near) => { const d = drive({ goal, gap }); d.v.at = at; const n = d.sent.length; d.k.answered(1, 2, 'no-way-for-its-size', `it has no room at (60.0, 0.0) m; next: carrier:steer to the nearest place that has, if it can come to (${near}.0, 0.0) m`); return { on: d.sent.length > n, said: d.said.at(-1)?.[2] }; };
+  assert.deepEqual(put([32, 0], 100), { on: true, said: undefined }, 'in the place, farther along it: it drives there');
+  assert.match(put([42, 0], 40).said, /^it has no room at "the lake", and where it stands, 10 m from it, is about as near/);
+  assert.match(put([70, 0], 120).said, /^it has no room at "the lake", and where it stands, in it already, is as good a place as any: act rise to get out, or/);
+});
+
 test('a goal farther than one steer reaches is driven to by legs, the next given before one ends', () => {
   const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
   d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m');

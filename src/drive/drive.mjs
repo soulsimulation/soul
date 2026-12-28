@@ -147,7 +147,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     // A place with an outline is not driven to at a spot that is not at it: that one is only named.
     const wide = Boolean(near) && d.goal.region && !d.legs?.length && (gap(d, near) ?? 0) > THERE_M;
     if (wide && at && gap(d, near) + 1 < off(d, at)) d.nearest = near; // one no nearer than where it stands is no way on
-    if (near && !wide && at && !held(d) && (d.nearer ?? 0) < NEARER_MOST && far(near, d.goal.at) + THERE_M < far(at, d.goal.at)) {
+    if (near && !wide && at && !held(d) && (d.nearer ?? 0) < NEARER_MOST && off(d, near) + THERE_M < off(d, at)) {
       // Not the goal's own spot, but the nearest one it has room for; from there the rest of the way is looked for anew.
       const last = !d.legs?.length;
       ask(d, near, { nearer: (d.nearer ?? 0) + 1, near: last, full: last && reason !== 'no-way-in-time', legs: d.legs?.length ? d.legs : null });
@@ -161,6 +161,11 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     if (reason === 'no-way-in-time' || (noWay && d.nearest)) {
       const to = d.nearest?.map((v) => Math.round(v * 10) / 10).join(',');
       detail = `no way to ${place(d)}${d.edge ? ', nor to its edge on this side,' : ''} was found${reason === 'no-way-in-time' ? ' in time' : ''}. ${to ? `The nearest it can come to is ${to}, ${Math.round(gap(d, d.nearest))} m from it: act drive:${to} and walk the rest` : 'Ask for a place nearer to where you are, act drive:<place>'}, or act rise and walk there`;
+    }
+    // It has no room there and stands about as near as it can come: said so, not with the world's own next command, which this drive has sent.
+    else if (noWay && near && at && !d.off && !d.was && !held(d) && off(d, near) + THERE_M >= off(d, at)) {
+      const m = Math.round(off(d, at));
+      detail = `it has no room at ${place(d)}, and where it stands, ${m ? `${m} m from it, is about as near as it can come: act rise and walk the rest` : 'in it already, is as good a place as any: act rise to get out'}, or act drive:<another place>`;
     }
     // It never set off: the act is refused as the world refused it. On its way it goes on to the end of the leg it is on.
     // The drive it was to take the place of goes on: the thing still goes there.
