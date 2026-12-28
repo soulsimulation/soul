@@ -365,6 +365,30 @@ test('#5673: join plans the form of the role asked, any takes a role nobody depe
   assert.deepEqual(joinPlan(rows, { activity: talk, leave: true }, ctx), { code: 'not-joined', detail: `you hold no place at the hall lecture (${talk}): \`look\`` });
 });
 
+// soulsimulation#11308: a Soul that sits takes part from the seat it has, when that seat reaches the thing: benchR's left end
+// is asked for though its right end is free; too far or turned away, another free one is taken, and with none the refusal
+// stands. A world that doesn't let it (before 0.203) refuses the seat, and the next free one is asked for.
+test('#11308: a seated Soul joins from its own seat, when it is near enough and not turned away', async () => {
+  const seatOf = (rows, req = {}) => joinPlan(rows, { activity: talk, ...req }, roleCtx(rows));
+  const sits = hall({}, [[me, benchR, 1]]);
+  assert.deepEqual(seatOf(sits).act, [`attend:${talk}`, `seat=${benchR}/left`]);
+  assert.match(toJoinLines(openNear(sits, roleCtx(sits)), [], { nameOf: (k) => k })[0], /listener \(4\)/, 'its own counted');
+  assert.equal(seatOf(sits, { skip: [`${benchR}/left`] }).seat, `${benchR}/right`, 'refused by the world: the next one');
+  const full = hall({}, [[ada, benchL, 1], [bo, benchL, 2], [me, benchR, 1], [cy, benchR, 2]]);
+  assert.equal(seatOf(full).seat, `${benchR}/left`, 'every other seat taken');
+  assert.equal(seatOf(hall({}, [[ada, benchR, 1]])).seat, `${benchR}/right`, "another's stays taken");
+  const away = hall({}, [[me, benchR, 1]]);
+  away.get(benchR).rot = [0, 0, 1, 0];
+  assert.notEqual(seatOf(away).seat, `${benchR}/left`, 'turned away');
+  const far = hall({}, [[me, benchR, 1]]);
+  far.get(benchR).pos = [1.4e6, 0, -9e6];
+  assert.equal(seatOf(far).seat.split('/')[0], benchL, 'farther than its 12 m');
+  const sent = [], ask = async (r) => (r.step === 'plan' ? { ok: true, ...seatOf(sits, { skip: r.skip ?? [] }) } : { ok: true });
+  const end = async (r) => { sent.push(r.acts[1]); return sent.length === 1 ? { ok: false, code: 'slot_taken' } : { ok: true }; };
+  assert.equal((await joinSteps(ask, { activity: talk }, end)).joined, talk);
+  assert.deepEqual(sent, [`seat=${benchR}/left`, `seat=${benchR}/right`], 'a world from before');
+});
+
 // souls#7903: a member of a thing with roles is told the other Souls there can be talked to, and how: on `look` (the
 // member lines above) and in the join's own answer, beside its one `next`.
 test('souls#7903: a join where other Souls hold places names them, with the command to talk; alone, nothing', async () => {

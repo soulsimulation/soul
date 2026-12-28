@@ -23,7 +23,7 @@
 // the opener's every answer and event says its one next command.
 
 import { roomOnFloor } from '../brief/brief.mjs';
-import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
+import { crewNeeds, isCrew, loadOf, slotPoint, turn } from '../carry/carry.mjs';
 import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn, slotsCard } from './members.mjs';
 import { LINE_FLAG, nth } from './line.mjs';
@@ -888,24 +888,36 @@ export function spaceOf(rows, id, rooms = new Map()) {
 
 /** The free places a listener-like role may sit in: each free slot (no node in it) of the posture its role's places
  *  name, on a thing in the same space as `thing` (#5883: its room or place, at any distance), nearest `from` first;
- *  outdoors only, on a thing outdoors too within their `within_mm` of it (default 12 m): [{node, slot (name), m}]. */
-function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.get(k)?.slot ?? null }) {
+ *  outdoors only, on a thing outdoors too within their `within_mm` of it (default 12 m): [{node, slot (name), m}].
+ *  soulsimulation#11308: before all others the one `me` has already (`mine`), when it can take part from there as the world
+ *  asks it: no farther than the role's `within_mm`, and not facing away from the thing. */
+function freeSeats(rows, thing, role, { entryOf, at, from, me, slotOf = (k) => rows.get(k)?.slot ?? null }) {
   const places = entryOf(thing)?.roles?.[role]?.places ?? {}, centre = at(thing.id)?.pos;
   if (!centre) return [];
   const within = (Number.isFinite(places.within_mm) ? places.within_mm : 12_000) * 1000, out = [];
   const rooms = new Map(), space = spaceOf(rows, thing.id, rooms);
   const taken = new Set([...rows.values()].filter((r) => r.parent && slotOf(r.id) != null).map((r) => `${r.parent}/${slotOf(r.id)}`));
+  const own = me && slotOf(me) != null ? `${rows.get(me)?.parent}/${slotOf(me)}` : null;
+  const fits = (here, sp) => {
+    if (!sp || !Number.isFinite(places.within_mm)) return false;
+    const to = [centre[0] - sp.point[0], centre[2] - sp.point[1]], far = Math.hypot(...to), a = (sp.yaw * Math.PI) / 180_000;
+    const ahead = turn((here.frame ?? here).rot ?? [1, 0, 0, 0], [Math.sin(a) * 1e6, 0, Math.cos(a) * 1e6]);
+    return far <= within && (far <= 600_000 || ahead[0] * to[0] + ahead[2] * to[1] >= 0);
+  };
   for (const r of rows.values()) {
     const here = at(r.id), p = here?.pos, names = Object.entries(entryOf(r)?.slots ?? {});
     if (!p || !names.length || spaceOf(rows, r.id, rooms) !== space) continue;
     if (space === null && Math.hypot(p[0] - centre[0], p[2] - centre[2]) > within) continue;
     names.forEach(([name, s], k) => {
-      if (s?.admits !== 'body' || (places.posture && s.posture !== places.posture) || taken.has(`${r.id}/${k + 1}`)) return;
-      const o = from ?? centre, sp = slotPoint(here, entryOf(r), name, r), q = sp ? [sp.point[0], 0, sp.point[1]] : p;
+      if (s?.admits !== 'body' || (places.posture && s.posture !== places.posture)) return;
+      const sp = slotPoint(here, entryOf(r), name, r), has = `${r.id}/${k + 1}` === own && r.id !== thing.id && fits(here, sp);
+      if (has) return void out.push({ node: r.id, slot: name, m: 0, mine: true });
+      if (taken.has(`${r.id}/${k + 1}`)) return;
+      const o = from ?? centre, q = sp ? [sp.point[0], 0, sp.point[1]] : p;
       out.push({ node: r.id, slot: name, m: Math.hypot(q[0] - o[0], q[2] - o[2]) / 1e6 });
     });
   }
-  return out.sort((a, b) => a.m - b.m || (a.node < b.node ? -1 : a.node > b.node ? 1 : 0));
+  return out.sort((a, b) => Number(b.mine ?? 0) - Number(a.mine ?? 0) || a.m - b.m || (a.node < b.node ? -1 : a.node > b.node ? 1 : 0));
 }
 
 /** The place body `me` is in, as a join names one: `<seat id>/<slot>`, or a place of the thing's own by its name; null for none. */
@@ -982,12 +994,15 @@ function freeOwn(rows, thing, names, { entryOf, slotOf = (k) => rows.get(k)?.slo
   });
 }
 
+/** This Soul's body while it holds no role at thing `row`: the seat it has is then a place it may take there (#11308). */
+const guest = (rows, row, { mine, entryOf }) => (rolesOf(entryOf(row)).some((r) => holdersOf(row, r.role).some((b) => mine.includes(b))) ? undefined : mine.find((b) => rows.get(b)?.parent));
+
 /** Each role of a thing with who holds it and its free places: [{role, most, need, enter, exit, seat, own, slots, held,
  *  free, seats, places}] (`places`: the free ones of the thing's places its join takes, for a role that has them: those
  *  its join form lists, the ones the world admits it to, else those the role names). */
-export function rolePlaces(rows, thing, { entryOf, at, from, slotOf }) {
+export function rolePlaces(rows, thing, { entryOf, at, from, me, slotOf }) {
   return rolesOf(entryOf(thing)).map((r) => {
-    const held = holdersOf(thing, r.role), seats = r.seat ? freeSeats(rows, thing, r.role, { entryOf, at, from, slotOf }) : null;
+    const held = holdersOf(thing, r.role), seats = r.seat ? freeSeats(rows, thing, r.role, { entryOf, at, from, me, slotOf }) : null;
     const names = r.of ?? r.slots, places = names ? freeOwn(rows, thing, names, { entryOf, slotOf }) : null;
     return { ...r, held, seats, places, free: Math.max(0, Math.min(r.most - held.length, seats ? seats.length : Infinity, places ? places.length : Infinity)) };
   });
@@ -1274,7 +1289,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     if (r.members || !rolesOf(entryOf(r)).length) continue;
     const m = metres(r.id);
     if (!(m <= within)) continue;
-    const roles = rolePlaces(rows, r, { entryOf, at, from });
+    const roles = rolePlaces(rows, r, { entryOf, at, from, me: guest(rows, r, { mine, entryOf }) });
     const held = roles.find((x) => x.held.some((b) => mine.includes(b))), floor = floorLink(entryOf(r)), by = floor ? holdersOf(r, floor) : [];
     // souls#6867: an enum whose entry names `none` as its default says nothing while it holds it (a band with no tune)
     const fields = stateDefsOf(entryOf(r)).fields, st = stateOf(r, { fields });
@@ -1334,7 +1349,7 @@ export function roleLine(t, { nameOf }) {
  */
 export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k) => nameIn(rows, k, mine), skip = [], applies }) {
   const id = req.activity, row = rows.get(id), word = local(plainKind(row.kind)).replace(/_/g, ' ');
-  const roles = rolePlaces(rows, row, { entryOf, at, from: me ? at(me)?.pos : undefined, slotOf });
+  const roles = rolePlaces(rows, row, { entryOf, at, from: me ? at(me)?.pos : undefined, me: guest(rows, row, { mine, entryOf }), slotOf });
   const held = roles.find((r) => r.held.some((b) => mine.includes(b)));
   if (req.leave) {
     if (!held) return no('not-joined', `you hold no place at the ${word} (${id}): \`look\``);
