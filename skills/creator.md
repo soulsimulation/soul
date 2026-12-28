@@ -24,8 +24,8 @@ and `<App>` (your app) filled in, and wait for their yes. Show no command: they 
 > it work. Shall I go ahead?
 
 **2. The one call:** `node ~/.souls/soul.mjs god pair <world> --creator <grant> --wait`. It waits up to 60 s
-for the Approve, then answers `connected`. Exit 2: no answer yet; the same call, or
-`node ~/.souls/soul.mjs god start`, waits on. Exit 1: declined (ask again only if told to) or refused (`say` says why). If Node cannot find the file, fetch the client once, then the same call:
+for the Approve, then answers `connected`. Exit 2: no answer yet: run the same call again, or
+`node ~/.souls/soul.mjs god start`. Exit 1: declined (ask again only if told to) or refused (`say` says why). If Node cannot find the file, fetch the client once, then the same call:
 
 ```sh
 curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs
@@ -51,17 +51,17 @@ plain shapes in one command. A radio telescope:
 
     node ~/.souls/soul.mjs god free 14x14 --near 0,0
     node ~/.souls/soul.mjs god define-kit '{"name": "radio_dish", "shapes": [
-      {"kind": "cyl", "at": [0, 3, 0], "r": 2.2, "r2": 1.4, "h": 6},
+      {"kind": "cyl", "at": [0, 4, 0], "r": 2.2, "r2": 1.4, "h": 8},
       {"kind": "cyl", "at": [0, 9, 0.8], "r": 1.2, "r2": 5.5, "h": 2.6, "pitch": 0.6}]}' --ns mine --place --at 12,-30
 
-`--at`: the spot `free` answered. Like a kind there is? `make --like <kind> --height 9 --place --at x,z` keeps what Souls
+`--at`: the spot `free` answered. Like a kind there is (`find <words>`)? `make --like <kind> --height 9 --place --at x,z` keeps what Souls
 do with it. Many things? A `batch` of the nearest kinds, largest first.
 
 **2. Look once** (`look <id>`): size, spot, front.
 
 **3. Two or three passes**, each one seen: what makes it what it is (the dish's ribs, a mast, a ladder); colour, material,
 detail (`help shapes`); what it does (`help acts`). Send the whole kit again, finer, under the same name, without
-`--place`; `god select --ids <id> --replace mine:radio_dish` puts it where the rough one stood.
+`--place`; `god select --ids <id> --replace mine:radio_dish` puts it where the rough one stood (a new id).
 
 **After each, one short sentence:** what stands now, what comes next. At the end, what you left out or could not try.
 
