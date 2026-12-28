@@ -58,7 +58,7 @@ import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call, request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
-import { commandWord } from '../cli/command-names.mjs';
+import { commandPath, commandWord } from '../cli/command-names.mjs';
 import { clientVersions, keptStanding } from '../upgrade/served.mjs';
 import { notStartedSinceBoot, startupOf } from './startup.mjs';
 import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
@@ -189,7 +189,7 @@ function moveSaid(home, config, m) {
     : m.there ? `The Soul is whole in ${m.folder}${left ? `; .souls/souls/${m.soul} here is ${m.move === 'import' ? 'an unfinished copy' : 'what is left of it'}` : ''}.`
       : 'Its lock does not say where that Soul is whole: look before you move it again.';
   const then = m.here && m.there ? ` Bring that copy into no other home: delete ${m.folder} once the Soul runs here.`
-    : m.there && m.move === 'import' ? ` Then ${left ? `rename .souls/souls/${m.soul} and ` : ''}run \`${CLI} import ${commandWord(m.folder)}\` again.` : '';
+    : m.there && m.move === 'import' ? ` Then ${left ? `rename .souls/souls/${m.soul} and ` : ''}run \`${CLI} import ${commandPath(m.folder)}\` again.` : '';
   return { say: `${m.move === 'export' ? `The export of ${who}` : m.move === 'import' ? `The import of ${who}` : 'A move of a Soul'} was cut short and left its lock, .souls/${MOVE_LOCK}, so no Soul can move. ${where}`,
     fix: `\`${CLI} doctor --fix\` removes the lock (a copy is kept).${then}` };
 }

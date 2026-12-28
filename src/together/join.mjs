@@ -1545,7 +1545,7 @@ export const unheard = (listener) => Boolean(listener) && !listener.next && !(li
 export function valuesHelp(entry, form) {
   const takes = entry?.forms?.[form]?.takes ?? {};
   const bare = mustWords(entry, form).split(' ').some((w) => { const [, n, t] = /^(\w+)=<([^|>]*)>$/.exec(w) ?? []; return n && n !== 'words' && t !== 'id' && t === takes[n]?.type; });
-  return bare && Object.keys(entry.howtos ?? {}).length ? `help ${local(plainKind(entry.kind)).replace(/_/g, ' ')}` : null;
+  return bare && Object.keys(entry.howtos ?? {}).length ? `help ${local(plainKind(entry.kind)).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()}` : null;
 }
 /** What `valuesHelp` names, in words after a command: ` (\`help chess table\` says what to write)`. */
 export const valuesText = (help) => (help ? ` (\`${help}\` says what to write)` : '');
