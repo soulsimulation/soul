@@ -43,6 +43,10 @@
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
 //   souls-god.mjs move <id> [<id> ...] --by dx,dz [--yaw r]   each that far over (metres), what is in it riding along;
 //                                                on the open ground it keeps its height over the ground
+//   souls-god.mjs move <id> [<id> ...] --yaw r | --up m   where it stands: which way it faces, in what it stands in
+//                                                (radians, or 90deg: 0 south, 90 east; an area or a path is turned by
+//                                                it); so many metres higher, below 0 lower. --yaw goes with --at and
+//                                                --in too
 //   souls-god.mjs select [--kind k] [--name words] [--in id|area] [--area x0,z0,x1,z1] [--near x,z [--radius m]]
 //                   [--ids a,b] [--not a,b]
 //                         [--remove | --by dx,dz [--yaw r]]   what matches (at most 1000), or all of it removed or
@@ -75,7 +79,9 @@
 //                                                "title" is the name Souls see it by, words (field 4, as about --title);
 //                                                a place's "joins" names its joints, as place --joins
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
-//                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after
+//                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after.
+//                                                `weather`, `sky`, `ground`, `time` or `arrival` alone says how it is
+//                                                now and changes nothing; `weather rain`, `ground sand` in one word
 //   souls-god.mjs sky --palette <name>           the sky's colours by day (clear-day, mars-desert, eden-summer)
 //   souls-god.mjs ground --palette <name>        what the whole open ground is made of (grass, desert, snow, ...;
 //                                                souls#8148): one edit, undone by undo; areas keep their own cover,

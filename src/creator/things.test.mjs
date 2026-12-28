@@ -24,7 +24,7 @@ test('move --by keeps facing, support and height over the ground; what is inside
   assert.equal(out.ops.length, 2, 'the chair rides with its house');
   assert.deepEqual(out.ops[0], { op: 'move', node: 'b', atUm: [13_000_000, 2_003_000, 4_000_000], orientation: [1_000_000, 0, 0, 0], support: { which: 1, node: 'g', height: 0 } });
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { yaw: Math.PI, ground: 'g', lift }).ops[0].orientation[2], 1 << 30);
-  assert.deepEqual([[1, 0], [0, 0]].map((by) => moveByOps(nodes, ['b'], by, { yaw: 1, ground: 'g', lift }).says), ['moved 1 by (1, 0) m, and turned', 'turned 1'], 'a turn is not told as a move of 0 m');
+  assert.deepEqual([[1, 0], [0, 0]].map((by) => moveByOps(nodes, ['b'], by, { yaw: 1, ground: 'g', lift }).says), ['moved 1 by (1, 0) m, and turned to 57.3 degrees: it faces south-east now', 'turned 1 to 57.3 degrees: it faces south-east now'], 'a turn is not told as a move of 0 m');
   // #11607: higher, or lower: it rests on nothing then
   const up = moveByOps(nodes, ['b'], [0, 0], { up: 1.5, ground: 'g', lift }), flat = moveByOps(nodes, ['b'], [0, 0], { ground: 'g', lift });
   assert.deepEqual([up.ops[0].atUm[1] - flat.ops[0].atUm[1], up.ops[0].support, up.says], [1_500_000, { which: 0 }, 'moved 1 1.5 m up']);
@@ -260,8 +260,8 @@ test('#11583: a path or a lawn turns round its own middle, where only its place 
   const lawn = { id: 'l', kind: 'eden:lawn@1', parent: 'g', fields: { 11: [[0, 0], [4000, 0], [4000, 2000], [0, 2000]] }, pose: pose([0, 0, 0]) }, all = [...nodes, lawn];
   const out = moveByOps(all, ['l'], [0, 0], { yaw: Math.PI / 2, ground: 'g', lift });
   assert.deepEqual(out.ops, [{ op: 'set', node: 'l', field: 11, value: [[1000, 3000], [1000, -1000], [3000, -1000], [3000, 3000]] }], 'as a thing turns: its +x points to -z');
-  assert.equal(out.says, 'turned 1 round its own middle');
-  assert.equal(moveByOps(all, ['l', 'b'], [1, 0], { yaw: 1, ground: 'g', lift }).says, 'moved 2 by (1, 0) m, and turned, 1 of them round its own middle');
+  assert.equal(out.says, 'turned 1 round its own middle by 90 degrees');
+  assert.equal(moveByOps(all, ['l', 'b'], [1, 0], { yaw: 1, ground: 'g', lift }).says, 'moved 2 by (1, 0) m, and turned to 57.3 degrees, 1 of them by that much round its own middle');
   const copy = cloneFile(all, 'l', { at: [12, 1], yaw: Math.PI / 2, ground: 'g', lift });
   assert.deepEqual(copy.file.nodes.find((n) => n.id === 'clone-0-l').fields[11], [[11000, 3000], [11000, -1000], [13000, -1000], [13000, 3000]]);
   assert.match(copy.says, /, turned round its own middle$/);

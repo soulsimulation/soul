@@ -102,6 +102,10 @@ const shifted = (pts, dx, dz) => pts.map(([x, z]) => [Number(x) + dx, Number(z) 
 /** The middle of a shape's points, mm: what it is turned round. */
 const middleOf = (pts) => [0, 1].map((k) => pts.reduce((a, q) => a + Number(q[k]), 0) / pts.length);
 /** A shape's points turned by `yaw` round `c`, the way a thing is. */
+/** `yaw` in degrees, and the side of the map a thing so turned faces (0 is south, a quarter more east). */
+const degreesOf = (yaw) => `${Math.round((yaw * 1800) / Math.PI) / 10} degrees`;
+const SIDES = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
+const sideFaced = (yaw) => SIDES[((Math.round(yaw / (Math.PI / 4)) % 8) + 8) % 8];
 const turnedAbout = (pts, c, yaw) => pts.map(([x, z]) => { const p = put({ x: c[0], z: c[1], yaw }, Number(x) - c[0], Number(z) - c[1]); return [Math.round(p.x), Math.round(p.z)]; });
 
 /**
@@ -154,7 +158,9 @@ export function moveByOps(nodes, refs, by, { yaw, up = 0, ground, lift, called =
   const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1], lifted = up ? `${Math.abs(up)} m ${up > 0 ? 'up' : 'down'}` : '';
   const cm = (p) => `(${[p.x, p.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')})`, ways = typeof by === 'function' || still ? [] : [...new Set(went.map(cm))];
   const onMap = ways.length > 1 ? `, each along the sides of what it is in: on the map ${ways.slice(0, 3).join(', ')}${ways.length > 3 ? ' and more' : ''}` : ways.length && ways[0] !== cm({ x: by[0], z: by[1] }) ? `, along the sides of what it is in: on the map that is ${ways[0]} m` : '';
-  const turned = yaw === undefined ? '' : !shapes ? 'turned' : shapes === many ? 'turned round its own middle' : `turned, ${shapes} of them round ${shapes === 1 ? 'its' : 'their'} own middle`;
+  // a thing is turned TO `yaw` (sent twice, it stays), a shape BY it
+  const to = typeof yaw === 'number' ? degreesOf(yaw) : '', one = to && !shapes && many === 1 ? `: it faces ${sideFaced(frame(byId.get(byId.get(ops[0].node).parent)).yaw + yaw)} now` : '';
+  const turned = yaw === undefined ? '' : !shapes ? `turned${to && ` to ${to}${one}`}` : shapes === many ? `turned round its own middle${to && ` by ${to}`}` : `turned${to && ` to ${to}`}, ${shapes} of them${to && ' by that much'} round ${shapes === 1 ? 'its' : 'their'} own middle`;
   if (still && (lifted || turned)) return { ops, says: [lifted && `moved ${many} ${lifted}`, turned && `turned ${many}${turned.slice(6)}`].filter(Boolean).join('; ') };
   return { ops, says: `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${onMap}${lifted ? ` and ${lifted}` : ''}${turned ? `, and ${turned}` : ''}`}` };
 }
