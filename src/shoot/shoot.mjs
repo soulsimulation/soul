@@ -20,6 +20,7 @@ import { createConnection } from 'node:net';
 import { atSocket } from '../home/home.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
+import { untilWhole } from './whole.mjs';
 import { PIN, browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
@@ -328,10 +329,10 @@ export async function takeShot(o, { page, drawn, out, started = Date.now() }) {
     const view = o.view ?? await page.evaluate(spotView, o.around), put = () => page.evaluate(lookFrom, [view.from, view.to, o.things ?? []]);
     if (!view || !await put()) throw fail('page-not-drawing', `this page has no camera that can be put ${o.view ? 'where your owner\'s stood' : 'over a spot'}`);
     await settle(page);
-    const { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
+    const whole = await wholeOf(page, drawn), { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
     const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
     const mode = o.view ? 'message' : 'spot';
-    return { ok: true, picture: out, ...(o.view ? {} : { at_m: o.around.slice(0, 2) }), camera: { mode, is: CAMERAS[mode], eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), at, browser: drawn.browser, ms: Date.now() - started };
+    return { ok: true, picture: out, ...(o.view ? {} : { at_m: o.around.slice(0, 2) }), camera: { mode, is: CAMERAS[mode], eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), ...(whole.note ? { note: whole.note } : {}), at, browser: drawn.browser, ms: Date.now() - started };
   }
   const frame = o.face ? 'face' : undefined;
   const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
@@ -343,8 +344,9 @@ export async function takeShot(o, { page, drawn, out, started = Date.now() }) {
   }
   if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --eyes takes a Soul`);
   if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --face takes a Soul`);
-  // A few frames for the camera's move to draw, then the camera again (a body moves) and the picture.
+  // A few frames for the camera's move to draw, what is still being drawn there, then the camera again (a body moves) and the picture.
   await settle(page);
+  const whole = await wholeOf(page, drawn, aimed.spot.id);
   const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
   const there = drawn.ready === 'loading' ? await page.evaluate(inPicture, aimed.spot.id) : true;
   if (there !== true && there !== null) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
@@ -352,8 +354,11 @@ export async function takeShot(o, { page, drawn, out, started = Date.now() }) {
   const at = await picture(page, out, clip);
   const mode = o.eyes ? 'eyes' : 'aimed';
   const face = o.face ? { face: framed ? { framed: 'page' } : clip ? { framed: 'cut', clip } : { framed: 'whole', why: 'the face was not in the picture: the whole picture is kept' } } : {};
-  return { ok: true, picture: out, ...(drawn.note ? { note: there === null ? `${drawn.note}; whether ${nameSaid(aimed.spot.name)} is drawn yet the page does not say` : drawn.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
+  return { ok: true, picture: out, ...(drawn.note ? { note: there === null ? `${drawn.note}; whether ${nameSaid(aimed.spot.name)} is drawn yet the page does not say` : drawn.note } : whole.note ? { note: whole.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
 }
+
+/** Everything in the picture drawn (`./whole.mjs`), and what of it did not come. A page given up as still loading has had its time. */
+export const wholeOf = async (page, drawn, asked = null) => (drawn.ready === 'loading' ? { note: null } : untilWhole(page, asked, { noCard: drawn.noCard, ...drawn.whole }));
 
 /** A few frames and a moment, for a camera's move to draw. */
 export const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 400)))));
