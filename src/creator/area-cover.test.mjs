@@ -98,6 +98,7 @@ test('soulsimulation#11569: an area is known by its title and its other names, a
   assert.equal(id('campus-quadrangle').node?.id, 'z60', 'a hyphen reads as a space');
   assert.equal(id('Park').node?.kind, 'eden:place@1', 'where a place and a zone have the name, the place');
   assert.equal(id('garden').code, 'ground.area-ambiguous');
+  assert.equal(id('South Lawn').node?.id, 'z2', 'one nobody titled, by the words its name ends with');
   const no = id('ward');
   assert.equal(no.code, 'ground.area-unknown');
 });

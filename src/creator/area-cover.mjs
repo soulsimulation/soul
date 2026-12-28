@@ -92,10 +92,10 @@ export function areaOf(nodes, ground, want, names, kinds) {
   const answers = (is) => [places, zones].map((of) => of.filter(is)).find((of) => of.length) ?? [];
   const called = answers((a) => [names?.get(a.node.id) ?? []].flat().some((n) => plainWords(n) === plainWords(w)));
   if (called.length === 1) return called[0];
-  const word = w.toLowerCase(), at = new RegExp(`(^|[-_ ])${word.replace(/[^a-z0-9]/g, '\\$&')}$`);
-  const ends = called.length ? called : answers((a) => at.test(nameOf(a.node).toLowerCase()));
+  const word = plainWords(w), at = (a) => plainWords(nameOf(a.node));
+  const ends = called.length ? called : answers((a) => ` ${at(a)}`.endsWith(` ${word}`));
   if (ends.length === 1) return ends[0];
-  const some = (ends.length ? ends : answers((a) => nameOf(a.node).toLowerCase().includes(word))).slice(0, 8).map((a) => `${nameSaid(nameOf(a.node))} (${a.node.id})`);
+  const some = (ends.length ? ends : answers((a) => at(a).includes(word))).slice(0, 8).map((a) => `${nameSaid(nameOf(a.node))} (${a.node.id})`);
   return ends.length
     ? { ...no('ground.area-ambiguous', `${w} names ${ends.length} places: ${some.join(', ')}`), choices: some }
     : { ...no('ground.area-unknown', `${w} is not a place of this world with an outline${some.length ? `; places with it in their names: ${some.join(', ')}` : ''}`), choices: some };
