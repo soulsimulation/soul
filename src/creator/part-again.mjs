@@ -25,6 +25,26 @@ const admitted = (e) => new Set(rows(e?.slots).flatMap((s) => [...(Array.isArray
 
 /** Whether the world's refusal is this one. */
 export const anotherMeasure = (a) => a?.ok === false && a.code === 'kind.invalid' && /another physical revision/.test(a.detail ?? '');
+
+/** `v` with its keys in order: the world keeps a record so, whichever way it was sent. */
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+const CREWS = ['hold_crew', 'carry_crew', 'raise_crew', 'brace_levels', 'symmetry', 'member_steps', 'member_raise_foot_mm'];
+/**
+ * Whether the world will say so of `now` in the place of `was` (both records). A check is answered by the client's own copy, which does not
+ * know this rule, so it is read here as engine/physical.rs has it: what a part measures, where it joins and how it is carried.
+ * `entryOf(kind)`: the record of another kind.
+ */
+export function measuresOther(was, now, entryOf = () => undefined) {
+  if (!was || !now) return false;
+  const joints = (e) => rows(e?.points).some((p) => p?.role === 'joint'), from = (e) => Object.entries(e?.links ?? {}).filter(([, l]) => typeof l?.from === 'string' && l.from.includes(':'));
+  const physical = (e) => {
+    const has = (f) => e.state?.[f] !== undefined, points = rows(e.points), held = [...admitted(e)].map(entryOf).filter(joints);
+    return has('carry_crew') || has('raise_crew') || (has('hold_crew') && points.some((p) => p?.role === 'grip')) || points.some((p) => p?.hand_offsets_mm !== undefined) || joints(e) || e.geometry?.held_mm !== undefined
+      || rows(e.slots).some((s) => s?.joins !== undefined) || (held.some((x) => from(x).length) && held.some((x) => !from(x).length));
+  };
+  const read = (e) => JSON.stringify(sorted([...['geometry', 'points', 'slots', 'children', 'motion'].map((k) => e[k] ?? null), Object.fromEntries(from(e)), CREWS.map((k) => e.state?.[k] ?? null)]));
+  return (physical(was) || physical(now)) && read(was) !== read(now);
+}
 /** Whether it is sure that nothing of a refused edit was done; `sent: true` is said of one nobody answered. */
 const surelyNot = (a) => a.code === 'edit.not-done' || (a.code !== 'edit.unanswered' && a.sent !== true);
 

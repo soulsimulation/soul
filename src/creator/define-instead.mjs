@@ -19,7 +19,7 @@ import { into, on } from './off-top.mjs';
 import { paletteOf } from './kind.mjs';
 import { F_TINT, WHOLE } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
-import { anotherMeasure, definedAgain } from './part-again.mjs';
+import { anotherMeasure, definedAgain, measuresOther } from './part-again.mjs';
 import { boxesOf, ON_UM } from './under-ground.mjs';
 
 const F_IN = 107, F_SCALE = 23, F_STOPS = 114, SHAPED = [11, 16], STATE = [28, 79];
@@ -155,7 +155,7 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
   };
   /** The kinds whose own record names the old revision: what their forms make is still that one. */
   const makers = () => [...new Set([...made].filter(([full, text]) => full !== old && text.includes(old)).map(([full]) => plainOf(full)))].filter((k) => k !== record.kind).map((k) => cleanName(k));
-  return { old, finer, first: first.id, others: all.slice(1).map((n) => n.id), plan, offTop, ties, makers, under, fixed, again, spotIn };
+  return { old, finer, first: first.id, others: all.slice(1).map((n) => n.id), plan, offTop, ties, makers, under, fixed, again, spotIn, was, entryOf };
 }
 
 /**
@@ -202,6 +202,8 @@ async function insteadOnce(id, entry, { ask, world, entries, under, dry, buildin
   // an edit nobody answered may have gone in: only a refusal says that nothing changed
   if (answer.ok === false && (answer.code === 'edit.unanswered' || (answer.sent !== false && answer.op === undefined))) return answer;
   if (answer.ok === false) return { ...answer, detail: `${answer.detail ?? answer.code}. Nothing changed: ${id} stands as it was${typeof kind === 'object' ? ', and the kind is not defined' : ''}` };
+  // the copy's check knows nothing of measures: the edit would be two
+  if (dry && pass.finer && measuresOther(pass.was, record, pass.entryOf)) return again();
   if (dry) return { ok: true, checked: true, kind: text, would: `${text} would stand where ${id} stands${p.things.length > 1 ? `, and ${p.things.length - 1} more of it would change too` : ''}, in one edit`, ...(p.left.length ? { stayed: p.left.slice(0, SAID_MOST) } : {}), ...(p.lost.length ? { not_kept: p.lost } : {}) };
   const now = (list) => Object.fromEntries(list.map((x) => [x.was, answer.names?.[x.name] ?? null])), things = now(p.things), more = p.things.length - 1;
   const off = pass.offTop(p.things).map((x) => now(p.contents)[x] ?? x), { went, untied } = pass.ties(p.things), makers = pass.finer ? pass.makers() : [];

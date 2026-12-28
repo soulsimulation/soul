@@ -2,8 +2,10 @@
 // No world, no daemon: a stand-in that refuses as engine/physical.rs does (the real world: part-again.world.test.mjs).
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { definedInstead } from './define-instead.mjs';
+import { measuresOther } from './part-again.mjs';
 import { requestOf } from './souls-god.mjs';
 
 const at = (x, y = 0, z = 0, more = {}) => ({ at: [x * 1e6, y * 1e6, z * 1e6], orientation: [2 ** 30, 0, 0, 0], ...more });
@@ -31,6 +33,7 @@ async function run(id, things, { say = () => undefined, entry = longer, later, .
     const own = say(r, sent.length);
     if (own) return own;
     if (r.op === 'kept') return { ok: true, kept: { edits: [{ first: 90, state: 'undone', build: 'b' }, ...sent.filter((s) => s.op === 'edit' && s.build).map((s, k) => ({ first: 40 + k, build: s.build, step: s.step })).reverse()] } };
+    if (r.op === 'check') return { ok: true, local: true }; // the client's own copy, which does not know this rule
     if (r.op === 'undo') return { ok: true, undone: true };
     if (r.ops[0].op === 'define' && r.ops.some((o) => o.op === 'remove')) return OTHER;
     return { ok: true, names: Object.fromEntries(r.ops.filter((o) => o.name && o.op === 'place').map((o) => [o.name, `9-${o.name}`])) };
@@ -119,7 +122,7 @@ test('the second edit not answered: the copy is asked, nothing is taken back; su
 test('in a build of one\'s own both edits are its; check says it before anything is done; the words', async () => {
   const { said, edits } = await run('1-7', [rail('1-7', 3)], { building: () => 'garden' });
   assert.deepEqual([edits.map((e) => e.build), said.undo], [['garden', 'garden'], 'undo, 2 times'], 'the rest of that build is not to go too');
-  const site = node('1-9', full('garden:shelter'), '1-1', at(20)), look = await run('1-7', [rail('1-7', 3), rail('1-8', 5), site], { dry: true, say: (r) => (r.ops?.[0].op === 'define' ? OTHER : undefined) });
+  const site = node('1-9', full('garden:shelter'), '1-1', at(20)), look = await run('1-7', [rail('1-7', 3), rail('1-8', 5), site], { dry: true });
   assert.deepEqual([look.sent.map((r) => r.op), look.said.ok, look.said.edits], [['check', 'check'], true, 2]);
   assert.match(look.said.would, /^2 of garden:rail and 1 empty building site would go out and come back where they are, in the new measure, under new ids; garden:shelter would be defined again/);
   const words = (...w) => requestOf(w, {}).put;
@@ -172,4 +175,21 @@ test('in a build of one\'s own, the second edit refused and the undo too: the fi
   const unread = await run('1-7', [rail('1-7', 3)], { building: () => 'garden', say: say(true) });
   assert.equal(unread.said.undo, undefined);
   assert.match(unread.said.detail, /`undo --list` shows which of its two edits stand/);
+});
+
+test('a check says two edits where the world will ask for two, by what the world itself compares', () => {
+  const garden = Object.fromEntries(JSON.parse(readFileSync(new URL('../../test/fixtures/structure/garden-shelter.json', import.meta.url), 'utf8')).map((r) => [r.kind, r])), rail = garden['garden:rail'], of = (k) => garden[k], bench = { kind: 'my:bench', geometry: { bounds_mm: [1, 2, 3] } };
+  const backwards = (v) => (Array.isArray(v) ? v.map(backwards) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, backwards(x)])) : v);
+  for (const [was, now, other] of [
+    [rail, { ...rail, geometry: { bounds_mm: [2460, 100, 100] } }, true], [rail, { ...rail, points: { ...rail.points, grip_1: { role: 'grip', at_mm: [-900, 50, 0] } } }, true], [rail, { ...rail, state: { ...rail.state, hold_crew: { ...rail.state.hold_crew, default: 1 } } }, true],
+    [rail, { ...rail, looks: {}, text: { card: 'x' }, state: { ...rail.state, painted: { n: 40, type: 'bool' } } }, false], [rail, backwards(rail), false], [garden['garden:shelter'], { ...garden['garden:shelter'], children: {} }, true],
+    [bench, { ...bench, geometry: { bounds_mm: [2, 2, 3] } }, false], [bench, { ...bench, points: { end: { role: 'joint', connector: 'a', mates: 'b' } } }, true], [undefined, rail, false],
+    [{ slots: { a: { kinds: ['garden:rail', 'garden:frame'] } } }, { slots: { a: { kinds: ['garden:rail', 'garden:frame'], most: 2 } } }, true], [{ slots: { a: { admits: 'garden:rail' } } }, { slots: { a: { admits: 'garden:rail', most: 2 } } }, false],
+  ]) assert.equal(measuresOther(was, now, of), other, `${was?.kind} ${JSON.stringify(now).slice(0, 200)}`);
+});
+
+test('a check of new looks is one edit', async () => {
+  const { said, sent } = await run('1-7', [rail('1-7', 3), rail('1-8', 5)], { dry: true, entry: JSON.stringify({ ...RECORDS['garden:rail'], looks: { shape: {} } }) });
+  assert.deepEqual([sent.map((r) => r.op), said.edits], [['check'], undefined]);
+  assert.match(said.would, /, in one edit$/);
 });
