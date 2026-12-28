@@ -26,7 +26,7 @@ export function describeThing(id, d, fields, entries = {}) {
   const mine = n.revision ? byPiece(Object.keys(d.kinds ?? {}), n.revision) : [];
   const pinned = mine.length === 1 ? d.kinds[mine[0]] : Object.entries(d.kinds ?? {}).find(([full]) => full.split('@')[0] === String(n.kind).split('@')[0])?.[1];
   const inside = d.nodes.filter((c) => String(c.parent) === String(n.id));
-  const slots = pinned?.slots ? Object.fromEntries(Object.entries(pinned.slots).map(([s, def]) => [s, { ...def, holds: inside.filter((c) => String(c.slot) === s).map((c) => c.id) }])) : undefined;
+  const slots = pinned?.slots ? Object.fromEntries(Object.entries(pinned.slots).map(([s, def]) => [s, { ...(Array.isArray(def) ? { admits: def } : def), holds: inside.filter((c) => String(c.slot) === s).map((c) => c.id) }])) : undefined;
   return {
     ok: true, id: n.id, kind: n.kind, ...(n.revision ? { revision: n.revision } : {}),
     ...(n.newer ? { newer: n.newer, say: `a newer revision of this kind is pinned: ${n.newer}, which the plain name now places; this thing keeps its own` } : {}),

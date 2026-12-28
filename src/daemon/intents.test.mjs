@@ -320,7 +320,7 @@ test('soulsimulation#9535: an act of the Soul\'s own body on a thing takes the t
   for (const words of ['wave_at:Ada', `wave_at:${id(ADA)}`, 'wave_at Ada']) assert.deepEqual(read(words), [['eden:wave_at', id(ME_), { toward: id(ADA) }]], words);
   // never a guess: two of a name, a name of nothing here, an act the thing does not offer and the body does not have
   assert.match(read('pick_up:harpoon'), /^act-needs-an-id: pick_up:harpoon is not an act/);
-  assert.match(read('switch_on:clay vase'), /^act-needs-an-id/);
+  assert.match(read('switch_on:clay vase'), /^act-not-offered: nothing was sent: clay_vase 3 offers no switch_on/);
   world([node(7, 'eden:clay_vase', 6)]);
   assert.match(read('pick_up:clay vase'), new RegExp(`^act-needs-an-id: pick_up:clay vase names 2 things, so nothing was sent; send one: pick_up:${id(VASE)} `));
   // two of a name and Ada holds one: the refusal names both, each with the act, not Ada

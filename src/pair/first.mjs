@@ -63,7 +63,7 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
   // The copy may still be syncing: looked at until it answers without a gap, at most `within`, then taken as it is.
   let look = null;
   for (const until = clock() + within; ;) {
-    look = await read({ op: 'look' });
+    look = await read({ op: 'look', quiet: true }); // read here, not by the agent
     if ((look?.room && !look.gap) || clock() + 500 > until) break;
     await wait(500);
   }

@@ -81,13 +81,13 @@ test('find and recommend say how water is dug, and no example batch holds one', 
   assert.match(rowOf(entries[0]).dig, /god place eden:river --path/); assert.equal(rowOf(entries[1]).dig, undefined);
   assert.match(answer('find', ['stream', '--lines'], entries), /Dig it: .*place eden:river/);
   const r = answer('recommend', ['a river and a pine'], entries);
-  assert.deepEqual([r.example.map((o) => o.kind), r.dig.length], [['eden:pine'], 1]);
-  assert.doesNotMatch(answer('recommend', ['a river', '--lines'], entries), /example batch/);
+  assert.deepEqual([r.example.match(/place \S+/g), r.dig.length], [['place eden:pine'], 1]);
+  assert.doesNotMatch(answer('recommend', ['a river', '--lines'], entries), /example, one edit/);
 });
 
 test('#11240: find and recommend say that a hill is raised, and never that it is water', () => {
   const entries = [{ kind: 'eden:hill', owner: 'place', looks: {}, text: { card: 'A hill.' }, card: { text: 'card', category: 'land', synonyms: [] } }];
   assert.match(answer('find', ['hill', '--lines'], entries), /Raise it: .*place eden:hill --at x,z --height m --radius m/);
   const said = answer('recommend', ['a hill', '--lines'], entries);
-  assert.match(said, /a hill is raised ground, an edit of its own: .*place eden:hill/); assert.doesNotMatch(said, /water is dug|example batch/);
+  assert.match(said, /a hill is raised ground, an edit of its own: .*place eden:hill/); assert.doesNotMatch(said, /water is dug|example, one edit/);
 });

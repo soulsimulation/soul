@@ -194,7 +194,7 @@ export function lineOf(e, ctx = {}) {
     case 'restarted': return { kind: 'restarted', what: e.what, note: e.note, ...TRY(e.next) };
     default:
       if (!OFFERS.has(e.kind)) return null;
-      return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),
+      return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.does ? { does: e.does } : {}), ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),
         ...(e.conversation ? { conversation: e.conversation } : {}), ...(e.thing ? { thing: e.thing } : {}), ...(e.who ? { who: e.who } : {}),
         ...(e.what === 'offered' || e.what === 'invited' ? { try: tryOf(e) } : {}),
         // souls#7903: two offers of a conversation crossed: the one joined, the one taken back

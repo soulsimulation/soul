@@ -21,8 +21,9 @@ import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, hands
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
-import { oneOfName } from '../find/exact.mjs';
+import { exactlyNamed, oneOfName } from '../find/exact.mjs';
 import { titledRows } from '../brief/brief.mjs';
+import { whatSaid } from '../brief/customs.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
 
@@ -310,6 +311,9 @@ export function thingOf(id) {
  *  when it finds none, several fit equally or a word had to be dropped. A thing named exactly as it is shown is that one. */
 function oneNamed(words) {
   const a = String(words ?? '').trim() ? findOne?.(words, null) : null, same = a?.exact ?? [];
+  // an act never has this Soul's own body for its thing; to read it, its whole name will do, as its id does, unless another has that name too
+  const rows = rowsOf(copy), [own] = exactlyNamed(new Map(mineIn(rows).filter((id) => rows.get(id)?.soul === ME).map((id) => [id, rows.get(id)])), words);
+  if (own) return same.length ? null : { words, id: own.id, name: own.name };
   // soulsimulation/soulsimulation#11396: named exactly as it is shown: the nearest of that name, and which others there are
   if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(same) };
   const row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
@@ -347,7 +351,7 @@ export async function inspect(req) {
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)
-    ...(row.what ? { what: row.what } : {}), ...(row.uses ? { uses: row.uses } : {}),
+    ...whatSaid(row), ...(row.uses ? { uses: row.uses } : {}),
     ...(fields ? { state: shown.state } : {}), ...(Object.keys(shown.linked).length ? { linked: shown.linked } : {}),
     ...(shown.quoted ? { note: STATE_WORDS_NOTE } : {}), ...(row.hours ? { hours: row.hours } : {}),
     ...(ways?.places.length ? { places: ways.places.map((p) => ({ id: p.id, name: p.name, walk: `act ${p.id}` })) } : {}),

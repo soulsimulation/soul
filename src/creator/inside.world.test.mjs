@@ -144,3 +144,24 @@ test('place and move --inside a room of the building: the table is in that room;
   assert.equal(no.ok, false, JSON.stringify(no));
   assert.match(no.code, /^(place\.no-room|relation-unknown)$/);
 });
+
+// soulsimulation/soulsimulation#11580: two things of one name, one in a room and one on the open ground.
+test('a name two things share: an edit takes the one said with its place, and of both none, with the answer ready', async () => {
+  const tables = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind) && n.name === 'oak table').map((n) => n.id);
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)), [indoors] = tables(), room = parentOf(indoors);
+  const outdoors = placed(cli(GOD, godHome, ['place', 'eden:table', '--in', ground.id, '--at', '40,0,40', '--title', 'oak table']));
+
+  const both = cli(GOD, godHome, ['remove', 'oak table']);
+  assert.deepEqual([both.ok, both.code, both.choices.map((c) => c.id)], [false, 'name-ambiguous', [outdoors, indoors]], 'the one just placed first');
+  assert.equal(both.nearest_to, 'what you changed last');
+  assert.ok(both.choices[1].where, 'where the one indoors is, in words');
+  assert.ok(both.try.endsWith(` remove ${outdoors}`), both.try);
+  assert.deepEqual(new Set(tables()), new Set([indoors, outdoors]), 'nothing was taken away');
+
+  const moved = cli(GOD, godHome, ['move', 'oak table near 40,40', '--at', '44,0,44']);
+  assert.deepEqual([moved.ok, moved.meant], [true, [{ asked: 'oak table near 40,40', id: outdoors }]], JSON.stringify(moved));
+  assert.equal(cli(GOD, godHome, ['remove', `oak table in ${room}`]).ok, true);
+  assert.deepEqual(tables(), [outdoors], 'the one in the room is gone, the other stays');
+  assert.equal(cli(GOD, godHome, ['remove', 'oak table']).ok, true, 'of one, the name is enough');
+  assert.deepEqual(tables(), []);
+});

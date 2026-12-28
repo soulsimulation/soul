@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FIX, requestOf } from './souls-god.mjs';
-import { placeGiven, plainMove, reparentOps, stateOps } from './state.mjs';
+import { placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
 
 const entries = {
   'eden:candle': { format: 'souls-entry/1', kind: 'eden:candle', state: { lit: { n: 28, type: 'bool', default: false } } },
@@ -124,7 +124,7 @@ test('A3: move --in is one batch: the thing removed and placed again in the new 
     } },
   ], 'its kind, title, aliases, description, its state (a bool as one) and its owner; not field 2');
   assert.deepEqual(not_carried, []);
-  assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no relation/);
+  assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no other relation/);
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'aa-1' }, world, entries)).code, 'usage', 'its own parent: move --at');
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
 });
@@ -176,4 +176,15 @@ test('A4: a thing with things in it is move.has-contents, naming them', () => {
   assert.equal(e.code, 'move.has-contents');
   assert.deepEqual(e.holds, ['aa-5']);
   assert.match(e.message, /aa-5 \(eden:cup\)/);
+});
+
+test('soulsimulation/soulsimulation#11484: a state named of a kind the home\'s files lack, as one made a minute ago, is told apart, so the world\'s own are read', () => {
+  const entries = { 'eden:lamp': { kind: 'eden:lamp', state: { lit: { n: 28, type: 'bool' } } } };
+  const place = (kind, fields) => [{ op: 'place', name: 1, kind, fields }];
+  assert.equal(withoutEntry(place('mine:watch', { wound: true }), entries), true);
+  assert.equal(withoutEntry(place('mine:watch', { 28: true }), entries), false, 'a number needs none');
+  assert.equal(withoutEntry(place('eden:lamp', { lit: true }), entries), false);
+  assert.equal(withoutEntry([{ op: 'set', node: 'a-1', field: 'wound', value: true }], entries, () => 'mine:watch@1220'), true);
+  assert.equal(withoutEntry([...place('mine:watch', {}), { op: 'set', node: 1, field: 'wound', value: true }], entries), true);
+  assert.equal(withoutEntry(place('mine:watch', { wound: true }), {}), false, 'no files at all is no-library');
 });

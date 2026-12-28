@@ -50,6 +50,18 @@ test('soul#196: what waits for a rise: on the local check, a move elsewhere it r
   assert.equal(waitsForRise([], { refused: true, verdict: free }), false);
 });
 
+test('a sit or a lie that names its place, waited for alone, is asked of the world before this Soul gets up', () => {
+  const held = () => ({ verdict: 'no', reason: 'place-already-held' }), of = { onId: 's1', verdict: held, alone: true };
+  const left = { verb: 'eden:sit', this: 't1', args: { seat: { node: 't1', slot: 'left' } } }, bare = { verb: 'eden:sit', this: 't1' };
+  assert.equal(waitsForRise([left], of), false);
+  assert.equal(waitsForRise([{ ...left, verb: 'eden:lie' }], of), false);
+  assert.equal(waitsForRise([bare], of), true, 'no place named: any free one, so it rises first as before');
+  assert.equal(waitsForRise([{ verb: 'eden:walk', this: 't1', args: { gait: 'run' } }], of), true);
+  assert.equal(waitsForRise([left, bare], of), true, 'a ranked list');
+  assert.equal(waitsForRise([left], { ...of, alone: false }), true, 'a plan\'s and a rule\'s steps rise first as before');
+  assert.equal(waitsForRise([left], { ...of, refused: true }), true, 'the world itself says it is held by its seat: it rises');
+});
+
 test('soulsimulation#11396: a walk to a point as an act\'s words give it is asked about as it is sent', () => {
   assert.deepEqual(onGround({ verb: 'eden:walk', point: [3e6, -4e6] }).point, [3e6, 0, -4e6]);
   const whole = { verb: 'eden:walk', point: [1, 2, 3] }, thing = { verb: 'eden:walk', this: 'x' };

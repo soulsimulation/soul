@@ -1,0 +1,117 @@
+// soulsimulation/soulsimulation#11484: `define ... --place`, and a record with notes in it. No world, no daemon.
+import '../../test/guard.mjs';
+import { strict as assert } from 'node:assert';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
+import { drawable } from './kit.mjs';
+import { CREATOR_PAGES_DIR, placeAdopted, requestOf } from './souls-god.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'define-place-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+const TEXT = /```json\n([\s\S]*?)```/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1];
+const file = (name, text) => { const f = join(dir, name); writeFileSync(f, text); return f; };
+const refused = (words) => { try { requestOf(words); } catch (e) { return e; } return assert.fail(`${words.join(' ')} was taken`); };
+
+test('a line that starts with // is a note; one inside a text stays, and a text with none is untouched', () => {
+  assert.equal(withoutNotes('{\n  // a note\n"a": "http://b",\r\n// last\r\n"c": 1}'), '{\n"a": "http://b",\r\n"c": 1}');
+  const plain = '{"a": "// not a note",\n "b": 1}\n';
+  assert.equal(withoutNotes(plain), plain);
+});
+
+test('the page\'s own text is defined and placed by the command it names', () => {
+  const page = readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8');
+  const said = /`node ~\/\.souls\/soul\.mjs god (define loom\.json --place [^`]*)`/.exec(page)[1].split(' ');
+  const r = requestOf(said.map((w) => (w === 'loom.json' ? file('loom.json', TEXT) : w)));
+  assert.deepEqual([r.req.op, r.req.ops.length, r.req.ops[0].op], ['edit', 1, 'define']);
+  const record = JSON.parse(r.req.ops[0].entry);
+  assert.deepEqual([r.put.kind, r.put.where], [record.kind, { at: [3, 4] }]);
+  drawable(record);
+});
+
+// The world's own rule (`no-place-to-stand`): a spot within 600 mm of the point, a body's 340 mm clear of every solid.
+test('what the page\'s act is done at is in reach of its seat, and of a free spot for one who stands', () => {
+  const { forms, geometry: { solids_mm: solids }, points, slots } = JSON.parse(withoutNotes(TEXT));
+  const free = ([x, z]) => solids.every(([sx, sz, w, d]) => Math.hypot(Math.max(0, Math.abs(x - sx) - w), Math.max(0, Math.abs(z - sz) - d)) >= 340);
+  const spot = ([x, z]) => Array.from({ length: 6 }, (_, k) => Array.from({ length: 36 }, (__, a) => [x + (k + 1) * 100 * Math.cos(a / 5.73), z + (k + 1) * 100 * Math.sin(a / 5.73)])).flat().some(free);
+  const flat = ([x, , z]) => [x, z], at = flat(points[forms.weave.steps[0].at].at_mm), seat = flat(slots.bench.at_mm);
+  assert.ok(Math.hypot(at[0] - seat[0], at[1] - seat[1]) - 280 <= 600, 'from the seat');
+  assert.ok(spot(at), 'a spot to stand within reach');
+  assert.ok(!spot([0, 150]), 'the middle of the loom had none, and the world refused whoever stood');
+  assert.ok(free(flat(points.side.at_mm)), 'the way up to the seat is free');
+});
+
+test('every block of the page\'s record has its note, and what it names is there', () => {
+  const lines = TEXT.split('\n'), record = JSON.parse(withoutNotes(TEXT));
+  for (const block of ['kind', 'state', 'geometry', 'points', 'slots', 'forms', 'shape', 'table', 'text']) {
+    const at = lines.findIndex((l) => new RegExp(`^ +(\\{)?"${block}":`).test(l));
+    assert.match(lines[at - 1] ?? '', /^ *\/\/ \S/, `${block}: a note stands before it`);
+  }
+  const { shapes, palette } = record.looks.shape, roles = new Set(shapes.map((s) => s.role).filter(Boolean));
+  assert.ok(record.looks.table.some((r) => ['slide', 'rotate'].includes(r.do)) && record.looks.table.some((r) => r.do === 'glow'), 'a part that moves, a light');
+  for (const r of record.looks.table) {
+    assert.ok(record.state[r.field], `${r.field} is a field`);
+    if (r.do !== 'sound') assert.ok(roles.delete(r.part) || shapes.some((s) => s.role === r.part), `${r.part} is a role of a shape`);
+  }
+  assert.deepEqual([...roles], [], 'every role does something');
+  for (const s of shapes) assert.ok(palette[s.tint], `${s.tint} is a colour`);
+  for (const f of Object.values(record.forms)) for (const n of f.needs) if (n.says) assert.ok(record.text[n.says], `${n.says} is a text`);
+  assert.ok(record.points[Object.values(record.slots)[0].stand], 'the seat has its way up');
+});
+
+test('--place takes one place: --at x,z or --near, with --facing', () => {
+  assert.equal(putOf(['loom.json']), null);
+  const words = ['loom.json', '--place', '--near', '1-3', '--facing', 'n'];
+  assert.deepEqual([putOf(words), words], [{ near: '1-3', facing: 'n' }, ['loom.json']]);
+  assert.deepEqual(putOf(['--at', '-3.5,4']), { at: [-3.5, 4] }, 'the place alone says it too');
+  for (const wrong of [['--place'], ['--place', '--at', '3'], ['--place', '--at', '3,'], ['--at', '1,2', '--near', '1-3'], ['--facing', 'n']]) assert.throws(() => putOf(['loom.json', ...wrong]), (e) => /--at x,z/.test(e.message));
+  assert.match(refused(['define', file('a.json', TEXT), '--place']).message, /--at x,z/);
+});
+
+test('a kit too; a check reads the record and places nothing; a plain define is as it was', () => {
+  const kit = file('bath.kit.json', '{"name": "birdbath", "shapes": [{"kind": "cyl", "at": [0, 0.4, 0], "r": 0.2, "h": 0.8}]}');
+  const k = requestOf(['define-kit', kit, '--ns', 'garden', '--place', '--at', '1,2']);
+  assert.deepEqual([k.put.kind, k.put.where], ['garden:birdbath', { at: [1, 2] }]);
+  const f = file('b.json', TEXT), c = requestOf(['check', 'define', f, '--place', '--at', '1,2']);
+  assert.deepEqual([c.req.op, c.put, c.say], ['check', undefined, { note: 'the record alone was checked, not the place' }]);
+  assert.equal(requestOf(['define', f]).put, undefined);
+});
+
+test('#11484: `check place` takes --yaw as `place` does', () => {
+  const [a, b] = [['place'], ['check', 'place']].map((v) => requestOf([...v, 'mine:loom', '--in', '1-1', '--at', '1,0,2', '--yaw', '1.5708']).req.ops[0]);
+  assert.equal(a.yaw, 90000);
+  assert.deepEqual(b, a);
+  assert.equal(requestOf(['check', 'place', 'mine:loom', '--at', '1,2', '--yaw', '1.5708']).req.ops[0].yaw, 90000);
+});
+
+test('placed once the world has the kind, the same one again too; a refused kind places nothing, a refused place says the kind is there', async () => {
+  const spots = [], place = (a) => async (kind, where) => { spots.push([kind, where]); return a; };
+  const made = { ok: true, defines: ['mine:loom@1'] }, at = { at: [3, 4] };
+  assert.deepEqual(await definedAndPlaced(made, 'mine:loom', at, place({ ok: true, names: { 1: '1-9' } })), { ...made, placed: { ok: true, names: { 1: '1-9' } } });
+  const again = await definedAndPlaced({ ok: false, code: 'kind.collision' }, 'mine:loom', at, place({ ok: true }));
+  assert.deepEqual([again.ok, again.kind, again.code, again.placed.ok], [true, 'mine:loom', undefined, true]);
+  const bad = { ok: false, code: 'kind.invalid', detail: 'n' };
+  assert.equal(await definedAndPlaced(bad, 'mine:loom', at, place({ ok: true })), bad);
+  assert.deepEqual(spots, [['mine:loom@1', at], ['mine:loom', at]]);
+  const no = await definedAndPlaced(made, 'mine:loom', at, place({ ok: false, code: 'space.taken', detail: 'a wall' }));
+  assert.deepEqual([no.ok, no.code, no.detail, no.defines], [false, 'space.taken', 'mine:loom is defined; it was not placed: a wall', made.defines]);
+});
+
+test('an earlier record again is placed as that revision, not as the newest of its name', async () => {
+  const kinds = [], place = async (kind) => { kinds.push(kind); return { ok: true }; }, at = { at: [3, 4] };
+  // in the words of this client's own check, and of the world's
+  for (const more of ['', ': place it by that name']) await definedAndPlaced({ ok: false, code: 'kind.collision', detail: `mine:loom@1a2b is defined already${more}` }, 'mine:loom', at, place);
+  assert.deepEqual(kinds, ['mine:loom@1a2b', 'mine:loom@1a2b']);
+});
+
+test('the thing goes under the claim and the build its kind was defined under, by its full name', async () => {
+  const f = file('c.json', TEXT), { put } = requestOf(['define', f, '--place', '--at', '3,4', '--build', 'shop', '--step', 'looms', '--claim', '12']);
+  const { req } = requestOf(['define', f, '--build', 'shop', '--step', 'looms', '--claim', '12']);
+  const sent = [], ask = async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: [{ id: '1-1', kind: 'eden:ground@1' }], kinds: {} } : { ok: true, names: { 1: '1-9' } }; };
+  assert.equal((await placeAdopted(`${put.kind}@1a2b`, put.record, put.where, ask, dir, undefined, put.under)).ok, true);
+  const { ops: [op], build, step, claim } = sent.at(-1);
+  assert.deepEqual([op.kind, build, step, claim], ['mine:loom@1a2b', 'shop', 'looms', req.claim]);
+  assert.ok(claim);
+});

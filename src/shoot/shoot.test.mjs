@@ -46,16 +46,17 @@ test('the page: --page, SOULS_PAGE, else the home\'s one world: its own page, ne
 });
 
 test('shoot, view and god mode\'s look, each without --page, open the world\'s own page in a home the client paired', async () => {
-  const opened = async (creator, run) => {
+  const opened = async (creator, run, more = '') => {
     const { home, page } = await pairedHome({ world: 'meadow', creator }), urls = [];
     const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [{ evaluate: async () => true, goto: async (u) => { urls.push(u); throw new Error('far enough'); } }], clearCookies: async () => {}, close: async () => {} }) } };
     await run({ home, pw, cwd: home }).catch((e) => assert.equal(e.code, 'page-not-reachable', String(e)));
-    return [urls, [`${page}?shot=1`]];
+    return [urls, [`${page}?${more}shot=1`]];
   };
   const who = { soul: 's_wren', grant: 'soul-ab-0' };
   assert.deepEqual(...await opened(false, (o) => runShoot(['lamp'], o)));
   assert.deepEqual(...await opened(false, (o) => runView([], { ...o, who })));
-  assert.deepEqual(...await opened(true, (o) => runLook(['lamp'], o)));
+  assert.deepEqual(...await opened(true, (o) => runLook(['lamp'], o), 'hour=12%3A00&')); // by daylight
+  assert.deepEqual(...await opened(true, (o) => runLook(['lamp', '--now'], o)));
 });
 
 test('A3: with no browser, the answer is words and why', async () => {
