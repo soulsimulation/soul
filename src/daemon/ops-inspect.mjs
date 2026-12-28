@@ -20,11 +20,11 @@ import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, hands
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
-import { oneOfName } from '../find/exact.mjs';
+import { exactlyNamed, oneOfName } from '../find/exact.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { whatSaid } from '../brief/customs.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
-import { cleanName, nameSaid } from '../soul/clean.mjs';
+import { arePlain, cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
@@ -186,8 +186,8 @@ function stateTry(again) {
   return { act: `${fix.form}:${on}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
 }
 
-/** A fix's arguments as an act's command writes them. */
-const given = (args) => Object.entries(args ?? {}).map(([k, x]) => ` ${k}=${typeof x === 'object' ? JSON.stringify(x) : x}`).join('');
+/** A fix's arguments as an act's command writes them; a value no command can hold is one to give. */
+export const given = (args) => Object.entries(args ?? {}).map(([k, x]) => ` ${k}=${typeof x === 'object' ? JSON.stringify(x) : arePlain(x) ? x : '<value>'}`).join('');
 
 /** The outermost container around thing `id` whose kind says it is closed (`closed`) and not to this Soul: its row and
  *  entry, or null. Closed to the holders of a link (whoever opened it): not to one who holds it. */
@@ -308,6 +308,9 @@ export function thingOf(id) {
  *  when it finds none, several fit equally or a word had to be dropped. A thing named exactly as it is shown is that one. */
 function oneNamed(words) {
   const a = String(words ?? '').trim() ? findOne?.(words, null) : null, same = a?.exact ?? [];
+  // an act never has this Soul's own body for its thing; to read it, its whole name will do, as its id does, unless another has that name too
+  const rows = rowsOf(copy), [own] = exactlyNamed(new Map(mineIn(rows).filter((id) => rows.get(id)?.soul === ME).map((id) => [id, rows.get(id)])), words);
+  if (own) return same.length ? null : { words, id: own.id, name: own.name };
   // soulsimulation/soulsimulation#11396: named exactly as it is shown: the nearest of that name, and which others there are
   if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(same) };
   const row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;

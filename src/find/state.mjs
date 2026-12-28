@@ -25,7 +25,7 @@ import { placeOf } from '../daemon/reads.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
 /** A field the copy holds by number, or by number as a big integer. */
-const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
+export const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
 
 /** What a kind entry gives `stateOf`, kept once per kind: its bool and enum fields everyone sees, and how many bodies
  *  its slots take (each slot's `most`, else one). */

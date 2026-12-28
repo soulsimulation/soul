@@ -11,13 +11,14 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { worldOf } from '../pair/address.mjs';
+import { addressOf, worldOf } from '../pair/address.mjs';
 import { CREATOR_WORDS, PAIR_WAIT_S, firstStartOwed, godFile, markStarted, startWait } from '../pair/here.mjs';
 import { soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { keyAt } from '../home/world-key.mjs';
 import { inWorldOf, nowHolds } from '../home/seats.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { askFirst } from '../daemon/allow-ask.mjs';
+import { commandWord } from '../cli/command-names.mjs';
 import { askOf } from '../soul/clean.mjs';
 import { arrivesOf, FIRST_BUILD, firstBuildOf } from './first-build.mjs';
 
@@ -38,7 +39,7 @@ export const godWaitWords = (again) => ({
 
 /** The command as the agent runs it again: its url, grant and words, nothing else. */
 export function godAgain({ url, grant, within }) {
-  return [commandPrefix(), 'god', 'pair', url, '--creator', grant, '--wait', ...(within !== undefined ? ['--within', String(within)] : [])].join(' ');
+  return [commandPrefix(), 'god', 'pair', commandWord(addressOf(url)), '--creator', commandWord(grant), '--wait', ...(within !== undefined ? ['--within', commandWord(within)] : [])].join(' ');
 }
 
 /** This home's creator of the world at `address` (`{world, directory}`, no network), by its world and kept address. */

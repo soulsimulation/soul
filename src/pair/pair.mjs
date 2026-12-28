@@ -41,7 +41,7 @@ import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
 import { keyFor, rowFor, tokensWith } from '../home/world-key.mjs';
-import { cleanEntry } from '../soul/clean.mjs';
+import { arePlain, cleanEntry } from '../soul/clean.mjs';
 
 const SLOW_DOWN = 5;
 const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and recordings of the past will answer no-history';
@@ -150,9 +150,13 @@ async function renameOver(from, to) {
 const activitiesFile = (home, world) => join(home, 'kinds', `.activities-${encodeURIComponent(world)}.json`);
 
 /** The world's activities as it serves them (`refreshEntries`), `{format, activities}`, their words as they are printed (a creator's own kind has
- *  its card here too); null when none are kept. */
+ *  its card here too), without one whose word, kind, thing or role no command can hold; null when none are kept. */
 export function activitiesServed(home, world) {
-  try { return cleanEntry(JSON.parse(readFileSync(activitiesFile(home, world), 'utf8'))); } catch { return null; }
+  try {
+    const served = cleanEntry(JSON.parse(readFileSync(activitiesFile(home, world), 'utf8'))), list = served?.activities;
+    const kept = Array.isArray(list) ? list.filter((a) => arePlain(a?.word, a?.kind, a?.at, a?.offerer, ...(Array.isArray(a?.roles) ? a.roles.map((r) => r?.role) : []))) : list;
+    return kept?.length === list?.length ? served : { ...served, activities: kept };
+  } catch { return null; }
 }
 
 const noReachFile = (home, world) => join(home, 'kinds', `.no-reach-${encodeURIComponent(world)}.json`);

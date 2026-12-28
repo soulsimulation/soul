@@ -4,6 +4,7 @@
 import { inRing } from '../brief/inside.mjs';
 import { onOutline } from '../brief/laid.mjs';
 import { boxesOf, turn } from '../carry/carry.mjs';
+import { boundTo } from '../find/said-id.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { placeWords, pointOfPlace } from '../view/where.mjs';
 import { placeOf, spotOf } from './reads.mjs';
@@ -28,8 +29,8 @@ const aheadOf = (rows, r, kinds) => { const v = r.pace ? turn(placeOf(rows, r.pa
 export function saidPlace(words, rows) {
   const p = placeWords(words), low = String(words).trim().toLowerCase();
   if (!p || [...rows.values()].some((r) => String(r.name ?? '').toLowerCase() === low)) return null;
-  const shown = /\(([^\s(),]+)(?:, [^()]*)?\)$/.exec(p.of)?.[1];
-  return ID.test(shown) ? { ...p, of: shown } : p;
+  const it = boundTo(p.of, rows);
+  return it?.row && !it.of ? { ...p, of: it.row.id } : p;
 }
 
 /** The id find's answer `a` gives for `words` that are a thing's own whole name: a named place too, which is no thing to walk

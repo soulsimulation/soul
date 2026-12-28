@@ -1,0 +1,13 @@
+{
+  "schema": "souls-scene/1",
+  "name": "bar",
+  "what": "A bar to go into: stools at the counter, a table with chairs, darts and a pool table, a bench outside.",
+  "about": "The library's bar, its door to the front (+z), furnished in its own style once it stands (the next edit of the same call): stools at the counter, a table with chairs, a pool table, a dartboard, barrels in the cellar. Outside, clear of the door: a bench, a barrel and two potted plants.",
+  "footprint_m": [12, 12],
+  "ops": [
+    {"op": "place", "name": "bar", "kind": "eden:bar", "in": "spot", "at": [0, 0, -1], "title": "Bar", "aliases": ["bar", "pub"], "furnish": true},
+    {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [2.4, 0, 4.4], "title": "Garden bench", "aliases": ["bench"]},
+    {"op": "place", "name": "plant", "kind": "eden:potted_plant", "in": "spot", "at": [-1.57, 0, 4.4], "title": "Potted plant", "repeat": {"count": 2, "row_m": 3}},
+    {"op": "place", "name": "barrel", "kind": "eden:barrel", "in": "spot", "at": [4.4, 0, 4.4], "title": "Barrel"}
+  ]
+}

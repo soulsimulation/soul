@@ -25,6 +25,14 @@ export function worldOf(text) {
   return { directory: u.origin, world, gateway };
 }
 
+/** That address as a command names it again: the site and the world it chose (a local world with its gateway), nothing else. */
+export function addressOf(text) {
+  const { directory, world, gateway } = worldOf(text), at = new URL(text);
+  const path = /^\/(?:preview\/)?w\/[a-z0-9][a-z0-9-]{0,62}(?=\/|$)/.exec(at.pathname)?.[0] ?? (at.pathname === '/' ? '' : `/${world}`);
+  const named = at.searchParams.get('gateway'); // one that `worldOf` did not take is none
+  return `${directory}${path}${named && URL.canParse(named) && new URL(named).href === gateway ? `?gateway=${gateway}` : ''}`;
+}
+
 /** Canonical/preview addresses must confirm the same-origin installed bootstrap before any pairing request. */
 export async function pairAddress(text, get = fetchFresh) {
   const address = worldOf(text), at = new URL(text);

@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { F_HOURS, hoursText } from '../schedule/hours.mjs';
-import { cleanAll, cleanName, cleanText } from '../soul/clean.mjs';
+import { cleanAll, cleanName, cleanText, plainWord } from '../soul/clean.mjs';
 import { roamOf } from './roams.mjs';
 
 const SIMPLE = { 20: false, 21: true, 22: null };
@@ -337,7 +337,7 @@ export function childrenOf(copy, m, read = (h) => { const b = copy.record(h); re
 }
 
 /** An id `[scope, counter]` as text: `<scope hex>-<counter>`. */
-export const idText = (v) => `${hex(v[0])}-${v[1]}`;
+export const idText = (v) => `${hex(v[0])}-${['number', 'bigint'].includes(typeof v[1]) ? v[1] : 0}`;
 /** A field's words reference (`{21: [scope, counter]}`) as id text, else null: a map whose 21 holds other numbers is not one. */
 const wordsRef = (v) => (v instanceof Map && Array.isArray(v.get(21)) && v.get(21)[0] instanceof Uint8Array ? idText(v.get(21)) : null);
 /** What a thing that goes from stop to stop says of itself (replica `schedule::calls::F_CALLS`): its stops, which is next, whom it waits for. */
@@ -380,7 +380,7 @@ export const WHAT_MOST = 2000;
 /** #5940: an imported thing's old id (import-eden `F_ORIGIN`), bytes. */
 export const F_ORIGIN = 1;
 /** A kind `namespace:name@hash` as its plain name. */
-export const plainKind = (k) => String(k).replace(/@.*$/, '');
+export const plainKind = (k) => plainWord(String(k).replace(/@.*$/, ''));
 /** souls#7240: the world's reservation link (sim `forms::RESERVES`), from a body to the thing its form is done at. */
 export const RESERVES = 'souls:reserves';
 /** A bay's field (sim `structure::F_WAITS`, #5374): what each of its empty slots waits on. */
@@ -468,7 +468,7 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
       const m = read(c);
       if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
       const f = fieldsButGround(copy, m), full = f.get(1) ?? f.get(1n);
-      if (typeof full === 'string') out.add(full);
+      if (typeof full === 'string' && plainWord(full) === full) out.add(full);
     }
   }
   return out;
@@ -508,7 +508,7 @@ function membersAt(kind, fields) {
   const ms = fields.get(4) ?? fields.get(4n), state = Number(fields.get(2) ?? fields.get(2n));
   if (!Array.isArray(ms) || !ms.every((m) => Array.isArray(m) && m.length === 5 && typeof m[0] === 'string')) return {};
   const members = ms.map(([role, body, soul, , intent]) => {
-    const member = { role, body: idText(body), soul: idText(soul) };
+    const member = { role: plainWord(role), body: idText(body), soul: idText(soul) };
     if (activityId(intent)) Object.defineProperty(member, 'intent', { value: idText(intent) });
     return member;
   });

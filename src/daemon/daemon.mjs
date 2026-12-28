@@ -184,8 +184,9 @@ import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/ope
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rememberRooms, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
-import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
+import { find, findLimit, fitsBy, keptWorldWords, verbsOf } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
+import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -295,7 +296,7 @@ import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
-import { cleanLine, cleanText, nameSaid, refusalSaid } from '../soul/clean.mjs';
+import { arePlain, cleanLine, cleanText, nameSaid, refusalSaid } from '../soul/clean.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -1518,7 +1519,7 @@ function onText(text, sock) {
     return;
   }
   const m = f.mail;
-  if (!m || typeof m.id !== 'string') return;
+  if (!m || typeof m.id !== 'string' || !arePlain(m.id)) return; // its id stands in the commands that answer it
   if (closeAgain(m.id, sock)) return;
   mailTime.given(m.id, m.at);
   letMailGo(); // its `at` tells how late it is at the directory
@@ -3663,6 +3664,11 @@ async function answer(req, conn = null) {
   }
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand() ?? (req.op === 'act' ? errand.paused() : null); if (p) req.planPaused = p; } // #10194: one paused before too
+  // soulsimulation/soulsimulation#11396: a name said with its id is that very thing, for every command; before it is none, the copy is brought current
+  let bound = boundNow(req);
+  if (bound?.wrong) { await ageAfter(); bound = boundNow(req); }
+  if (bound?.wrong) return { ok: false, code: 'no-such-id', detail: `nothing was done: ${bound.wrong}`, ...ageNow() };
+  if (bound) req = bound.req;
   switch (req.op) {
     // `look --message <id>`: what the owner's message was about, in full, open or closed
     case 'about': {
@@ -5266,7 +5272,10 @@ function meantFor(m) {
   try {
     const rows = rowsOf(copy);
     if (!rows.size || !String(m.text ?? '').trim()) return about;
-    const meant = meantOf(readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST }).found, m.text, { forId: m.id });
+    // an id in the message is the thing meant, and no other of its name; of a list of them the first few that are here
+    const ids = idsIn(m.text), read = (words) => readyIn(rows, words, { limit: MEANT_MOST }).found;
+    const here = ids.map((id) => rows.get(id) ?? [...rows.values()].find((r) => r.soul === id)).filter(Boolean).slice(0, MEANT_MOST);
+    const meant = meantOf(ids.length ? here.flatMap((r) => read(r.id).filter((f) => f.id === r.id)) : read(String(m.text).slice(0, 500)), m.text, { forId: m.id });
     return { ...about, ...(meant.length ? { meant } : {}) };
   } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
 }
@@ -5283,6 +5292,8 @@ const readyChoices = (verb, words) => {
   try { return meantOf(readyIn(rowsOf(copy), words, { limit: MEANT_MOST, verb: String(verb).replace(/-/g, '_') }).found, `${verb} ${words}`); } catch { return []; }
 };
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
+/** What request `req` names by a name and an id, as the copy has it now (`boundReq`). */
+const boundNow = (req) => boundReq(req, () => { const rows = rowsOf(copy); return { rows: rowsWithPlaces(namedRows(rows), heldKinds()), self: ME, fits: fitsBy(heldKinds()), metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) }; });
 /** `find`'s answer, with `exact`: the things shown by just these words that offer `verb`, nearest first (`find/exact.mjs`). */
 const findOne = (words, verb) => {
   const rows = rowsOf(copy), kinds = heldKinds(), gone = unreachedNow(), offers = (r) => !verb || (verbsOf(kinds[r.entry ?? r.kind]).includes(verb) && !unreachedForms(gone, r.id).has(verb));
