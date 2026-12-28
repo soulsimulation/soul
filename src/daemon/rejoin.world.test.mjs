@@ -6,7 +6,8 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,12 +16,14 @@ import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
-const root = resolve(import.meta.dirname, '../..'), SOULS = join(root, 'src/cli/souls.mjs');
+const root = resolve(import.meta.dirname, '../..'), SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
-const BODY = readFileSync(join(root, 'kit/share/content/kinds/body/humanoid.json'));
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['lights-candle.json', 'lights/candle.json'], ['seating-chair.json', 'seating/chair.json']]
+  .map(([to, from]) => [to, readFileSync(join(root, 'kit/share/content/kinds', from))]);
+const creator = `${randomBytes(16).toString('hex')}-1`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-rejoin-')), procs = [], daemons = [];
-let way, tokens, sees, wren, next = 0;
+let way, tokens, sees, wren, god, next = 0;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -53,7 +56,7 @@ async function wayTo(gateway) {
 }
 const ask = (s, req) => request(s.rt.socket, req, 40_000);
 const cli = (s, ...args) => new Promise((ok, fail) => {
-  const p = spawn(process.execPath, [SOULS, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: s.home, SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [s.id.startsWith('c_') ? GOD : SOULS, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: s.home, SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
   p.on('exit', () => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(new Error(`${args.join(' ')}: ${out}${err}`)); } });
@@ -67,16 +70,21 @@ async function worn(s) {
   }
 }
 
-/** A Soul in the world, as born. */
-async function inWorld(name) {
-  const token = tokens[next++], id = `s_${token.split('.')[0].slice('soul-'.length)}`, home = join(dir, id, '.souls');
+/** The home of `id`, by its token, and its client's files. */
+function homeFor(id, token, name) {
+  const home = join(dir, id, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${way.port}/v2/ws` } }, souls: { [id]: { name, world: 'local' } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${way.port}/v2/ws` } }, ...(name ? { souls: { [id]: { name, world: 'local' } } } : {}) }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
-  writeFileSync(join(home, 'kinds/body-humanoid.json'), BODY);
+  for (const [to, entry] of ENTRIES) writeFileSync(join(home, 'kinds', to), entry);
   const s = { home, id, rt: runtimeOf(home, id) };
   daemons.push(s.rt);
+  return s;
+}
+/** A Soul in the world, as born. */
+async function inWorld(name) {
+  const token = tokens[next++], s = homeFor(`s_${token.split('.')[0].slice('soul-'.length)}`, token, name);
   await cli(s, 'status');
   await worn(s);
   return s;
@@ -92,14 +100,19 @@ before(async () => {
   await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   const folder = join(dir, 'world'), entries = join(dir, 'entries'), bodies = join(dir, 'bodies.json');
   mkdirSync(entries);
-  writeFileSync(join(entries, 'body-humanoid.json'), BODY);
+  for (const [to, entry] of ENTRIES) writeFileSync(join(entries, to), entry);
   writeFileSync(bodies, JSON.stringify({ format: 'souls/bodies/1', bodies: [{ preset: 'pip', hash: '01'.repeat(32), size: 'medium', height: 1500, hover: 0 }] }));
-  await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '4', '--at', '5,5', '--entries', entries, '--bodies', bodies]);
+  await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '5', '--at', '5,5', '--entries', entries, '--bodies', bodies, '--creator', creator]);
   tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
+  const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
   const [, gateway] = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
   way = await wayTo(gateway);
   sees = await inWorld('Birch');
+  god = homeFor(`c_${creator}`, godToken);
+  await cli(god, 'status');
+  await until('the creator is connected', async () => { const r = await ask(god, { op: 'status' }); return r.connected && !r.syncing; });
 });
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
@@ -147,7 +160,36 @@ test('the client is stopped while the Soul is outside: started again, it brings 
   await until('the client gone', () => ask(s, { op: 'status' }).then(() => false, () => true));
   const state = JSON.parse(readFileSync(s.rt.state, 'utf8'));
   writeFileSync(s.rt.state, JSON.stringify({ ...state, rejoin: { params: '{"preset":"casual"}', as: 'casual', old: s.pip, out: true, at: 0 } }));
+  // Outside still, for its client gets no word through: whatever the world heard from it first would bear it in pip again.
+  way.swallow = true;
   await cli(s, 'status');
+  for (const first of [['say', 'hello'], ['act', 'life:join']]) {
+    const said = await cli(s, ...first);
+    assert.deepEqual([said.ok, said.code, said.sent, said.try], [false, 'rejoin-going', false, 'look set casual --rejoin'], JSON.stringify(said));
+  }
+  way.cut();
+  way.swallow = false;
   assert.equal((await worn(s)).worn, 'look');
   await until('it is done with it', () => JSON.parse(readFileSync(s.rt.state, 'utf8')).rejoin === undefined);
+});
+
+test('seated it is told to rise; what it holds is laid down and named, and stays in the world', { timeout: 180_000 }, async () => {
+  const s = await inPip('Lark');
+  const ground = (await cli(god, 'describe')).nodes.find((n) => /:ground$/.test(n.kind)).id;
+  const place = async (kind, at) => { const o = await cli(god, 'place', kind, '--in', ground, '--at', at); assert.equal(o.ok, true, JSON.stringify(o)); return Object.values(o.names)[0]; };
+  const chair = await place('eden:chair', '9,0,5'), candle = await place('eden:candle', '7,0,8');
+  await until('both in its copy', async () => (await cli(s, 'object', chair)).ok && (await cli(s, 'object', candle)).ok);
+  const done = async (...act) => { const o = await cli(s, 'act', ...act, '--wait'); assert.equal(o.phase, 'done', JSON.stringify(o)); };
+  await done(`walk:${candle}`);
+  await done('pick_up', candle);
+  await done(`sit:${chair}`);
+  const seated = await cli(s, 'look', 'set', 'casual', '--rejoin');
+  assert.deepEqual([seated.ok, seated.code, seated.sent, seated.try], [false, 'rejoin-busy', false, 'act rise --wait'], JSON.stringify(seated));
+  assert.equal((await worn(s)).body, s.pip, 'nothing changed');
+  await done('rise');
+  const out = await cli(s, 'look', 'set', 'casual', '--rejoin');
+  assert.deepEqual([out.ok, out.phase, out.laid_down?.map((h) => h.id)], [true, 'done', [candle]], JSON.stringify(out));
+  assert.equal((await worn(s)).worn, 'look');
+  assert.equal((await cli(s, 'look', '--fresh')).holding, 'nothing');
+  assert.equal((await cli(god, 'describe')).nodes.find((n) => n.id === candle)?.parent, ground, 'on the ground');
 });

@@ -32,6 +32,19 @@ test('paired with another look, the wanted one goes over it; each other end is s
   assert.equal(next({ out: true, join: 6 }, { ...robot, id: 'b-2' }).code, 'rejoin-body-given');
 });
 
+test('a refused leave that may have been done ends nothing: it goes on until its body is gone, or is asked again', () => {
+  const no = (reason, now) => rejoinNext({ params, old: 'b-1', at: 0, leave: 5 }, { body: robot, now, stands: () => 'refused', why: () => reason });
+  assert.equal(no('soul-not-embodied', 1e9).do, 'wait', 'it is out: the copy hears of it');
+  for (const reason of ['act.timed-out', 'world.restarting']) assert.deepEqual([no(reason, 100).do, no(reason, 1e6).do], ['wait', 'leave'], reason);
+  assert.equal(no('soul-retired', 100).do, 'end');
+});
+
+test('a look the world cannot read keeps no Soul outside: it comes in without one, and is told', () => {
+  const at = (r, body) => rejoinNext({ params: '{"a":1e999}', old: 'b-1', at: 0, out: true, ...r }, { body, now: 1, stands: () => 'refused', why: () => 'look.malformed' });
+  assert.deepEqual(at({ join: 6 }, null), { do: 'join', plain: true });
+  assert.equal(at({ join: 7, look: 8 }, born('{}')).code, 'rejoin-look-refused');
+});
+
 test('seated, riding or with others it does not leave, and is told the command that ends it', () => {
   assert.equal(rejoinBusy({}), null);
   assert.equal(rejoinBusy({ activity: 'a-1' }).try, 'leave a-1');

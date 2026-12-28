@@ -1804,7 +1804,7 @@ function arrive(synced = false) {
 /** The Soul's way out of a worn body, as far as it is (`rejoin.mjs`): one step now, and again each REJOIN_EVERY_MS until its
  *  end. What is under way is in the state, so a client started again goes on with it. → `{do}`, what it did or waits for. */
 const REJOIN_EVERY_MS = 250, REJOIN_ANSWER_MS = 20_000, rejoinSent = new Map();
-let rejoinTimer = null, rejoinEnded = null, rejoinWhy = null;
+let rejoinTimer = null, rejoinEnded = null, rejoinWhy = null, rejoinSends = false;
 function rejoinStep() {
   const r = state.rejoin;
   if (!r || !signedIn) return { do: 'wait' }; // signed in, the copy is of now (`current`), by a sync or a resumed stream
@@ -1827,8 +1827,9 @@ function rejoinStep() {
   // Which number it has is written down with it, before it goes (as `sendJoin`): the state then never says less than was sent.
   const was = { ...r };
   Object.assign(r, { [next.do]: state.sequence + 1, at: Date.now() });
-  const name = givenName(), look = { 23: r.params }, basis = state.cursor;
+  const name = givenName(), look = { 23: next.plain ? '{}' : r.params }, basis = state.cursor;
   const join = (params) => sendIntent(['life:join'], { ...(name ? { words: name } : {}), params });
+  rejoinSends = true;
   try {
     if (next.do === 'leave') sendIntent(['life:leave'], { basis });
     else if (next.do === 'look') sendIntent(['life:look'], { words: r.params, basis });
@@ -1839,7 +1840,7 @@ function rejoinStep() {
     }
     rejoinSent.set(r[next.do], performance.now());
     log(`rejoin: life:${next.do} sent`);
-  } catch (e) { state.rejoin = was; throw e; }
+  } catch (e) { state.rejoin = was; throw e; } finally { rejoinSends = false; }
   return next;
 }
 function rejoinGo() {
@@ -1878,6 +1879,11 @@ async function lookRejoin(params, as) {
   const out = !hasBody();
   return closing({ ok: false, code: out ? 'rejoin-out' : 'rejoin-going', stillRunning: true, detail: out ? outSaid({ as, reason: rejoinWhy }) : 'not over yet: your client goes on by itself. `status` says where you are', try: out ? `look set ${as} --rejoin` : 'status', ...down }, null, { now: true });
 }
+/** What any other act is answered while a rejoin is under way: nothing of it was sent. */
+function rejoinFirst() {
+  const { as } = state.rejoin, out = !hasBody();
+  return closing({ ok: false, code: 'rejoin-going', sent: false, detail: `not sent: ${out ? outSaid({ as, reason: rejoinWhy }) : 'you are leaving your body for a new one, which takes seconds'}. Send this again when you are in`, try: out ? `look set ${as} --rejoin` : 'look' }, null, { now: true });
+}
 /** How this client's own join stands (`joinStands`), while nothing else ever went for the Soul and it has no body; else null. */
 const ownJoin = () => (state.arrival && state.sequence === state.arrival && !hasBody() ? joinStands({
   held: queued.some((q) => q.sequence === state.arrival), here: !!ws?.sent?.some((x) => x.sequence === state.arrival),
@@ -1908,6 +1914,8 @@ async function notBorn(acts, unsaid) {
 /** Why no intent may go yet, or null: the world is not here to say whether the Soul has a body, or it has no name. One
  *  that has sent before is in the world or left it (as in `arrive`), also where an older client kept no `arrived`. */
 function unborn() {
+  // The world bears an absent Soul for whatever it sends first, in the body it left in: until it is in again only the rejoin sends.
+  if (state.rejoin && !rejoinSends) return 'rejoin-going';
   if (archived || state.arrived || state.sequence > 0 || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
   if (!firstSynced) return 'no-copy-yet';
   arrive(); // a name given since: its join goes before this
@@ -1917,7 +1925,7 @@ function unborn() {
  *  scheduled act or a reflex is stopped there by name, and `answer()` is what its command answers. */
 function namedFirst() {
   const why = unborn();
-  if (why) throw Object.assign(new Error(why), { code: why, answer: () => (why === 'name-first' ? nameFirst() : noCopyYet()) });
+  if (why) throw Object.assign(new Error(why), { code: why, answer: () => (why === 'name-first' ? nameFirst() : why === 'rejoin-going' ? rejoinFirst() : noCopyYet()) });
 }
 /** The commands beside `act`, words and looks that send for a Soul, asked before they look for its body, which it has
  *  not got, or for a thing: not their reads (a list, a plan of a carry, a step of `join` that reads the copy). */
@@ -4859,7 +4867,7 @@ async function namedActs(acts, bound) {
 async function fireEntry(e, now, late, moment = false) {
   if (!e.wake) { try { awayControl.authorize(null, true); } catch { return; } }
   if (inFlight.has(e.key) || state.schedule.marks[e.key]) return;
-  if (!e.wake && unborn() === 'no-copy-yet') return; // not failed: the next beat asks again, till its time is past
+  if (!e.wake && ['no-copy-yet', 'rejoin-going'].includes(unborn())) return; // not failed: the next beat asks again, till its time is past
   inFlight.add(e.key);
   try {
     if (e.wake) {
@@ -5187,7 +5195,7 @@ let runs; // what a plan's step is sent, risen for and judged by: a rule's act t
 const plans = planRunner(planFile(home, soul), soul, runs = {
   now: () => Date.now(),
   // nor while nobody knows whether the Soul is in the world (`unborn`): the step waits for the copy, it is not refused
-  paused: () => { try { awayControl.authorize(null, true); return unborn() === 'no-copy-yet'; } catch { return true; } },
+  paused: () => { try { awayControl.authorize(null, true); return ['no-copy-yet', 'rejoin-going'].includes(unborn()); } catch { return true; } },
   // souls#6651: a step's acts as `act` reads them, names too; `resolved`: what each name meant
   check: async (acts) => {
     const { candidates, named } = await namedActs(acts);

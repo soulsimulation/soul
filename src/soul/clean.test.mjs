@@ -120,6 +120,7 @@ const KNOWN = {
   'src/daemon/ops-creator.mjs': [10, 'kinds\' forms, sizes and states, no words; a file\'s definition, read for its check'],
   'src/daemon/saved-copy.mjs': [2, 'the copy as it is saved: cleaned when its rows are made'],
   'src/daemon/shown.mjs': [1, 'cleaned on the next line'],
+  'src/daemon/worn.mjs': [1, 'the Soul\'s own look, compared with the one it asked for, never printed'],
   'src/develop/outgoing.mjs': [1, 'this computer\'s own files'],
   'src/history/history.mjs': [1, 'the record reader'],
   'src/mcp/oauth.mjs': [1, 'this server\'s own token'],
