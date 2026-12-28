@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { TEST_HOME } from '../../test/home.mjs';
 import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
-import { allowAsk } from './allow-ask.mjs';
+import { SANDBOX_MESSAGE, allowAsk } from './allow-ask.mjs';
 import { EXIT_KEPT_FROM, Refused, atSocket, runtimeOf } from '../home/home.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs'), GOD = resolve(dirname(CLI), '../creator/souls-god.mjs');
@@ -141,6 +141,18 @@ test('the question for the owner of a kept client names all that a yes allows, a
   assert.doesNotMatch(build, /Soul\b|listener|page/);
   put({ s_a: wren }, two, { s_a: { one: token }, c_x: { two: token } });
   for (const id of ['s_a', 'c_x']) assert.match(allowAsk(home, id), /^May I run one program for Wren, and to build in https:\/\/example\.test, outside your app's sandbox, .* a listener .* wait; I can't build there\.$/);
+});
+
+test('the question before a first Soul and the one for a Soul here are the same five sentences', () => {
+  const home = makeHome('same');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ clientSite: 'https://one.test', worlds: { one: { url: 'https://one.test' } }, souls: { s_a: { name: 'Fern', world: 'one' } } }));
+  const five = (text) => text.split(/(?<=[.?]) (?=[A-Z])/), a = five(allowAsk(home, 's_a')), b = five(SANDBOX_MESSAGE.replaceAll('<Name>', 'Fern'));
+  assert.deepEqual([a.length, b.length], [5, 5]);
+  assert.equal(b[0].replace(' your Soul, Fern, in <World>,', ' Fern'), a[0]);
+  assert.deepEqual([b[2], b[3]], [a[2], a[3]], 'what a yes covers, and how it ends, word for word');
+  assert.match(b[1], /downloaded from <site> if it is not there yet: by itself it connects only to .*, updates itself from .*, and writes only in that folder; for anything more I ask you first\.$/);
+  assert.equal(b[4], 'With a no, nothing is downloaded and Fern is not made.');
+  for (const q of [a, b]) assert.doesNotMatch(q.join(' '), /permission|setting|always|ask again|you said yes/i);
 });
 
 test('a home this computer\'s rules keep from a command, though its folders are the user\'s to write, asks the same question, with no word about rights', async () => {

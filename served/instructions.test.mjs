@@ -17,13 +17,14 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { FIRST_MESSAGE, SHAPE } from '../src/cli/help-text.mjs';
 import { PAIR_ANSWER_MOST } from '../src/cli/souls.mjs';
+import { SANDBOX_MESSAGE } from '../src/daemon/allow-ask.mjs';
 import { build } from './build.mjs';
 import { removeDir } from '../tools/lib/remove.mjs';
 
 /** The page's most bytes as served, its stamps filled (souls#6413 A1). */
-const PAGE_MOST = 3600;
+const PAGE_MOST = 5000;
 /** The page and the pairing answer together: all an agent reads before its Soul's first act (A5). */
-const FIRST_ACT_MOST = 4700;
+const FIRST_ACT_MOST = 6300;
 /** The one fetch, once on a computer (souls#6415). */
 const FETCH = 'curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs';
 
@@ -100,7 +101,7 @@ function sh(home, cwd, line, { onErr } = {}) {
   });
 }
 
-test('A1, A2: the page is at most 3,600 bytes as served, holds the first message, and shows the person no command', () => {
+test('A1, A2: the page is at most 5,000 bytes as served, holds the first message, and shows the person no command', () => {
   assert.ok(Buffer.byteLength(page) <= PAGE_MOST, `the served page is ${Buffer.byteLength(page)} bytes, over ${PAGE_MOST}`);
   assert.doesNotMatch(page, /\{\{/, 'every stamp is filled');
   const paragraphs = FIRST_MESSAGE.split('\n\n');
@@ -115,6 +116,19 @@ test('A1, A2: the page is at most 3,600 bytes as served, holds the first message
   // The message is for a person: no command, no file name, no path, and it ends with the question.
   assert.doesNotMatch(FIRST_MESSAGE, /\bnode\b|curl|\.mjs|~\/|--\w|[{}$|]/, 'the first message shows no command');
   assert.match(FIRST_MESSAGE, /Shall I go ahead\?$/);
+});
+
+test('soulsimulation#10892: an app with a sandbox asks its one question before anything runs, inside or outside', () => {
+  const said = `\n> ${SANDBOX_MESSAGE}\n`, at = page.indexOf(said);
+  assert.ok(at > 0 && page.indexOf(said, at + 1) < 0, 'the page holds the question, once');
+  assert.ok(at < page.indexOf('```sh') && at > page.indexOf('Shall I go ahead?'), 'before the first command, after the message for an app without one');
+  assert.match(page.slice(0, at), /in a sandbox \([^)]+\), say this\ninstead, .*Before their yes run nothing: a try inside fails/s);
+  assert.match(page.slice(at), /outside the sandbox, the way your app\noffers, and do not ask this again; for anything beyond it, ask first\. No such way: say so, and stop\./);
+  // no second folder for a sandboxed app: the login would lie in the chat's own folder
+  assert.deepEqual(page.split('\n\n').filter((p) => /`\.souls\/soul\.mjs`/.test(p)).map((p) => p.slice(0, 20)), ['A chat in the cloud ']);
+  assert.match(page, /- `client-blocked`: the sandbox kept it\. Unless they said yes to its `ask` in this chat, put it to them as it\n  stands, and wait\./);
+  assert.match(page, /"Go ahead, no listener"/);
+  assert.match(page, /No listener: add `--no-listener` to `pair`\./, 'a yes without the listener is as easy as one with it');
 });
 
 test('A3: the first command is the pairing call, alone; the one fetch follows it', () => {

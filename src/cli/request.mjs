@@ -503,6 +503,11 @@ export function requestOf(argv, env = process.env) {
     if (w >= 0 && (!pairWait || !/^\d+$/.test(String(rest[w + 1])))) return { refused: 'pair-usage', detail: 'pair <world url> --name "<Name>" --wait [--within <seconds, 0 to 600>]' };
     if (w >= 0) { req.within = Number(rest[w + 1]); rest.splice(w, 2); }
     for (const flag of ['--another', '--move']) if (rest.includes(flag)) { req[flag.slice(2)] = true; rest.splice(rest.indexOf(flag), 1); }
+    // soulsimulation/soulsimulation#10892: the owner's yes left the listener out: kept as their `no` before the client starts
+    if (rest.includes('--no-listener')) {
+      if (!pairWait) return { refused: 'pair-usage', detail: 'pair <world url> --name "<Name>" --wait --no-listener: it goes with --wait' };
+      req.noListener = true; rest.splice(rest.indexOf('--no-listener'), 1);
+    }
     if (pairWait) req.wait = true;
     if (rest[0] !== undefined) req.url = rest[0];
     if (opts.as !== undefined) req.as = opts.as;

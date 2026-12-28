@@ -34,10 +34,21 @@ export function allowAsk(home, soul) {
   const toBuild = builds ? `to build in ${and(urls(ids.filter((id) => id.startsWith('c_')))) || 'your world'}` : '';
   const updates = !site || (at && worlds.length === 1) ? ', updates itself from there,' : at ? `, updates itself from ${site},` : `, and to ${site} for its updates,`;
   const them = others ? 'them' : name, ends = [souls.length && `${others ? 'they do' : `${name} does`} not move, and messages from ${others ? 'their pages' : 'its page'} wait`, builds && 'I can\'t build there'].filter(Boolean);
-  // five sentences: what the owner gives away, what the program does by itself, what a yes covers, how it ends, what a no means
-  return [`May I run one program${forSouls}${toBuild && `, ${forSouls && 'and '}${toBuild},`} outside your app's sandbox, where your app no longer limits what it can read, change or reach on this computer?`,
-    `It is \`soul.mjs\`, in the folder ${home}: by itself it connects only to ${and([...worlds, ...doors]) || 'the world it is paired with'}${updates} and writes only in that folder${copies ? ' and in the copies of its guide beside it' : ''}; for anything more I ask you first.`,
-    `A yes covers its commands in this chat${souls.length ? '; ' : ' and '}its background part, which keeps ${souls.length ? `${them} connected` : 'the connection'}, also when this chat is closed${souls.length ? `; and, while this chat is open, a listener that wakes me here when you write to ${them}, others call or invite ${them}, or something ${others ? 'they wait' : `${name} waits`} for happens (you can say yes without the listener)` : ''}.`,
-    'Say "quit" at any time and I end all of it, until you ask for it again.',
-    `With a no, ${ends.join('; ')}.`].join(' ');
+  return askWords({ what: `${forSouls}${toBuild && `, ${forSouls && 'and '}${toBuild},`}`, program: `\`soul.mjs\`, in the folder ${home}`,
+    reach: `${and([...worlds, ...doors]) || 'the world it is paired with'}${updates}`, also: copies ? ' and in the copies of its guide beside it' : '',
+    them: souls.length ? them : null, waits: others ? 'they wait' : `${name} waits`, no: ends.join('; ') });
 }
+
+/** The question's five sentences: what the owner gives away, what the program does by itself, what a yes covers, how it
+ *  ends, what a no means. The start page's message (`SANDBOX_MESSAGE`) is the same five, so the two never say different things. */
+const askWords = ({ what, program, reach, also = '', them, waits, no }) => [
+  `May I run one program${what} outside your app's sandbox, where your app no longer limits what it can read, change or reach on this computer?`,
+  `It is ${program}: by itself it connects only to ${reach} and writes only in that folder${also}; for anything more I ask you first.`,
+  `A yes covers its commands in this chat${them ? '; ' : ' and '}its background part, which keeps ${them ? `${them} connected` : 'the connection'}, also when this chat is closed${them ? `; and, while this chat is open, a listener that wakes me here when you write to ${them}, others call or invite ${them}, or something ${waits} for happens (you can say yes without the listener)` : ''}.`,
+  'Say "quit" at any time and I end all of it, until you ask for it again.',
+  `With a no, ${no}.`].join(' ');
+
+/** soulsimulation/soulsimulation#10892: the question where there is no Soul yet, asked before the first command: the start
+ *  page's words for an app with a sandbox (`served/build.mjs` stamps them in). The agent fills `<Name>`, `<World>`, `<site>`. */
+export const SANDBOX_MESSAGE = askWords({ what: ' for your Soul, <Name>, in <World>,', program: 'the open-source `soul.mjs`, in `.souls` in your home folder, downloaded from <site> if it is not there yet',
+  reach: '<site> and the worlds of any other Souls there, updates itself from the site it first came from,', them: '<Name>', waits: '<Name> waits', no: 'nothing is downloaded and <Name> is not made' });
