@@ -17,7 +17,7 @@ import { loadWaitNote } from '../carry/load-waits.mjs';
 import { holdSaid } from '../carry/hold-words.mjs';
 import { memberWaitNote } from '../carry/leave-waits.mjs';
 import { offersOf } from '../check/offers.mjs';
-import { COMMAND_WORDS, requestOf } from '../cli/souls.mjs';
+import { COMMAND_WORDS, LOOK_PRESETS, requestOf } from '../cli/souls.mjs';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { invitationWake } from '../schedule/invites.mjs';
 import { actsText, asksOf, rolesOf, turnText } from '../together/join.mjs';
@@ -76,8 +76,8 @@ const shellWords = (s) => [...s.matchAll(/(?:[^\s"']|"(?:[^"\\]|\\.)*"|'[^']*')+
 /** `command` with each word left to the agent filled: `<a|b>` and `a|b` by the first choice, `<word>` by `value`. */
 const filled = (command, value) => command.split(/<([^<>]+)>/).map((p, i) => (i % 2 === 0 ? p : p.includes('|') ? p.split('|')[0] : value)).join('').replace(/([\w-]+)(?:\|[\w-]+)+/g, '$1');
 
-/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event. */
-const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called'];
+/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event, a look. */
+const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called', LOOK_PRESETS[0]];
 
 /** What is wrong with `command` as printed, or null: each way of it (` | ` or `, or ` between them) is a command the client takes. */
 function wrongWith(command, values = VALUES) {
