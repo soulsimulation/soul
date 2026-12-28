@@ -138,6 +138,9 @@ test('#11684: placed again, a thing keeps its colours, its size, its own boxes a
   assert.equal(again(row(own), { as: 'eden:chair' }).ops[1].fields, undefined, 'another kind in its place has its own');
   const joint = { ...row(own), nodes: [...row(own).nodes, { id: 'aa-9', kind: 'eden:frame', parent: 'aa-1', fields: {}, links: [{ id: 'l-1', type: 'eden:joint@1', ends: ['aa-9', 'aa-3'], owner: 0 }] }] };
   assert.equal(again(joint).tied, true);
+  const beside = (more) => ({ ...row(own), nodes: [...row(own).nodes, { id: 'aa-9', kind: 'eden:cup', parent: 'aa-1', fields: {}, ...more }] }), on = (node) => ({ pose: { at: [0, 0, 0], support: { which: 1, node } } });
+  assert.deepEqual([{ fields: { 82: { id: 'aa-3' } } }, on('aa-3'), { fields: { 6: [[1, { map: [[2, { id: 'aa-3' }]] }]] } }, { fields: { 82: { id: 'aa-4' } } }, on('aa-1')].map((x) => again(beside(x)).tied), [true, true, true, false, false],
+    'a notice held at it, and what rests on it, name it by its id');
   const to = opsOf(['move', 'aa-3', '--at', '1,2']);
   assert.deepEqual([{ op: 'edit', ops: to }, { op: 'check', world: { verb: 'move', refs: ['aa-3'] } }, { op: 'edit', ops: opsOf(['move', 'aa-3', '--in', 'aa-2', '--at', '1,2']) }, { op: 'edit', world: { verb: 'move', refs: ['aa-3', 'aa-4'] } }, { op: 'edit', ops: [...to, ...to] }, { op: 'undo' }].map(movesOne), [true, true, false, false, false, false]);
 });

@@ -2642,7 +2642,7 @@ if (isMain(import.meta.url)) {
     let moved = null;
     // soulsimulation/soulsimulation#11684: one thing moved to a point belongs to what is there, a room, a deck or the open
     // ground, as if `--in` had named it; one that cannot be placed there again as it is goes there as asked, `given`
-    let given = null;
+    let given = null, loses;
     const there = movesOne(req) ? await ask({ op: 'belongs', of: req }, 15_000).catch(() => null) : null;
     if (there?.in !== undefined) {
       const { world: _, ...rest } = given = req;
@@ -2653,26 +2653,31 @@ if (isMain(import.meta.url)) {
         const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
         const mv = req.ops.length === 1 && req.ops[0]?.op === 'move' && req.ops[0].in !== undefined ? req.ops[0] : null;
         if (mv) {
-          const tmp = mkdtempSync(join(tmpdir(), 'souls-move-'));
-          let world;
-          try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
-          const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
-          let into = mv.in, at = mv.at, yaw = mv.yaw, on_ground = mv.on_ground;
-          if (!placeGiven(mv) && !plainMove(mv, self?.parent) && self) {
-            // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
-            const s = sure(await ask({ op: 'space', now: true }, 15_000)); // the copy `describe` has just had confirmed
-            try {
-              // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
-              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries: kindsHere() });
-              ({ in: into = self.parent, at, on_ground } = r.ops[0]);
-              yaw = r.ops[0].yaw ?? yaw;
-            } catch (e) { if (e.code !== 'relation-unknown') throw e; }
+          let made, plain;
+          try {
+            const tmp = mkdtempSync(join(tmpdir(), 'souls-move-'));
+            let world;
+            try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
+            const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
+            let into = mv.in, at = mv.at, yaw = mv.yaw, on_ground = mv.on_ground;
+            if (!placeGiven(mv) && !plainMove(mv, self?.parent) && self) {
+              // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
+              const s = sure(await ask({ op: 'space', now: true }, 15_000)); // the copy `describe` has just had confirmed
+              try {
+                // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
+                const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries: kindsHere() });
+                ({ in: into = self.parent, at, on_ground } = r.ops[0]);
+                yaw = r.ops[0].yaw ?? yaw;
+              } catch (e) { if (e.code !== 'relation-unknown') throw e; }
+            }
+            // the parent it is in already, with its place there named: the move as it is, not a new thing
+            plain = plainMove(mv, world.nodes?.find((n) => n.id === String(mv.node))?.parent);
+            made = plain ? { ops: [plain], not_carried: [] } : reparentOps({ ...mv, into, at, yaw, on_ground }, world, kindsHere());
+          } catch (e) { if (!given) throw e; } // then it goes there as asked
+          if (given && (!made || made.not_carried.length || made.tied)) {
+            req = given;
+            loses = made?.tied ? 'what names it now, a joint or a notice held there, would lose it' : made ? `without its field${made.not_carried.length === 1 ? '' : 's'} ${made.not_carried.join(', ')}` : undefined;
           }
-          // the parent it is in already, with its place there named: the move as it is, not a new thing
-          const plain = plainMove(mv, world.nodes?.find((n) => n.id === String(mv.node))?.parent);
-          let made;
-          try { made = plain ? { ops: [plain], not_carried: [] } : reparentOps({ ...mv, into, at, yaw, on_ground }, world, kindsHere()); } catch (e) { if (!given || e.code !== 'move.has-contents') throw e; }
-          if (given && (!made || made.not_carried.length || made.tied)) req = given;
           else {
             req = { ...req, ops: made.ops };
             if (!plain) moved = String(mv.node);
@@ -2813,13 +2818,13 @@ if (isMain(import.meta.url)) {
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
     if (req?.op === 'upload') asked.say = { ...asked.say, ...keepUpload(home, answer) };
     // souls#6464: a move into another parent gives the thing a new id, said plainly
-    if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, ...(given ? { where: there.where, said: 'it belongs to that now: placed again there, so its id changed: use now' } : { said: 'placed again in its new parent, so its id changed: use now' }) } };
+    if (moved && req.op === 'edit' && answer.ok !== false && answer.held === undefined) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, ...(given ? { where: there.where, said: 'it belongs to that now: placed again there, so its id changed: use now' } : { said: 'placed again in its new parent, so its id changed: use now' }) } };
     else if (moved && given && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, where: there.where, said: 'it would belong to that: placed again there, with a new id' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
     const said = await withNoWayIn(answer, asked.creator, levelNear);
-    out(withFix({ ...withCrosses(withOffFloor(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withCrosses(withOffFloor(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator, loses), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)

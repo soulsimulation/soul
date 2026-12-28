@@ -76,6 +76,7 @@ test('#11684: a parent that does not take the thing is none; what holds things s
   const [full] = await goes(move('chair', 61, 0, 2, STOOD), { cushion: thing('chair', 0, 0.4, 0) });
   assert.deepEqual(full.holds, ['cushion']);
   assert.match(withOffFloor({ ok: true, off_floor: [full] }, 'c-1').warning, /^it still belongs to the floor or the ground it stood on, not to where it is now \(in kitchen of house\): .* take cushion off it, then `[^`]*god move chair --in kitchen --at -2,1 --creator c-1` gives it to what is there/);
+  assert.match(withOffFloor({ ok: true, off_floor: [full] }, undefined, 'what names it now would lose it').warning, /\(with a new id, and what names it now would lose it\)$/);
   assert.deepEqual((await goes(move('stool', -60, 0, 0), bridge)).map(({ in: to, at }) => [to, at]), [['g', [60, 60]]]);
   assert.deepEqual((await goes(move('stool', -60, -0.15, -60), bridge, () => 0.1 * M)).map(({ in: to, at }) => [to, at]), [['g', [0, 0.1, 60]]], 'under the bridge, not on its deck');
 });

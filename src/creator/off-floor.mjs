@@ -78,12 +78,13 @@ export async function offFloor(ops, { all, lift, may = () => true, called, nodes
   return out;
 }
 
-/** An answer whose edit left things where another's stand (`off_floor`), with the words and each one's `fix`. */
-export function withOffFloor(answer, creator) {
+/** An answer whose edit left things where another's stand (`off_floor`), with the words and each one's `fix`. `loses`: what the
+ *  first one's fix would cost it, which is why it was not done in the same edit. */
+export function withOffFloor(answer, creator, loses) {
   const all = answer?.off_floor;
   if (!Array.isArray(all) || !all.length) return answer;
   const said = all.map(({ at, ...r }) => ({ ...r, fix: `${commandPrefix()} god move ${r.id} --in ${r.in} --at ${at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
   const n = all.length + (answer.off_floor_more ?? 0), [one] = said, on = one.holds?.length;
-  const words = `${n === 1 ? 'it still belongs to the floor or the ground it' : `${n} things still belong to the floor or the ground each`} stood on, not to where it is now${one.where ? ` (${n === 1 ? '' : `${one.id}: `}${one.where})` : ''}: Souls walk through it there and cannot use it; ${on ? `take ${one.holds.slice(0, 4).join(', ')}${on > 4 ? ` and ${on - 4} more` : ''} off it, then ` : ''}\`${one.fix}\` gives ${n === 1 ? 'it' : 'the first'} to what is there (with a new id)`;
+  const words = `${n === 1 ? 'it still belongs to the floor or the ground it' : `${n} things still belong to the floor or the ground each`} stood on, not to where it is now${one.where ? ` (${n === 1 ? '' : `${one.id}: `}${one.where})` : ''}: Souls walk through it there and cannot use it; ${on ? `take ${one.holds.slice(0, 4).join(', ')}${on > 4 ? ` and ${on - 4} more` : ''} off it, then ` : ''}\`${one.fix}\` gives ${n === 1 ? 'it' : 'the first'} to what is there (with a new id${loses ? `, and ${loses}` : ''})`;
   return { ...answer, off_floor: said, warning: [answer.warning, words].filter(Boolean).join('. ') };
 }

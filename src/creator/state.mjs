@@ -200,7 +200,7 @@ export function plainMove(mv, parent) {
  * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
  * `on_ground`: no height given, so on the ground there when that is the open ground),
  * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried, tied }`: the field numbers
- * that stay behind, and whether a link of the world's ends in the thing (a joint, a seat taken). `as`: another kind to be there instead, where it stands (make.mjs).
+ * that stay behind, and whether something of the world's names the thing (a joint, a seat taken, a notice held at it, what rests on it). `as`: another kind to be there instead, where it stands (make.mjs).
  * `atUm`, `slot`, `orientation` and `support`: the place as a batch may name it, taken as it is.
  */
 export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, as }, world, entries = {}) {
@@ -223,7 +223,9 @@ export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, 
   }
   const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
   const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
-  // joined to something, sat on or taken part in: the ends of a link are of the thing that goes
-  const tied = nodes.some((x) => (x.links ?? []).some((l) => (l.ends ?? []).some((e) => String(e?.id ?? e) === n.id)));
+  // joined to something, sat on or taken part in: the ends of a link are of the thing that goes. So is what a notice held at it
+  // names, and what another thing rests on
+  const names = (v) => (Array.isArray(v) ? v.some(names) : v !== null && typeof v === 'object' && (v.id === n.id || names(v.map ?? null)));
+  const tied = nodes.some((x) => x.id !== n.id && (x.pose?.support?.node === n.id || Object.values(x.fields ?? {}).some(names)) || (x.links ?? []).some((l) => (l.ends ?? []).some((e) => String(e?.id ?? e) === n.id)));
   return { ops: [{ op: 'remove', node: n.id }, place], not_carried, tied };
 }
