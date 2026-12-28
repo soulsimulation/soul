@@ -48,7 +48,7 @@ const clock = (s) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 6
 /** How a row goes by the world's time of day: round and round, or once a day while the time is in its range. */
 const byDay = (row) => (turnsOn(row) ? goes(row, {}, 0, 1) : `by ${amount(row, Math.abs(row.to[1] - row.to[0]))} from ${clock(Math.max(0, row.range[0]))} to ${clock(Math.min(DAY_S, row.range[1]))}, and then not until the next day`);
 
-/** How a row goes by a value that changes with time, at `rate` a second from `value`: `once in 40 s`. `least`: the value may be further on by then. */
+/** How a row goes by a value that changes with time, at `rate` a second from `value`: `once in 40 s`. `least`: the value may stand anywhere by then. */
 function goes(row, f, value, rate, least = false) {
   // #11571: a colour, and a part shown or not, change in the middle of the row and not by degrees
   if (row.do === 'tint' || row.do === 'show') return 'at one moment';
@@ -56,6 +56,8 @@ function goes(row, f, value, rate, least = false) {
   if (!speed) return 'not at all: its two amounts are the same';
   // the value holds whole numbers: a rate of few a second moves the part in steps
   const steps = Math.abs(rate) < 10 && Math.abs(each) >= (row.do === 'rotate' ? 1000 : 10) ? ` (in steps of ${amount(row, Math.abs(each))}, ${Math.abs(rate)} a second)` : '';
+  // where the value stands when an act sets it going is not known: the longest is from the far end
+  if (least) value = rate > 0 ? Math.max(f.min ?? -Infinity, whole ? -Infinity : lo) : Math.min(f.max ?? Infinity, whole ? Infinity : hi);
   // it stands still once its value is at its bound, or the row's (`turnsOn`)
   const ends = [rate > 0 ? f.max : f.min, ...(whole ? [] : [rate > 0 ? hi : lo])].filter(Number.isFinite).map((end) => (end - value) / rate), left = Math.max(0, Math.min(...ends));
   return `${row.do === 'rotate' ? `once in ${time(360_000 / speed)}` : `${amount(row, speed)} a second`}${steps}${left < YEAR_S ? `, for ${least ? 'at most ' : ''}${time(left)} and then not` : ''}`;

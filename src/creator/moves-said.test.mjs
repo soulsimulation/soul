@@ -34,6 +34,11 @@ test('acts that give different speeds are said each with its own', () => {
   assert.deepEqual(lines(lift), ['sliding along y: `lid` 40 mm a second, for at most 15 s and then not; from `raise`; no act stops it; from `lower` on, sliding along y: `lid` 60 mm a second, for 10 s and then not']);
 });
 
+test('an act that leaves the value where it is may find it at the far end', () => {
+  const gate = kind({ up: timed(0, { max: 300 }) }, [turn('lid', 'up', { do: 'slide', axis: 'y', range: [0, 300], to: [0, 600] })], { open: act({ field: 'up', rate: 20 }), close: act({ field: 'up', rate: -20 }) });
+  assert.deepEqual(lines(gate), ['sliding along y: `lid` 40 mm a second, for at most 15 s and then not; from `open`; no act stops it; from `close` on, sliding along y: `lid` 40 mm a second, for at most 15 s and then not']);
+});
+
 test('the wheels of a watch are one movement, each with its own speed', () => {
   const to = (n) => ({ to: [0, n * BIG] });
   assert.deepEqual(lines(kind({ train: timed(20_000) }, [turn('wheel', 'train', to(0.5)), turn('crank', 'train', to(-0.5)), turn('key', 'train'), turn('knob', 'train', { axis: 'y' })])),
