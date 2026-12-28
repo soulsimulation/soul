@@ -602,6 +602,10 @@ test('#9881: a step the world made whose answer came too late is undone with its
   await connected();
   const lights = (await page('describe')).nodes.filter((n) => n.parent === room && n.at?.[0] === 1);
   assert.equal(lights.length, 1, 'the world made it');
+  // soul#849: asked by its number once it is heard again, the world says so
+  const told = await god('trace', '--edit', String(late.sequence));
+  assert.deepEqual([told.ok, told.done, told.names?.['1']], [true, true, lights[0].id], JSON.stringify(told));
+  assert.match(late.fix, new RegExp(`god trace --edit ${late.sequence}`));
   const all = await god('undo', '--build', 'porch');
   assert.deepEqual([await stand(well, floor, lights[0].id), all.ok, all.steps], [[true, false, false], true, 2], JSON.stringify(all));
 });

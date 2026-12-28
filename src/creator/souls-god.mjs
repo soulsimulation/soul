@@ -326,6 +326,8 @@
 //                                                your own edits in closed containers while they can be undone
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
 //                                                time, verb, result and refusal; kept by the daemon across restarts
+//   souls-god.mjs trace --edit <n>               what became of the edit whose answer never came, by its `sequence`:
+//                                                done, or nothing of it was done and it can't come any more
 //   souls-god.mjs arrival <place> | --clear       where new Souls arrive: a place of the world (an area or a line on
 //                                                the open ground, by id or by the id its facts give it), from the
 //                                                next birth; --clear: where the world's host put them, else its entry
@@ -424,7 +426,7 @@ import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps,
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
-import { FULL_ID, meantIds, settle } from './which-one.mjs';
+import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
 import { madeInFull, madeShort } from './made-kinds.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
@@ -592,6 +594,8 @@ export const FIX = {
   'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
   'edit.no-connection': 'nothing was sent: send the same command again once `status` says the world is reached',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
+  'edit.not-done': 'send the same command again',
+  'trace.no-edit': 'the number is the `sequence` of an edit\'s answer: `undo --list` gives the edits that stand',
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
@@ -1614,9 +1618,13 @@ export function requestOf(argv) {
   }
   // R8c: what happened at a place, to a thing or a Soul, from the world's public history (the daemon's R16 answer)
   if (verb === 'history') return { req: historyOf(rest), creator };
+  if (verb === 'trace' && rest[0] === '--edit') { // soul#849: what became of one whose answer never came
+    if (rest.length !== 2 || !/^[1-9]\d{0,15}$/.test(rest[1])) throw usage('trace [n] | trace --edit <n>, the `sequence` of an edit');
+    return { req: { op: 'outcome', sequence: Number(rest[1]) }, creator };
+  }
   if (verb === 'trace') {
     const n = rest[0] === undefined ? 20 : Number(rest[0]);
-    if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST}`);
+    if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST} | trace --edit <n>`);
     return { req: { op: 'trace', n }, creator };
   }
   if (verb === 'build') return { build: buildOf(rest), creator };
@@ -2042,6 +2050,9 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && out.code === 'edit.child-not-admitted' && /\(slot Some\(\d+\)\)| slot \d+ does not admit/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.child-not-admitted-slot'] }
   : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
+  // soul#849: without an answer it is asked about, never done again on a guess; a build's undo names each edit it means
+  : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.goes_on ? { ...out, fix: 'send the same command again: it takes back only what still stands' }
+  : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.sequence && out.sent !== false ? { ...out, fix: `ask what became of it: ${commandPrefix()} god trace --edit ${out.sequence}. Send it again only when that says nothing of it was done` }
   : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
@@ -2561,7 +2572,7 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
     asking = ask;
     // where a house nobody can walk into would stand well
     const levelNear = (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000));
@@ -2796,6 +2807,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
+    if (answer.code === 'edit.not-done' && req?.op !== 'outcome') { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
     const said = await withNoWayIn(answer, asked.creator, levelNear);
     out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;

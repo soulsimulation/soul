@@ -496,14 +496,14 @@ async function editOn(req, held) {
   // minute on full Eden; its answer is awaited that long.
   const within = bytes.length > INTENT_MOST ? EDIT_BULK_WITHIN : EDIT_WITHIN;
   let frame = null; // the receipt as it came, for the entries an undo or a redo made
-  let asked = false; // the upload's own answer was lost, and the world was asked what became of the edit
-  const got = new Promise((ok) => {
-    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
+  let asked = false; // its own answer was lost, and the world was asked what became of the edit
+  const answered = (most) => new Promise((ok) => {
+    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, most);
     // `unread`: what it means when a world before #10541 refuses it unread (`unreadEdits`)
     const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : null;
     editsWaiting.set(sequence, Object.assign((a, f) => { if (asked && a?.reason === 'intent.seq-in-use') return; /* it is under way: its own answer comes */ clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
   });
-  const sent = performance.now();
+  const got = answered(within), sent = performance.now();
   if (bytes.length > INTENT_MOST) {
     // #3695: an edit over the agents' frame limit (a landform's tiles) goes by the gateway's creator route; its
     // answer comes on this socket as any edit's does.
@@ -519,9 +519,17 @@ async function editOn(req, held) {
       if (asked && a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))) return closing({ ok: false, code: r, sequence, sent: false, detail: 'the edit did not reach the world, and nothing changed' }, null, { now: true });
     }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
-  const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
-  // the gateway says these by itself while the world is away or silent, so they tell nothing of an edit that went out
-  if (!a || (asked && ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) || (!check && a.answer !== 1 && LATE.includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
+  let a = await got, late = false;
+  // soul#849: without an answer nobody knows whether it was done, and an agent that doesn't look does it twice. The world
+  // answers a number once, so it is asked under this one, once. An import does so itself, when it goes on (`settled`).
+  if (!check && !req.going && !asked && noWord(a)) {
+    await reached(EDIT_WITHIN / 2);
+    if (daemon.signedIn) { asked = late = true; const again = answered(EDIT_WITHIN); askAgain(sequence); a = await again; }
+  }
+  const ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
+  if (late && neverCame(a)) return closing({ ok: false, code: 'edit.not-done', sequence, detail: NOT_DONE, [SENT_MS]: ms }, null, { now: true });
+  const lost = !req.going && !check ? noWord(a, asked) : !a || (a.answer !== 1 && ((!check && LATE.includes(a.reason)) || (asked && SAYS_NOTHING.includes(a.reason))));
+  if (lost) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, ...(req.going || check ? {} : unknown(a)), [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && req.op === 'edit' && !check) {
     const ids = [...Object.values(a.names ?? {}), ...(w.ops ?? []).map((o) => o.node).filter((n) => typeof n === 'string')].slice(0, 8);
     if (ids.length) { const rows = rowsOf(copy); lastTouched = { ids, spots: ids.map((id) => spotOf(rows, id)), ms: Date.now() }; }
@@ -543,6 +551,7 @@ async function editOn(req, held) {
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
+  if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -571,13 +580,14 @@ async function undoBuild(build, to, dry) {
   const what = [];
   let steps = 0, last = null, meant = null, byName = namesUndos(), missed = null, first = null; // `first`: of an import, the number of the first edit undone
   const back = []; // and of all that were
+  let gone = null; // the name of the step undone last
   const undone = [], whole = new Set(); // the answers of the steps undone: what each left is said, not the last one's alone; and the steps of which all stays
   const sum = () => ({ [BACK]: back, build, ...(to !== null ? { to } : {}), steps, ...(whole.size ? { steps_left: whole.size } : {}), ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
   const stop = (code, detail, more = {}) => closing({ ok: false, code, sent: last !== null, ...sum(), ...more, detail }, null, { now: true });
   const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
   const onTop = (e) => stop('undo.not-the-build', `newer than what is left of build ${build} is another edit: ${words(e)}; ${sofar()}`, { on_top: words(e) });
-  const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`);
+  const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`, steps ? { goes_on: goesOn(steps, null, gone) } : {});
   const another = (e) => stop('undo.took-another', `an edit came between, and the undo took ${e ? words(e) : 'another edit'}, not ${e && isTo(e) ? `a step after ${to}` : `a step of build ${build}`}`, e ? { took: words(e) } : {});
   const noStep = () => stop('rewind.no-step', `build ${build} has no step ${to} among the edits that stand${steps ? ` now; ${sofar()}` : ''}`);
   if (to !== null) {
@@ -615,7 +625,7 @@ async function undoBuild(build, to, dry) {
     // it was undone from elsewhere between the question and the undo, and nothing was taken: what stands is asked again
     if (one.code === 'undo.not-kept' && missed !== top.first) { missed = top.first; continue; }
     last = one;
-    if (!last.ok) return { ...last, ...sum() };
+    if (!last.ok) return { ...last, ...sum(), stopped_at: top.step, goes_on: goesOn(steps, top.step, gone, last.code !== 'edit.unanswered') };
     undone.push(last);
     first = editOf(top.step) ?? first;
     if (last.stands) { whole.add(top.first); continue; }
@@ -624,6 +634,7 @@ async function undoBuild(build, to, dry) {
     meant = went ? null : top.first;
     if (last.what) what.push(last.what);
     steps++;
+    gone = top.step;
     back.push(editOf(top.step));
   }
   const { stands: _, ...end } = last ?? {};
@@ -631,6 +642,8 @@ async function undoBuild(build, to, dry) {
   const before = to === null && first > 1 ? { edits_before: first - 1, note: [end.note, `the first ${first === 2 ? 'edit of this import is' : `${first - 1} edits of this import are`} no longer among those the world can undo: taken back before, or made before its last start, and then what ${first === 2 ? 'it' : 'they'} brought stands`].filter(Boolean).join('; ') } : {};
   return last ? { ...end, ...(whole.size ? { undone: steps > 0 } : {}), ...sum(), ...before } : closing({ ok: true, ...sum() }, null, { now: true });
 }
+/** What an undo of several steps that stopped says of the rest (soul#849): it is asked step by step, and goes on where it stopped. */
+const goesOn = (steps, at, gone, known = true) => `${steps ? `${steps} of its steps ${steps === 1 ? 'is' : 'are'} undone, ${gone} last` : `none of its steps ${known ? 'is' : 'before that was'} undone`}${at === null ? '' : known ? `; ${at} is not` : `; of ${at} it is not known yet`}, and all that is older stands: the same command goes on from there`;
 /** `undoBuild` in a world that cannot say which edits stand: by the edits this daemon sent. The answer says so. */
 async function undoBuildOwn(build, to, dry) {
   const own = (a) => ({ ...a, note: [a.note, 'this world does not say which edits stand, so only those sent from here were counted: one made on the page may have gone instead'].filter(Boolean).join('; ') });
@@ -648,18 +661,20 @@ async function undoBuildOwn(build, to, dry) {
     return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }), null, { now: true });
   }
   let steps = 0, last = null;
+  let gone = null, at = null;
   const what = [], undone = [], back = [];
   while (newest()?.build === build && !(to !== null && newest().step === to)) {
     const step = newest().step;
     last = await editOnce({ op: 'undo' });
-    if (!last.ok) break;
+    if (!last.ok) { at = step; break; }
     undone.push(last);
     if (last.what) what.push(last.what);
     steps++;
+    gone = step;
     back.push(editOf(step));
   }
   if (!last) return closing(own({ ok: true, build, to, steps: 0 }), null, { now: true });
-  return own({ ...last, [BACK]: back, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}) });
+  return own({ ...last, [BACK]: back, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}), ...(at === null ? {} : { stopped_at: at, ...(last.code === 'edit.unanswered' ? {} : { goes_on: goesOn(steps, at, gone) }) }) });
 }
 
 /** `stood`: an import's, what stands here already of its file (`plan.stoodHere`). */
@@ -853,11 +868,40 @@ let importing = null; // the record of the import under way
 /** What a gateway answers by itself (engine `gatewayd/src/world_link.rs`), late: the edit went out, and may be made yet. */
 const LATE = ['act.timed-out', 'intent.expired'];
 const NOT_ITS_WORD = [...LATE, 'world.restarting', 'agent.slow-down'];
+const SAYS_NOTHING = ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD]; // of the edit, as an answer to `askAgain`
 const NOWHERE = `${'0'.repeat(32)}-0`; // an id no world gives
+/** Whether `a` tells nothing of the edit: none came, or a gateway's own word while the world is away or silent. A world
+ *  that ends one for its time gives words with the same name: nothing of it is done. `asked`: the answer to `askAgain`. */
+const noWord = (a, asked = false) => !a || (a.answer !== 1 && (asked ? SAYS_NOTHING : LATE).includes(a.reason) && !(LATE.includes(a.reason) && a.detail));
+/** Whether `a`, the answer to `askAgain`, refuses the question itself: the edit never came, and it can never come any more. */
+const neverCame = (a) => a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE));
+const NOT_DONE = 'the world never had it: nothing of it was done, and it can\'t come any more';
+const unknown = (a) => (a?.reason === 'intent.stale-seq' ? { detail: 'the world has answered newer edits since and keeps this one\'s answer no longer', fix: 'look whether it stands before you send it again: `undo --list` gives your edits that stand, newest first' }
+  : { detail: 'it is not known yet whether it was done: the world has not said' });
+/** Until the world is reached again, `most` ms at the longest. */
+async function reached(most) { for (const end = performance.now() + most; !daemon.signedIn && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 250)); }
+/** `trace --edit <n>`: what became of the edit sent under the number `n` of an answer that said it is not known. */
+async function outcomeSaid(sequence) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > state.sequence) return { ok: false, code: 'trace.no-edit', local: true, detail: 'no edit went from here under that number' };
+  const say = (x) => closing({ ...x, sequence }, null, { now: true });
+  if (!daemon.signedIn || !daemon.copyVersion) return say({ ok: false, code: 'edit.unanswered', detail: `${UNREACHED}; ${unknown(null).detail}` });
+  const got = new Promise((ok) => {
+    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, EDIT_WITHIN);
+    editsWaiting.set(sequence, (a) => { if (a?.reason === 'intent.seq-in-use') return; clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
+  });
+  askAgain(sequence);
+  const a = await got;
+  if (neverCame(a)) return say({ ok: false, code: 'edit.not-done', detail: NOT_DONE });
+  if (noWord(a, true)) return say({ ok: false, code: 'edit.unanswered', ...unknown(a) });
+  return say(a.answer === 1 ? { ok: true, done: true, names: a.names ?? {} } : { ok: false, code: a.reason ?? 'edit.refused', done: false, ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) });
+}
 /** Sends something that changes nothing, under the number of an edit nobody answered (`outcomeOf`). */
 function askAgain(sequence) {
   const bytes = wire.wireEdit(scope, seat.grant.counter, true, BigInt(sequence), unhex(daemon.copyVersion), JSON.stringify([{ op: 'remove', node: NOWHERE }]));
-  state.unanswered = state.unanswered.filter((s) => s !== sequence);
+  const waiter = editsWaiting.get(sequence);
+  if (waiter) waiter.asks = true;
+  if (state.unanswered) state.unanswered = state.unanswered.filter((s) => s !== sequence);
   send(bytes, sequence, 1);
 }
 /** What became of an edit sent as `sequence` and not answered here: something that changes nothing is sent under the same
@@ -1532,6 +1576,8 @@ export async function creatorOp(req) {
       return closing(a.never ? { ok: false, code: 'kept.cannot-say', detail: 'this world, or this client\'s kit, cannot say which edits are kept' }
         : { ok: false, code: 'kept.unread', detail: `the world did not say which edits are kept${a.why ? ` (${a.why})` : ''}: ask again` }, null, { now: true });
     }
+    // soul#849: what became of an edit whose answer never came, asked by its number
+    case 'outcome': return outcomeSaid(Number(req.sequence));
     case 'undo': {
       if (req.build === undefined) return editOnce(req);
       const a = await undoBuild(String(req.build), req.to === undefined ? null : String(req.to), !!req.dry);

@@ -2057,8 +2057,9 @@ function dial() {
       // #4978: an answer to another client of this Soul is not this one's; an own intent sent under a later sequence
       // is answered under the one its agent was told.
       if (a !== '-' && state.alias[a] === undefined && foreign(Number(a))) { counts.foreign++; save(); return; }
-      // Refused by the gateway before the world took it: the other client may number it.
-      if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use')) lent(Number(a));
+      // Refused by the gateway before the world took it: the other client may number it. One asked about again (soul#849)
+      // is this client's own, still under way from a socket it had before: its answer comes under it, and is read.
+      if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use') && !(d === 'intent.seq-in-use' && editsWaiting.get(Number(a))?.asks)) lent(Number(a));
       if (a !== '-' && state.alias[a] !== undefined) {
         const told = state.alias[a];
         if (Number(c) !== 3) delete state.alias[a];
@@ -3518,6 +3519,7 @@ const OPS = new Set([
   'next', 'printed',
   'now',
   'object',
+  'outcome',
   'pending',
   'plan',
   'pray',
@@ -4332,7 +4334,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': case 'full-kinds': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': case 'outcome': case 'full-kinds': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);

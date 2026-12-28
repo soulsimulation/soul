@@ -22,7 +22,7 @@ const NAMES = { '--in': 1, '--on': 1, '--near': 1, '--beside': 1, '--against': 1
 /** The relations read on the copy's plan. */
 const PLANNED = ['near', 'inside', 'against', 'along', 'between', 'facing'];
 /** Refusals that are no line's fault: the rest is not sent. */
-const NOT_THE_LINES = new Set(['edit.unanswered', 'edit.no-copy', 'edit.not-the-creator', 'edit.check-unavailable', 'edit.at-unknown', 'edit.claim-unknown']);
+const NOT_THE_LINES = new Set(['edit.unanswered', 'edit.not-done', 'edit.no-copy', 'edit.not-the-creator', 'edit.check-unavailable', 'edit.at-unknown', 'edit.claim-unknown']);
 /** Past this many refusals in one edit the rest is not asked again: something else is wrong. */
 export const REFUSED_MOST = 40;
 /** A line longer than this is not shown again in an example. */
