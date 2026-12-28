@@ -156,3 +156,47 @@ test('soulsimulation/soulsimulation#10091: `check make` says its size and parts 
   assert.deepEqual((await run('--place', '--at', '1,2')).placed, { ok: true, names: { 1: 'aa-9' } });
   assert.equal((await run()).code, 'kind.collision', 'with no place asked, it says so');
 });
+
+// ---- soulsimulation/soulsimulation#11169: a boat or a cart of one's own, in one's own size
+const driven = (name) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/vehicles/${name}.json`, import.meta.url), 'utf8'));
+const like = (e, ...words) => makeRecord(makeOf(['--name', 'mine:own', '--like', e.kind, ...words]), e).record;
+const off = (r, point, slot) => r.points[point].at_mm.map((v, k) => v - r.slots[slot].at_mm[k]);
+
+test('soulsimulation/soulsimulation#11169: a longer boat keeps its uses and its rower: the hull grows, the oars stay in the hands', () => {
+  const boat = driven('rowing_boat'), r = like(boat, '--depth', '4');
+  assert.equal(r.geometry.bounds_mm[2], 4000);
+  assert.deepEqual(r.vehicle, boat.vehicle);
+  assert.deepEqual(r.forms, boat.forms);
+  for (const p of ['oar_left', 'oar_right', 'oar_grips']) assert.deepEqual(off(r, p, 'oars'), off(boat, p, 'oars'), p);
+  const grown = (e) => shapesOf(e).map((s) => [s.role ?? s.tint, s.h, boxOf(s)]), [hull, rim] = grown(r), oar = (e) => shapesOf(e).find((s) => s.role === 'lever');
+  assert.deepEqual([hull[2].hi[2], Math.abs(rim[2].hi[2] - 2060) < 2], [2000, true], 'the rim that lies on the hull grows with it');
+  assert.equal(oar(r).h, oar(boat).h, 'no longer oar');
+  assert.equal(oar(r).at[2] - oar(boat).at[2], r.slots.oars.at_mm[2] - boat.slots.oars.at_mm[2]);
+  assert.deepEqual([r.points.grip_bow.at_mm[2], r.points.landing.at_mm[2]], [1850, 2800], 'where it is carried is the boat\'s, and one still steps in from beside it');
+});
+
+test('soulsimulation/soulsimulation#11169: a small cart for two: round wheels on the ground, a tighter bend, two seats and no empty ones drawn', () => {
+  const car = driven('open_car'), r = like(car, '--width', '1.4', '--depth', '2.4', '--seats', '2');
+  assert.deepEqual(r.geometry.bounds_mm, [1400, 1400, 2400]);
+  assert.equal(r.vehicle.turn_mm, Math.round((car.vehicle.turn_mm * 2400) / car.geometry.bounds_mm[2]));
+  assert.deepEqual(Object.keys(r.slots), ['driver', 'front'], 'the driver\'s and the one beside it');
+  assert.deepEqual(Object.keys(r.points).sort(), ['floor_driver', 'floor_front', 'left_front', 'right_front', 'wheel']);
+  assert.deepEqual(off(r, 'wheel', 'driver'), off(car, 'wheel', 'driver'), 'the steering wheel is as near as it was');
+  const wheels = shapesOf(r).filter((s) => s.role === 'wheel' && s.kind === 'cyl'), backs = (e) => shapesOf(e).filter((s) => s.tint === 'seat').length;
+  assert.equal(wheels.length, 4);
+  for (const w of wheels) assert.deepEqual([w.scale, w.r, w.at[1], w.pivot], [undefined, 310, 310, w.at]);
+  assert.equal(backs(r), backs(car) / 2);
+});
+
+test('soulsimulation/soulsimulation#11169: a driven thing too small for its seats, or asked for more of them, is refused with what to ask', () => {
+  const said = (name, ...words) => { try { return like(driven(name), ...words) && 'made'; } catch (e) { return `${e.code} ${e.message}`; } };
+  assert.match(said('open_car', '--width', '0.9', '--depth', '2'), /^make\.seats-too-close .*larger, or fewer seats, e\.g\. --seats 3$/);
+  assert.match(said('bicycle', '--seats', '2'), /^make\.seats-fixed eden:bicycle has 1 seat, .*fewer, not more: --like one with 2 or more/);
+  assert.equal(said('rowing_boat', '--seats', '1'), 'made');
+  // Whatever of the library is driven, over land or water, comes in another size, and says as much of its driving.
+  for (const name of ['bicycle', 'canoe', 'motorboat', 'narrowboat', 'open_car', 'rowing_boat', 'sailboat']) {
+    const e = driven(name), r = like(e, '--depth', String((e.geometry.bounds_mm[2] * 1.2) / 1000));
+    assert.deepEqual(Object.keys(r.vehicle), Object.keys(e.vehicle), name);
+    assert.deepEqual(Object.keys(r.slots), Object.keys(e.slots), name);
+  }
+});

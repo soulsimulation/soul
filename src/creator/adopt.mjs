@@ -51,6 +51,9 @@ const TOP_LEAST_MM2 = 20_000;
 /** Namespaces that are the world's, never a god's own. */
 const NOT_OWN = new Set(['eden', 'souls']);
 
+/** What a kind's record says of being driven, for a thing `by` times as long: a longer one turns wider. */
+export const drivenAs = (vehicle, by) => ({ ...vehicle, ...(vehicle.turn_mm ? { turn_mm: Math.min(Math.max(round(vehicle.turn_mm * by), 1), 1_000_000) } : {}) });
+
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>] [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>]] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
 
@@ -294,7 +297,7 @@ export function fitRecord({ kind, facts, like = null, about, model = 'upload:pen
   }
   const borrowed = Object.fromEntries(['state', 'links', 'forms', 'card'].filter((k) => like[k] !== undefined).map((k) => [k, like[k]]));
   // soulsimulation/soulsimulation#11169: how the borrowed kind is driven goes along, a longer one turning wider, so that one like a boat is rowed and one like a car is driven
-  if (like.vehicle) borrowed.vehicle = { ...like.vehicle, ...(like.vehicle.turn_mm ? { turn_mm: Math.min(Math.max(round(like.vehicle.turn_mm * s[2]), 1), 1_000_000) } : {}) };
+  if (like.vehicle) borrowed.vehicle = drivenAs(like.vehicle, s[2]);
   // souls#11074: what the borrowed kind's look says it is goes along, so that one like a boat lies in the water as a boat does
   const tags = like.looks?.shape?.tags;
   return {

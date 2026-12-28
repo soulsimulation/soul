@@ -25,7 +25,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanName, otherNameWrong } from '../soul/clean.mjs';
-import { ownRecord, withAliases } from './adopt.mjs';
+import { drivenAs, ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { boxOf, kindNamed, namesKind, painted, paletteOf, shapesOf, shownAtFirst, topOf } from './kind.mjs';
 import { asDrawn, drawable } from './kit.mjs';
@@ -114,8 +114,8 @@ export function sized(s, by, whole) {
   } else if (s.kind === 'sweep') {
     if (Array.isArray(s.path)) { const full = axes(s).map((k) => by[k]); out.path = s.path.map((p) => p.map((v, k) => round(v * full[k]))); }
   } else if (ROUND.has(s.kind)) {
-    // a round part grows by its radius where it stays round, else it is stretched
-    const flat = s.kind === 'ring' || s.kind === 'torus', [a, c, own] = flat ? [fx, fy, 1] : s.kind === 'sphere' ? [fx, fz, fy] : [fx, fz, 1];
+    // a round part grows by its radius where it stays round, else it is stretched; a ring lies flat, a torus stands
+    const flat = s.kind === 'ring' || s.kind === 'torus', [a, c, own] = s.kind === 'ring' ? [fx, fz, 1] : flat ? [fx, fy, 1] : s.kind === 'sphere' ? [fx, fz, fy] : [fx, fz, 1];
     if (a === c && (s.kind !== 'sphere' || own === a)) {
       if (s.kind === 'lathe') out.profile = (s.profile ?? []).map(([r, y]) => [round(r * a), round(y * fy)]);
       else { if (s.r) out.r = Math.max(1, round(s.r * a)); if (s.r2 && !flat) out.r2 = round(s.r2 * a); if (s.h) out.h = Math.max(1, round(s.h * fy)); }
@@ -128,8 +128,50 @@ export function sized(s, by, whole) {
 }
 
 /** Places whose measures only their own size fits: hand holds, a game's board, a row laid out by the world. */
-const FIXED = ['holds_mm', 'grips_mm', 'board_mm', 'hands_at', 'arrange'];
-const WHOLES = ['building', 'vehicle', 'ride', 'roams', 'crew'];
+const FIXED = ['holds_mm', 'grips_mm', 'hands_at', 'arrange'];
+const WHOLES = ['building', 'ride', 'roams', 'crew'];
+/** A sitter's hands and feet are on points this near its seat; what they hold is drawn this near such a point and no larger than one body's things are, mm. */
+const SITTER_MM = 1100, HELD_MM = 200, OWN_MM = 600;
+const seatsOf = (e) => Object.entries(e.slots ?? {}).filter(([, s]) => s.admits === 'body' && Array.isArray(s.at_mm));
+const middleOf = (b) => b.lo.map((v, k) => (v + b.hi[k]) / 2), farOf = (a, b) => Math.hypot(...a.map((v, k) => v - b[k])), oneBodys = (b) => b.lo.every((v, k) => b.hi[k] - v <= OWN_MM);
+
+/** The piece of a thing that moves which shape `s` is of, an oar with its blade, or null. */
+const pieceOf = (s) => (s.role && Array.isArray(s.pivot) ? JSON.stringify([s.role, s.pivot]) : null);
+/**
+ * The points a sitter's hands and feet are on in `e`, a thing one drives, each with the seat it belongs to, by its name.
+ * Those are the ones a body touches (`contact`) and the grips a form's step names; a grip only a carrying crew uses is a
+ * part of the thing. What moves (an oar) and what the steering names is the driver's, though another seat may be nearer.
+ */
+function sittersPoints(e) {
+  const seats = seatsOf(e), driver = seats.find(([k]) => k === e.vehicle?.drive), out = {};
+  if (!driver) return out;
+  const steps = (f) => (f?.steps ?? []).map((s) => s.at), named = new Set(Object.values(e.forms ?? {}).flatMap(steps)), steered = new Set(steps(e.forms?.[e.vehicle.steer]));
+  const moving = shapesOf(e).filter((s) => pieceOf(s)).map((s) => middleOf(boxOf(s)));
+  for (const [name, p] of Object.entries(e.points ?? {})) {
+    if (!Array.isArray(p.at_mm) || !(p.role === 'contact' || (p.role === 'grip' && named.has(name)))) continue;
+    const off = ([, s]) => farOf(s.at_mm, p.at_mm), its = off(driver) <= SITTER_MM && (steered.has(name) || moving.some((m) => farOf(m, p.at_mm) <= HELD_MM));
+    const seat = its ? driver : seats.reduce((a, b) => (off(b) < off(a) ? b : a));
+    if (off(seat) <= SITTER_MM) out[name] = { at: p.at_mm, seat: seat[0] };
+  }
+  return out;
+}
+/** Those points with how far each moves, mm, when each seat moves by `shift(at)`: a body is no larger in a larger boat, so an oar's grip or a steering wheel stays as far from its seat as it was. */
+const heldBySitters = (e, shift) => Object.fromEntries(Object.entries(sittersPoints(e)).map(([k, p]) => [k, { at: p.at, by: shift(e.slots[p.seat].at_mm) }]));
+
+/** The shapes of a thing one drives, `by` times as large: what a sitter holds keeps its size and goes with its seat, a wheel stays round and on the ground, the rest grows. */
+function sizedWhole(shapes, by, whole, held) {
+  const near = (s) => { const b = boxOf(s); return oneBodys(b) ? Object.values(held).find((h) => farOf(middleOf(b), h.at) <= HELD_MM) : undefined; };
+  const pieces = new Map(); // a piece that moves is held as a whole: an oar with its blade
+  for (const s of shapes) { const p = pieceOf(s), h = p && near(s); if (h) pieces.set(p, h); }
+  const moved = (s, f) => ({ ...s, ...Object.fromEntries(['at', 'from', 'to', 'pivot'].filter((k) => Array.isArray(s[k])).map((k) => [k, f(s[k]).map(round)])) });
+  return shapes.map((s) => {
+    const h = pieces.get(pieceOf(s)) ?? near(s);
+    if (h) return moved(s, (p) => p.map((v, k) => v + h.by[k]));
+    if (s.role !== 'wheel' || !Array.isArray(s.pivot)) return sized(s, by, whole);
+    const even = sized(s, [by[1], by[1], by[1]], whole), hub = s.pivot.map((v, k) => v * by[k]);
+    return moved(even, (p) => p.map((v, k) => hub[k] + v - s.pivot[k] * by[1]));
+  });
+}
 /** The record `e` in the size `want` mm [w, h, d]. */
 function resized(e, want) {
   const whole = e.geometry?.bounds_mm;
@@ -143,18 +185,48 @@ function resized(e, want) {
   const beside = (p) => p.map((v, k) => { const half = whole[k] / 2; return k !== 1 && Math.abs(v) > half ? round(Math.sign(v) * (half * by[k] + Math.abs(v) - half)) : round(v * by[k]); });
   const most = Math.max(by[0], by[2]);
   const box = (r) => [round(r[0] * by[0]), round(r[1] * by[2]), ...(r[4] % 180_000 === 0 ? [round(r[2] * by[0]), round(r[3] * by[2])] : [round(r[2] * most), round(r[3] * most)]), r[4], round(r[5] * by[1]), round(r[6] * by[1])];
+  const held = heldBySitters(e, (spot) => beside(spot).map((v, k) => v - spot[k])), look = (shapes) => (e.vehicle ? sizedWhole(shapes, by, whole, held) : shapes.map((s) => sized(s, by, whole)));
   const { floors: _f, tops: _t, ...kept } = e.geometry; // measured on the other size
   const geometry = { ...kept, bounds_mm: want };
   if (Array.isArray(geometry.solids_mm)) geometry.solids_mm = geometry.solids_mm.map(box);
   // a part that opens turns about a line of its own
   if (geometry.parts && !Array.isArray(geometry.parts)) geometry.parts = Object.fromEntries(Object.entries(geometry.parts).map(([k, p]) => [k, { ...p, ...Object.fromEntries(['pivot_mm', 'edge_mm'].filter((f) => Array.isArray(p[f])).map((f) => [f, at(p[f])])) }]));
-  if (Array.isArray(geometry.parts)) geometry.parts = geometry.parts.map((s) => sized(s, by, whole));
+  if (Array.isArray(geometry.parts)) geometry.parts = look(geometry.parts);
+  // oars kept their length: they may reach out of a smaller boat
+  const wide = e.vehicle ? look(shapesOf(e)).filter((s) => s.role && s.role !== 'wheel').map(boxOf) : [];
+  if (wide.length) geometry.bounds_mm = want.map((v, k) => (k === 1 ? v : Math.max(v, round(2 * Math.max(...wide.map((b) => Math.max(Math.abs(b.lo[k]), Math.abs(b.hi[k]))))))));
   return {
     ...e, geometry,
-    ...(e.looks?.shape?.shapes ? { looks: { ...e.looks, shape: { ...e.looks.shape, shapes: e.looks.shape.shapes.map((s) => sized(s, by, whole)) } } } : {}),
-    ...(e.points ? { points: Object.fromEntries(Object.entries(e.points).map(([k, p]) => [k, Array.isArray(p.at_mm) ? { ...p, at_mm: beside(p.at_mm) } : p])) } : {}),
+    ...(e.looks?.shape?.shapes ? { looks: { ...e.looks, shape: { ...e.looks.shape, shapes: look(e.looks.shape.shapes) } } } : {}),
+    ...(e.vehicle ? { vehicle: drivenAs(e.vehicle, by[2]) } : {}),
+    ...(e.points ? { points: Object.fromEntries(Object.entries(e.points).map(([k, p]) => [k, held[k] ? { ...p, at_mm: p.at_mm.map((v, i) => v + held[k].by[i]) } : Array.isArray(p.at_mm) ? { ...p, at_mm: beside(p.at_mm) } : p])) } : {}),
     ...(e.slots ? { slots: Object.fromEntries(Object.entries(e.slots).map(([k, s]) => [k, { ...s, ...(Array.isArray(s.at_mm) ? { at_mm: beside(s.at_mm) } : {}), ...(Array.isArray(s.places_mm) ? { places_mm: s.places_mm.map(at) } : {}) }])) } : {}),
   };
+}
+
+/** Two seats of a thing one drives too close to sit in both, once it is smaller: refused with what to ask instead. */
+function roomy(e) {
+  const seats = seatsOf(e);
+  for (const [i, [, a]] of seats.entries()) for (const [, b] of seats.slice(i + 1)) {
+    const off = Math.hypot(a.at_mm[0] - b.at_mm[0], a.at_mm[2] - b.at_mm[2]);
+    if (off < SEAT_ROOM) throw refused('make.seats-too-close', `so small, two of its ${seats.length} seats are ${round(off) / 1000} m apart, under ${SEAT_ROOM / 1000}: larger, or fewer seats, e.g. --seats ${seats.length - 1}`);
+  }
+}
+/** `e`, a thing one drives, with only `n` of its seats: the one it is driven from, those its acts name, then the nearest to that one; what is drawn for one body at a seat goes with it. */
+function fewer(e, n) {
+  const seats = seatsOf(e), name = plainOf(e.kind), forms = JSON.stringify([e.forms ?? {}, e.links ?? {}, e.crew ?? {}, e.roles ?? {}]), drive = e.slots[e.vehicle.drive];
+  if (n === seats.length) return e;
+  if (n > seats.length) throw refused('make.seats-fixed', `${name} has ${seats.length} seat${seats.length > 1 ? 's' : ''}, and what is made like it can have fewer, not more: --like one with ${n} or more (find <words> --has slot:sit)`);
+  const first = ([k, s]) => (k === e.vehicle.drive ? -2 : forms.includes(JSON.stringify(k)) ? -1 : farOf(s.at_mm, drive.at_mm));
+  const order = [...seats].sort((a, b) => first(a) - first(b)), needed = order.filter((s) => first(s) < 0).length;
+  if (n < needed) throw refused('make.seats-fixed', `${name} needs ${needed} of its seats: at least --seats ${needed}`);
+  const kept = order.slice(0, n), gone = order.slice(n), out = new Set(gone.map(([k]) => k)), stands = new Set(kept.map(([, s]) => s.stand)), nearest = (m, list) => Math.min(...list.map(([, s]) => farOf(m, s.at_mm)));
+  const feet = Object.entries(sittersPoints(e)).filter(([k, p]) => out.has(p.seat) && !forms.includes(JSON.stringify(k))).map(([k]) => k);
+  const left = new Set([...gone.map(([, s]) => s.stand).filter((p) => p && !stands.has(p)), ...feet]);
+  const its = (s) => { const b = boxOf(s), m = middleOf(b), d = nearest(m, gone); return !s.role && oneBodys(b) && d <= 2 * HELD_MM && d < nearest(m, kept); };
+  const less = { ...e, slots: Object.fromEntries(Object.entries(e.slots).filter(([k]) => !out.has(k))), ...(e.points ? { points: Object.fromEntries(Object.entries(e.points).filter(([k]) => !left.has(k))) } : {}),
+    ...(e.card?.parts ? { card: { ...e.card, parts: e.card.parts.filter((p) => !out.has(p.at) && !left.has(p.at)) } } : {}) };
+  return withShapes(less, shapesOf(e).filter((s) => !its(s)), paletteOf(e));
 }
 
 /** The record `e` with `n` seats in a row along it; it grows with them on a side `given` no size. */
@@ -256,8 +328,10 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   const kept = Object.entries(tint).filter(([p]) => (p === '*' ? painted(e, tint[p]) : Object.keys(paletteOf(e)).some((k) => k.toLowerCase() === p))).map(([p, c]) => [p === '*' ? '' : p, c]);
   const given = [a.size.width, a.size.height, a.size.depth], was = like.geometry?.bounds_mm;
   if (a.without.length) e = lessened(e, a.without);
+  if (a.seats !== undefined && e.vehicle) e = fewer(e, a.seats);
   if (given.some(Boolean)) e = resized(e, given.map((v, k) => v ?? was?.[k]));
-  if (a.seats !== undefined) e = seated(e, a.seats, given);
+  if (a.seats !== undefined && !e.vehicle) e = seated(e, a.seats, given);
+  if (e.vehicle) roomy(e);
   e = coloured(e, [...kept, ...a.colours]);
   for (const w of a.added) {
     const o = other(w.kind);
@@ -363,5 +437,6 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
   // the very same is there already: it is placed, as asked
   if (defined.ok === false && !(defined.code === 'kind.collision' && (a.place || a.instead))) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', saved };
   const put = a.instead ? await instead(a.instead, a.kind, record) : a.place ? await place(a.kind, record, a.place) : null;
-  return { ok: put?.ok !== false, ...said, saved, defined, ...(put ? { placed: put } : { next: `place ${a.kind} --in <id> --at <x,z>` }), ...(put?.ok === false ? { code: put.code, detail: put.detail } : {}) };
+  const id = put?.ok !== false && put?.names?.['1']; // `defined` names the kind's own node: the thing's id stands first
+  return { ok: put?.ok !== false, ...(id ? { id } : {}), ...said, saved, defined, ...(put ? { placed: put } : { next: `place ${a.kind} --in <id> --at <x,z>` }), ...(put?.ok === false ? { code: put.code, detail: put.detail } : {}) };
 }
