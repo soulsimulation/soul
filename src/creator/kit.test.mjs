@@ -137,3 +137,14 @@ test('every kind of the library passes the check a creator\'s kind is held to', 
   assert.ok(entries.filter((e) => e.looks?.shape).length > 100, 'and there are shapes to check');
   assert.deepEqual(entries.map((e, i) => [files[i], idleRows(e)]).filter(([, why]) => why), [], 'and every row of its looks table has its part');
 });
+
+test('soulsimulation/soulsimulation#11571: a clock as `god help acts` says it: no state, the hands by the world\'s time of day, and nothing refused or idle', () => {
+  const page = readFileSync(new URL('../../skills/creator/acts.md', import.meta.url), 'utf8').replaceAll(/\s+/g, ' ');
+  const row = JSON.parse(`{${/minute hand[^`]*`([^`]*)`/.exec(page)[1]}}`), hours = JSON.parse(/the hour hand `([^`]*)`/.exec(page)[1]);
+  assert.deepEqual(row, { field: '@time_of_day', do: 'rotate', axis: 'z', range: [0, 3600], to: [0, -360_000] });
+  const hand = (role, h) => ({ kind: 'box', at: [0, 1500 + h / 2, 40], size: [20, h, 10], role, pivot: [0, 1500, 40] });
+  const clock = { format: 'souls-entry/1', kind: 'mine:clock', owner: 'thing', geometry: { bounds_mm: [600, 1800, 100] }, looks: { shape: { shapes: [{ kind: 'cyl', at: [0, 1500, 0], r: 300, h: 60, pitch: 90_000 }, hand('minute', 260), hand('hour', 170)] },
+    table: [{ part: 'minute', ...row }, { part: 'hour', ...row, range: hours }] } };
+  assert.equal(said(() => drawable(clock)), '');
+  assert.equal(idleRows(clock), null);
+});

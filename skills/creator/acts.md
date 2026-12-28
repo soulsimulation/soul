@@ -29,6 +29,8 @@ When: things of yours that do something.
   `inspect` and does `act ring:<id>`.
 - A part that moves: give its shape `"role": "lid"` and a `pivot` to turn about, and the `table` a row: `{"part": "lid",
   "field": "open", "do": "rotate", "axis": "x", "at": {"true": -90000, "false": 0}}`; or `"do": "slide"`, in mm.
+- A clock needs no state: its minute hand, built pointing at twelve, has `"field": "@time_of_day", "do": "rotate",
+  "axis": "z", "range": [0, 3600], "to": [0, -360000]`; the hour hand `[0, 43200]`.
 - `state` is what it remembers (`n` from 28), `forms` what can be done: what each needs and changes. Whole numbers: mm,
   millidegrees, µs.
 - Every section, need, step and change:
