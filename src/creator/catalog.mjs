@@ -24,6 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { quotedWords } from '../cli/command-names.mjs';
 import { asBatch } from './lines.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { cleanName } from '../soul/clean.mjs';
@@ -299,7 +300,7 @@ const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.
 function leftByFilter(entries, q, { category, has, undrawn }) {
   for (const f of [...(category && has.length ? [{ has }, { category }] : []), {}]) {
     const hits = found(entries, q, { has: [], ...f, undrawn }).hits.slice(0, 25), one = byName(hits) && hits[0].row;
-    if (one) return `${one.kind} is there, in ${one.category ?? 'no category'}: \`${commandPrefix()} god find ${q}${f.category ? ` --category ${f.category}` : ''}${(f.has ?? []).map((h) => ` --has ${h}`).join('')}\``;
+    if (one) return `${one.kind} is there, in ${one.category ?? 'no category'}: \`${commandPrefix()} god find ${/^[\p{L}\d ]+$/u.test(q) ? q : quotedWords(q)}${f.category ? ` --category ${f.category}` : ''}${(f.has ?? []).map((h) => ` --has ${h}`).join('')}\``;
   }
   return null;
 }

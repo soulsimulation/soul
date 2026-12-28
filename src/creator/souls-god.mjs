@@ -2227,7 +2227,8 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
   else {
     const ground = (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).split('@')[0]));
     if (!ground) return { ok: false, code: 'place.no-ground', detail: 'this world has no open ground to place it on: use --near <id>' };
-    words = ['place', kind, '--in', ground.id, '--at', where.at.join(',')];
+    // no parent named, as `place <kind> --at` names none: over a floor or a deck it stands on that, not in the ground under it
+    words = ['place', kind, '--at', where.at.join(',')];
   }
   if (where.facing !== undefined) words.push('--facing', where.facing);
   const p = requestOf(words);

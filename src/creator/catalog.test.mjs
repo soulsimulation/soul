@@ -194,5 +194,7 @@ test('find: a kind of that name left out by a filter is named with the command t
   assert.match(said.without, /^eden:chair is there, in furniture: `.*god find chair --has slot:sit`$/);
   assert.match(answer('find', ['chair', '--category', 'seating', '--lines'], lib), /eden:chair is there, in furniture: `.*god find chair`\./);
   assert.match(answer('find', ['chair', '--has', 'form:ring'], lib).without, /god find chair`$/);
+  // a word with a sign a shell reads is printed in quotes
+  for (const [q, printed] of [["captain's chair", `"captain's chair"`], ['chair & table', '"chair & table"'], ['wooden chair', 'wooden chair']]) assert.ok(answer('find', [q, '--has', 'form:ring'], lib).without.endsWith(`god find ${printed}\``), q);
   assert.ok(answer('find', ['rowboat', '--category', 'seating'], lib).your_own, 'none anywhere: your own');
 });
