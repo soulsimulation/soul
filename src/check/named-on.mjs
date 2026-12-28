@@ -14,11 +14,15 @@ const NEAR = new Set(['near', 'by', 'beside', 'around', 'next to', 'close to', '
 const PLACE = /:(room|floor|ground|world|extent|place|storey|level|terrain|area|region|zone)(@.*)?$/;
 const plainKind = (r) => String(r.kind ?? '').replace(/^.*:|@.*$/g, '').replace(/_/g, ' ');
 
-/** The ways `words` are a thing and a place, `{ what, where, place }`, the most words for the thing first. */
+/** The most place words read. Each is a search of all that is known here, and the words may be a stranger's, copied from a chat. */
+const PLACES_MOST = 4;
+const placeWords = (s) => { WHERE.lastIndex = 0; let n = 0; for (let m; n <= PLACES_MOST && (m = WHERE.exec(s)); WHERE.lastIndex = m.index + 1) n++; return n; };
+
+/** The ways `words` are a thing and a place, `{ what, where, place }`, the most words for the thing first; cut at the first `PLACES_MOST` place words. */
 function splits(words) {
   const s = String(words ?? '').trim(), out = [];
   WHERE.lastIndex = 0;
-  for (let m; (m = WHERE.exec(s)); WHERE.lastIndex = m.index + 1) {
+  for (let m, n = 0; n < PLACES_MOST && (m = WHERE.exec(s)); n++, WHERE.lastIndex = m.index + 1) {
     const what = s.slice(0, m.index).trim(), place = s.slice(m.index + m[0].length).trim();
     if (what && place) out.unshift({ what, where: m[1].toLowerCase(), place });
   }
@@ -39,7 +43,8 @@ export function namedOn(words, ctx) {
   const { rows, me } = ctx;
   const thing = (r) => r && ID.test(String(r.id)) && r.id !== me?.id && r.soul === undefined && !r.members;
   /** The rows `text` names, the surest first: by an id or the whole name (a hyphen for a space), else by words of what they are called. */
-  const called = (text) => {
+  const known = new Map(), called = (text) => { if (!known.has(text)) known.set(text, look(text)); return known.get(text); };
+  const look = (text) => {
     const a = /[0-9a-f]{32}-\d/.test(text) ? ctx.findOne(text, null) : null;
     if (a) return a.wrong_id || !a.found?.length ? { wrong: a.wrong_id ?? `nothing here goes by ${text}` } : { one: rows.get(a.found[0].id) };
     const whole = (ctx.findOne(text, null)?.exact ?? []).map((r) => rows.get(r.id)).filter(Boolean), want = tokensOf(text), some = [];
@@ -58,7 +63,10 @@ export function namedOn(words, ctx) {
     if (c.wrong) return [c];
     if (c.one) return [[c.one]];
     if (c.whole.length || c.some.length) return [c.whole.length ? c.whole : c.some];
-    for (const w of splits(text).reverse()) { const p = [placesOf(w.what), placesOf(w.place)]; if (p.every(Boolean)) return p.flat(); }
+    for (const w of splits(text).reverse()) {
+      const c = called(w.what), at = c.wrong ? [c] : c.one ? [[c.one]] : c.whole.length ? [c.whole] : c.some.length ? [c.some] : null, rest = at && placesOf(w.place);
+      if (rest) return [...at, ...rest];
+    }
     return null;
   };
   for (const { what, where, place } of ways) {
@@ -67,6 +75,7 @@ export function namedOn(words, ctx) {
     if (c.one) return thing(c.one) ? { things: [c.one] } : null;
     const tiers = [c.whole.filter(thing), c.some.filter(thing)].filter((t) => t.length);
     if (!tiers.length) continue;
+    if (placeWords(String(words)) > PLACES_MOST) return { wrong: `more than ${PLACES_MOST} places are named: say the thing and where it is, or its id` };
     const places = placesOf(place), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
     const holds = (r, p) => { const ids = new Set(p.map((x) => x.id)), seen = new Set([r.id]); for (let at = r.parent; at && !seen.has(at); at = rows.get(at)?.parent) { if (ids.has(at)) return true; seen.add(at); } return false; };

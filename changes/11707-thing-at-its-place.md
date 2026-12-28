@@ -1,4 +1,4 @@
 ---
 for: souls
 ---
-A thing named with where it is, is that thing: `take:prep-spoon on prep-table` took the bowl that stood beside the spoon. Now it takes the spoon, also when many tables have that name and you give an id, and when nothing of that name is there it says so, says where one is, and sends nothing.
+`take:prep-spoon on prep-table` takes the spoon; it took the bowl beside it. The words before the place name the thing, and the place only says which one of that name. An id you give for the thing always means that thing. When a thing of that name is only somewhere else, nothing is sent and the answer says where it is.

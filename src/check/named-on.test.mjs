@@ -22,9 +22,10 @@ function kitchen(more = [], { hold = true } = {}) {
     thing(30, 'prep-spoon', 'wood', 10, hold ? { entry: 'my:spoon' } : { entry: 'my:post' }), ...more];
   const rows = new Map(list.map((r) => [r.id, r]));
   for (const r of rows.values()) { r.path = []; for (let p = rows.get(r.parent); p; p = rows.get(p.parent)) r.path.unshift(p.name); }
-  const findOne = (words, verb) => ({ ...find(rows, words, { kinds, verb, self: ME.soul }), exact: exactlyNamed(rows, words, { self: ME.soul, can: (r) => !verb || verbsOf(kinds[r.entry ?? r.kind]).includes(verb) }) });
+  let asked = 0;
+  const findOne = (words, verb) => (asked++, { ...find(rows, words, { kinds, verb, self: ME.soul }), exact: exactlyNamed(rows, words, { self: ME.soul, can: (r) => !verb || verbsOf(kinds[r.entry ?? r.kind]).includes(verb) }) });
   const ctx = { rows, kinds, me: ME, findOne, find: (w, v) => findOne(w, v).found, hands: { take: 'pick_up', grab: 'pick_up' }, extra: new Set(['walk', 'sit', 'take', 'grab']) };
-  return { does: (words, verb = 'take') => oneMatch(verb, words, ctx)?.act ?? null, says: (words, verb = 'take', ready = []) => needsAnId(verb, words, ctx, ready) };
+  return { searches: () => asked, does: (words, verb = 'take') => oneMatch(verb, words, ctx)?.act ?? null, says: (words, verb = 'take', ready = []) => needsAnId(verb, words, ctx, ready) };
 }
 
 test('the thing the words name is taken from where they say it is, never what else is there', () => {
@@ -85,4 +86,18 @@ test('a seat by where it is: of several of its name there, the nearest', () => {
   const { does } = kitchen([thing(40, 'stool', 'chair', 3), thing(41, 'stool', 'chair', 10)]);
   assert.equal(does('stool on prep-table', 'sit'), `sit:${id(41)}`);
   assert.match(does('stool in Kitchen', 'sit'), /^sit:/);
+});
+
+test('the words may be a stranger\'s: a line of many places is read in a few searches, and sends nothing', () => {
+  const { does, says, searches } = kitchen();
+  assert.equal(does('prep-spoon on prep-table in Kitchen'), `take:${id(30)}`);
+  for (const tail of [' on z', ' on prep-table', ' in Kitchen']) for (const n of [4, 5, 25, 400]) {
+    const before = searches();
+    assert.equal(does(`prep-spoon${tail.repeat(n)}`), n > 4 || tail === ' on z' ? null : `take:${id(30)}`, `${n}${tail}`);
+    assert.ok(searches() - before <= 24, `${n}${tail}: ${searches() - before} searches`);
+  }
+  assert.match(says(`prep-spoon${' on z'.repeat(25)}`).message, /^nothing was sent: more than 4 places are named/);
+  const before = searches();
+  does(`z${' on z'.repeat(400)}`);
+  assert.ok(searches() - before <= 24, `words that name nothing: ${searches() - before} searches`);
 });
