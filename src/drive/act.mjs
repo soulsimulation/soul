@@ -10,7 +10,7 @@ import { drivenAt, roadsOf } from './drive.mjs';
 import { indoors, placeMeant, stopIn, within } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
 import { gapTo } from './spot.mjs';
-import { nameSaid } from '../soul/clean.mjs';
+import { arePlain, nameSaid } from '../soul/clean.mjs';
 import { readableDetail } from '../daemon/refusal.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -54,7 +54,7 @@ function driverAway(row, driver) {
 function noLine(on, ctx) {
   if (callsOf(on) || on.course) return null;
   const fault = lineFault(on), why = fault?.words, few = !fault || fault.name === 'line-few-stops', stop = ctx.entryOf(on)?.ride?.line?.calls_at?.[0], aboard = ctx.me.parent === on.id;
-  const mend = few && stop ? `; a creator gives it stops, two or more beside its road on the side of its door: god place ${stop} --in <ground id> --at x,z` : '';
+  const mend = few && stop && arePlain(stop) ? `; a creator gives it stops, two or more beside its road on the side of its door: god place ${stop} --in <ground id> --at x,z` : '';
   return refuse('drive-no-line', `${nameSaid(on.name)} stands and goes nowhere: ${why ? readableDetail(why, ctx.rows.values()) : 'it has no stops yet'}${mend}${aboard ? '; rise to get off' : ''}`, aboard ? { act: 'rise' } : { command: 'look' });
 }
 /** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */

@@ -89,5 +89,5 @@ export async function firstBuildOf({ home, world, ask, which = '', scenes = scen
   const width = sizes.reduce((s, [w]) => s + w, 0) + APART_M * (sizes.length - 1), depth = Math.max(...sizes.map(([, d]) => d));
   const at = await spotFor([width, depth], SPOT_TAKEN, (spot) => check(rowAt(example, sizes, spot, width).map((o) => ({ ...o, at: o.at.map((v) => Math.round(v * 1000)) }))));
   if (!at) return null;
-  return { command: `${p} god batch '${JSON.stringify(rowAt(example, sizes, at, width))}'${which}`, what: example.map((o) => o.kind.split(':').pop().split('@')[0].replaceAll('_', ' ')).join(' and ') };
+  return { command: `${p} god batch '${JSON.stringify(rowAt(example, sizes, at, width)).replaceAll("'", '\\u0027')}'${which}`, what: example.map((o) => o.kind.split(':').pop().split('@')[0].replaceAll('_', ' ')).join(' and ') };
 }

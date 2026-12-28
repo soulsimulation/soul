@@ -12,6 +12,7 @@
 // can match the first. A film of another time than the one asked is never kept (`OFF_US`).
 import { existsSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { quotedWords } from '../cli/command-names.mjs';
 import { DAY, YEAR_DAYS, decodeFast, keys } from '../history/history.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { advertisedHistory } from '../pair/address.mjs';
@@ -171,7 +172,7 @@ function stand({ from, look, up, lookUp }) {
 
 const round = (p) => p.map((n) => Math.round(n * 100) / 100);
 /** A flag's value as it is typed again. */
-const typed = (spot) => (typeof spot === 'string' ? (/^[\w.:-]+$/.test(spot) ? spot : `"${spot.replace(/["\\$`]/g, '\\$&')}"`) : spot.join(','));
+const typed = (spot) => (typeof spot === 'string' ? (/^[\w.:-]+$/.test(spot) ? spot : quotedWords(spot)) : spot.join(','));
 
 /** The file of a film nobody named: its time, and a number when there is one already. */
 function freeFile(cwd, us) {
