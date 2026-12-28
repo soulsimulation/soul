@@ -108,6 +108,24 @@ test('small round things take few sides by themselves, and a heavy model says wh
   assert.deepEqual([flat(M.cloth('#ffffff')), flat(M.wood('#7d5634'))], [32, 64]);
 });
 
+// soulsimulation/soulsimulation#11745: three ships of three makers were turned whole, so that nobody could stand on a deck of theirs, and no answer said so.
+test('a ship turned whole is told that nobody stands on its decks; one whose deck is level, and a roof, are not', () => {
+  const hull = M.join(M.box(6, 4, 20), M.box(5, 2, 14).at(0, 4, 0), M.box(4, 2, 9).at(0, 6, 0)), sunk = hull.turn(0, 0, 10);
+  assert.match(M.leans(sunk), /^its wide surfaces lean 10 degrees, the largest \d+ by \d+ m, and a Soul stands on a level floor only\. If someone is meant to stand there, keep that deck level and tilt only the hull around it: join\(hull\.turn\(\.\.\.\), deck\)/);
+  assert.match(M.leans(hull.turn(0, 12, 0)), /lean 12 degrees/, 'the bow down, as well as to one side');
+  assert.match(M.leans(sunk.turn(40)), /lean 10 degrees/, 'whichever way it lies');
+  // what the line says to do, done: it is silent
+  assert.equal(M.leans(M.join(sunk, M.box(6, 0.2, 12).at(0, 9, 0))), null, 'a level deck on the leaning hull');
+  assert.equal(M.leans(hull), null, 'nothing leans');
+  assert.equal(M.leans(hull.turn(0, 0, 1)), null, 'as good as level');
+  assert.equal(M.leans(hull.turn(0, 0, 35)), null, 'a slope nobody takes for a deck');
+  const walls = M.box(6, 3, 8), slab = (w, d) => M.box(w, 0.1, d).turn(0, 12, 0);
+  assert.equal(M.leans(M.join(walls, slab(7, 9).at(0, 3.8, 0))), null, 'a house with one flat slope of a roof');
+  assert.equal(M.leans(M.join(walls, slab(7, 9).at(0, 3.8, 0), slab(4, 5).at(0, 2.2, 6))), null, 'and with a porch that slopes as it does, lower down');
+  assert.equal(M.leans(slab(7, 9).at(0, 3, 0)), null, 'a roof on its own');
+  assert.equal(M.leans(M.box(1, 2, 1).turn(0, 0, 10)), null, 'a small thing that leans');
+});
+
 test('its picture leaves out what a page leaves out: a side seen from behind', () => {
   const wall = M.sheet((u, v) => [u - 0.5, v, 0], { across: 1, along: 1, thick: 0, skin: M.paint('#ff0000') }), one = new wall.constructor([wall.pieces[0]]);
   const red = (way) => { const { data } = drawn(finished(one), { sides: [way], side: 64, person: false }); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] > 2 * data[i + 1]) n++; return n; };
