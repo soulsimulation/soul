@@ -17,7 +17,7 @@ When: plain shapes of your own (a kit).
   puts one there; without `--place`, `place garden:birdbath` does. Every shape, its
   fields, what a page draws: `help shapes`. It does nothing: `actions`, `components`, `state` are not carried (`not_carried`).
 - **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:
-  a whole one to copy, and the format: `help acts`. Whole numbers (mm, millidegrees,
+  a whole one to copy, its format: `help acts`. Whole numbers (mm, millidegrees,
   permille); `solids_mm: []`: walked through. Its `forms` pass the world's checks; a `create` names the kind's full name
   (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - A kind's short name works when only one has it; else the full name.
