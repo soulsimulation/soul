@@ -135,6 +135,14 @@ test('a ship nobody can board: told at check and at define, and with the rows it
   const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000), bodyId = typeof body === 'string' ? body : body.id;
   await climbs(ship, bodyId, 3, [-2, 0], [2.5, 2]);
 
+  // `make` says it of a longer one, with the rows for that length; they go into the record it kept
+  const longer = cli(GOD, godHome, ['make', '--name', 'ways:longer', '--like', 'ways:ship', '--width', '12.5']);
+  assert.equal(longer.ok, true, JSON.stringify(longer));
+  assert.match(longer.use?.say ?? '', /^Souls can walk up to it and nothing else\./, JSON.stringify(longer));
+  const kept = JSON.parse(readFileSync(join(godHome, longer.saved), 'utf8')), own = JSON.parse(`{${longer.use.up.slice(longer.use.up.indexOf('"floors"'))}}`);
+  const climbable = cli(GOD, godHome, ['check', 'define', fileOf('longer', { ...kept, kind: 'ways:longer_up', geometry: { ...kept.geometry, ...own } })]);
+  assert.deepEqual([climbable.ok, climbable.use], [true, undefined], JSON.stringify(climbable));
+
   // a floor set back as far as a ladder still reaches, 659 mm behind the side it stands at: the world takes the Soul there too
   const back = { ...SHIP, kind: 'ways:stage', geometry: { bounds_mm: [4000, 2000, 5318], solids_mm: [[0, 0, 2000, 2000, 0, 0, 2000]] }, looks: { shape: { palette: { hull: '#1d3557' }, shapes: [{ kind: 'box', at: [0, 1000, 0], size: [4000, 2000, 4000], tint: 'hull' }] } } };
   const told = cli(GOD, godHome, ['check', 'define', fileOf('stage', back)]).use.up, add = JSON.parse(`{${told.slice(told.indexOf('"floors"'))}}`);

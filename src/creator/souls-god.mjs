@@ -408,7 +408,7 @@ import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
 import { insteadOps, makeOf, runMake } from './make.mjs';
-import { nothingToDo, STEP_UP_MM } from './ways-up.mjs';
+import { nothingToDo, nothingToDoMade, STEP_UP_MM } from './ways-up.mjs';
 import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
@@ -2770,7 +2770,7 @@ if (isMain(import.meta.url)) {
           place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator),
           instead: async (id, kind, record) => ask({ op: 'edit', ops: await insteadOps(id, kind, record, ask, kindsHere()), ...(scoped ? { claim: scoped } : {}) }) });
       } catch (e) { said = { ok: false, code: e.code ?? 'make.failed', detail: String(e.message ?? e).slice(0, 600), ...(e.near ? { near: e.near } : {}) }; }
-      out(withFix({ ...said, ...missed() }));
+      out(withFix({ ...said, ...nothingToDoMade(said, home, { god: `${commandPrefix()} god` }), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }

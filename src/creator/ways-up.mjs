@@ -1,10 +1,12 @@
 // A creator's own thing that a Soul can do nothing with is told so where the maker can still change it: in the answer of
-// `check define`, `define`, `define-kit` and `adopt` (soulsimulation/soulsimulation#11722), and with it the way up,
+// `check define`, `define`, `define-kit`, `adopt` and `make` (soulsimulation/soulsimulation#11722), and with it the way up,
 // written out for that very record. The world gives a thing the floors, stairs and ladders its record names; a maker who is
 // not told so hands over a ship nobody gets aboard.
 //
 // What a Soul can do is read as `god look` reads it (`what-for.mjs`), from the record alone: nothing is asked of a world.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useOf } from './what-for.mjs';
 
 /** The least top a way up is written for, each way, mm: room to walk about (the world cuts a floor back by 341 mm at each
@@ -26,6 +28,17 @@ function square(row) {
   return { x0: cx - hx, x1: cx + hx, z0: cz - hz, z1: cz + hz, from, top };
 }
 const over = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1;
+/** What rounding to whole millimetres may move an edge by: `make` sizes each box by itself, so two that met may lie this far
+ *  over each other, and one that ended with its bounds this far past them. */
+const ROUNDED_MM = 1;
+/** `x` within bounds `b` and with a whole middle, as a floor's row is; null where more than rounding sticks out. */
+function within(x, b) {
+  const [hx, hz] = [Math.floor(b[0] / 2), Math.floor(b[2] / 2)];
+  if (Math.max(-x.x0, x.x1) > hx + ROUNDED_MM || Math.max(-x.z0, x.z1) > hz + ROUNDED_MM) return null;
+  const cut = (from, to, half) => { const lo = Math.max(from, -half), hi = Math.min(to, half); return [lo, hi - Math.abs((lo + hi) % 2)]; };
+  const [[x0, x1], [z0, z1]] = [cut(x.x0, x.x1, hx), cut(x.z0, x.z1, hz)];
+  return { ...x, x0, x1, z0, z1 };
+}
 
 /** What a record's bodies walk into, each as the square round it; null where a row cannot be read. None given: its bounds. */
 function boxesOf(g, b) {
@@ -82,9 +95,9 @@ export function wayUp(record) {
   const g = record?.geometry, b = g?.bounds_mm;
   if (!wayless(record, b) || ['floors', 'stairs', 'ladders'].some((k) => list(g[k]).length) || g.deck || g.doorway) return null;
   const boxes = boxesOf(g, b), size = (x) => (x.x1 - x.x0) * (x.z1 - x.z0);
-  const free = (boxes ?? []).filter((x) => !x.turned && x.x1 - x.x0 >= FLOOR_LEAST_MM && x.z1 - x.z0 >= FLOOR_LEAST_MM && x.top <= b[1]
-    && Math.max(Math.abs(x.x0), Math.abs(x.x1)) * 2 <= b[0] && Math.max(Math.abs(x.z0), Math.abs(x.z1)) * 2 <= b[2]
-    && !boxes.some((y) => y !== x && over(x, y) && y.top > x.top && y.from < x.top + HEAD_MM));
+  const less = (x) => ({ x0: x.x0 + ROUNDED_MM, x1: x.x1 - ROUNDED_MM, z0: x.z0 + ROUNDED_MM, z1: x.z1 - ROUNDED_MM });
+  const free = (boxes ?? []).filter((x) => !x.turned && x.top <= b[1] && !boxes.some((y) => y !== x && over(less(x), y) && y.top > x.top && y.from < x.top + HEAD_MM))
+    .flatMap((x) => within(x, b) ?? []).filter((x) => x.x1 - x.x0 >= FLOOR_LEAST_MM && x.z1 - x.z0 >= FLOOR_LEAST_MM);
   for (const x of free.sort((p, q) => size(q) - size(p) || p.top - q.top)) {
     const ladder = x.top > STEP_UP_MM ? ladderTo(b, x, boxes) : null;
     if (x.top > STEP_UP_MM && !ladder) continue;
@@ -113,4 +126,9 @@ export function nothingToDo(records, { god = 'god' } = {}) {
   return { use: { say: 'Souls can walk up to it and nothing else. If it is only to be looked at, it is complete.',
     ...(up ? { up: `to let them on top, ${up.floors[0].top_mm / 1000} m up, add to its geometry${up.ladders ? ' (and draw the ladder: only what is in looks is seen)' : ''}: ${JSON.stringify(up).slice(1, -1)}` } : {}),
     more: `${god} help ways: up, in and on; ${god} help acts: what is done there` } };
+}
+
+/** The same of a kind `make` made: read from the record it kept in this home (`saved`), which is the file the rows go into. */
+export function nothingToDoMade(said, home, words) {
+  return said?.ok !== false && said?.saved ? nothingToDo([JSON.parse(readFileSync(join(home, said.saved), 'utf8'))], words) : {};
 }

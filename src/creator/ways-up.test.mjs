@@ -2,7 +2,11 @@
 //   node --test src/creator/ways-up.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOOR_LEAST_MM, LADDER_REACH_MM, nothingToDo, noWayUp, STEP_UP_MM, wayUp } from './ways-up.mjs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeOf, makeRecord, runMake } from './make.mjs';
+import { FLOOR_LEAST_MM, LADDER_REACH_MM, nothingToDo, nothingToDoMade, noWayUp, STEP_UP_MM, wayUp } from './ways-up.mjs';
 import { withTops } from './souls-god.mjs';
 
 const thing = (bounds_mm, solids_mm, more = {}) => ({ format: 'souls-entry/1', owner: 'thing', kind: 'mine:it', geometry: { bounds_mm, ...(solids_mm ? { solids_mm } : {}), ...more.geometry }, ...more.top });
@@ -96,4 +100,36 @@ test('define --tops reads the same number: a top the measuring counts as stepped
   const at = (top_mm) => withTops(record, { tops: { floors: [{ top_mm, size_mm: [3000, 3000], at_mm: [0, 0] }], higher: [] } });
   assert.deepEqual([at(STEP_UP_MM).written, at(STEP_UP_MM).too_high], [1, []]);
   assert.deepEqual([at(440).written, at(440).too_high.map((r) => [r.code, r.top])], [0, [['walk.top-too-high', 0.44]]]);
+});
+
+test('make says it in the same words, from the record it kept, with the rows for the size it was made in; a refusal and what gives a Soul something hear nothing', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-ways-made-'));
+  try {
+    const ship = { kind: 'mine:ship', owner: 'thing', text: { card: 'A ship.' }, geometry: { bounds_mm: [9000, 3000, 4000], solids_mm: [[0, 0, 4500, 2000, 0, 0, 3000]] }, looks: { shape: { palette: { hull: '#1d3557' }, shapes: [{ kind: 'box', at: [0, 1500, 0], size: [9000, 3000, 4000], tint: 'hull' }] } } };
+    const raft = { ...ship, kind: 'mine:raft', slots: { seat: { admits: 'body', posture: 'sit', at_mm: [0, 3000, 0] } }, forms: { sit: { who: 'anyone', effects: [{ do: 'seat', slot: 'seat' }] } } };
+    const made = (name, like, ok = true) => runMake(makeOf(['--name', name, '--like', like.kind, '--width', '12']), { home, library: async () => [ship, raft], place: null,
+      ask: async (q) => (q.op === 'edit' && !ok ? { ok: false, code: 'kind.collision', detail: 'is defined already' } : { ok: true, kinds: {} }) });
+    const long = await made('mine:long_ship', ship), said = nothingToDoMade(long, home, { god: 'god' }), kept = JSON.parse(readFileSync(join(home, long.saved), 'utf8'));
+    assert.deepEqual(said, nothingToDo([kept], { god: 'god' }), 'one text');
+    assert.match(said.use.say, /^Souls can walk up to it and nothing else\./);
+    const rows = JSON.parse(`{${said.use.up.slice(said.use.up.indexOf('"floors"'))}}`);
+    assert.deepEqual([rows.floors[0].size_mm[0], rows.ladders.length], [12_000, 1], 'as wide as it was made, not as what it is like');
+    assert.deepEqual(nothingToDoMade(await made('mine:long_raft', raft), home), {});
+    const refused = await made('mine:long_ship', ship, false);
+    assert.deepEqual([refused.ok, nothingToDoMade(refused, home), nothingToDoMade({ ok: true, sent: false }, home)], [false, {}, {}]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a size make rounds to whole millimetres keeps its rows: whole numbers, within the bounds, and nothing more to say once they are in', () => {
+  const ship = { kind: 'mine:ship', owner: 'thing', text: { card: 'A ship.' }, geometry: { bounds_mm: [9000, 6000, 4000], solids_mm: [[-2000, 0, 2500, 2000, 0, 0, 3000], [2500, 0, 2000, 2000, 0, 0, 6000]] }, looks: { shape: { palette: { hull: '#1d3557' }, shapes: [{ kind: 'box', at: [0, 1500, 0], size: [9000, 3000, 4000], tint: 'hull' }] } } };
+  for (let w = 6; w <= 30; w += 0.037) for (const d of [4, 5.123, 7.77]) {
+    const { record } = makeRecord(makeOf(['--name', 'mine:long', '--like', 'mine:ship', '--width', w.toFixed(3), '--depth', String(d)]), ship), g = record.geometry, at = `${w.toFixed(3)} by ${d}: ${JSON.stringify(g)}`;
+    const up = wayUp(record), f = up?.floors[0];
+    assert.ok(f && up.ladders, at);
+    assert.ok([...f.size_mm, ...f.at_mm, up.ladders[0].at_mm].every(Number.isSafeInteger), at);
+    for (const [k, b] of [[0, g.bounds_mm[0]], [1, g.bounds_mm[2]]]) assert.ok((Math.abs(f.at_mm[k]) + f.size_mm[k] / 2) * 2 <= b, at);
+    assert.deepEqual(nothingToDo([{ ...record, geometry: { ...g, ...up } }]), {}, at);
+  }
+  const deck = (x) => wayUp(thing([6000, 3000, 6000], [[x, 0, 3000, 3000, 0, 0, 3000]]));
+  assert.deepEqual([!!deck(1), deck(2)], [true, null], 'more than rounding past the bounds is no floor');
 });

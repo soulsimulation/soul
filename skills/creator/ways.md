@@ -21,5 +21,5 @@ frame (`y` 0 the ground, `+z` the front), inside `bounds_mm`:
 - To be gone into: its boxes are its walls, a gap 0.9 m wide or more is the door. One box over all of it lets nobody in.
 - A leaning top is no floor: make a level one over it. An uploaded model's own level tops: `god define <file> --tops`.
 
-`god define` answers `use` when Souls can do nothing there or cannot get up to its floor, with the rows to add: copy them,
-define again, place the new one and remove the old one. A Soul goes up with `act <floor id>`; `god look <id>` says what Souls can do there.
+`god define` and `god make` answer `use` when Souls can do nothing there or cannot get up to its floor, with the rows to add
+(what `make` made is in its `saved` file): copy them, define again, place the new one and remove the old one. A Soul goes up with `act <floor id>`; `god look <id>` says what Souls can do there.
