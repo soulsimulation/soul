@@ -603,6 +603,8 @@ export const FIX = {
   'adopt.unknown-kind': 'find <words> names the kinds this home knows: borrow one of those with --like',
   'adopt.name': 'name the kind in your own namespace: --name mine:<name>',
   'upload.quota': 'the world holds its most uploads: list them (god uploads) and remove one no kind uses (god uploads remove <hash>)',
+  'upload.in-past': 'keep it: the world\'s replays need it, and no command here removes it',
+  'upload.maybe-used': 'keep it: no command here removes a picture that may be shown',
   'upload.in-use': 'a kind names it as its model: define that kind again without it, or keep the file',
   'upload.unknown': 'no upload by that hash: `god uploads` lists the hashes this world holds',
   'upload.unchecked': 'the world did not say which kinds use it: try again in a moment',
@@ -636,7 +638,7 @@ export const FIX = {
   'edit.too-many-nodes': 'remove less at once',
   // souls#8066: a batch refused over a place's `name` says what it is and gives a batch that works
   'edit.batch-name': 'a place\'s "name" is a number you choose (1, 2, ...) that a later op can use as its "in" or "node", or leave it out; the name Souls see it by goes in "title": god batch \'[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]\'',
-  'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
+  'edit.batch': '`help batches` lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
   'edit.no-connection': 'nothing was sent: send the same command again once `status` says the world is reached',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
   'edit.not-done': 'send the same command again',
@@ -672,7 +674,7 @@ export const FIX = {
   'state.value': 'give the field a value it takes, as the detail says: true or false, a whole number in its range, or one of its list',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
-  'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
+  'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds. Paired already: ${commandPrefix()} god quit, then the same command again, which fetches them`,
   'relation-unknown': 'describe, and name an id it lists with an `at`',
   'relation-moving': 'describe it, and ask again when it no longer says `moving`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
@@ -709,7 +711,7 @@ export const FIX = {
   'edit.terrain-unsettled': 'a thing resting there was not moved with the ground: describe again and send the land verb again',
   'remove.holds': 'tell the person what goes; on their yes, send the command `detail` gives. Or move what should stay out of it first: move <id> --in <parent>',
   'flag.does-nothing': 'leave it out, or give one the detail names instead',
-  'land.flag': 'the creator guide (creator.md, which the world serves) lists land\'s shapes and their flags',
+  'land.flag': '`land --help` lists its shapes and their flags',
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
@@ -768,7 +770,7 @@ export const FIX = {
   'label.point': "point one way: --here <your Soul, standing where one would use it, facing it>, or --at x,y,z --in <floor, room or ground> [--yaw r], or --on <thing> [--at x,y,z in its frame]",
   'label.where': '--in names a floor, a room or the open ground describe lists',
   'label.no-soul': 'walk a Soul there first, and name it by its id or name',
-  'label.not-standing': 'stand the Soul up (act rise) where one would use the part, facing it',
+  'label.not-standing': 'stand the Soul up (`act rise --wait`, without `god`) where one would use the part, facing it',
   'label.box': '--box w,h,d in metres [--ahead m, its middle in front of where one stands]',
   'label.as': 'name a kind of this world as namespace:name: find <words> lists them',
   'label.seat': 'a part offers no seat or bed: place a thing of that kind instead',
@@ -1008,6 +1010,7 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
   }
   if (verb === 'set') {
     if (args.length !== 3) throw usage('set <id> <field name or number> <value>');
+    if (args[1] === '11') throw usage('an outline is no state: reshape <id> --area \'[[x,z],...]\' draws it again, in metres. Nothing was sent');
     return [{ op: 'set', node: node(args[0]), field: /^\d+$/.test(args[1]) ? Number(args[1]) : args[1], value: valueOf(args[2]) }];
   }
   if (verb === 'stock') {
@@ -1044,7 +1047,10 @@ export function definitionOf(verb, words) {
   const args = [...words];
   const ns = takeOpt(args, '--ns');
   args[0] &&= keptRecord(args[0]);
-  if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : `${verb} <${verb === 'define-kit' ? 'kit' : 'activity'}.json> [--ns <namespace>]`);
+  const how = verb === 'define-activity' ? 'define-activity <activity.json> [--ns <namespace>]'
+    : `${verb} <${verb === 'define' ? 'record' : 'kit'}.json> [${verb === 'define' ? '--tops' : '--ns <namespace>'}] [--place (--at x,z | --near <id>) [--facing <id|n|e|s|w>] | --instead <id>]; a title: about <id> --title once it stands`;
+  noMore(args, 1, how, verb === 'define-activity' ? undefined : '--facing <id|n|e|s|w> beside --place turns it, move <id> --yaw 90deg once it stands');
+  if (args.length !== 1) throw usage(how);
   let text;
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
   else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(unreadWords(args[0], e)), { code: 'file-unreadable' }); }
@@ -2121,7 +2127,7 @@ export function buildOf(words) {
     }
     return { act: 'claim', part: id, district, ...(plots ? { plots: plots.split(',') } : {}), ...helped };
   }
-  throw usage('build district [<id>] [--file plan.json] | build claim <part> ... [--helper] | build claims | build release <claim> | build rewind <build> --to <step>');
+  throw usage('build start <name> --steps a,b,c | build step <step> [<build>] | build show | done [<build>] | build district [<id>] [--file plan.json] | build claim <part> ... [--helper] | build claims | build release <claim> | build rewind <build> --to <step>');
 }
 
 /** Today's plan file (metres, radians: `apps/server/src/god/districts.ts`) as the world's plan row. */
@@ -2247,8 +2253,24 @@ export const UNDO_FIX = {
 /** Whether a refused command had made something before the edit refused: a list's first lines, a street's first copies. */
 const madeBefore = (out) => out.made > 0 || typeof out.undo === 'string';
 /** An answer with its fix, when it is a refusal the table knows; `undo`: the answer of an undo or a redo. */
+const FIX_BY = [ // one code of several causes: the way on by what the detail says
+  ['state.unknown', /has no entry in this home/, '`find <words>` gives a kind\'s name as this world has it; a revision of your own is that name, @ and the first letters of its hash'],
+  ['state.unknown', /has no state (?:title|name|label);/, 'a name is no state: `about <id> --title \'<name>\'`'],
+  ['state.unknown', /has no state (?:yaw|rotation|at|position|facing);/, 'where it stands and its turn are no states: `move <id> --at x,z`, `move <id> --yaw 90deg`'],
+  ['state.unknown', /has no state (?:colou?rs?|tint);/, 'a colour is no state: `recolor <id> <colour>`'],
+  ['state.unknown', /its state: none$/, 'it has no state to set; `help acts` says how a kind of your own gets one'],
+  ['select.nothing', / already; /, 'nothing is left to do'],
+  ['select.nothing', /is changed by that/, 'they are so already, or take no such change: `describe <id>` shows one'],
+  ['select.nothing', /in or on another thing/, '`place <kind> --on <id>` or `--in <id>` puts one with it; --each takes what stands on a floor or the ground'],
+  ['select.replace-shape', /--instead takes the id of one/, 'give the id of a thing that stands at a spot: `select --kind <kind>` lists them'],
+  ['move.has-contents', /cannot be put into the new one/, 'take those out first (`move <id> --at x,z` or `remove <id>`), then send the same again'],
+  ['edit.too-many-operations', /at most \d+ (?:go along|operations go) in one edit/, 'it cannot be split: `define <record.json>` alone, then `select --ids <id>,<id> --replace <kind>` for some at a time'],
+  ['place.no-ground', /--near <id>/, 'the same with `--near <id>` in place of `--at`: beside a thing that stands in a room'],
+];
+const fixBy = (out) => FIX_BY.find(([code, says]) => code === out.code && says.test(String(out.detail ?? '')))?.[2];
 export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === false && UNDO_FIX[out.code] ? { ...out, fix: UNDO_FIX[out.code] }
   : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
+  : out?.ok === false && !out.fix && fixBy(out) ? { ...out, fix: fixBy(out) }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && out.code === 'edit.child-not-admitted' && /\(slot Some\(\d+\)\)| slot \d+ does not admit/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.child-not-admitted-slot'] }

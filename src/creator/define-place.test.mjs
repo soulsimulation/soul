@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { drawable } from './kit.mjs';
-import { CREATOR_PAGES_DIR, placeAdopted, requestOf } from './souls-god.mjs';
+import { CREATOR_PAGES_DIR, placeAdopted, requestOf, withFix } from './souls-god.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'define-place-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -132,4 +132,22 @@ test('a record make or adopt kept is defined by the name their answers give it, 
     assert.equal(refused(['define', 'kinds-own/mine.other.json']).code, 'file-unreadable');
     assert.equal(refused(['define', 'kinds-own/../config.json']).code, 'file-unreadable', 'a record kept there, nothing else of the home');
   } finally { if (was === undefined) delete process.env.SOULS_HOME; else process.env.SOULS_HOME = was; }
+});
+
+test('a word `define` does not know is named, with what does it', () => {
+  const says = (...w) => { const r = (() => { try { return requestOf(w); } catch (e) { return { detail: e.message }; } })(); return String(r.detail); };
+  for (const verb of ['define', 'define-kit']) {
+    assert.match(says(verb, 'r.json', '--yaw', '90'), /--yaw: not a word it knows.*--facing/);
+    assert.match(says(verb, 'r.json', '--place', '--at', '1,2', '--title', 'Hut'), /--title: not a word it knows.*about <id> --title/);
+    assert.match(says(verb), /--instead <id>/);
+  }
+  assert.match(says('set', '1a-2', '11', '[[0,0]]'), /reshape <id> --area/);
+});
+
+test('one code of several causes: the way on is that of the cause', () => {
+  const fix = (code, detail) => withFix({ ok: false, code, detail }).fix;
+  assert.match(fix('place.no-ground', 'this world has no open ground to place it on: use --near <id>'), /--near <id>/);
+  assert.match(fix('move.has-contents', '1a-2 holds 1a-3 (eden:door), which cannot be put into the new one. Nothing changed'), /send the same again/);
+  assert.match(fix('select.nothing', 'all 3 are mine:lamp@1f212e34 already; nothing changed'), /nothing is left/);
+  assert.match(fix('select.nothing', 'nothing matches; nothing changed'), /widen the filters/);
 });

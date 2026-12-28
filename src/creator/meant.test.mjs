@@ -97,3 +97,13 @@ test('turned by so much from how it stands, and which way it faces then', () => 
   assert.equal(turn('b', -90).says, 'turned 1 by -90 degrees: it faces south now', 'in a house that is turned a quarter');
   assert.match(moveByOps(nodes, ['a', 'b'], [1, 0], { turned: Math.PI, ground: 'g', lift: () => 0 }).says, /, and turned by 180 degrees$/);
 });
+
+test('what a Soul or the recorder does is no command here: the answer says which one does it; a spot described is `where`', () => {
+  const says = (w) => { try { asMeant(w, VERBS); return ''; } catch (e) { return e.message; } };
+  assert.match(says(['act', 'sit:1a-2']), /`act <form>:<id>`, without `god`/);
+  assert.match(says(['try', 'place']), /`check <an edit>`/);
+  assert.match(says(['recordings']), /`recordings clip --ago/);
+  assert.deepEqual(asMeant(['shoot', 'bench', '--out', 'f.png'], VERBS).words, ['look', 'bench', '--out', 'f.png']);
+  assert.deepEqual(asMeant(['describe', '-5,-6.5'], VERBS).words, ['where', '-5,-6.5']);
+  assert.deepEqual(asMeant(['describe', '1a2b-7'], VERBS).words, ['describe', '1a2b-7']);
+});

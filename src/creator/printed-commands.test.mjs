@@ -2,7 +2,8 @@
 // has, a command of it, and every word that command must be given. The Soul's own pages and lines are held to the same in
 // `daemon/printed-commands.test.mjs` (soulsimulation/soulsimulation#9215).
 // Each command written in code is sent through the client's own reader, its options left out and then said, with a value
-// for each word left to the agent. Not judged: whether the world has such a thing and would take the act.
+// for each word left to the agent. Not judged: whether the world has such a thing and would take the act. A command passes
+// when any filling is taken, so a word whose name promises the wrong form (`<name>` where an id must stand) is not seen.
 
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';

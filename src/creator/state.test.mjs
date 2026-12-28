@@ -2,7 +2,7 @@
 // the words as souls-god reads them, and the batch each makes on the copy with the home's kinds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIX, requestOf } from './souls-god.mjs';
+import { FIX, requestOf, withFix } from './souls-god.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { encode, hashOf } from '../sync/apply.mjs';
 import { ownEntries } from './scenes.mjs';
@@ -233,4 +233,10 @@ test('a kind of one\'s own defined again: its states are those of the newest rec
   assert.deepEqual(sent(place('mine:watch@b2b2b2b2', { train: true }))[0].fields, { 28: true });
   assert.equal(sent([{ op: 'set', node: 'a-1', field: 'train', value: true }], () => 'mine:watch@b2b2b2b2')[0].field, 28);
   assert.throws(() => sent(place('mine:watch', { train: true })), /its state: clock, beats/);
+});
+
+test('state.unknown says what does it, by what was named', () => {
+  const entries = { 'eden:lamp': { kind: 'eden:lamp', state: { lit: { n: 28, type: 'bool' } } }, 'eden:rock': { kind: 'eden:rock' } };
+  const fix = (kind, field) => { try { return stateOps([{ op: 'set', node: 'a-1', field, value: 'x' }], entries, () => kind); } catch (e) { return withFix({ ok: false, code: e.code, detail: e.message }).fix; } };
+  for (const [kind, field, way] of [['eden:lamp', 'title', /about <id> --title/], ['eden:lamp', 'yaw', /move <id> --yaw/], ['eden:lamp', 'colour', /recolor <id>/], ['eden:rock', 'open', /no state to set/], ['1f212e34', 'beats', /find <words>/], ['eden:lamp', 'open', /name a state field/]]) assert.match(fix(kind, field), way, `${kind} ${field}`);
 });

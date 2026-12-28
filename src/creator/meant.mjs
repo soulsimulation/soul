@@ -19,13 +19,17 @@ const isFlag = (w) => String(w).startsWith('--'), isId = (w) => /^[0-9a-f]+-\d+$
 const SAME = {
   delete: 'remove', del: 'remove', rm: 'remove', erase: 'remove', destroy: 'remove',
   copy: 'clone', duplicate: 'clone', replicate: 'clone', paint: 'recolor', recolour: 'recolor', colour: 'recolor', color: 'recolor', tint: 'recolor',
-  screenshot: 'look', picture: 'look', photo: 'look', snapshot: 'look', view: 'look', locate: 'where', terrain: 'land', people: 'who', souls: 'who',
+  screenshot: 'look', shoot: 'look', picture: 'look', photo: 'look', snapshot: 'look', view: 'look', locate: 'where', terrain: 'land', people: 'who', souls: 'who',
 };
 const TURNS = ['rotate', 'turn', 'spin', 'switch'], NAMES = ['rename', 'name', 'title'], ADDS = ['add', 'create', 'spawn', 'new', 'insert', 'put'];
 const SHOWS = ['show', 'info', 'inspect', 'get', 'details'], LISTS = ['list', 'ls'], SIZES = ['scale', 'resize', 'grow', 'shrink', 'enlarge'];
 /** What is no command, with what to do instead. */
 const KEPT = 'every edit is in the world as soon as it is sent, for everybody who watches; `export <file>` writes the world to a file', NOTHING_GONE = 'nothing was taken away: `remove <id>` takes one thing away, `select <filter> --remove` many';
-const INSTEAD = { save: KEPT, commit: KEPT, publish: KEPT, clean: NOTHING_GONE, wipe: NOTHING_GONE, empty: NOTHING_GONE, reset: 'nothing was changed: `undo` takes back the last edit, `undo --list` lists them' };
+/** What a thing does, a Soul does: a creator sets it so, and tries an edit with `check`. */
+const BY_A_SOUL = 'a Soul does what a thing offers: `act <form>:<id>`, without `god`. Here `set <id> <state> <value>` puts a thing in that state, `describe <id>` shows its states and `look <id>` how it looks then. Nothing was sent';
+const TRIES = '`check <an edit>`, as in `check place <kind> --at x,z`, tries an edit and sends nothing; `look <id>` shows how a thing looks. Nothing was sent';
+const FILMS = 'a film is made without `god`: `recordings clip --ago <90s> --from <x,y,z | name> --look <x,y,z | name> --out <file.webm>`; `look` makes a still picture';
+const INSTEAD = { act: BY_A_SOUL, do: BY_A_SOUL, use: BY_A_SOUL, press: BY_A_SOUL, trigger: BY_A_SOUL, try: TRIES, test: TRIES, simulate: TRIES, recordings: FILMS, film: FILMS, video: FILMS, clip: FILMS, save: KEPT, commit: KEPT, publish: KEPT, clean: NOTHING_GONE, wipe: NOTHING_GONE, empty: NOTHING_GONE, reset: 'nothing was changed: `undo` takes back the last edit, `undo --list` lists them' };
 const NO_SIZE = 'a size is the kind\'s, not one thing\'s: `make --name my:<name> --like <kind or id> --width <m>` makes one of another size, `select --ids <id> --replace my:<name>` puts it in its place';
 
 /** Another word for a flag, by the command that takes it. */
@@ -176,6 +180,8 @@ export function asMeant(given, verbs) {
     flags.push(`${words[2]} as --kind ${words[2]}`);
   }
   if (words[0] === 'remove' && words.length > MANY_AT_ONCE + 1 && !words.slice(1).some(isFlag)) words = ['select', '--ids', words.slice(1).join(','), '--remove'];
+  // a spot is no thing: what is there is `where`'s to say
+  if (words[0] === 'describe' && words.length === 2 && /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(words[1])) { words = ['where', words[1]]; flags.push('that spot as `where`'); }
   if (words[0] === 'recolor') words = recolorWords(words.slice(1), flags);
   // when a place is open is `hours`' to set (soulsimulation/soulsimulation#11610)
   if (words[0] === 'about' && ['--open', '--hours', '--closed'].some((w) => words.includes(w))) {
