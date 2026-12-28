@@ -988,7 +988,7 @@ export function parseLook(args) {
   o.hour = hour ?? (now || o.eyes || OWN_HOUR.test(o.page ?? '') ? null : NOON);
   o.noon = hour === null && o.hour === NOON;
   if (!spot) return o;
-  if (o.eyes || o.face) throw fail('usage', '--eyes and --face take a Soul by its name, not a spot');
+  if (o.eyes || o.face) throw fail('usage', `--eyes and --face take a Soul: look <Soul's name> --eyes. The spot itself: look ${o.name.trim()}`);
   return { ...o, around: [Number(spot[1]), Number(spot[2]), SPOT_WIDE_M] };
 }
 /** The hour a creator's look is drawn at unless another is asked for. */

@@ -403,7 +403,7 @@ export function idsOf(nodes, { ids, not } = {}) {
     const list = [...new Set(String(words).split(',').map((t) => t.trim()).filter(Boolean))];
     if (!list.length) return no('select.flag', `--${flag} takes ids with commas between`);
     const lost = list.find((id) => !byId.has(id) || byId.get(id).parent === null || NO_THING.test(plainKind(byId.get(id))));
-    if (lost !== undefined) return no('select.id-unknown', byId.has(lost) ? `${lost} is ${plainKind(byId.get(lost))}, not a thing to select` : `no thing ${lost} here: find lists them. Nothing changed`);
+    if (lost !== undefined) return no('select.id-unknown', byId.has(lost) ? `${lost} is ${plainKind(byId.get(lost))}, not a thing to select` : `no thing ${lost} here. Nothing changed`);
     out[flag] = list;
   }
   return out;

@@ -125,7 +125,7 @@ test('--ids and --not: these, or all but these; one that is gone or is no thing 
   const nodes = [{ id: 'w', kind: 'eden:world', parent: null }, { id: 'r', kind: 'eden:room', parent: 'w' }, ...['a', 'b', 'c'].map((id) => ({ id, kind: 'eden:bench@1', parent: 'w' }))];
   const picked = (w) => { const l = idsOf(nodes, w); return l.ok === false ? [l.code, l.detail] : selectOf(nodes, { ...(w.kind ? { kind: w.kind } : {}), ...l }).map((r) => r.id); };
   assert.deepEqual([picked({ ids: 'c, a' }), picked({ kind: 'bench', not: 'b' }), picked({ ids: 'a,b', not: 'b' }), picked({ kind: 'bench' })], [['a', 'c'], ['a', 'c'], ['a'], ['a', 'b', 'c']]);
-  assert.deepEqual(picked({ ids: 'a,z' }), ['select.id-unknown', 'no thing z here: find lists them. Nothing changed']);
+  assert.deepEqual(picked({ ids: 'a,z' }), ['select.id-unknown', 'no thing z here. Nothing changed']);
   assert.deepEqual(picked({ kind: 'bench', not: 'r' }), ['select.id-unknown', 'r is eden:room, not a thing to select']);
   assert.equal(picked({ ids: ' , ' })[0], 'select.flag');
   assert.match(selectRefusal({ remove: true, not: 'a' }), /needs a filter/, '--not alone picks the rest of the world');

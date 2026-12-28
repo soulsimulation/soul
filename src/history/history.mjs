@@ -261,7 +261,9 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   const did = (f) => (f.by === 2 && plain(f.kind) === 'made' ? 'placed' : WORDS[plain(f.kind)] ?? plain(f.kind));
   const lines = found.slice(-LINES_MOST).reverse().map((f) => [when(f.at), by === 'soul' && f.actor === id ? null : who(f),
     f.closed ? ownLine(f, rows, id) : did(f), f.closed || f.node === id ? null : whole(nameOf(f.node))].filter(Boolean).join(' '));
-  return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, kinds, lines });
+  // nothing found up to where the record ends is no word on what was done since
+  const later = !found.length && ask.until == null ? { later: `the record is written every ten minutes: what was done after ${when(to)} is not in it yet` } : {};
+  return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, ...later, kinds, lines });
 }
 
 /** The answer within ANSWER_MOST bytes: memory lines and then index lines dropped, oldest first, and counted. */

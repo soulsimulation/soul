@@ -73,6 +73,15 @@ test('A3: a question beyond the look-back says so, with its span and what it lef
   assert.equal((await history({ by: 'thing', id: s.things(s.room)[0], since: end - 3 * DAY }, { get, rows: s.rows, me: ME })).beyond, undefined);
 });
 
+test('nothing found up to where the record ends says that what is newer is not in it yet; an asked span, or anything found, says no such thing', async () => {
+  const ask = (more, by = { by: 'thing', id: `${'0c'.repeat(16)}-1` }) => history({ ...by, ...more }, { get, rows: s.rows, me: ME });
+  const none = await ask({});
+  assert.deepEqual([none.found, none.later], [0, `the record is written every ten minutes: what was done after ${when(end)} is not in it yet`]);
+  assert.ok(Buffer.byteLength(JSON.stringify(none)) + DAEMON_ADDS < MOST_BYTES);
+  assert.equal((await ask({ until: end })).later, undefined);
+  assert.equal((await ask({}, { by: 'thing', id: s.things(s.room)[0] })).later, undefined);
+});
+
 test('A4: no answer carries words the asker did not hear; what it heard comes from its own memory', async () => {
   // A thing whose copy row quotes words (a sign): names come from the copy, its quoted text never does.
   const sign = s.things(s.room)[1];

@@ -1,0 +1,37 @@
+// What a creator's refusal says to do next, where a line by its code alone led nowhere: a word `help` has no page for, a
+// file that is not JSON, a section a kind of one's own cannot have, and a word typed where an id goes
+// (soulsimulation/soulsimulation#11484, the run through the whole guide of 28 Dec 2026).
+
+import { commandName } from '../cli/command-names.mjs';
+
+const PAGES_NAMED = 3, WORDS_MOST = 60;
+const near = (a, b) => a === b || `${a}s` === b || a === `${b}s`;
+/** `no page "x"`, and where to look: the page whose name is all but that word, else those that use it most. `pages`: `[name,
+ *  its text]`, in the order they are asked, a name one time. */
+export function noPage(asked, pages) {
+  const word = String(asked).trim(), low = word.toLowerCase(), said = `no page ${JSON.stringify(word.slice(0, WORDS_MOST))}`;
+  const same = pages.find(([name]) => near(low, name));
+  if (same) return `${said}: \`help ${same[0]}\` is the nearest`;
+  if (!/[\p{L}\p{N}]/u.test(low)) return said;
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}_])${low.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/s$/, '')}s?(?![\\p{L}\\p{N}_])`, 'giu');
+  const using = pages.map(([name, text]) => [name, text?.match(whole)?.length ?? 0]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, PAGES_NAMED);
+  return using.length ? `${said}: pages that use it: ${using.map(([name]) => `\`help ${name}\``).join(', ')}` : `${said}, and none uses that word`;
+}
+
+/** Why `text`, given as `named`, is not JSON, by the error `e` of its reader: the line and the sign, or, where the reader gives none, its words. */
+export function notJson(named, text, e) {
+  const said = String(e?.message ?? ''), at = Number(/at position (\d+)/.exec(said)?.[1] ?? NaN), open = /end of JSON/i.test(said) || at >= text.trimEnd().length;
+  const lines = text.slice(0, at).split('\n'), why = open ? 'it ends before it is whole' : at >= 0 ? `line ${lines.length}, sign ${lines.at(-1).length + 1}` : said.replace(/\s+/g, ' ').replace(/ is not valid JSON$/, '').slice(0, 120);
+  return { detail: `${/^\s*[{[]/.test(named) ? 'the record' : named} is not JSON: ${why}`, fix: open ? 'close what is open at its end, then send the same again' : 'mend it there (often a comma too many or missing, or a quote), then send the same again' };
+}
+
+/** What to do about `out`, or null: `prefix` is this client's own command. */
+export function leads(out, prefix) {
+  const detail = String(out?.detail ?? '');
+  const section = out?.code === 'kind.invalid' && /a creator's kind has no (\w+) section/.exec(detail)?.[1];
+  // a building's and a vehicle's have words of their own
+  if (section && !['building', 'vehicle'].includes(section)) return `take \`${section}\` out of the record. A thing like one of the library, without what only the library has: \`${prefix} god make --name mine:<name> --like <its kind>\`, which writes the record to go on from`;
+  const typed = out?.code === 'edit.batch' && /^(.+) is not an id$/s.exec(detail)?.[1];
+  if (typed) return /[\p{L}]/u.test(typed) && typed !== 'undefined' ? `an id goes there: \`${prefix} god search ${commandName(typed)}\` gives that of a thing here by its name` : `an id goes there, whole, as \`${prefix} god search <its name>\` gives it`;
+  return null;
+}

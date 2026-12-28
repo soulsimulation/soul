@@ -419,7 +419,8 @@ import { withOffTop } from './off-top.mjs';
 import { withCrosses } from './crosses.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { nearLevel, withNoWayIn } from './way-in.mjs';
-import { pageOf, pageText, skillText } from '../help/pages.mjs';
+import { PAGES, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { leads, noPage, notJson } from './leads.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
@@ -581,7 +582,7 @@ export const FIX = {
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
   'edit.child-not-admitted-slot': 'that slot (its number is in the detail) does not take this: describe <id of what it goes into> lists its slots by number, each with what it admits (of one not placed yet, describe <its kind> gives them by name), and place <kind> --in <id> with no --slot takes the first free one that does',
-  'edit.node-missing': 'that id is not there now: describe again and use an id it lists',
+  'edit.node-missing': '`god search <its name or kind>` gives the id it has now, if it is still there: a thing put into another, or replaced, has a new one',
   'edit.name-unknown': 'a later op names an earlier place by that place\'s "name" number',
   'joint-undeclared': 'joins are named only for a part whose kind declares a joint (its entry\'s links): place a part of such a kind, or leave --joins out',
   'connectors-do-not-mate': 'join a part only to parts its connectors mate with: a beam to frames, a joist to beams, a sheet to joists',
@@ -619,6 +620,7 @@ export const FIX = {
   'kept.cannot-say': 'history lists what was changed; plain undo takes back the newest edit',
   'kept.unread': 'send it again in a moment',
   'undo.not-kept': 'nothing was undone or redone: no edit has that number now. One undone or redone since has a new one, and those from before the world\'s last start are not kept: `undo --list` gives those that stand and, under `undone`, those a redo brings back; what its undo said stays is changed by hand',
+  'no-history': `\`${commandPrefix()} doctor --fix\` asks the world for it and notes it down; a world that keeps none has none to show`,
   'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',
@@ -632,7 +634,7 @@ export const FIX = {
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
   'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
-  'relation-unknown': 'describe, and name an id it lists with an `at`',
+  'relation-unknown': '`god search <its name or kind>` gives the id it has now, if it is still there: a thing put into another, or replaced, has a new one',
   'relation-moving': 'describe it, and ask again when it no longer says `moving`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
@@ -692,7 +694,7 @@ export const FIX = {
   'furnish.where': 'furnish <id>: a building\'s or a room\'s id from describe',
   'scatter.no-room': 'nothing was placed: ask for as many as `fits`, or give a wider place, a smaller --gap or a smaller kind',
   'place.no-area': 'nothing was placed: --in takes a named area (`names`, `select --in`) or a thing with an outline; round anything else: --near <x,z or id> --radius <m>',
-  'select.id-unknown': 'nothing changed: `find` or `select` lists the ids; leave out the one that is gone',
+  'select.id-unknown': 'nothing changed: leave out the one that is gone, or give the id it has now, by `god search <its name or kind>`: a thing put into another, or replaced, has a new one',
   'furnish.no-rooms': 'name a building with rooms, or one of its rooms',
   'furnish.style': 'give a style the detail lists, or leave out --style',
   'furnish.nothing': 'every piece is there already or does not fit: the detail says why',
@@ -791,6 +793,7 @@ export const FIX = {
   'when.no-calendar': 'the copy has no world clock yet: run status until connected is true, or give --when <world µs>us',
   'not-the-creator': 'only the world\'s creator: pair with --creator <its creator grant>',
   'customs.too-long': 'say it shorter: one or two sentences',
+  'no-worlds': 'only a world of a site with a list of worlds has this, as those of soul.game; one run at home has none. There `customs` gives the words every Soul reads, and `who` says who is here',
   'welcome-too-long': 'at most 500 characters',
   'welcome-not-text': 'plain words and line breaks only',
   // #6304 G2: the owner approved another device, and the seat moved there (or it was disconnected)
@@ -918,7 +921,7 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
   const args = [...words];
   if (verb === 'batch') {
     let ops;
-    try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
+    try { ops = JSON.parse(args.join(' ')); } catch (e) { const { detail, fix } = notJson('the list', args.join(' '), e); throw Object.assign(usage(`batch takes a JSON list of operations: ${detail}`), { fix }); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
     // Two numbers are x,z, on the ground there, as `--at x,z` is. Its `yaw` is radians, as every `--yaw`; over 360 it is thousandths of a degree, the world's own unit; between
     // the two somebody means degrees, which is refused, as nothing else would turn it as they think.
@@ -1003,7 +1006,7 @@ export function definitionOf(verb, words) {
   else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
   text = withoutNotes(text); // #11484: its `//` lines
-  try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
+  try { json = JSON.parse(text); } catch (e) { const { detail, fix } = notJson(args[0], text, e); throw Object.assign(new Error(detail), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid', fix }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
   const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
@@ -1675,7 +1678,7 @@ export function requestOf(argv) {
   }
   if (verb === 'trace') {
     const n = rest[0] === undefined ? 20 : Number(rest[0]);
-    if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST} | trace --edit <n>`);
+    if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST} | trace --edit <n>: your own last commands${/^[0-9a-f]{32}-\d+$/.test(rest[0]) ? `; what happened to a thing: history --thing ${rest[0]}` : ''}`);
     return { req: { op: 'trace', n }, creator };
   }
   if (verb === 'build') return { build: buildOf(rest), creator };
@@ -2131,6 +2134,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.not-done' && madeBefore(out) ? { ...out, fix: `what it made before that stands: ${out.undo ? '`undo` as said' : 'one `undo`'} takes it back, then send the same again; or send only what is not made` }
   : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.goes_on ? { ...out, fix: 'send the same command again: it takes back only what still stands' }
   : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.sequence && out.sent !== false ? { ...out, fix: `ask what became of it: ${commandPrefix()} god trace --edit ${out.sequence}. Send it again only when that says nothing of it was done` }
+  : out?.ok === false && !out.fix && leads(out, commandPrefix()) ? { ...out, fix: leads(out, commandPrefix()) }
   : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
@@ -2325,7 +2329,9 @@ export function ownerValue(t) {
   if (v === 'none') return 0;
   if (v === 'god') return 'owner:god';
   if (/^group:[a-z][a-z0-9_-]*$/.test(v)) return v;
-  if (ID_TEXT.test(v.replace(/^soul:/, ''))) return v.replace(/^soul:/, '');
+  // `s_` is how this home's own answers write a Soul's id
+  const id = v.replace(/^(?:soul:|s_)/, '');
+  if (ID_TEXT.test(id)) return id;
   throw usage(`own <id> <soul id|god|group:<name>|none>, not ${v}`);
 }
 const ACCESS = { none: 0, public: 1, private: 2 };
@@ -2499,7 +2505,7 @@ if (isMain(import.meta.url)) {
     if (asked.help !== undefined) {
       const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : formsOf(asked.help));
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
-      else if (text === null) { out({ ok: false, code: 'help-topics', detail: `no page ${JSON.stringify(asked.help)}`, topics: creatorIndex() }); process.exit(1); }
+      else if (text === null) { out({ ok: false, code: 'help-topics', detail: noPage(asked.help, [...CREATOR_PAGES.map((t) => [t, creatorPageText(t)]), ...PAGES.filter((t) => !CREATOR_PAGES.includes(t) && !t.includes('/')).map((t) => [t, pageText(t)])]), topics: creatorIndex() }); process.exit(1); }
       else printWhole(inShape(text));
       process.exit(0);
     }
@@ -2746,7 +2752,7 @@ if (isMain(import.meta.url)) {
         if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
         if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, await entriesFor(req.ops, kindOf), kindOf) };
       } catch (e) {
-        out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
+        out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}), ...(e.fix ? { fix: e.fix } : {}) }));
         process.exit(1);
       }
     }
@@ -2901,7 +2907,7 @@ if (isMain(import.meta.url)) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)
     const told = e.some && asking ? await settle(e, asking, { words: process.argv.slice(2), prefix: `${commandPrefix()} god ` }) : e.choices ? { choices: e.choices } : {};
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...told, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
-      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}), ...(e.lines ? { lines: e.lines } : {}) }));
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}), ...(e.lines ? { lines: e.lines } : {}), ...(e.fix ? { fix: e.fix } : {}) }));
     process.exitCode = 1;
   }
 }
