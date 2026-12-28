@@ -113,7 +113,7 @@ after(async () => {
 
 const god = (...args) => cli(GOD, godHome, args), soul = (...args) => cli(SOULS, soulHome, args);
 const ok = (a) => { assert.equal(a.ok, true, JSON.stringify(a)); return a; };
-const placed = (a) => Object.values(ok(a).names);
+const placed = (a) => ok(a).copies ?? Object.values(a.names);
 /** A thing on the creator's copy once it is there. */
 const thing = (id) => waitFor(() => { const t = god('describe', id); return Array.isArray(t.at) ? t : null; }, 10_000);
 
