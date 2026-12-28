@@ -1005,8 +1005,9 @@ export function definitionOf(verb, words) {
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
   else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
+  const whole = text;
   text = withoutNotes(text); // #11484: its `//` lines
-  try { json = JSON.parse(text); } catch (e) { const { detail, fix } = notJson(args[0], text, e); throw Object.assign(new Error(detail), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid', fix }); }
+  try { json = JSON.parse(text); } catch (e) { const { detail, fix } = notJson(args[0], whole, e); throw Object.assign(new Error(detail), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid', fix }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
   const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});

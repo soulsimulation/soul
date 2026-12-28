@@ -40,6 +40,8 @@ test('a file or a list that is not JSON: the line and the sign where it breaks, 
   writeFileSync(file, '{"format": "souls-entry/1", "looks": , "geometry": {}}');
   assert.match(god('define', file).detail, /is not JSON: (line 1, sign 38|Unexpected token ',', .*"looks": , )/, 'where the reader names no spot, the words round it');
   assert.equal(notJson('{"a"', '{"a"', new SyntaxError('Unexpected end of JSON input')).detail, 'the record is not JSON: it ends before it is whole');
+  writeFileSync(file, '// a loom\r\n// of mine\n  // wide\n{\n  "format": "souls-entry/1",\n  "kind": "mine:loom",,\n}');
+  assert.match(god('define', file).detail, /is not JSON: line 6, sign 23$/, 'its `//` lines are counted');
   const b = god('batch', '[{"op":"remove" "node":"1"}]');
   assert.match(b.detail, /^batch takes a JSON list of operations: the list is not JSON: line 1, sign 17$/); assert.match(b.fix, /^mend it there/);
 });
@@ -56,7 +58,10 @@ test('an id that is gone, and a name typed for one: `god search`, which lists th
 test('a section only the library has: which to take out, and `make`; a building\'s words stay their own', () => {
   const said = (key) => withFix({ ok: false, code: 'kind.invalid', detail: `a creator's kind has no ${key} section` }).fix;
   assert.match(said('areas'), /^take `areas` out of the record\. .*god make --name mine:<name> --like <its kind>`/);
-  assert.equal(said('building'), FIX['kind.invalid']); assert.equal(leads({ ok: true }, 'x'), null);
+  for (const key of ['stock', 'closed', 'ride']) assert.match(said(key), /^take /);
+  // a section mistyped is not thrown away, and one like none leads to where all are listed
+  for (const [key, as] of [['geomtry', 'geometry'], ['slot', 'slots'], ['look', 'looks'], ['Forms', 'forms']]) { assert.match(said(key), new RegExp(`^is \`${key}\` its \`${as}\`\\? `)); assert.doesNotMatch(said(key), /take|make/); }
+  for (const key of ['price', 'x', 'building', 'vehicle']) assert.equal(said(key), FIX['kind.invalid'], key); assert.equal(leads({ ok: true }, 'x'), null);
 });
 
 test('a Soul\'s id as `status` prints it, with s_ before it, is that Soul', () => {
