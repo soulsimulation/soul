@@ -2562,6 +2562,8 @@ if (isMain(import.meta.url)) {
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
     const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     asking = ask;
+    // where a house nobody can walk into would stand well
+    const levelNear = (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000));
     // the kinds made in this world, newest first
     const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
     /** The entries `ops` name states by: the home's, and the world's own kinds where one is of those (its files are read
@@ -2583,7 +2585,8 @@ if (isMain(import.meta.url)) {
           return withJoins(needsEntries(ops) ? stateOps(ops, await entriesFor(ops, kindOf), kindOf) : ops, kindsHere);
         },
       });
-      out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
+      const housed = await withNoWayIn(said, asked.creator, levelNear);
+      out(withFix({ ...withCrosses(withOffTop(withUnderGround(housed, asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2785,7 +2788,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    const said = await withNoWayIn(answer, asked.creator, (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000)));
+    const said = await withNoWayIn(answer, asked.creator, levelNear);
     out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {

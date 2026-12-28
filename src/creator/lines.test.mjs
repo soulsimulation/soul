@@ -174,3 +174,13 @@ test('a line whose state is unknown is named and the rest is made; what is made 
     world: async () => { if (n++) throw Object.assign(new Error('the program does not answer'), { code: 'daemon-not-answering' }); return { nodes: v.nodes, space: [], kinds: {}, entries: {}, ground: 'g-1' }; } });
   assert.deepEqual([b.ok, b.code, b.made, Object.keys(b.ids), b.detail], [false, 'daemon-not-answering', 2, ['t'], 'the program does not answer; 1 lines not made']);
 });
+
+test('a house nobody can walk into is told of whichever edit of the lines placed it (soulsimulation/soulsimulation#11591)', async () => {
+  const w = worldOf(), asks = w.asks, shut = (id) => ({ id, kind: 'eden:cottage', at: [0, 0, 0] });
+  const a = await run("place eden:cottage --at 40,2\nplace eden:road --path '[[0,0],[9,0]]' --width 3\nplace eden:cottage --at 80,2", { ...w, asks: async (req) => {
+    const said = await asks(req), first = Object.values(said.names ?? {})[0];
+    return req.ops?.some((o) => o.kind === 'eden:cottage') ? { ...said, no_way_in: [shut(first)], no_way_in_more: 1 } : said;
+  } });
+  const houses = w.sent.filter((r) => r.ops?.some((o) => o.kind === 'eden:cottage')).length;
+  assert.deepEqual([a.ok, a.made, a.no_way_in?.length, a.no_way_in_more], [true, 3, houses, houses], JSON.stringify(a));
+});
