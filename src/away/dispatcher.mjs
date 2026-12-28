@@ -111,11 +111,13 @@ export async function awayStatus(options) {
   const loaded = state.job ? await (o.jobLoaded ?? jobLoaded)({ ...o, job: state.job }) : false;
   const missing = state.enabled && loaded === false, launch = state.enabled ? launchError(o.home) : null;
   // A turn known by its number alone holds the owner's one turn until that number is free: no other starts meanwhile.
-  const left = unproven(o.home, options), running = state.enabled && loaded === true && !launch && !left, b = ownerBudget(state, o.now());
+  // What cannot be read here (a cut-off record, no process table) is left out, and the rest is still told.
+  let left = null; try { left = unproven(o.home, options); } catch { /* not known */ }
+  const able = state.enabled && loaded === true && !launch, running = able && !left, b = ownerBudget(state, o.now());
   const budget = { ...b, hourLeft: Math.max(0, b.hour - b.deliveredLastHour), dayLeft: Math.max(0, b.day - b.deliveredLast24h) };
   const cost = costOf(state, read, o.now());
   const restingReason = launch?.reason ?? state.restingReason ?? cost.restingReason ?? b.restingReason;
-  const view = awayView(state, { log, unread, budget, cost, souls, loaded, running, restingReason });
+  const view = awayView(state, { log, unread, budget, cost, souls, loaded, running, restingReason, left: able ? left : null });
   return { ok: true, beta: true, enabled: state.enabled, running, job: view.job, fallback: FALLBACK, cost: { ...cost, nextAt: cost.nextAt ? new Date(cost.nextAt).toISOString() : null },
     ...(missing ? { code: 'away-job-not-loaded', say: 'Away is switched on, but its background job is not loaded, so no away turn can start. Run away on again.' }
       : launch ? { code: launch.reason, say: 'Away is switched on, but its job could not find node or the Soul client (moved or upgraded), so no away turn can start. Run away on again.' }
@@ -135,7 +137,7 @@ export const FALLBACK = 'Away is the fallback (recipe F) for when your agent app
  * #5923: what away installed and where, its last turn and when the next can start, the budget left, and each Soul's
  * presence and bell, as fields and as plain lines for the owner.
  */
-export function awayView(state, { log = [], unread = 0, budget, cost = costCap(state, [], 0), souls = [], loaded = false, running = false, restingReason = null }) {
+export function awayView(state, { log = [], unread = 0, budget, cost = costCap(state, [], 0), souls = [], loaded = false, running = false, restingReason = null, left = null }) {
   const j = state.job;
   const job = j ? { installed: true, id: j.id ?? null, platform: j.platform ?? null, scheduler: SCHEDULER[j.platform] ?? null, file: j.file ?? null, ...(j.service ? { service: j.service } : {}), loaded }
     : { installed: false, platform: null, loaded: false };
@@ -144,6 +146,7 @@ export function awayView(state, { log = [], unread = 0, budget, cost = costCap(s
   const next = state.enabled && running && budget.nextAt ? new Date(budget.nextAt).toISOString() : null;
   const costAt = cost.nextAt ? new Date(cost.nextAt).toISOString() : null;
   const nextSay = !state.enabled ? 'none: away is off.'
+    : left ? `none until this is settled. ${left.say}`
     : !running ? `none: ${restingReason ?? (loaded === null ? 'the scheduler could not say whether the job is loaded' : 'the job is not loaded')}; run away on again.`
       : restingReason === 'away-cost-cap' ? `none: Away is paused, its cap of ${cost.tokensDay} tokens a day is reached (${cost.spentLastDay} in the last 24 hours); it starts again by itself at ${costAt}, owner messages too, or sooner if the owner raises it (away cost).`
         : restingReason === 'away-cost-unread' ? `none: Away is paused: ${rowsSay(cost.unread)} of its log cannot be read and may hide what a turn spent, so its cap of ${cost.tokensDay} tokens a day could be passed. It starts again by itself at ${costAt}, owner messages too, or sooner if the owner takes the cap away (away cost off).`

@@ -127,6 +127,7 @@ test('a turn recorded by its number alone, from before start times were kept, is
     writeState(h, { ...readState(h), enabled: true, job: { platform } });
     const status = await awayStatus({ home: h, souls: [], ...options, jobLoaded: async () => true });
     assert.deepEqual([status.running, status.code], [false, 'away-turn-unproven'], platform); assert.match(status.say, /may be another program/);
+    for (const said of [status.runs.say, status.summary.find((l) => l.startsWith('Next turn: '))]) { assert.match(said, /none until this is settled.*may be another program/); assert.doesNotMatch(said, /not loaded/); }
     assert.deepEqual(ended, [], `${platform}: nothing was signalled or killed`);
     assert.deepEqual(childRecord(h), record, `${platform}: its record is not given a start time that may be another program's`);
     // The record was written as its turn began: a process at its number that started after that is another program.
@@ -139,6 +140,12 @@ test('a turn recorded by its number alone, from before start times were kept, is
     assert.equal(await stopOwnedChild(h, options), true, `${platform}: once nothing runs under the number, the record goes`);
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
+});
+test('away status still answers when the record of the running turn is cut off', async (t) => {
+  const h = home(t); writeState(h, { ...readState(h), enabled: true, job: { platform: 'linux' } });
+  writeFileSync(join(area(h), 'child.json'), '{"pid":40');
+  const status = await awayStatus({ home: h, souls: [], platform: 'linux', exec: () => '', jobLoaded: async () => true });
+  assert.deepEqual([status.ok, status.running, status.code], [true, true, undefined]);
 });
 test('off cannot report success while a process group remains after cleanup', async (t) => {
   const h = home(t); mkdirSync(area(h), { recursive: true });
