@@ -44,6 +44,10 @@ test('what of the view is not drawn yet: a thing being built, falling into place
   assert.deepEqual(left({ filling: true }), { ...none, things: ['ground'] });
   assert.deepEqual(left({ wren: 'woman-casual' }), { ...none, looks: ['Wren'] }, "a stranger's clothes");
   assert.deepEqual(left({ wren: null, stand: true }), { ...none, looks: ['Wren'] }, 'a capsule in its place');
+  // two on one bench, half a metre apart: each goes by its own name, and the capsule on the neighbour's place is not taken for drawn
+  const bench = (other) => { const p = pageWith({}), { scene } = p.__soulsEntity, [people, plain] = scene.children, bo = { position: { x: 1.4, y: 0, z: 0 } }; people.children[0].name = 'v2_a_1_b';
+    p.v2.world.nodes.set('a.12', { id: 'a.12', kind: 'souls:body', soul: 't', name: 'Bo', parent: 's.2' }); if (other) plain.children.push({ ...bo, name: 'v2_a_12_c', userData: {}, geometry: { type: 'CapsuleGeometry' } }); else people.children.push({ ...bo, name: 'v2_a_12', userData: { bodyModel: LOOK } }); return within(p, () => unfinished(['s.2'])); };
+  assert.deepEqual([bench(true), bench(false)], [{ ...none, looks: ['Bo'] }, none]);
   assert.deepEqual(left({ wren: null }), { ...none, unlisted: ['Wren'] }, 'a body that is not drawn');
   assert.deepEqual(left({ table: 'loading', far: true }), none, 'out of the view');
   assert.deepEqual(left({ table: 'loading', far: true }, 'e_table').things, ['Picnic table'], 'but for what was asked for');

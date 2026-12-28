@@ -43,13 +43,16 @@ export function unfinished([asked]) {
   const things = [], looks = [], unlisted = [], people = e.scene?.getObjectByName?.('engine humans')?.children ?? null;
   // until a figure is made a plain capsule stands where the body is, in a group of its own
   const plain = people ? e.scene.children.flatMap((g) => (g.children ?? []).filter((o) => o.geometry?.type === 'CapsuleGeometry')) : [];
+  // figure and capsule go by the body's name on the page (v2-engine/bridge.ts `entityOf`), with a letter for the look it has: two on a bench sit too near to be told by place
+  const goBy = (n) => { const own = `v2_${n.id.replace(/[^0-9a-z]/gi, '_')}`; return (o) => o.name === own || (o.name?.startsWith(own) && /^_[abc]$/.test(o.name.slice(own.length))); };
+  const byName = [...(people ?? []), ...plain].some((o) => /^v2_/.test(o.name ?? ''));
   if (layer.building || layer.filling) things.push('ground');
   for (const n of world.nodes.values()) {
     if (n.soul || /:(humanoid|body)(@.*)?$/.test(n.kind)) {
       // a Soul's look is its own, or made from its id; one whose body is a kind of its own (`body`) wears that
       if (!people || !n.soul || n.body || !seen(n)) continue;
-      const [x, y, z] = at(n), here = (f) => Math.hypot(f.position.x - x, f.position.z - z) < 1 && Math.abs(f.position.y - y) < 2.5, figure = people.find(here);
-      if (figure ? !/^humanoid2-/.test(figure.userData?.bodyModel ?? '') : plain.some(here)) looks.push(named(n));
+      const [x, y, z] = at(n), here = byName ? goBy(n) : (f) => Math.hypot(f.position.x - x, f.position.z - z) < 1 && Math.abs(f.position.y - y) < 2.5, figure = people.find(here);
+      if (plain.some(here) || (figure && !/^humanoid2-/.test(figure.userData?.bodyModel ?? ''))) looks.push(named(n));
       else if (!figure) unlisted.push(named(n)); // not come yet, or a body the page doesn't draw
       continue;
     }
