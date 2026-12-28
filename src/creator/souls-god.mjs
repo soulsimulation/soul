@@ -334,7 +334,7 @@
 //                 [--from north|southeast|...] the side to stand on  [--out f.png|.jpg] [--size WxH] [--page <url>]
 //                 --eyes: of a Soul, what it sees; of anything else, what a person near it sees, 1.6 m over the floor
 //                 there; --from <x,z>: a person right at that spot. The answer says where they stand (`stands`),
-//                 how far it is (`far_m`) and what is in between (`in_between`).
+//                 how far it is to the middle of what is looked at (`far_m`) and what is in between (`in_between`).
 //                                                a picture of it, drawn here from the public stream (souls.mjs shoot);
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and

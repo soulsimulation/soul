@@ -119,6 +119,12 @@ test('the answer says where the person stands, how far it is and what is in betw
   const hidden = await look({ stand: [0, 5] });
   assert.deepEqual([hidden.stands.at, hidden.far_m, hidden.sees, hidden.in_between], ['0,5', 5, 'nothing', [{ id: 'w-1', name: 'the old wall' }]]);
   assert.match(hidden.note, /bench 1 is not in the picture: "the old wall" stands in between/);
+  // a spot: what stands right on it is seen, not in the way; what hides its ground is said of the ground
+  const spot = await look({ name: '0,0', around: [0, 0, 8] });
+  assert.deepEqual([spot.at_m, spot.in_between, spot.sees], [[0, 0], undefined, 'all']);
+  const wide = await look({ name: '40,10', around: [40, 10, 14], stand: [36, 10] });
+  assert.deepEqual([wide.sees, wide.in_between, wide.note], ['part', undefined, 'not all of the ground there is in the picture']);
+  assert.match((await look({ name: '0,0', around: [0, 0, 8], stand: [0, 5] })).note, /"the old wall"/);
   await assert.rejects(look({ stand: [0, 2.1] }), (e) => e.code === 'eyes-no-stand' && /"the old wall" is in the way\. The nearest spot where a person can: --from -?[\d.]+,-?[\d.]+$/.test(e.message) && e.nearest === '0,1.6');
   await assert.rejects(look({ name: 'Ada', stand: [0, 5] }), { code: 'usage' });
 });

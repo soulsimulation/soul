@@ -197,9 +197,11 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     };
     // everything drawn that can stand in the way, its triangles in the world, read once and only where asked about; of what is laid along the land only what stands up
     const drawn = new Map([...world.nodes.values()].map((n) => [drawnAs(n.id), n.id])), solid = [], reach = span + at;
+    // what stands right on a spot is what one came to see there: it hides nothing
+    const onIt = (b) => !!around && around[0] > b.lo[0] - 0.5 && around[0] < b.hi[0] + 0.5 && around[1] > b.lo[2] - 0.5 && around[1] < b.hi[2] + 0.5;
     for (const [key, d] of built) {
       const n = world.nodes.get(drawn.get(key)), m = d.obj?.matrixWorld?.elements; if (!m || (d.world ? !/(^|[:_])(wall|fence|hedge)([_@]|$)/.test(n?.kind ?? '') : !mine.has(key) && !near(m[12], m[14], reach))) continue;
-      const b = boxOf(d); if (b) solid.push({ ...b, d, id: drawn.get(key) ?? key, mine: mine.has(key) });
+      const b = boxOf(d); if (b) solid.push({ ...b, d, id: drawn.get(key) ?? key, mine: mine.has(key) || onIt(b) });
     }
     const facesOf = (o) => o.faces ??= (() => {
       const out = [], put = (geometry, ms) => {
@@ -243,7 +245,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     } else {
       const inset = (k, i) => mid[i] + k * 0.35 * (hi[i] - lo[i]);
       points = around ? boxes.flatMap((b) => b.of ?? []).map((b) => b.lo) : boxes.length > 1 ? boxes.slice(0, 27).map((b) => b.lo.map((v, i) => (v + b.hi[i]) / 2)) : [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => (i && j ? [-1, 1] : [0]).map((k) => [inset(i, 0), inset(j, 1), inset(k, 2)])));
-      target = around ? [around[0], foot + 1, around[1]] : mid;
+      target = around ? [around[0], foot + 0.6, around[1]] : mid;
     }
     const flat = Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) / 2, fit = flat + 1.15 * Math.max((hi[1] - lo[1]) / 2 / Math.tan(half), flat / (Math.tan(half) * wide)), want = around ? Math.max(2, 0.7 * around[2]) : Math.max(2, flat + 0.8, Math.min(fit, flat + FEW));
     /** What somebody at `x, z` on the floor `f` sees. */
@@ -303,7 +305,7 @@ const drawnOnce = (page) => page.evaluate(() => new Promise((r) => requestAnimat
 export const besideOf = (out, word) => `${out.slice(0, -extname(out).length)}-${word}${extname(out)}`;
 
 /** Why `--from` does not go with a Soul's own eyes. */
-export const EYES_OWN = (name) => `${name} is a Soul, and --eyes shows what it sees from where it is: leave --from out, or look at x,z --from x,z for a person's view of that spot`;
+export const EYES_OWN = (name) => `${name} is a Soul, and --eyes shows what it sees from where it is: leave --from out, or \`look <x,z> --from <x,z>\` for a person's view of that spot`;
 
 /** One thing of the page's own words for the answer: its id and its name, cleaned. */
 const called = ({ id, name }) => ({ ...(id ? { id } : {}), name: cleanName(name, 64) });
@@ -315,10 +317,10 @@ const called = ({ id, name }) => ({ ...(id ? { id } : {}), name: cleanName(name,
 async function byPerson(o, seen, { page, drawn, out, started, notes, spot, ids, shape }) {
   const what = spot ? nameSaid(spot.name) : o.around ? o.around.slice(0, 2).join(',') : 'what you made';
   if (!seen?.eye) {
-    if (seen?.blocked === undefined) throw fail('page-not-drawing', 'this page cannot say where a person could stand; look without --eyes shows it from outside');
+    if (seen?.blocked === undefined) throw fail('page-not-drawing', 'this page cannot say where a person could stand; `look` without --eyes shows it from outside');
     const { blocked, nearest } = seen, why = blocked?.none === 'land' ? 'there is no land there' : blocked?.none ? 'it is in the water' : blocked ? `${nameSaid(called(blocked).name)} is in the way` : 'there is no room for one';
     if (o.stand) throw fail('eyes-no-stand', `nobody can stand at ${o.stand.join(',')}: ${why}.${nearest ? ` The nearest spot where a person can: --from ${nearest.join(',')}` : ' Leave --from out, and a spot is found'}`, { ...(blocked?.name ? { in_the_way: called(blocked) } : {}), ...(nearest ? { nearest: nearest.join(',') } : {}) });
-    throw fail('eyes-no-stand', `no spot was found near ${what}${o.from === undefined ? '' : ' on that side'} where a person can stand. ${o.from === undefined ? 'Look without --eyes shows it from outside; --from x,z stands at a spot you know' : 'Without --from any side is taken'}`);
+    throw fail('eyes-no-stand', `no spot was found near ${what}${o.from === undefined ? '' : ' on that side'} where a person can stand. ${o.from === undefined ? '`look` without --eyes shows it from outside; --from x,z stands at a spot you know' : 'Without --from any side is taken'}`);
   }
   if (seen.waits.length) notes.push(`${seen.waits.length} of ${ids.length} not drawn yet: look again in a moment`);
   if (drawn.note) notes.push(drawn.note);
@@ -331,8 +333,8 @@ async function byPerson(o, seen, { page, drawn, out, started, notes, spot, ids, 
   if (moved > 0.3) notes.push(`the page moved the camera ${Math.round(moved * 10) / 10} m, to keep it over the ground: not quite what a person there sees`);
   const behind = seen.behind.map(called), names = behind.map((b) => nameSaid(b.name)).join(', '), sees = seen.seen >= 0.95 ? 'all' : seen.seen > 0 ? 'part' : 'nothing';
   if (sees === 'nothing') notes.push(behind.length ? `${what} is not in the picture: ${names} ${behind.length > 1 ? 'stand' : 'stands'} in between${o.stand ? '; without --from a spot with a clear view is looked for' : ''}` : `${what} is not in the picture from here`);
-  else if (behind.length) notes.push(`part of it lies behind ${names}`);
-  else if (sees === 'part') notes.push('it is too large to be in the picture whole from there');
+  else if (behind.length) notes.push(`part of ${o.around ? 'the ground there' : 'it'} lies behind ${names}`);
+  else if (sees === 'part') notes.push(o.around ? 'not all of the ground there is in the picture' : 'it is too large to be in the picture whole from there');
   if (drawn.noCard) notes.push(NO_CARD);
   return { ok: true, picture: out, ...(spot ? { spot } : o.around ? { at_m: o.around.slice(0, 2) } : { made: seen.count }), stands: { at: spotAt.join(','), floor_m: y, on: of ? called(of) : 'the open ground', ...(room ? { room: called(room) } : {}), ...(over > 0.3 ? { over_ground_m: over } : {}) }, ...(seen.from ? { from: seen.from } : {}), far_m: seen.metres, sees, ...(behind.length ? { in_between: behind } : {}), size_m: seen.size,
     camera: { mode: 'person', is: CAMERAS.person, eye: r1(stood.eye), target: r1(stood.target) }, ...(notes.length ? { note: notes.join('; ') } : {}), at, browser: drawn.browser, ms: Date.now() - started };
@@ -346,7 +348,7 @@ async function byPerson(o, seen, { page, drawn, out, started, notes, spot, ids, 
  * place and a page that cannot say where its things are go by `takeShot`.
  */
 export async function takeMade(o, { page, drawn, out, started = Date.now(), kept = false }) {
-  if (!drawn.capture && o.eyes) throw fail('eyes-need-capture', 'this page has no capture hook, so its camera cannot stand where a person would; look without --eyes draws it with the page\'s own camera');
+  if (!drawn.capture && o.eyes) throw fail('eyes-need-capture', 'this page has no capture hook, so its camera cannot stand where a person would; `look` without --eyes draws it with the page\'s own camera');
   if (!drawn.capture) return takeShot({ ...o, name: o.name ?? o.made?.rows.find((r) => !r.gone)?.id ?? '' }, { page, drawn, out, started });
   const fresh = o.made ?? o.fresh, rows = fresh?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
   let late = rows.length ? await page.evaluate(notYet, rows) : [];
