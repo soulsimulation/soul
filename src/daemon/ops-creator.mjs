@@ -37,7 +37,7 @@ import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
-import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
+import { Held, IN_THE_WAY, isAnew, namedIn, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { paintedOps } from '../creator/painted.mjs';
@@ -80,12 +80,17 @@ function heldEdits() {
  *  and what the world left open at its start (soulsimulation/soulsimulation#11141). */
 export const heldStatus = () => (seat?.grant?.actor === 'creator' ? { ...heldEdits().status(), ...leftOpen(rowsOf(copy)) } : {});
 
-/** `place|move|remove|batch ... --when-clear [--within m]`: sent now when no Soul is in the way, else held. */
+/** `place|move|remove|batch|land|expand|furnish|select|define ... --when-clear [--within m]`: sent now when no Soul is in the way, else held. */
 async function holdEdit(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   const { whenClear, ...edit } = req;
   const within = withinOf(whenClear?.within);
   if (within === null) return { ok: false, code: 'held.within', sent: false, detail: '--within is whole minutes, 1 to 60' };
+  if (isAnew(edit)) {
+    // soulsimulation/soulsimulation#11633: worked out from the world each time it is sent, so its refusal says who is in the way
+    const a = await editOnce(edit);
+    return a.ok !== false || !IN_THE_WAY.has(a.code) ? a : heldSaid(edit, null, namedIn(rowsOf(copy), a.detail), within, a.code);
+  }
   const age = await ageAfter();
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
   const w = await batchFor(edit);
@@ -102,7 +107,11 @@ async function holdEdit(req) {
     if (a.ok !== false || !IN_THE_WAY.has(a.code)) return a;
     refused = a.code;
   }
-  const kept = h.hold(edit, box, souls, within, refused);
+  return heldSaid(edit, box, souls, within, refused);
+}
+/** Holds an edit, and the answer that says so. */
+function heldSaid(edit, box, souls, within, refused) {
+  const h = heldEdits(), kept = h.hold(edit, box, souls, within, refused);
   const { n: _, ...shown } = h.shown(kept);
   return closing({ ok: true, sent: false, held: kept.n, ...shown, within, ...(refused ? { refused } : {}),
     say: `held: sent when ${souls.length ? souls.map((s) => nameSaid(s.name)).join(', ') : 'the Soul in the way'} ${souls.length > 1 ? 'have' : 'has'} moved, within ${within} min; \`held\` lists it, \`held cancel ${kept.n}\` drops it, \`listen --follow\` prints a line when it goes` }, null, { now: true });
@@ -1439,7 +1448,7 @@ export async function creatorOp(req) {
       if (req.cancel !== undefined) return h.cancel(Number(req.cancel));
       if (req.done) return { ok: true, done: h.done.slice().reverse() };
       const list = h.list();
-      return { ok: true, held: list, ...(list.length ? {} : { say: 'nothing is held: place, move, remove or batch with --when-clear holds an edit while a Soul is in the way' }) };
+      return { ok: true, held: list, ...(list.length ? {} : { say: 'nothing is held: an edit with --when-clear is held while a Soul is in the way' }) };
     }
     case 'edit': {
       if (req.whenClear !== undefined) return holdEdit(req);

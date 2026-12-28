@@ -172,3 +172,27 @@ test('A2: --within 1 while the Soul never moves: dropped after a minute, nothing
   assert.deepEqual(cli(GOD, godHome, ['held']).held, []);
   assert.equal(tablesAt(at).length, 0, 'nothing was sent');
 });
+
+test('soulsimulation/soulsimulation#11633: what a selection moves onto a Soul waits for it, and is done once it has walked off', async () => {
+  const at = await standing([16, 12]);
+  const table = place([at[0] - 4, 0, at[2]]);
+  assert.equal(table.ok, true, JSON.stringify(table));
+  const by = ['select', '--ids', Object.values(table.names)[0], '--by', '4,0'];
+  const plain = cli(GOD, godHome, by);
+  assert.deepEqual([plain.ok, plain.code], [false, 'edit.would-bury'], JSON.stringify(plain));
+  const held = cli(GOD, godHome, [...by, '--when-clear']);
+  assert.deepEqual([held.ok, held.sent, held.in_the_way?.map((s) => s.body)], [true, false, [bodyId]], JSON.stringify(held));
+  await sleep(5000);
+  assert.equal(tablesAt(at).length, 0, 'nothing is moved while the Soul stands there');
+  await walk(16, 6);
+  await waitFor(() => tablesAt(at).length, 20_000);
+  assert.deepEqual(cli(GOD, godHome, ['held']).held, []);
+});
+
+test('soulsimulation/soulsimulation#11633: a kind defined with --when-clear and nobody in the way is defined at once', () => {
+  const record = { format: 'souls-entry/1', kind: 'yard:post', owner: 'thing', motion: { how: 'fixed' }, state: {}, forms: {}, geometry: { bounds_mm: [200, 900, 200] }, text: { name: 'post' } };
+  const file = join(dir, 'post.json');
+  writeFileSync(file, JSON.stringify(record));
+  const a = cli(GOD, godHome, ['define', file, '--when-clear']);
+  assert.deepEqual([a.ok, a.held], [true, undefined], JSON.stringify(a));
+});
