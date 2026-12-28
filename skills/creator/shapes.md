@@ -1,5 +1,5 @@
 # god help shapes
-When: every shape and its fields.
+When: every shape, its fields.
 
 First: is there one nearly like it? `help make` changes its size, colour and parts, and it keeps what Souls do with it.
 Something people look at closely, or round and grown (an animal, a boat)? `help model`.

@@ -97,15 +97,16 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 - `make`: a thing like one there is, other size or colour.
 - `model`: any shape no kind has, written by code.
 - `kinds`: shapes of your own (a kit); the library's.
-- `shapes`: every shape and its fields.
+- `shapes`: every shape, its fields.
 - `acts`: a whole thing to copy; what moves, glows, does something.
+- `coins`: coins, points.
 - `activities`: from a short file.
-- `movements`: a movement of your own.
+- `movements`: one of your own.
 - `sequences`: movements in a row.
-- `scenes`: whole places, saving your own, day at night, events.
+- `scenes`: whole places, your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your models, pictures, tints.
-- `export`: a world to a file; a reviewed batch; a naming pass.
+- `export`: a world to a file; a reviewed batch; naming.
 - `import`: an export into a world.
 - `furnish`: buildings, placing beside, on, in rows.
 - `grow`: ground, weather, sky, hours, owners, arrival, welcome, customs.
@@ -115,4 +116,4 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 - `vary`: out of line, faded, other colours.
 - `batches`: many at once, clone, move.
 - `refusals`: codes, `trace`.
-- `names`: the naming convention.
+- `names`: naming convention.
