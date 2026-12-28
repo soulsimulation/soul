@@ -137,6 +137,15 @@ test('a Soul reads the world without opening the open ground\'s tiles; what read
   assert.equal(opened.includes(hex(tiles[1])), true);
 });
 
+test('soulsimulation/soulsimulation#11484: how many plants a wood has, and how far apart, is read with its outline', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const area = (n, scattered) => put(new Map([[1, [scope, n]], [2, 'eden:woodland'], [3, [scope, 1]], [6, new Map([[11, [[0, 0], [4000, 0], [4000, 4000]]], ...(scattered === undefined ? [] : [[19, scattered]])])], [10, []]]));
+  const wood = Buffer.from('{"density":0.0208,"minSpacing":3.6,"cluster":0.3,"palette":[{"kind":"pine","weight":1}]}');
+  const root = put(new Map([[1, [scope, 1]], [2, 'eden:ground'], [6, new Map()], [10, [area(2, wood), area(3), area(4, Buffer.from('{')), area(5, Buffer.from('{"width":2}'))]]]));
+  const s = shapesOf({ roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) });
+  assert.deepEqual([2, 3, 4, 5].map((n) => [...s].find(([id]) => id.endsWith(`-${n}`))?.[1].plants), [{ density: 0.0208, apart: 3.6 }, undefined, undefined, undefined]);
+});
+
 // #5006 finding 5: a creator's where, clear and free read each node's shape from the copy, with no browser.
 test('a node\'s shape: its slot, outline, solids, slots, line and scale, mm in its own frame', () => {
   const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
