@@ -395,7 +395,7 @@ import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
-import { COMPASS, copySpace, givesLight, parseLook, parseSpace, planOfCopy, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
+import { COMPASS, copySpace, givesLight, lookNoMore, parseLook, parseSpace, planOfCopy, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
 import { sendVaried, varies, varyRefusal } from './vary.mjs';
 import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
@@ -2503,7 +2503,7 @@ if (isMain(import.meta.url)) {
         const here = kindsOf(home, who), mine = async () => { const d = await ask({ op: 'describe' }); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].map((k) => JSON.parse(k.record)); };
         return [...names.map((n) => here[n]), ...(names.some((n) => !here[n]) ? await mine() : [])].filter((r) => r && names.includes(r.kind) && givesLight(r)).map((r) => r.kind);
       };
-      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null, lit }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
+      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null, lit, beside: who ? runtimeOf(home, who).socket : null }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's
@@ -2803,6 +2803,7 @@ if (isMain(import.meta.url)) {
         .catch((e) => { if (e.code !== 'home-unreadable') throw e; return []; });
       if (removed.length) asked.say = { ...asked.say, helpers_removed: removed };
     }
+    if (req?.op === 'stop') await lookNoMore(home); // and the world's page kept open for looks
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
     if (req?.op === 'upload') asked.say = { ...asked.say, ...keepUpload(home, answer) };
     // souls#6464: a move into another parent gives the thing a new id, said plainly

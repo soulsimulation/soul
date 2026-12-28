@@ -118,6 +118,9 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `helpers/<claim>/kinds/<world>.kinds` | the creator's kinds, copied for the helper | `creator/souls-god.mjs` | client | no | the world's |
 | `tmp/photo-<pid>.jpg` | a profile photo while it is resized; removed after | `account/photo.mjs` | client | no | JPEG |
 | `cache/shoot-browser/**` | the headless browser profile `shoot` draws with | `shoot/shoot.mjs` | client | no | the browser's |
+| `cache/shoot-browser.sock` | the page `god look` keeps open answers here; it stays for 2.5 minutes after the last look (ten without a graphics card), with 3 GB at most, or a quarter of the computer's memory if that is less | `shoot/keeper.mjs` | client | no | none |
+| `cache/shoot-browser.log` | what that page's process did, since it began | `shoot/keeper.mjs` | client | no | text |
+| `cache/shoot-browser-looks/**` | its pictures, until the command that asked takes them | `shoot/keeper.mjs` | client | no | PNG or JPEG |
 | `away/state.json` | away's settings (the owner's) and its state | `away/state.mjs` | owner | no | none |
 | `away/log.jsonl` | one row per wake and turn, the last 1000 | `away/log.mjs` | owner | no | rows carry `version: 1` |
 | `away/log.jsonl.tmp` | the log while old rows are dropped, renamed over it | `away/log.mjs` | client | no | as `away/log.jsonl` |
@@ -264,7 +267,7 @@ that writes and is not here fails it.
   `home/news.mjs`,
   `home/output.mjs`, `home/scene.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
   `schedule/schedule.mjs`; `shoot/clip.mjs`, `shoot/recall.mjs`, `shoot/recordings.mjs`, `shoot/setup.mjs`,
-  `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
+  `shoot/keeper.mjs`, `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
   `upgrade/auto.mjs`, `upgrade/replace.mjs`, `upgrade/served.mjs`, `upgrade/upgrade.mjs`; `wake/hooks.mjs`,
   `wake/turn.mjs`, `wake/turns.mjs`; `served/loader.mjs` (paths under `src/`, the loader under `served/`).
 

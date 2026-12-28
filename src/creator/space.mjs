@@ -19,7 +19,8 @@
 
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { atKeeper, findPlaywright, globalNodeModules, inWords, keeperAt, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { lookKept } from '../shoot/keeper.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
@@ -1059,7 +1060,7 @@ const FRESH_MS = 10_000;
  * as `shoot` does. `message` (`look --message <id>`): what the owner saw as they wrote it, from the view their message
  * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null } = {}) {
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null, beside = null } = {}) {
   const o = message === null ? parseLook(args) : parseShoot([`message-${message.slice(0, 12)}`, ...args]);
   // a name said with its place is found on the copy: the page knows names alone (soulsimulation/soulsimulation#11580)
   if (o.last) {
@@ -1084,8 +1085,10 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     o.name = about.selected?.find((s) => !s.gone)?.id ?? about.point ?? `${about.view.to[0]},${about.view.to[2]}`; // for the words, when no picture is drawn
   }
   try {
-    const page = pageOf(o, home, env);
-    const drawn = await shoot({ ...o, whole: message === null && !o.eyes && !o.face }, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
+    const page = pageOf(o, home, env), profile = join(home, 'cache', 'shoot-browser'), roots = playwrightRoots(home, env, cwd), out = resolve(cwd, o.out), asked = { ...o, whole: message === null && !o.eyes && !o.face };
+    // through the page kept open between looks; where there can be none, and for a view of a message, a browser of its own
+    const kept = pw === undefined && message === null && env.SOULS_LOOK_KEPT !== '0' ? await lookKept(profile, { o: asked, address: page, out, roots: roots.filter(Boolean), beside }) : null;
+    const drawn = kept ?? await shoot(asked, { page, out, profile, roots, ...(pw !== undefined ? { pw } : {}) });
     const light = await lightOf(o, o.made ? o.made.rows.filter((r) => !r.gone).map((r) => r.id) : drawn.spot && drawn.spot.role !== 'soul' ? [drawn.spot.id] : [], ask, lit);
     return { ...drawn, light, ...(about ? { about } : {}) };
   } catch (e) {
@@ -1098,6 +1101,9 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     return { ...(await lookInWords({ ...o, name: spot ? spot.slice(0, 2).join(',') : newest || o.name }, `${e.code}: ${e.message}`, ask)), ...step };
   }
 }
+
+/** The page kept open for looks is closed, if there is one. */
+export const lookNoMore = (home) => atKeeper(keeperAt(join(home, 'cache', 'shoot-browser')), { op: 'quit' }, 3_000).catch(() => {});
 
 /**
  * souls#6931: with no browser to draw, the one setup step that makes the next look a picture, as `next` (the owner's
