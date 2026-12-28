@@ -10,6 +10,7 @@ import { encode } from 'cborg';
 import { KIT } from '../../tools/kit.mjs';
 import { thingParts } from '../find/find.mjs';
 import { actsOf, bind as bindIntents } from './intents.mjs';
+import { waitsForRise } from './moves.mjs';
 import { bind, inspect, suggestionFor } from './ops-inspect.mjs';
 import { bind as bindTogether } from './ops-together.mjs';
 
@@ -19,13 +20,15 @@ const home = mkdtempSync(join(tmpdir(), 'soul-8796-'));
 after(() => rmSync(home, { recursive: true, force: true }));
 
 let bindFind;
-/** A room with this Soul's body (1), Ada's (2) and a thing of `kind` (3) linked as `links` ({role: [Soul counters]}). */
-function roomWith(entry, links = {}) {
+/** A room with this Soul's body (1), Ada's (2) and a thing of `kind` (3) linked as `links` ({role: [Soul counters]}).
+ *  `inIt`: which of the two bodies are in the thing, each with its slot's number. */
+function roomWith(entry, links = {}, inIt = {}) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
   const link = (kind, ends) => [1, new Map([[1, kind], [2, ends.map(ref)]])];
-  const node = (n, kind, children = [], own = []) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(9)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, own], [10, children]]);
+  const node = (n, kind, children = [], own = []) => put([[1, ref(n)], [2, kind], ...(inIt[n] ? [[4, inIt[n]]] : []), ...(n === 9 ? [] : [[3, ref(inIt[n] ? 3 : 9)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, own], [10, children]]);
   const body = kindAt('body/humanoid.json'), of = (n) => [link('souls:body-of', [n, n + 100])];
-  const hall = node(9, 'eden:room', [node(1, body.kind, [], of(1)), node(2, body.kind, [], of(2)), node(3, entry.kind, [], Object.entries(links).map(([k, e]) => link(`eden:${k}`, [3, ...e])))]);
+  const bodies = (inside) => [1, 2].filter((n) => Boolean(inIt[n]) === inside).map((n) => node(n, body.kind, [], of(n)));
+  const hall = node(9, 'eden:room', [...bodies(false), node(3, entry.kind, bodies(true), Object.entries(links).map(([k, e]) => link(`eden:${k}`, [3, ...e])))]);
   const kinds = { [body.kind]: body, [entry.kind]: entry }, copy = { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) };
   const asked = [], d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
     mineIn: () => [id(1), id(101)], namedRows: (rows) => rows, readAge: async () => ({ age: 0 }), closing: async (out) => out, findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => { asked.push(...cs); return cs.map(() => ({ verdict: 'yes' })); } };
@@ -400,4 +403,51 @@ test('soulsimulation#11484: a place refused for a moment is asked for again as i
   const r = (reason, detail) => { const x = refused('eden:play', id(3), reason, { place: 'side_a_1' }); x.answers[0].detail = detail; return suggestionFor(x); };
   assert.deepEqual(r('thing-reserved', 'held; next: ask Bo to give it'), { next: 'ask Bo to give it' });
   assert.equal(r('place-no-stand-point', 'nowhere to stand there'), null);
+});
+
+test('soulsimulation#11484: a place that is taken: the step offered names the nearest that is free, and none when all are taken', () => {
+  // `inIt`: which of the two bodies (Soul counters) is in which slot of the thing, as the copy shows it
+  const at = (entry, inIt) => roomWith(typeof entry === 'string' ? kindAt(`${entry}.json`) : entry, {}, inIt);
+  const step = (form, args, detail) => { const r = refused(`eden:${form}`, id(3), 'place-taken', args); if (detail) r.answers[0].detail = detail; return suggestionFor(r); };
+  const full = (s) => [s.act, /^every place there for `\w+` is taken: wait until one is free, or find another like it$/.test(s.next)];
+  // the request of the playtest: the left of a bench Ada sits on, by the slot's name and by its id
+  at('seating/bench', { 2: 1 });
+  for (const seat of ['left', `${id(3)}/left`, { node: id(3), slot: 'left' }, { 23: 'left' }]) {
+    const s = step('sit', { seat });
+    assert.deepEqual([s.act, s.why], [`sit:${id(3)} seat=right`, 'seat=left is taken, seat=right is free'], JSON.stringify(seat));
+    const [act] = actsOf(s.act.split(' '));
+    assert.equal(waitsForRise([act], { onId: id(9), alone: true, verdict: () => ({ verdict: 'no', reason: 'place-already-held' }) }), false, 'whoever sits elsewhere keeps that seat until this one is sure');
+  }
+  // none named: the place the world had picked was lost to another on the way, in the world's words; the other is free
+  for (const inIt of [{ 2: 1 }, {}]) {
+    at('seating/bench', inIt);
+    assert.equal(step('sit', undefined, `slot 1 of ${id(3)} is taken by Ada (${id(2)}); next: ask for another place, or wait until it is free`).act, `sit:${id(3)} seat=right`);
+    assert.equal(step('sit', undefined, `slot 2 of ${id(3)} is kept for Ada (${id(2)}), for 4 s more`).act, inIt[2] ? undefined : `sit:${id(3)} seat=left`);
+  }
+  at('seating/bench', { 2: 1 });
+  assert.equal(step('sit').act, `sit:${id(3)} seat=right`, 'and with no word of which');
+  assert.equal(step('sit', undefined, `bench (${id(3)}): held by Ada`).act, `sit:${id(3)} seat=right`, 'the world says so of one place too');
+  // the place refused is never offered, though the copy does not show yet that it is taken
+  at('seating/bench', {});
+  assert.equal(step('sit', { seat: 'left' }).act, `sit:${id(3)} seat=right`);
+  // the one beside it, the later first; never the first of the list for being first
+  const beside = (file, form, word, asked, inIt = {}) => { at(file, inIt); return step(form, { [word]: asked }).act.split('=')[1]; };
+  const car = kindAt('vehicles/open_car.json'), [ride] = Object.entries(car.forms).filter(([, f]) => Object.values(f.takes ?? {}).some((x) => x?.type === 'slot' && (!x.of || x.of.includes('back_left')))), [seatWord] = Object.entries(ride[1].takes).find(([, x]) => x.type === 'slot');
+  assert.deepEqual([beside('seating/theatre_seats', 'sit', 'seat', 'back_3'), beside('seating/theatre_seats', 'sit', 'seat', 'front_2'), beside(car, ride[0], seatWord, 'back_left')], ['back_2', 'front_3', 'back_right']);
+  // a place its kind gives only by name is told of, never offered
+  const named = kindAt('seating/bench.json'); named.slots.right.by_name = true; at(named, { 2: 1 });
+  const only = step('sit', { seat: 'left' });
+  assert.deepEqual([only.act, /only seat=right is free, which goes to whoever asks for it by name/.test(only.next)], [undefined, true]);
+  // the form asked for stays, with what else it was given
+  at('rest/bunk', { 2: 2 });
+  assert.equal(step('sleep', { berth: 'upper' }).act, `sleep:${id(3)} berth=lower`);
+  assert.match(step('sleep', { berth: 'upper', words: { 23: 'good night' } }).why, /send it with all you gave it$/);
+  // both taken: no act there
+  at('seating/bench', { 1: 2, 2: 1 });
+  assert.deepEqual([full(step('sit', { seat: 'left' })), full(step('sit')), full(step('sit', undefined, `bench (${id(3)}): held by Ada, Bo`))], [[undefined, true], [undefined, true], [undefined, true]]);
+  // a free place whose name a command line would read for itself, or one this machine cannot tell: as before, none is named
+  const odd = kindAt('seating/bench.json'); odd.slots = { left: odd.slots.left, '$(id)': odd.slots.right }; at(odd, { 2: 1 });
+  assert.equal(step('sit', { seat: 'left' }).act, `sit:${id(3)}`);
+  at('seating/bench', { 2: 1 });
+  assert.equal(step('sit', { seat: 'middle' }).act, `sit:${id(3)}`);
 });
