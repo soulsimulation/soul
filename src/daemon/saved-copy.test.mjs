@@ -105,6 +105,29 @@ test('a saved copy loads whole, with its names and words, and the next compare f
   assert.deepEqual(named(again).length, named(copy).length + 1);
 });
 
+test('words stay with a record that changed after they came: a Soul that moved keeps its name over a restart, and the next', async () => {
+  const { paths, copy, w, saver } = await savedOf();
+  // The sign's record is another now (it moved, say), with the same words in it; the world sends no words again.
+  const root = decode(w.records.get(hex(w.root))), old = root.get(10).at(-1), sign = decode(w.records.get(hex(old)));
+  sign.get(6).set(2, 7);
+  const put = (m) => { const b = encode(m), h = hashOf(b); w.records.set(hex(h), b); return h; };
+  root.set(10, [...root.get(10).slice(0, -1), put(sign)]);
+  const moved = { ...w, root: put(root), words: [] };
+  sync(copy, moved, saver, 2);
+  await saver.save();
+  assert.ok(named(copy).includes('Fresh bread'));
+
+  const saved = readSaved(paths, identity), again = new wire.Copy();
+  loadInto(again, saved);
+  assert.ok(named(again).includes('Fresh bread'), 'after a restart');
+  const next = new CopySaver({ paths, identity, copy: again, loaded: saved, every: 0 });
+  sync(again, { ...moved, ...world(40, 1), words: [] }, next, 3);
+  await next.save();
+  const third = new wire.Copy();
+  loadInto(third, readSaved(paths, identity));
+  assert.ok(named(third).includes('Fresh bread'), 'after the next one');
+});
+
 test('a damaged record fails its hash, and the copy is left empty, to be rebuilt', async () => {
   const { paths, copy } = await savedOf();
   const file = readFileSync(paths.copy);
@@ -139,7 +162,7 @@ test('a saved copy of another world, gateway, seat or format version is ignored 
   assert.equal(readSaved(paths, { ...identity, gateway: 'ws://elsewhere.test/agent' }).why, 'world');
   assert.equal(readSaved(paths, { ...identity, scope: '2c'.repeat(16) }).why, 'world');
   const head = JSON.parse(readFileSync(paths.copyHead, 'utf8'));
-  writeFileSync(paths.copyHead, JSON.stringify({ ...head, format: 'souls-copy/2' }));
+  writeFileSync(paths.copyHead, JSON.stringify({ ...head, format: 'souls-copy/3' }));
   assert.equal(readSaved(paths, identity).why, 'format');
   setAside(paths);
   assert.equal(readSaved(paths, identity).why, 'none');

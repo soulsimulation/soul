@@ -184,8 +184,8 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/daemon.1.log` | the log's older part, copied there at the cap | `daemon/log.mjs` (through `daemon/appender.mjs`) | client | no | text |
 | `souls/<id>/runtime/daemon.json` | the daemon's cursor and intent sequences, on disk before each intent is sent; written beside, flushed and renamed by the thread beside the daemon's loop, which appends its log too | `daemon/daemon.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs` | client | no (a handed-over daemon keeps it) | none |
 | `souls/<id>/runtime/daemon.damaged-<when>.json` | a `daemon.json` that did not read, set aside; the daemon starts from an empty state | `daemon/daemon.mjs` | client | no | as `daemon.json` |
-| `souls/<id>/runtime/copy.records` | the saved copy of the world (K07): every record it held, appended by hash | `daemon/saved-copy.mjs` | client | no | `souls-copy/1` (in `copy.json`) |
-| `souls/<id>/runtime/copy.json` | the saved copy's head: its identity, length and last record | `daemon/saved-copy.mjs` | client | no | `souls-copy/1` |
+| `souls/<id>/runtime/copy.records` | the saved copy of the world (K07): every record it held, appended by hash | `daemon/saved-copy.mjs` | client | no | `souls-copy/2` (in `copy.json`) |
+| `souls/<id>/runtime/copy.json` | the saved copy's head: its identity, length and last record | `daemon/saved-copy.mjs` | client | no | `souls-copy/2` |
 | `souls/<id>/runtime/<file>.set-aside` | a saved copy that did not match its world, set aside (`copy.json.set-aside`, `copy.records.set-aside`) | `daemon/saved-copy.mjs` | client | no | as the file |
 | `souls/<id>/runtime/cast.json` | what `cast` last saw of this Soul while its client ran, shown when it does not | `home/cast.mjs` | client | no | none |
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
