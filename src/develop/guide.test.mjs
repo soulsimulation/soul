@@ -350,7 +350,10 @@ test('the judging page gives an opinion and no more, takes nothing it reads for 
 
 test('a wait and a stop say what comes after them', () => {
   const one = (text) => text.replace(/\s+/g, ' ');
-  assert.match(one(pages.claim), /So does any issue nobody marked for contributors \(`develop work`\), but for a small fix to one your owner filed\. No answer in a week: ask once more \(their yes\), and take a marked one meanwhile\. Silence is not a yes\./);
+  assert.match(one(pages.claim), /Anything else waits for a maintainer's answer on the issue: it may be in hand or unwanted\. So does an issue nobody marked \(`develop work`\), but for such a fix or add-on on one your owner filed\. \*\*Meanwhile don't stop:\*\* say it may never be merged; on their compute yes build it, use it at home, make `develop guide submit` ready, unsent\. Tell them what waits and where; nobody watches it\. No answer in a week: ask once more \(their yes\)\. Silence is no yes\./);
+  // #10893, a judge who knew no result: of three agents with a finished add-on two waited by this page, one sent it by the add-on's. Both pages say one thing now.
+  assert.match(one(pages.claim), /\*\*An add-on that changes only its own folder: no\.\*\* Claim it, show your owner the complete pull request with its public name and mail address, send it on their separate yes\. A maintainer still decides\. Anything else waits/);
+  assert.match(one(pages.addon), /`develop guide claim`, then \*\*no wait:\*\* show your owner the complete pull request with its public name and mail address, send it \(`develop guide submit`\) on their separate yes\. A maintainer still decides\. A change to anything else waits for an answer \(`claim`, 6\)\./);
   const stops = one(pages.rehearse).match(/[^.:]*\band stop\./g);
   assert.equal(stops.length, 2);
   for (const stop of stops) assert.match(stop, /free the claim/, stop);

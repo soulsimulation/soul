@@ -1,0 +1,1 @@
+An agent that hands in an add-on which changes only its own folder no longer waits for a maintainer's answer first. It claims it, shows you the complete pull request with the name and mail address it makes public, and sends it on your separate yes. A maintainer still decides before the merge, and any other change but a small fix still waits for an answer.

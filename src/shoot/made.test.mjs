@@ -59,6 +59,13 @@ test('soulsimulation/soulsimulation#11473: a spot of the land is seen as wide as
   assert.deepEqual(notYet([{ id: 's-1', pos: [0, 0, 0] }, { id: 's-2', pos: [4e6, 0, 0] }, { id: 's-3', pos: [0, 0, 0] }, { id: 's-1', gone: true }, { id: 's-7', gone: true }]), ['s-2', 's-3', 's-1']);
   pageWith({ 's.1': [0, 0, 1, 1] }, { undrawn: ['s.1'] });
   assert.deepEqual(viewsOf([['s-1']]).unseen, ['s.1'], 'a thing nothing is drawn for is seen by where it is');
+  // the page loads two files at a time, some seconds after it opens: until its turn nothing else says that a thing's model comes
+  const { drawn, model } = globalThis.__soulsEntity.layer, hook = { name: 'asset frame hook', isMesh: true };
+  const stands = (userData, children, make) => { drawn.set('e_s1aaa', { world: false, t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), userData, children, traverse: (f) => children.forEach(f) } });
+    model.entities.set('e_s1aaa', { def: 'd' }); model.resolvedDef = () => ({ make: { kind: 'mesh', asset: 'a', ...make } }); const v = viewsOf([['s-1'], 1, null, null, false]); return [v.waits ?? [], v.unseen ?? []]; };
+  for (const of of [[{ fills: Promise.resolve() }, [hook]], [{}, [{ name: 'lod1' }, hook], { lod1: 'b' }], [{}, [hook], { lod1: 'b' }]]) assert.deepEqual(stands(...of), [['s.1'], []], 'its model waits for its turn');
+  drawn.get('e_s1aaa').obj.visible = false; assert.deepEqual(viewsOf([['s-1'], 1, null, null, false]).waits ?? [], [], 'hidden, in a shut cupboard: the page asks for no model of it');
+  assert.deepEqual(stands({ lodAsset: 'b' }, [{ name: 'lod1' }, hook], { lod1: 'b' })[0], [], 'one of the two stands there');
 });
 
 /** Upright walls between these corners, 6 m high, with a flat roof from corner to corner or none, as one thing the page draws. */
