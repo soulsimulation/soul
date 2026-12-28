@@ -474,6 +474,28 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
   return out;
 }
 
+/** Tells the copy the names of the rooms of a house of the kind that `record` describes, by their hashes, which is all a room's own
+ *  record holds; whether one was new. The world tells only the names it was seeded with, so those of a house placed since are
+ *  read where its kind says them (soulsimulation/soulsimulation#11591). */
+function nameRooms(copy, record) {
+  const names = namesOf(copy), rooms = record?.building?.rooms;
+  let fresh = false;
+  for (const r of Array.isArray(rooms) ? rooms : []) {
+    const said = typeof record.text?.[r?.name] === 'string' ? record.text[r.name] : r?.name;
+    if (typeof said !== 'string') continue;
+    const key = createHash('sha256').update(said).digest('hex');
+    if (!names.has(key)) { names.set(key, said); fresh = true; }
+  }
+  return fresh;
+}
+const ROOMS_OF = new WeakMap();
+/** The same of every kind of `entries` (the records a client holds of the world's library), read once for each such object. */
+export function rememberRooms(copy, entries) {
+  if (ROOMS_OF.get(copy) === entries) return;
+  ROOMS_OF.set(copy, entries);
+  if (Object.values(entries).map((e) => nameRooms(copy, e)).includes(true)) learned(copy); // the rows are read again
+}
+
 // #8395: the two optional ids used for world-run membership guidance are never printed as row data.
 const activityId = (v) => Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8Array
   && v[0].length === 16 && (typeof v[1] === 'number' || typeof v[1] === 'bigint');

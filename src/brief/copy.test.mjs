@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, definedKey, isGround, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, isGround, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rememberRooms, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
 import { brief } from './brief.mjs';
 import { definedIn } from '../check/state.mjs';
 import { clockOf } from '../clock/clock.mjs';
@@ -378,6 +378,24 @@ test('the key of the creator\'s kinds changes when one is defined, and not when 
   assert.equal(definedKey(copy), one, 'a step changes no kind');
   world([toast, kind(2, 'party:raise_a_toast_activity@1220bb')], 2);
   assert.notEqual(definedKey(copy), one, 'a kind defined');
+});
+
+// soulsimulation/soulsimulation#11591: the world tells the words of the names it was seeded with, and a room's record holds its name by hash alone,
+// so the kitchen of a cottage placed since was "room 6" to every Soul.
+test('the rooms of a house of the library placed since the world began go by the names its kind gives them', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const pub = [5, new Map([[1, 1]])], digest = (s) => createHash('sha256').update(s).digest();
+  const room = (n, name) => put(new Map([[1, [scope, n]], [2, 'eden:room'], pub, [6, new Map([[4, digest(name)]])], [10, []]]));
+  const house = put(new Map([[1, [scope, 4]], [2, 'eden:cottage'], pub, [10, [room(5, 'Living room'), room(6, 'Kitchen'), room(7, 'room_attic'), room(8, 'cellar')]]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'eden:ground'], [10, [house]]])), copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
+  const rooms = () => [...rowsOf(copy).values()].filter((r) => r.kind === 'eden:room').map((r) => r.name).reverse();
+  assert.deepEqual(rooms(), ['room 5', 'room 6', 'room 7', 'room 8']);
+  const entries = { 'eden:bench': {}, 'eden:cottage': { building: { rooms: [{ name: 'room_living' }, { name: 'room_kitchen' }, { name: 'room_attic' }, {}] }, text: { room_living: 'Living room', room_kitchen: 'Kitchen' } } };
+  rememberRooms(copy, entries);
+  assert.deepEqual(rooms(), ['Living room', 'Kitchen', 'room_attic', 'room 8'], 'one without a word goes by its key, as the world has it; one nobody names stays unknown');
+  const was = rowsOf(copy);
+  rememberRooms(copy, entries); rememberRooms(copy, { ...entries });
+  assert.equal(rowsOf(copy), was, 'nothing new: the rows are not read again');
 });
 
 // souls#7822 A1: an importer gave a region's zone and its area one import name; a names batch titled the zone and kept
