@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { encode } from 'cborg';
 import { KIT } from '../../tools/kit.mjs';
-import { bind as bindIntents } from './intents.mjs';
+import { thingParts } from '../find/find.mjs';
+import { actsOf, bind as bindIntents } from './intents.mjs';
 import { bind, inspect, suggestionFor } from './ops-inspect.mjs';
 import { bind as bindTogether } from './ops-together.mjs';
 
@@ -231,10 +232,12 @@ test('soulsimulation#8122: the command printed is the step the world names: a ri
       mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map(() => ({ verdict: 'yes' })) };
     bind(d); bindTogether(d); bindIntents(d);
   };
-  const said = (verb, reason, detail) => { const r = refused(verb, id(8), reason); r.answers[0].detail = detail; return suggestionFor(r); };
+  const said = (verb, reason, detail, args) => { const r = refused(verb, id(8), reason, args); r.answers[0].detail = detail; return suggestionFor(r); };
   at('boat', boat);
   const rise = said('eden:ride', 'resource-held', `you are lying in canal-narrowboat-1 (${id(8)}), which holds your legs; next: rise, then ask again`);
   assert.deepEqual([rise.act, rise.then], ['eden:rise', `ride:${id(8)}`]);
+  const named = (args) => { const step = said('eden:ride', 'resource-held', 'your legs are held; next: rise, then ask again', args); return [step.then, /with all you gave it$/.test(step.why)]; };
+  assert.deepEqual([named({ seat: 'left' }), named({ words: { 23: 'see you at nine' } })], [[`ride:${id(8)} seat=left`, false], [`ride:${id(8)}`, true]], 'what it was given goes with it, or is said');
   at('full', kettle);
   const down = said('eden:take', 'no_free_hand', 'it takes a free hand; you have none; next: put down what you hold');
   assert.deepEqual([down.command, down.then], [`set-down ${id(5)} here`, `take:${id(8)}`]);
@@ -365,6 +368,38 @@ test('a tool kept on the thing it works on is the one to take, with the world\'s
       assert.equal(step(on, it, back, 'thing.none-selected', told).next, 'choose another act', `${back}, told ${told}`);
     }
   }
+});
+
+test('a named seat held by another act: the step offered asks for that seat again, never for any', () => {
+  for (const [seat, said] of [[`${id(3)}/left`, `${id(3)}/left`], [{ node: id(3), slot: 'left' }, `${id(3)}/left`], [{ 23: 'left' }, 'left']]) {
+    assert.equal(suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { seat }))?.act, `deal:${id(3)} seat=${said}`);
+  }
+  const long = suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { words: { 23: 'see you at nine' } }));
+  assert.deepEqual([long?.act, /with all you gave it$/.test(long?.why)], [`deal:${id(3)}`, true]);
+  // a step is run as it is offered: a word with signs a command line reads for itself is said, never offered
+  for (const word of ['$(id)', '`id`', "don't", 'a;b', 'a&b', '>out', '*']) {
+    const step = suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { seat: 'left', words: { 23: word } }));
+    assert.deepEqual([step?.act, /with all you gave it$/.test(step?.why)], [`deal:${id(3)}`, true], word);
+  }
+  assert.equal(suggestionFor(refused('eden:deal', id(3), 'thing-reserved'))?.act, `deal:${id(3)}`);
+});
+
+test('soulsimulation#11484: a place refused for a moment is asked for again as it was offered: the berth, the seat, the swing, the side of the court', () => {
+  for (const [file, slot, offered] of [['rest/bunk', 'upper', 'lie berth=upper'], ['seating/bench', 'left', 'sit seat=left'], ['play/swings', 'swing_1', 'swing place=swing_1'], ['play/tennis_court', 'side_a_1', 'play place=side_a_1']]) {
+    const entry = kindAt(`${file}.json`); roomWith(entry);
+    const offer = thingParts({ id: id(3), name: 'the one', kind: entry.kind, parent: id(9) }, entry, () => []).find((p) => p.id === `${id(3)}/${slot}`).act;
+    assert.equal(offer.replace(`:${id(3)}`, ''), offered);
+    const [act] = actsOf(offer.split(' ')), again = (reason, detail) => { const r = refused(act.verb, id(3), reason, act.args); if (detail) r.answers[0].detail = detail; return suggestionFor(r); };
+    assert.equal(again('thing-reserved')?.act, offer, `${file}: the same place`);
+    assert.match(again('thing-reserved').why, /wait until it is free, then send it again$/);
+    // taken for good is another matter: never the same place again
+    assert.notEqual(again('place-taken')?.act, offer, `${file}: taken`);
+  }
+  // a join the world says more about: its own next step stands; refused for another reason, a join is told nothing
+  const court = kindAt('play/tennis_court.json'); roomWith(court);
+  const r = (reason, detail) => { const x = refused('eden:play', id(3), reason, { place: 'side_a_1' }); x.answers[0].detail = detail; return suggestionFor(x); };
+  assert.deepEqual(r('thing-reserved', 'held; next: ask Bo to give it'), { next: 'ask Bo to give it' });
+  assert.equal(r('place-no-stand-point', 'nowhere to stand there'), null);
 });
 
 test('an act this Soul stopped is over as it asked: no other offer of the thing, nor the act again', () => {

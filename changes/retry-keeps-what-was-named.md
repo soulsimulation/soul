@@ -1,0 +1,1 @@
+After a refusal, the step your Soul is offered keeps the seat or the car it named: a seat held for a moment by another's act is asked for again, not any seat, and a drive toward another car stays a drive in the car it sits in.
