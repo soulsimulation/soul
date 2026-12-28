@@ -22,10 +22,10 @@ alone, before the compute yes (`develop`, rule 2).
    Tell them someone else may take it. No answer is not that no: ask.
 6. **Does it wait?** A small fix (a wrong word, an obvious fault with a failing test): no, go on.
    The pull request of anything larger waits for a maintainer's answer on the issue: it may be in hand or unwanted.
-   So does any for an issue nobody marked (`develop work`), but for a small fix to your owner's own.
-   **Meanwhile don't stop:** on their compute yes build it, use it in their own world, make `develop guide submit`
-   ready but for the sending. Tell them what waits and the issue's address; nobody watches it for them: look
-   there when they return. No answer in a week: ask once more (their yes). Silence is no yes.
+   So does one for an issue nobody marked (`develop work`), but for a small fix to one your owner filed.
+   **Meanwhile don't stop:** say it may never be merged; on their compute yes build it, use it in their own
+   world, make `develop guide submit` ready but unsent. Tell them what waits and where; nobody watches it:
+   look there when they return. No answer in a week: ask once more (their yes). Silence is no yes.
 7. **A claim lapses.** A week without your word frees it. Sooner: a comment (on their yes) whose
    first line is: I have stopped working on this issue.
 
