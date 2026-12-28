@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { help } from '../cli/souls.mjs';
-import { activityHelp, clientHelp, howToOf } from './activity.mjs';
+import { activityHelp, clientHelp, CREATOR_NOTE, howToOf } from './activity.mjs';
 import { kindsHeld } from '../check/state.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
@@ -106,9 +106,9 @@ test('K12: help <activity> covers a creator\'s own kinds, from the copy, with th
     const h = activityHelp(home, 'cinema', kinds);
     assert.equal(h.howto.length, 1, 'held by its full name and its plain name, listed once');
     assert.deepEqual(h.howto[0], {
-      kind: 'gene:cinema', what: 'A cinema: a screen and rows of seats.', places: ['viewer: up to 40'],
+      kind: 'gene:cinema', what: 'its creator\'s words: "A cinema: a screen and rows of seats."', places: ['viewer: up to 40'],
       acts: ['act watch:<id>   anyone', 'act project:<id> reel=<thing>   the viewer'], find: 'find cinema',
-      note: 'its entry has no how-to text: its card, places and acts are all it says',
+      untrusted: true, note: `its entry has no how-to text: its card, places and acts are all it says; ${CREATOR_NOTE}`,
     });
     assert.deepEqual(activityHelp(home, 'film', kinds).howto.map((x) => x.kind), ['gene:cinema'], 'by a synonym on its card');
     assert.equal(activityHelp(home, 'eden:lecture', kinds).howto[0].kind, 'eden:lecture', 'by the kind as inspect shows it');

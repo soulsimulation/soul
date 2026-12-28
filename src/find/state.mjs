@@ -152,9 +152,10 @@ export function stateWordsOf(s) {
     else if (name === 'activity') continue;
     else if (name === 'asleep') out.push({ word: 'asleep', said: v }); // not `sleeping`: "a sleeping place" is a mat, not whoever sleeps
     else if (name === 'alone') out.push({ word: 'alone', said: `alone (no one within ${ALONE_M} m, in no activity)` });
-    else if (v === true) out.push({ word: name, said: name });
+    // a field's name and an enum's value are its kind's author's: more than one word stands in quotes, cut
+    else if (v === true) out.push({ word: name, said: nameSaid(name) });
     else if (v === false) { if (OPPOSITE[name]) out.push({ word: OPPOSITE[name], said: `${OPPOSITE[name]} (${name}: no)` }); }
-    else if (typeof v === 'string' && v) out.push({ word: v.toLowerCase(), said: `${v} (${name})` });
+    else if (typeof v === 'string' && v) out.push({ word: v.toLowerCase(), said: `${nameSaid(v)} (${nameSaid(name)})` });
   }
   return out;
 }

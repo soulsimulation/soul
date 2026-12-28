@@ -192,7 +192,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
+const wrongCtx = () => { const rows = rowsOf(copy); let from; return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, metres(r) { from ??= (this.me && metresFrom(rows, this.me.id, { placed: true })) ?? (() => undefined); return from(r); }, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
 
 /** The refusal that names the command itself. A `set-down` is named with `--wait`: only then does the body walk to the
  *  table it is still too far from. */

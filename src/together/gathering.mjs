@@ -4,7 +4,7 @@
 // (beyond JOIN_NEAR_M) is pointed to: its name, how far, and `find <name>`. On now: its lead role is held (as
 // `whatson` reads an activity under way) or a calendar item on now names it as its place. No kind is named here.
 
-import { saidWords } from '../soul/clean.mjs';
+import { entrySaid, saidWords } from '../soul/clean.mjs';
 import { nameArg, nameWords } from '../cli/command-names.mjs';
 import { JOIN_NEAR_M, leadOf, rolesOf } from './join.mjs';
 import { awayText } from '../view/where.mjs';
@@ -15,13 +15,14 @@ const plain = (k) => String(k ?? '').replace(/@.*$/, '');
 export const ON_ELSEWHERE_MOST = 2;
 
 /** What a kind's entry says its things are for: its card's words (`text[card.text]`; an activity's `card` is the
- *  words), without a closing full stop or brackets; null when it says nothing. */
+ *  words), without a closing full stop or brackets; null when it says nothing. A creator's own kind says it in quotes, as
+ *  its creator's words (`entrySaid`): it stands inside a line of this client's own. */
 export function purposeOf(entry) {
   const k = entry?.card?.text ?? entry?.card, t = entry?.text;
   const said = typeof k === 'string' ? (typeof t?.[k] === 'string' ? t[k] : t ? null : k) : null;
   // said inside a `to_join` line's brackets: none of its own (`pair/first.mjs` reads the line by them)
   const s = said?.replace(/[()]/g, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '');
-  return s ? s[0].toLowerCase() + s.slice(1) : null;
+  return s ? entrySaid(entry, s[0].toLowerCase() + s.slice(1)) : null;
 }
 
 /** A thing's word with its own name when it has one: `party "Party table"`. */
