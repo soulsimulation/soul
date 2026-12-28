@@ -1,5 +1,5 @@
 # god help kinds
-When: shapes of your own (a kit); the library's.
+When: plain shapes of your own (a kit).
 
 - `node ~/.souls/soul.mjs god find <words> [--category c] [--has slot:sit]`: kinds that match, best first, each with
   why. `recommend <what>`: kinds for each need, words no kind answers, an example batch.
@@ -20,6 +20,7 @@ When: shapes of your own (a kit); the library's.
   a whole one to copy, and where the format is written, in `help acts`. Whole numbers (mm, millidegrees,
   permille). Its `forms` pass the world's checks; a `create` names the made kind's full name
   (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
+- A kind's short name works when only one has it; else the full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
 - **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old.
   `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it.

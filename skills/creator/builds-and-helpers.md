@@ -9,6 +9,7 @@ When: steps, held edits.
   [--dry]` undoes its edits after that (`--dry`: list).
 - `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]`: a claim, and a helper seat in your
   home named `--creator c_<id>`: edits inside only until it lapses (120 min); guards mistakes only. No `import`.
+- The creator of several worlds adds `--world <key>` to a command.
 - How parts rest: a part that stands only seated or held (a rack frame), placed loose, lies flat, front up, its top
   along the parent's +x (`--facing` or a yaw turns it); a beam, a 2x4, a sheet lie as drawn. A frame stands in a
   stand's or a bay's slot. Rows and 2x2 grids that clear: 2.4 m frames `--along z --gap 1.6` or
