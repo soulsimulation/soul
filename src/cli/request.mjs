@@ -200,12 +200,11 @@ function takeFlags(argv) {
     args.splice(at, 2);
     found.push('--now');
   }
-  const asking = args.includes('history');
   // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
   // The command stands after any flags in front of it, each with its value (`--soul s_ada find bench --in park`).
   let first = 0;
   while (args[first]?.startsWith('--')) first += VALUE_FLAGS.includes(args[first]) ? 2 : 1;
-  const op = args[first];
+  const op = args[first], asking = op === 'history';
   const own = ['whatson', 'calendar'].includes(op) ? ['--hours', '--place', '--in'] : op === 'find' ? ['--in', '--verb', '--state'] : op === 'browse' ? ['--kind'] : [];
   // calendar add's two lengths are minutes; elsewhere `--in` is a place and `--for` a message
   const numbers = op === 'calendar' && args[first + 1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
