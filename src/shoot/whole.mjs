@@ -37,7 +37,7 @@ export function unfinished([asked]) {
   // for far away, `lodAsset` once one of the two stands there. A model may wait seconds for its turn before it is even asked for.
   // In a shut cupboard, on a storey not shown, in a house too far off: the page asks for no model there, and nobody misses it.
   const hidden = (o) => { for (; o; o = o.parent) if (o.visible === false) return true; return false; };
-  const blank = (obj) => (obj?.children ?? []).some((o) => o.name === 'asset missing' || o.children?.some((c) => c.name === 'asset missing'));
+  const blank = (obj) => (obj?.children ?? []).some((o) => o.visible !== false && (o.name === 'asset missing' || o.children?.some((c) => c.name === 'asset missing'))); // of two versions the page hides the one that failed
   const empty = ({ obj }, make) => {
     if (hidden(obj)) return false;
     if (obj?.userData?.fills) return true; if (make?.kind !== 'mesh') return false;
@@ -87,8 +87,10 @@ export async function untilWhole(page, asked = null, { noCard = false, upTo = no
     if (!left?.things) return { waited: rounds > 0, note: null };
     const holds = (left.things.length && ms < upTo) || (left.looks.length && ms < looksFor) || (left.unlisted.length && ms < Math.min(upTo, unlisted));
     if (!holds) {
-      const late = [...(left.things.length ? [`still being drawn after ${Math.round(ms / 1000)} s: ${listed(left.things)}`] : []), ...(left.looks.length ? [`not shown in their own look yet: ${listed(left.looks)}`] : []), ...(left.blocks?.length ? [`a plain block stands where a model did not load: ${listed(left.blocks)}`] : [])];
-      return { waited: rounds > 0, note: late.length ? `the picture was taken before all of it was drawn (${late.join('; ')}). Run the same command again for a new picture` : null };
+      const late = [...(left.things.length ? [`still being drawn after ${Math.round(ms / 1000)} s: ${listed(left.things)}`] : []), ...(left.looks.length ? [`not shown in their own look yet: ${listed(left.looks)}`] : [])];
+      const blocks = left.blocks?.length ? `a plain block stands where a model did not load: ${listed(left.blocks)}` : '';
+      const says = [...(late.length ? [`the picture was taken before all of it was drawn (${late.join('; ')})`] : []), ...(blocks ? [blocks] : [])].join(', and ');
+      return { waited: rounds > 0, note: says ? `${says}. Run the same command again for a new picture${blocks ? '; if a block is still there, its model file may be broken' : ''}` : null };
     }
     await new Promise((r) => setTimeout(r, every));
   }

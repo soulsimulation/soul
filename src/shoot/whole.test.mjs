@@ -16,7 +16,8 @@ class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); }
 const LOOK = 'humanoid2-0123456789abcdef', WREN = 'a.1';
 /** What stands where the table goes: its model waits for its turn, not asked for yet; of two versions none is there, or one is; its file is broken. */
 const HOOK = { name: 'asset frame hook' }, OBJ = { queued: { userData: { fills: Promise.resolve() }, children: [HOOK] }, queuedOwn: { userData: {}, children: [HOOK] }, twoAsked: { userData: {}, children: [{ name: 'lod1' }, HOOK] },
-  twoUnseen: { userData: {}, children: [HOOK] }, shutIn: { visible: false, userData: {}, children: [HOOK] }, two: { userData: { lodAsset: 't2' }, children: [{ name: 'lod1' }, HOOK] }, broken: { userData: {}, children: [{ name: 'asset missing' }] } };
+  twoUnseen: { userData: {}, children: [HOOK] }, shutIn: { visible: false, userData: {}, children: [HOOK] }, two: { userData: { lodAsset: 't2' }, children: [{ name: 'lod1' }, HOOK] }, broken: { userData: {}, children: [{ name: 'asset missing' }] },
+  ...Object.fromEntries([['lightFailed', 'lod1', 'lod0'], ['fullFailed', 'lod0', 'lod1']].map(([k, failed, shown]) => [k, { userData: { lodAsset: shown }, children: [{ name: failed, visible: false, children: [{ name: 'asset missing' }] }, { name: shown, visible: true, children: [{ name: 'its model' }] }, HOOK] }])) };
 /** A page as the ones worlds serve: Wren on a chair of the template's (`origin`), a table set down since, and a pond. */
 function pageWith({ table = 'done', wren = LOOK, stand = null, filling = false, far = false, now = [] } = {}) {
   const at = { [WREN]: [1, 0, 0], 's.2': [1, 0, 0], 's.3': [far ? 200 : 3, 0, 0], 's.4': [5, 0, 1] };
@@ -42,6 +43,7 @@ test('what of the view is not drawn yet: a thing being built, falling into place
   assert.deepEqual(left({ table: 'shutIn' }), none, 'in a shut cupboard the page asks for no model: nothing to wait for');
   assert.deepEqual(left({ table: 'two' }), none, 'one of the two stands there');
   assert.deepEqual(left({ table: 'broken' }), { ...none, blocks: ['Picnic table'] }, 'its file did not load: a plain block, not waited for but said');
+  for (const table of ['lightFailed', 'fullFailed']) assert.deepEqual(left({ table }), none, `${table}: the page draws the other version and hides the block`);
   assert.deepEqual(left({ table: 'unheard' }), { ...none, unlisted: ['Picnic table'] }, 'the stream has it, the page has not said a word of it');
   assert.deepEqual(left({ filling: true }), { ...none, things: ['ground'] });
   assert.deepEqual(left({ wren: 'woman-casual' }), { ...none, looks: ['Wren'] }, "a stranger's clothes");
@@ -62,8 +64,9 @@ test('it waits until all of it is there, and no longer; what does not come in it
   assert.deepEqual({ ...await run([{ table: 'unheard', wren: 'man' }, { table: 'unbuilt', wren: 'man' }, { table: 'loading' }, {}]), ms: 0 }, { waited: true, note: null, asked: 4, ms: 0 });
   const never = await run([{ table: 'loading', wren: 'man' }], { upTo: 60, look: 30 });
   assert.equal(never.note, 'the picture was taken before all of it was drawn (still being drawn after 0 s: "Picnic table"; not shown in their own look yet: Wren). Run the same command again for a new picture');
+  assert.equal((await untilWhole({ evaluate: async () => ({ things: [], looks: ['Wren'], unlisted: [], blocks: ['Red chair'] }) }, null, { look: 0 })).note, 'the picture was taken before all of it was drawn (not shown in their own look yet: Wren), and a plain block stands where a model did not load: "Red chair". Run the same command again for a new picture; if a block is still there, its model file may be broken');
   assert.match((await untilWhole({ evaluate: async () => ({ things: ['  '], looks: ['Wren'], unlisted: [] }) }, null, { upTo: 0 })).note, /after 0 s: one without a name; not shown in their own look yet: Wren\)/);
-  const broken = await run([{ table: 'broken' }]); assert.deepEqual([broken.waited, broken.note], [false, 'the picture was taken before all of it was drawn (a plain block stands where a model did not load: "Picnic table"). Run the same command again for a new picture']);
+  const broken = await run([{ table: 'broken' }]); assert.deepEqual([broken.waited, broken.note], [false, 'a plain block stands where a model did not load: "Picnic table". Run the same command again for a new picture; if a block is still there, its model file may be broken']);
   const pond = await run([{ now: ['s.4'] }], { unlisted: 40 });
   assert.equal(pond.note, null, 'what the page never lists is no fault of the picture'); assert.ok(pond.ms >= 40 && pond.ms < 1_000, `${pond.ms} ms`);
   assert.deepEqual(await untilWhole({ evaluate: async () => undefined }), { waited: false, note: null });
