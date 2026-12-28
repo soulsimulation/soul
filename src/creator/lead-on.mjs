@@ -4,6 +4,7 @@
 import { nameWords } from '../cli/command-names.mjs';
 import { takeOpt } from './flags.mjs';
 import { madeIn, ownThings } from './scenes.mjs';
+import { copySpace } from './space.mjs';
 import { sameWords, withId } from './which-one.mjs';
 
 /** How many things made by a definition a refusal names. */
@@ -20,26 +21,34 @@ function boxesSaid(answer, ops) {
   return { ...answer, ...(empty && / is a list/.test(answer.detail) ? { detail: 'geometry.solids_mm is an empty list: it holds at least one row [cx, cz, hx, hz, yaw_mdeg, y0, y1]' } : {}), fix: ROWS };
 }
 
+const MDEG = Math.PI / 180_000;
 const WHERE = ['--at', '--in', '--near', '--beside', '--dir', '--dist', '--on', '--inside', '--against'];
 /** Many at once, or one laid by a shape: no single spot is right for them. */
 const MANY = ['--row', '--grid', '--along', '--each', '--scatter', '--count', '--path', '--area', '--rect', '--circle', '--size', '--between', '--by'];
 /**
  * A free spot in a room (or in another thing) is given in that room's metres, and `--at x,z` alone takes the world's: the
- * command that stands it there. `kind`: what a `define ... --place` places. `parent`: that of the thing that is moved.
+ * command that stands it there, turned as it was meant. `op`: what was sent. `kind`: what a `define ... --place` places. `parent`: that of the thing that is moved.
  */
-function spotSaid(answer, words, prefix, { kind, parent }) {
+async function spotSaid(answer, words, prefix, { kind, parent, op, ask }) {
   const m = answer.fix ? null : /^.*; free spot: \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) m in ([^;]*)\(([0-9a-f]{32}-\d+)\)$/s.exec(String(answer.detail));
   if (!m) return null;
   const [, x, y, z, name, room] = m, at = [x, y, z].map(Number).join(','), check = words[0] === 'check', rest = check ? words.slice(1) : [...words];
   const said = `that free spot is in the metres of ${nameWords(name.trim().replace(/^"(.*)"$/, '$1'), room)}, not in the world's`;
   if (rest.some((w) => MANY.includes(w))) return { ...answer, fix: said };
-  // a turn given with a spot of the world's is the world's too, and `--in <room>` takes it as the room's: in a turned house another
-  if (rest.includes('--yaw') && !rest.includes(room)) return { ...answer, fix: `${said}: --in ${room} --at ${at}; --yaw is then the room's own too, so say the side with --facing <n|e|s|w|id>` };
+  // a turn given with a spot of the world's is the world's too, `--facing n` as well as `--yaw`, and `--in <room>` takes both as the
+  // room's: in a turned house another. So it is written as the room has it (stands-in.mjs `turnIn`)
+  let turn;
+  if (!kind && rest[0] === 'place' && op?.yaw !== undefined && String(op.in) !== room) {
+    const own = copySpace((await ask({ op: 'space' }, 15_000)).nodes ?? []).planOf(room)?.yaw;
+    if (!Number.isFinite(own)) return { ...answer, fix: `${said}: --in ${room} --at ${at}, where --facing and --yaw are the room's own too` };
+    turn = Math.round(Math.atan2(Math.sin(op.yaw * MDEG - own), Math.cos(op.yaw * MDEG - own)) * 1e4) / 1e4;
+    for (const f of ['--facing', '--yaw']) takeOpt(rest, f);
+  }
   let again = null;
   if (kind) { const side = takeOpt(rest, '--facing'); again = ['place', kind, ...(side === undefined ? [] : ['--facing', side]), '--in', room, '--at', at]; }
   else if (['place', 'move'].includes(rest[0])) {
     for (const f of WHERE) takeOpt(rest, f);
-    again = [...(check ? ['check'] : []), ...rest, ...(rest[0] === 'move' && parent === room ? [] : ['--in', room]), '--at', at];
+    again = [...(check ? ['check'] : []), ...rest, ...(rest[0] === 'move' && parent === room ? [] : ['--in', room]), '--at', at, ...(turn ? ['--yaw', String(turn)] : [])];
   }
   const same = again && sameWords(again);
   return { ...answer, fix: same ? `${said}: ${prefix}${same}` : `${said}: --in ${room} --at ${at}` };
@@ -64,7 +73,7 @@ async function madeSaid(answer, words, prefix, ask) {
 
 /**
  * The refusal `answer` of the command `words` with advice that can be followed as it stands; any other answer as it is.
- * `ops`: what was sent. `ask` reaches the daemon and is used only for a definition or a move. `prefix`: the program's name and `god `.
+ * `ops`: what was sent. `ask` reaches the daemon and is used only for a definition, a move or a turn. `prefix`: the program's name and `god `.
  */
 export async function leadOn(answer, { words, prefix, ops = [], kind, ask }) {
   if (answer?.ok !== false) return answer;
@@ -72,6 +81,6 @@ export async function leadOn(answer, { words, prefix, ops = [], kind, ask }) {
   if (rows) return rows;
   try {
     const moved = !answer.fix && ops[0]?.op === 'move' && /; free spot: [^;]*\) m in /.test(String(answer.detail)) ? (await ask({ op: 'describe' }, 15_000)).nodes?.find((n) => String(n.id) === String(ops[0].node)) : null;
-    return spotSaid(answer, words, prefix, { kind, parent: moved ? String(moved.parent) : undefined }) ?? await madeSaid(answer, words, prefix, ask) ?? answer;
+    return await spotSaid(answer, words, prefix, { kind, parent: moved ? String(moved.parent) : undefined, op: ops[0], ask }) ?? await madeSaid(answer, words, prefix, ask) ?? answer;
   } catch { return answer; } // the refusal stands without it
 }

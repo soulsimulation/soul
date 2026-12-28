@@ -55,11 +55,19 @@ test('a free spot in a room comes with the command that takes it, for its metres
   assert.match((await move(11489)).fix, new RegExp(`god move ${id(11489)} --in ${room} --at -1.17,0,1.4$`));
   // a row has no one spot: what the metres are, and no command
   assert.equal((await run(['place', 'eden:bookshelf', '--at', '-39,-41', '--row', '3', '--gap', '1'], no)).fix, 'that free spot is in the metres of Living room, not in the world\'s');
-  // the side it was to face goes along; a turn of the world's is not one of the room's
+  // the side it was to face goes along
   assert.match((await run(['define', 'shelf.json', '--place', '--at', '-39,-41', '--facing', 'n'], no, { kind: 'mine:shelf' })).fix, new RegExp(`god place mine:shelf --facing n --in ${room} --at -1.17,0,1.4$`));
-  const turned = (...where) => run(['place', 'eden:bookshelf', ...where, '--yaw', '1.57'], no);
-  assert.match((await turned('--at', '-39,-41')).fix, new RegExp(`: --in ${room} --at -1.17,0,1.4; --yaw is then the room's own too, so say the side with --facing`));
-  assert.match((await turned('--in', room, '--at', '0,0,0')).fix, new RegExp(`god place eden:bookshelf --yaw 1.57 --in ${room} --at -1.17,0,1.4$`));
+  // the house stands turned a quarter: a turn of the world's is written as the room has it
+  const M = 1_000_000, Q = 2 ** 30, half = Math.round(Math.SQRT1_2 * Q);
+  const plan = [{ id: id(1), name: 'ground', kind: 'eden:ground@1', parent: null }, { id: id(2), name: 'cottage', kind: 'eden:cottage@1', parent: id(1), pos: [-39 * M, 0, -42 * M], rot: [half, 0, half, 0] },
+    { id: id(3), name: 'floor', kind: 'eden:floor@1', parent: id(2), pos: [0, 0, 0], level: 0 }, { id: room, name: 'Living room', kind: 'eden:room@1', parent: id(3), pos: [0, 0, 0], outline: [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]] }];
+  const turned = (words, op, nodes = plan) => run(['place', 'eden:bookshelf', ...words], no, { ops: [{ op: 'place', ...op }], ask: async (r) => (r.op === 'space' ? { ok: true, nodes } : never()) });
+  const north = 180_000, there = `god place eden:bookshelf --in ${room} --at -1.17,0,1.4`;
+  assert.match((await turned(['--at', '-39,-41', '--facing', 'n'], { yaw: north })).fix, new RegExp(`${there} --yaw 1.5708$`));
+  assert.match((await turned(['--at', '-39,-41', '--yaw', '1.5708'], { yaw: 90_000, in: id(1) })).fix, new RegExp(`${there}$`), 'turned as the room is');
+  // said of the room, it stays as it was said; a room nobody can find: no command
+  assert.match((await turned(['--in', room, '--at', '0,0,0', '--facing', 'n'], { yaw: north, in: room })).fix, new RegExp(`god place eden:bookshelf --facing n --in ${room} --at -1.17,0,1.4$`));
+  assert.match((await turned(['--at', '-39,-41', '--facing', 'n'], { yaw: north }, [])).fix, new RegExp(`world's: --in ${room} --at -1.17,0,1.4, where --facing and --yaw are the room's own too$`));
   // a room under any name: its name in plain words, and the id is the room's, never one out of a name
   const odd = await run(['place', 'x', '--at', '1,1'], { ...no, detail: `a would stand through b at (1.00, 0.00, 1.00) m; free spot: (1.00, 0.00, 2.00) m in "Ada\`s <nook> (${id(9)})" (${room})` });
   assert.equal(odd.fix, `that free spot is in the metres of Ada s nook ${id(9)} (${room}), not in the world's: ${prefix}place x --in ${room} --at 1,0,2`);
