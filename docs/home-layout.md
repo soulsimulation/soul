@@ -128,7 +128,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `away/log-dropped` | how many rows rotation has dropped | `away/log.mjs` | client | no | a number |
 | `away/<lock>.lock/owner.json` | the holder of an away lock (`turn`, `control`) | `away/state.mjs` | client | no | none |
 | `away/<lock>.reap` | an empty folder held while a dead holder's lock is cleared | `away/state.mjs` | client | no | folder |
-| `away/child.json` | the running turn's harness process | `away/runner.mjs`, `away/process.mjs` | client | no | none |
+| `away/child.json` | the running turn's harness process | `away/runner.mjs` | client | no | none |
 | `away/launch.mjs` | what the scheduled job runs: finds the current client, runs one dispatch | `away/install.mjs` | client | no | script |
 | `away/launch.sh` | the job's launcher (macOS, Linux) | `away/install.mjs` | client | no | script |
 | `away/launch.cmd` | the job's launcher (Windows) | `away/install.mjs` | client | no | script |
@@ -256,7 +256,7 @@ needs it and is never written to an argument, an environment variable, a log lin
 Every module of the client that writes to disk, and where. The test checks this list against the code: a module
 that writes and is not here fails it.
 
-- `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
+- `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`,
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/models/making.mjs`,
   `creator/models/workshop.mjs`, `creator/pack.mjs`, `creator/record-back.mjs`,
   `creator/scenes.mjs`, `creator/session.mjs`,
