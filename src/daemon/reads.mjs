@@ -115,6 +115,8 @@ const measuredAt = (r, f) => {
   const m = f && middleOn(r);
   return m ? { ...f, pos: turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]), posed: true } : f;
 };
+/** The point (x, z) mm of a frame `f` (`placeOf`), [x, z] mm in the zone's. */
+export const turned = (f, x, z) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [(p[0] + f.pos[0]) / 1000, (p[2] + f.pos[2]) / 1000]; };
 /** Rows whose outline is no ground to stand on from anywhere: a room or a floor is in its building, on its storey. */
 const IN_A_BUILDING = /:(room|floor|storey|level)$/, F_BUILDING = 107;
 /** The outline of row `r`, a thing with an area (a lawn, a pond, a deck, a wood), [x, z] µm in the zone's frame by `f`, `placeOf` of it; null for any other. */
@@ -132,8 +134,9 @@ const RAISED_M = 0.3, AT_HEIGHT_M = 0.5, REGION = /:(place|zone|area)$/;
  *  A thing with an area is as far as its nearest edge, and 0 for one who is over it. `dir(row)`: which way it is, a
  *  compass word (`../view/where.mjs`), `up` or `down` over or under a raised area, `THERE` for an area `id` stands
  *  on, or undefined where there is none to speak of.
+ *  `areas` false: a thing with nothing but its area to say where it is (a wood, a district, a pond) has no distance, as an act's words need it.
  *  `at(row, [x, y, z])`: `{ m, dir }` of a point of the row's, µm in its own frame (a seat of it), null for a row that has no place. */
-export function metresFrom(rows, id, { placed = false } = {}, memo = new Map()) {
+export function metresFrom(rows, id, { placed = false, areas = true } = {}, memo = new Map()) {
   const at = id ? measuredAt(rows.get(id), placeOf(rows, id, memo))?.pos : null;
   if (!at) return null;
   /** What `id` is in by the tree, and whether that is a thing's floor (a house on a lawn). */
@@ -166,10 +169,11 @@ export function metresFrom(rows, id, { placed = false } = {}, memo = new Map()) 
     edges.set(r.id, out);
     return out;
   };
+  const nowhere = (r) => !areas && !spot(r);
   const spot = (r) => { const o = measuredAt(rows.get(r.id), placeOf(rows, r.id, memo)); return o && (o.posed || !placed) ? o.pos : null; };
   const by = (p) => ({ m: Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6, dir: dirOf((p[0] - at[0]) / 1e6, (p[2] - at[2]) / 1e6) });
-  return Object.assign((r) => { const e = edge(r), p = e ? null : spot(r); return e ? e.m : p ? by(p).m : undefined; },
-    { dir: (r) => { const e = edge(r), p = e ? null : spot(r); return e ? e.dir : p ? by(p).dir : undefined; },
+  return Object.assign((r) => { const e = nowhere(r) ? null : edge(r), p = e ? null : spot(r); return e ? e.m : p ? by(p).m : undefined; },
+    { dir: (r) => { const e = nowhere(r) ? null : edge(r), p = e ? null : spot(r); return e ? e.dir : p ? by(p).dir : undefined; },
     at: (r, local) => { const f = placeOf(rows, r.id, memo); return f && (measuredAt(rows.get(r.id), f).posed || !placed) ? by(turn(f.rot, local).map((c, k) => c + f.pos[k])) : null; } });
 }
 /** The ids within `metres` of the anchor, by distance; `{error}` when the anchor is not in the copy. */

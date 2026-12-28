@@ -22,7 +22,7 @@ import { nameSaid } from '../soul/clean.mjs';
 import { nearFor } from '../drive/drive.mjs';
 import { actOnId, idsJoined } from '../check/id-word.mjs';
 import { calledSo } from '../find/said-id.mjs';
-import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
+import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, notWalkedByName, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
@@ -192,7 +192,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); let from; return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, metres(r) { from ??= (this.me && metresFrom(rows, this.me.id, { placed: true })) ?? (() => undefined); return from(r); }, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
+const wrongCtx = () => { const rows = rowsOf(copy); let from; return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, metres(r) { from ??= (this.me && metresFrom(rows, this.me.id, { placed: true, areas: false })) ?? (() => undefined); return from(r); }, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
 
 /** The refusal that names the command itself. A `set-down` is named with `--wait`: only then does the body walk to the
  *  table it is still too far from. */
@@ -205,7 +205,7 @@ function aCommand(name, words) {
  *  ways, and one search of a world of 10,000 things takes a tenth of a second. */
 function searchedOnce() {
   let ctx = null;
-  const seen = new Map(), findIt = (words, verb) => { const k = JSON.stringify([words, verb]); if (!seen.has(k)) seen.set(k, findOne(words, verb)); return seen.get(k); };
+  const seen = new Map(), findIt = (words, verb, how) => { const k = JSON.stringify([words, verb, how]); if (!seen.has(k)) seen.set(k, findOne(words, verb, how)); return seen.get(k); };
   return () => (ctx ??= { ...wrongCtx(), find: (words, verb) => findIt(words, verb)?.found ?? [], findOne: findIt });
 }
 
@@ -400,7 +400,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       // souls#7175, souls#7288: the things meant, ready, each with its act (`meant`'s shape), when the copy names any;
       // the refusal names each as the act on its id, in one line
       const ready = said ? bodyChoices(verb, said, wrong()) ?? readyChoices?.(verb, said) ?? [] : [];
-      const e = needsAnId(verb, said, wrong(), ready);
+      const e = (verb === 'walk' && notWalkedByName(said, wrong())) || needsAnId(verb, said, wrong(), ready);
       if (ready.length && !e.named) e.choices = ready;
       throw said ? resolvable(e) : e;
     } else if (/^[a-z][a-z_-]*:[^:]+$/i.test(w) && !ID.test(tail) && !isNamespace(w.slice(0, k))) {

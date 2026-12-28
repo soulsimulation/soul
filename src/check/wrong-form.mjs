@@ -14,6 +14,8 @@ import { saidId } from '../find/said-id.mjs';
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { calledWithPlace, namedOn } from './named-on.mjs';
+import { eachGround, isArea, notOpen } from './area-named.mjs';
+import { insideOf } from '../brief/inside.mjs';
 import { buildOf, rolesOf } from '../together/join.mjs';
 import { metresText } from '../view/where.mjs';
 import { NAME_SHOWN, nameSaid, whyShown } from '../soul/clean.mjs';
@@ -124,7 +126,8 @@ const CALLED = /^(?:name|id|alias|use|kind):/, TOLD = /^(?:card|is|does|state):/
 
 const plainly = (s) => String(s ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim();
 /** The things found whose whole name `words` are, an article before it and how it is joined aside: "the stage bass bass_guitar". */
-const saidWhole = (words, ctx) => { const said = plainly(words).replace(/^(?:the|an?) /, ''); return (ctx.findOne?.(words, null)?.found ?? []).filter((r) => plainly(r.name) === said); };
+const wholeOf = (words, found) => { const said = plainly(words).replace(/^(?:the|an?) /, ''); return (found ?? []).filter((r) => plainly(r.name) === said); };
+const saidWhole = (words, ctx) => wholeOf(words, ctx.findOne?.(words, null)?.found);
 
 /**
  * soulsimulation/soulsimulation#11707: the things `words` name, nearest first, when `row`, which `find` gives for act `verb` (none,
@@ -300,6 +303,40 @@ function whichPlace(verb, { which, ...at }, rows, ctx) {
  * `resolved` says what was meant, and how a forgiven word was read (`read`).
  */
 export function oneMatch(verb, words, ctx) {
+  const it = matched(verb, words, ctx), area = it || snakeOf(verb) !== 'walk' ? null : areaNamed(words, ctx);
+  if (!area || area.not) return it;
+  const { row: r, alike } = area;
+  return { act: `${verb}:${r.id}`, resolved: { words, id: r.id, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}), ...(r.in ? { in: r.in } : {}), ...oneOfName(alike) } };
+}
+
+/**
+ * The area (`area-named.mjs`) a walk to `words` means, asked only where nothing with a place of its own is meant: the nearest that bears
+ * just this name, or the one ground the words fit: `{ row, alike, not? }`, `not` where a body can't stand all over it. Null for several.
+ */
+function areaNamed(words, ctx) {
+  const first = tokensOf(String(words ?? '')).length ? ctx.findOne?.(words, null) : null;
+  if (![...(first?.exact ?? []), ...(first?.found ?? [])].some((r) => isArea(ctx.rows.get(r.id)))) return null; // nothing found is one: nothing more to search
+  const a = ctx.findOne(words, null, { areas: true });
+  if (!a?.found?.length || a.unmatched?.length) return null;
+  const whole = (a.exact?.length ? a.exact : wholeOf(words, a.found)).filter((r) => r.metres !== undefined);
+  const some = whole.length ? whole : a.tied > a.found.length ? [] : a.found.slice(0, a.tied ?? 1), held = (r) => Boolean(ctx.kinds[ctx.rows.get(r.id)?.entry ?? ctx.rows.get(r.id)?.kind]);
+  const alike = eachGround([...some].sort((x, y) => x.metres - y.metres || held(y) - held(x)), ctx.rows); // of one ground the thing, which has acts, before its place
+  const [one] = alike, row = one && ctx.rows.get(one.id);
+  if (!isArea(row) || !ID.test(String(one.id)) || some.some((r) => r.metres === undefined) || (!whole.length && alike.length > 1)) return null;
+  const not = notOpen(ctx.rows, row);
+  return { row: { ...a.found.find((f) => f.id === one.id), ...one }, alike, ...(not ? { not } : {}) };
+}
+
+/** The refusal of a walk to `words` that mean an area where a body can't stand all over it (`notOpen`): which it is, why, and the walk by its id. Null for any other. */
+export function notWalkedByName(words, ctx) {
+  const { row: r, not } = (words && !oneMatch('walk', words, ctx) && areaNamed(words, ctx)) || {};
+  if (!not) return null;
+  const act = `walk:${r.id}`, acts = [{ act, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) }];
+  return Object.assign(helped('act-needs-an-id', `nothing was sent: ${nameSaid(r.name)} (${metresText(r.metres, r.dir)}) ${not}, so where a walk to it ends is not known here; to let the world say, send ${act}`, acts, 'intent.not-a-form-on-a-node'), { named: true });
+}
+
+/** What `oneMatch` gives of the things with a place of their own. */
+function matched(verb, words, ctx) {
   const there = namedThere(verb, words, ctx);
   if (there) {
     const can = there.wrong || there.away || there.which ? [] : there.rows.filter((r) => r.can), alike = ONE_OF_NAME.has(snakeOf(verb)) && can.every((r) => r.name === can[0].name);
@@ -314,7 +351,7 @@ export function oneMatch(verb, words, ctx) {
   const same = ONE_OF_NAME.has(form) ? a?.exact?.filter((r) => r.id !== me?.id && (form !== 'walk' || r.metres !== undefined) && (form === 'walk' || r.soul === undefined)) : null;
   if (same?.length) {
     const r = { ...same[0], ...a.found?.find((f) => f.id === same[0].id) };
-    return { act: `${verb}:${r.id}`, resolved: { words, id: r.id, name: r.name, ...(r.metres !== undefined ? { metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) } : {}), ...(r.in ? { in: r.in } : {}), ...oneOfName(same) } };
+    return { act: `${verb}:${r.id}`, resolved: { words, id: r.id, name: r.name, ...(r.metres !== undefined ? { metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) } : {}), ...(r.in ? { in: r.in } : {}), ...oneOfName(eachGround(same, ctx.rows)) } };
   }
   // Named by these words is another thing than the one found for this act: that thing, or nothing (`needsAnId` says why)
   const named = form === 'walk' || !a?.found?.length ? [] : namedInstead(verb, words, a.found[0], ctx), theOne = named.filter((r) => r.can);
@@ -324,6 +361,9 @@ export function oneMatch(verb, words, ctx) {
   const row = theOne[0] ?? (form === 'walk' ? nearestOf(a) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0]);
   if (!row || (!theOne.length && a.unmatched?.length) || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
+  // "walk-north-avenue-tree-3" is a path here, and no walk goes to one by its name: the tree beside it is another thing. What stands in the one named is meant with it.
+  const just = form !== 'walk' || theOne.length ? [] : a.exact?.length ? a.exact : wholeOf(words, a.found);
+  if (just.length && !just.some((r) => r.id === row.id) && !insideOf(ctx.rows).of(row.id).some((g) => just.some((r) => r.id === g.id))) return null;
   // "look at the light" is no Soul called Mark Light, where a thing fits too
   const its = tokensOf(row.name), said = tokensOf(words);
   if (onAny && row.soul !== undefined && !said.includes(its[0]) && said.some((w) => its.includes(w)) && a.found.some((r) => r.soul === undefined)) return null;

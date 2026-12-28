@@ -5460,8 +5460,8 @@ const daemon = {
 };
 // K49: `find` on the copy as the find command answers it, for a wrong act form's `try`; souls#6429: its whole answer
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
-const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self, hour: hourNow(),
-  metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }); };
+const findIn = (words, verb, self, areas = false) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self, hour: hourNow(),
+  metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true, areas }) ?? undefined }); };
 /**
  * souls#7175: `words` as the copy's things meant, made ready (`find/resolve.mjs`): find's answer, each with its place,
  * what it is on and holds, its state and its acts. `verb`: only things that offer it (`find`'s own).
@@ -5503,11 +5503,12 @@ const readyChoices = (verb, words) => {
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 /** What request `req` names by a name and an id, as the copy has it now (`boundReq`). */
 const boundNow = (req) => boundReq(req, () => { const rows = rowsOf(copy); return { rows: rowsWithPlaces(namedRows(rows), heldKinds()), self: ME, fits: fitsBy(heldKinds()), metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) }; });
-/** `find`'s answer, with `exact`: the things shown by just these words that offer `verb`, nearest first (`find/exact.mjs`). */
-const findOne = (words, verb) => {
+/** `find`'s answer, with `exact`: the things shown by just these words that offer `verb`, nearest first (`find/exact.mjs`).
+ *  `areas`: whether a thing that is nowhere but by its area has a distance (`metresFrom`), as only a walk to one needs it. */
+const findOne = (words, verb, { areas = false } = {}) => {
   const rows = rowsOf(copy), kinds = heldKinds(), gone = unreachedNow(), offers = (r) => !verb || (verbsOf(kinds[r.entry ?? r.kind]).includes(verb) && !unreachedForms(gone, r.id).has(verb));
-  return { ...findIn(words, verb, ME), exact: exactlyNamed(rowsWithPlaces(namedRows(rows), kinds), words, { can: offers, self: ME,
-    metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) }) };
+  return { ...findIn(words, verb, ME, areas), exact: exactlyNamed(rowsWithPlaces(namedRows(rows), kinds), words, { can: offers, self: ME,
+    metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true, areas }) }) };
 };
 bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });

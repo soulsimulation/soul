@@ -20,6 +20,7 @@ import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, hands
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
+import { eachGround } from '../check/area-named.mjs';
 import { exactlyNamed, oneOfName } from '../find/exact.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { whatSaid } from '../brief/customs.mjs';
@@ -316,7 +317,7 @@ function oneNamed(words) {
   const rows = rowsOf(copy), [own] = exactlyNamed(new Map(mineIn(rows).filter((id) => rows.get(id)?.soul === ME).map((id) => [id, rows.get(id)])), words);
   if (own) return same.length ? null : { words, id: own.id, name: own.name };
   // soulsimulation/soulsimulation#11396: named exactly as it is shown: the nearest of that name, and which others there are
-  if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(same) };
+  if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(eachGround(same, rows)) };
   const row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
   return row ? { words, id: row.id, name: row.name } : null;
 }
