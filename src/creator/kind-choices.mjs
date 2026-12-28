@@ -2,6 +2,7 @@
 // (the client's copy of its kinds text), so that a refusal names them itself and never points at `describe` (whose answer is 1.6 MB on Eden).
 // Several pinned revisions of that name: each by its full name, as only its hash tells them apart. No such name (soulsimulation#10092): what
 // `god find` gives for its words, by plain names, and else the nearest spelling. Either works as it is in the next edit.
+import { arePlain } from '../soul/clean.mjs';
 import { search } from './catalog.mjs';
 
 /** The most revisions of one name a refusal names. */
@@ -40,7 +41,7 @@ export const wordsOf = (asked) => (partsOf(asked).bare.match(/[\p{L}\p{N}]+/gu) 
  * `entries()`: the library's kinds, which `god find` reads; asked for only when no pinned kind has the name.
  */
 export function kindChoices(names, asked, entries = () => []) {
-  const all = [...names].sort(), a = partsOf(asked), hit = matching(all, a.base);
+  const all = [...names].filter((n) => arePlain(n)).sort(), a = partsOf(asked), hit = matching(all, a.base);
   // one revision alone is a choice only for a name asked with a hash the world does not pin
   if (hit.length > 1 || (hit.length && String(asked).includes('@'))) return { ambiguous: hit.length > 1, choices: hit.slice(0, KIND_CHOICES_MOST), more: Math.max(0, hit.length - KIND_CHOICES_MOST) };
   const plain = [...new Set(all.map((n) => partsOf(n).base))], pinned = new Set(plain), words = wordsOf(asked);

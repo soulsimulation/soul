@@ -2,7 +2,7 @@
 // the shapes, the skins, and `make`, which writes the file a world takes and a picture of it from four sides, and says what is wrong with it (soulsimulation/soulsimulation#11550).
 import { closeSync, existsSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join as inFolder, resolve } from 'node:path';
-import { quotedWords } from '../../cli/command-names.mjs';
+import { commandPath, quotedWords } from '../../cli/command-names.mjs';
 import { drawn, shaded } from './draw.mjs';
 import { fileOf, finished, Form } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
@@ -27,8 +27,8 @@ function put(file, bytes, hint = 'give your model another name') {
 }
 /** A raster as a picture beside its model. */
 export const picture = (file, raster, hint) => put(file, writePng(raster, { made: MADE }), hint);
-/** A path or a name as one word of a command. */
-export const oneWord = (w) => (/^[\w@+=:,./~-]+$/.test(w) ? w : quotedWords(w));
+/** A file as one word of a command. */
+export const oneWord = (file) => (process.platform === 'win32' ? commandPath(file) : /^[\w@+=:,./~-]+$/.test(file) ? file : quotedWords(file));
 
 const m = (x) => +x.toFixed(2), place = (p) => p.map(m).join(', ');
 
