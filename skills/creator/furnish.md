@@ -1,5 +1,5 @@
 # god help furnish
-When: buildings, placing beside, on, in rows.
+When: buildings, roads, placing beside, on, in rows.
 
 - A building kind you place (`cottage`, `house`, `shop`, `hall`, `tower`, ...) comes with
   floors, rooms, doors and stairs in the same edit; `names` lists its parts after
