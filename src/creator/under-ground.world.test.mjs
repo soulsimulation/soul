@@ -339,9 +339,9 @@ test('a wish begins as the guide says: rough masses on the free spot, then a fin
 test('a thing put at a point in a room is the room\'s, whichever way the point was said, and the answer names the room and the house', async () => {
   const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
-  const rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)), low = rooms[0], up = rooms.at(-1), space = copySpace(nodes);
+  const rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)), low = rooms[0], house = (r) => byId.get(byId.get(r.parent).parent).id, up = rooms.filter((r) => house(r) === house(low)).at(-1), space = copySpace(nodes);
   assert.ok(height(up) - height(low) > 2, `two storeys: ${rooms.map(height)} m`);
-  const house = (r) => byId.get(byId.get(r.parent).parent).id, spot = (r, off = 0) => space.planOf(r.id).centre.map((v) => v + off);
+  const spot = (r, off = 0) => space.planOf(r.id).centre.map((v) => v + off);
   assert.equal(god('about', low.id, '--title', 'Kitchen').ok, true);
   assert.equal(god('about', house(low), '--title', 'The Townhouse').ok, true);
   await waitFor(() => { const all = god('describe').nodes; return [low.id, house(low)].every((id) => /Kitchen|Townhouse/.test(all.find((n) => n.id === id).name)); }, 10_000);
