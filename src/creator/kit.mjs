@@ -176,6 +176,6 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
 
 /** A box round the parts, mm, when the kit gives none, each part turned as it is drawn. */
 function boundsOf(parts) {
-  const boxes = parts.map(boxOf), lo = [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b.lo[k]))), hi = [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.hi[k])));
+  const boxes = parts.map((s) => boxOf(s)), lo = [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b.lo[k]))), hi = [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.hi[k])));
   return [hi[0] - lo[0], hi[1], hi[2] - lo[2]].map((n) => Math.max(50, Math.round(n)));
 }
