@@ -84,15 +84,17 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     if (box) things.push({ id, ...box }); else if (!late) unseen.push(id);
   }
   const at = (id) => { const m = world.frame(keyed(id)).elements; return [m[12], m[13], m[14]]; };
-  if (around) { const [x, z, w] = around, y = layer.groundAt?.(x, z) ?? 0, r = w / 2; things.push({ id: `${x},${z}`, lo: [x - r, y - 0.5, z - r], hi: [x + r, y + Math.min(4, r), z + r] }); }
+  if (around) { const [x, z, w] = around, y = layer.groundAt?.(x, z) ?? 0, r = w / 2; things.push({ id: `${x},${z}`, lo: [x - r, y - 0.5, z - r], hi: [x + r, y + Math.min(4, r), z + r],
+    // land is seen where its ground is: in the middle, and half way to each side
+    of: [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, k]) => { const p = [x + (i * r) / 2, 0, z + (k * r) / 2]; p[1] = (layer.groundAt?.(p[0], p[2]) ?? y) + 0.3; return { lo: p, hi: p }; }) }); }
   if ((waits.length && !anyway) || (!things.length && !unseen.length)) return { waits, unseen };
   // what nothing is drawn for on its own (a hill, a pond, an area) is seen by where it is, from 24 m
   const boxes = things.length ? things : unseen.map((id) => { const p = at(id); return { id, lo: [p[0] - 9, p[1] - 1, p[2] - 9], hi: [p[0] + 9, p[1] + 3, p[2] + 9] }; });
   const lo = [0, 1, 2].map((i) => Math.min(...boxes.map((b) => b.lo[i]))), hi = [0, 1, 2].map((i) => Math.max(...boxes.map((b) => b.hi[i])));
   const half = ((c.fov ?? 45) * Math.PI) / 360, others = [];
-  // what else stands round here, by the box it is drawn in: a roof hides what stands behind it, a bench does not
+  // what else stands round here (`world` marks the ground itself), by the box it is drawn in: a roof hides what stands behind it, a bench does not
   const reach = 2.5 * Math.hypot(...lo.map((v, i) => hi[i] - v)) + 30, center = lo.map((v, i) => (v + hi[i]) / 2);
-  for (const [key, d] of built) if (!mine.has(key) && d.world !== false && d.obj?.matrixWorld && others.length < 1_500) {
+  for (const [key, d] of built) if (!mine.has(key) && !d.world && d.obj?.matrixWorld && others.length < 1_500) {
     const m = d.obj.matrixWorld.elements; if (Math.hypot(m[12] - center[0], m[14] - center[2]) > reach) continue;
     const b = boxOf(d); if (b) others.push({ ...b, d });
   }
@@ -121,7 +123,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
   const stand = (lo, hi, least, seeing) => {
     const mid = lo.map((v, i) => (v + hi[i]) / 2), size = lo.map((v, i) => hi[i] - v), flat = Math.hypot(size[0], size[2]), low = size[1] > flat ? 0.22 : flat > size[1] * 6 ? 0.62 : 0.42;
     // up to twelve of them, taken from all over
-    const some = seeing.filter((_, i) => i % Math.ceil(seeing.length / 12) === 0), middle = (b) => [(b.lo[0] + b.hi[0]) / 2, b.lo[1] + (b.hi[1] - b.lo[1]) * 0.7, (b.lo[2] + b.hi[2]) / 2];
+    const all = seeing.flatMap((b) => b.of ?? [b]), some = all.filter((_, i) => i % Math.ceil(all.length / 12) === 0), middle = (b) => [(b.lo[0] + b.hi[0]) / 2, b.lo[1] + (b.hi[1] - b.lo[1]) * 0.7, (b.lo[2] + b.hi[2]) / 2];
     // the corners, then the sides, then all of them from higher up, until nothing hides any
     const turns = from === null ? [45, 135, 225, 315, 0, 90, 180, 270] : [from], tries = [low, Math.max(low, 0.95)].flatMap((u) => turns.map((t) => [t, u]));
     const fromSide = (turn, up) => {
@@ -145,7 +147,8 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     if (best.hidden && best.hidden >= some.length) {
       const up = [mid[0], Math.min(hi[1], lo[1] + 1), mid[2]], sides = Array.from({ length: 12 }, (_, k) => (k * Math.PI) / 6).map((a) => { const eye = [up[0] + Math.cos(a) * best.far, up[1] + 0.35 * best.far, up[2] + Math.sin(a) * best.far], full = Math.hypot(...eye.map((v, i) => v - up[i])); return { eye, room: clear(up, eye) * full, full }; });
       const most = sides.sort((p, q) => q.room - p.room)[0], m = Math.max(0.8, most.room - 0.3);
-      best = { hidden: 0, turn: best.turn, target: up, far: m, eye: up.map((v, i) => v + ((most.eye[i] - v) * m) / most.full), inside: m < most.full - 0.5 };
+      // under a roof on a wide spot is not inside of it: there only a corner would be seen
+      if (m > Math.max(size[0], size[2]) / 2) best = { hidden: 0, turn: best.turn, target: up, far: m, eye: up.map((v, i) => v + ((most.eye[i] - v) * m) / most.full), inside: m < most.full - 0.5 };
     }
     const said = (v) => ({ eye: v.eye, target: v.target, metres: Math.round(v.far * 10) / 10, ...(v.inside ? { inside: true } : { from: ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round(v.turn / 45) % 8] }), ...(v.hidden ? { behind: v.hidden } : {}) });
     // the three other sides, but for one from which nothing of it can be seen
@@ -201,7 +204,7 @@ export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
   if (!seen?.whole || (spot?.role === 'place' && Math.max(...seen.size) > 80)) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
   if (seen.waits.length) notes.push(`${seen.waits.length} of ${ids.length} not drawn yet: look again in a moment`);
   if (drawn.note) notes.push(drawn.note);
-  if (seen.whole.behind) notes.push(`${seen.whole.behind} of ${seen.count} stand behind something from the ${seen.whole.from}`);
+  if (seen.whole.behind) notes.push(around && !ids.length ? `part of it lies behind something from the ${seen.whole.from}` : `${seen.whole.behind} of ${seen.count} stand behind something from the ${seen.whole.from}`);
   if (seen.whole.inside) notes.push('walls stand round it: seen from inside, so not all of it may be in the picture');
   if (drawn.noCard) notes.push('this computer has no graphics card: the page is drawn as on a phone, with simpler shadows, and small, so that it comes sooner');
   const shot = async (view, file) => {

@@ -239,7 +239,7 @@ export function spotView([x, z, wide]) {
   const layer = globalThis.__soulsEntity?.layer;
   if (typeof layer?.groundAt !== 'function') return null;
   const to = [x, (layer.groundAt(x, z) ?? 0) + 1, z], up = 0.62, far = 1.25 * wide * Math.max(1, 1.45 / (innerWidth / innerHeight)), stands = [];
-  for (const d of layer.drawn?.values?.() ?? []) if (d.world !== false && d.obj?.matrixWorld) { const m = d.obj.matrixWorld.elements; stands.push([m[12], m[13], m[14], Math.min(d.inst ? layer.instancer?.radius?.(d.inst) ?? 1 : 2, 8)]); }
+  for (const d of layer.drawn?.values?.() ?? []) if (!d.world && d.obj?.matrixWorld) { const m = d.obj.matrixWorld.elements; stands.push([m[12], m[13], m[14], Math.min(d.inst ? layer.instancer?.radius?.(d.inst) ?? 1 : 2, 8)]); }
   let best = null;
   for (const turn of [45, 135, 225, 315]) {
     const a = (turn * Math.PI) / 180, dir = [Math.cos(a) * Math.cos(up), Math.sin(up), Math.sin(a) * Math.cos(up)];
