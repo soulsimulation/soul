@@ -266,7 +266,7 @@ export function framesOf(nodes) {
 export const AREA_CHOICES_MOST = 8;
 const plainWords = (t) => String(t ?? '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** Edits between `a` and `b` (Levenshtein). */
-function distance(a, b) {
+export function distance(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];

@@ -22,6 +22,7 @@ import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
+import { distance } from './things.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -822,7 +823,7 @@ const reachOf = (verb) => (verb === 'free' ? GATHER_M + FREE_M : GATHER_M);
 async function copyOf(ask) {
   const d = await ask({ op: 'space', written: true });
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
-  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [] };
+  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true };
 }
 
 /**
@@ -876,6 +877,47 @@ async function messageAbout(id, ask) {
   throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : spot ? `: where ${spot} says what is at the point they clicked` : a.about?.box ? `; it has the box they drew, ${a.about.box}` : ' and names nothing: ask your owner which thing they mean'}`);
 }
 
+/** How much ground a look at a spot shows, m. */
+const SPOT_WIDE_M = 24;
+/** `look`'s words as `parseShoot` takes them, or a spot: `x,z` in metres, a minus and all (`around`). */
+export function parseLook(args) {
+  const o = parseShoot(args), spot = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(o.name ?? '');
+  if (!spot) return o;
+  if (o.eyes || o.face) throw fail('usage', '--eyes and --face take a Soul by its name, not a spot');
+  return { ...o, around: [Number(spot[1]), Number(spot[2]), SPOT_WIDE_M] };
+}
+
+/** The names most like `asked`: of those that share the most words with it, the ones with the fewest letters changed; with no
+ *  word shared, only a slip of a few letters. */
+function namesLike(asked, names, most = 3) {
+  const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2), want = words(asked), low = String(asked).trim().toLowerCase().slice(0, 60);
+  const all = [...new Set(names)].map((n) => ({ n, shared: words(n).filter((w) => want.includes(w)).length })), best = all.reduce((m, r) => Math.max(m, r.shared), 0);
+  return all.filter((r) => r.shared === best).map((r) => ({ ...r, d: distance(low, r.n.toLowerCase().slice(0, 60)) })).filter((r) => best || r.d <= low.length / 3).sort((a, b) => a.d - b.d || (a.n < b.n ? -1 : 1)).slice(0, most).map((r) => r.n);
+}
+
+/**
+ * Refuses a look no picture can come of, from the creator's copy and before a page is opened: a name nothing has, or
+ * `--eyes`/`--face` of what is no Soul. The page answered the same after it had drawn the whole world, half a minute on a computer
+ * without a graphics card. What the page finds by its own rules (`bench 12` of a thing with a title, the id a thing had in the file it
+ * came from, one name of several things) is left to it, and so is all when there is no copy to ask.
+ */
+async function canBeSeen(o, ask) {
+  const copy = await copyOf(ask).catch(() => null), low = o.name.trim().toLowerCase();
+  if (!copy?.nodes.length) return;
+  let n;
+  try { n = copy.space.find(o.name); } catch { return; }
+  const also = (m) => `${plainKind(m.kind).replace(/^.*:/, '')} ${String(m.id).replace(/^.*[-.]/, '')}`;
+  if (!n) {
+    // a daemon from before this command does not say those ids: what could be one is left to the page
+    if (copy.origins ? copy.nodes.some((m) => also(m).includes(low) || m.origin?.toLowerCase().includes(low)) : /^\S+$|_/.test(low) || copy.nodes.some((m) => also(m).includes(low))) return;
+    const like = namesLike(o.name, copy.nodes.map((m) => m.name).filter((s) => typeof s === 'string' && s));
+    throw fail('nothing-by-that-name', `no Soul, place or thing called ${nameSaid(o.name)} in the world${like.length ? `; most like it: ${like.map((s) => nameSaid(s)).join(', ')}` : ''}. A spot is x,z in metres`, like.length ? { choices: like } : {});
+  }
+  // only what the name says exactly: part of a name may be a Soul's on the page and a thing's here
+  if (!o.eyes && !o.face || copy.space.planOf(n.id).soul || !(answersTo(n, low) || [n.id, String(n.id).replace(/-(\d+)$/, '.$1')].includes(o.name.trim()))) return;
+  throw fail(o.eyes ? 'eyes-are-a-souls' : 'face-is-a-souls', `${nameSaid(n.name ?? n.id)} is no Soul: ${o.eyes ? '--eyes' : '--face'} takes a Soul; without it the look shows the thing`);
+}
+
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
@@ -883,7 +925,8 @@ async function messageAbout(id, ask) {
  * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
 export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null } = {}) {
-  const o = parseShoot(message === null ? args : [`message-${message.slice(0, 12)}`, ...args]);
+  const o = message === null ? parseLook(args) : parseShoot([`message-${message.slice(0, 12)}`, ...args]);
+  if (message === null && ask && !o.page && !o.around) await canBeSeen(o, ask);
   let about;
   if (message !== null) {
     const said = await messageAbout(message, ask);

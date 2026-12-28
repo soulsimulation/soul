@@ -242,6 +242,39 @@ test('look with no picture answers in words from the copy: what, where, what is 
   assert.ok(pw, 'drawn() stand-in left as it was');
 });
 
+test('look x,z: a picture of the ground there, from a corner nothing stands before; a name nothing has is refused before a page is opened', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'look-spot-')), { ask } = asking(), put = [], was = [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight];
+  let opened = 0;
+  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } }
+  const wall = { obj: { matrixWorld: { elements: [...Array(12).fill(0), -100, 12, 50, 1] } } }; // stands south east of the spot
+  Object.assign(globalThis, { innerWidth: 1280, innerHeight: 720, v2: { capture: { ready: () => true }, director: { t: 7 }, world: { nodes: new Map() } },
+    __soulsEntity: { layer: { groundAt: (x, z) => (x === -112 && z === 38 ? 3 : null), drawn: new Map([['w', wall]]) }, camera: { position: new P(), updateMatrixWorld: () => {} }, shotCamera: (eye, at) => { put.push([eye, at]); return { eye, at }; } } });
+  const page = { goto: async () => {}, screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('director') ? 7 : null) };
+  const pw = { chromium: { launchPersistentContext: async () => (opened++, { pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+  const env = { SOULS_PAGE: 'https://soul.example/w/local' }, how = { home, ask, pw, env, cwd: home };
+  try {
+    for (const spot of ['-112,38', ' -112, 38 ']) {
+      const seen = await runLook([spot, '--out', 'lake.png'], how);
+      assert.deepEqual([seen.ok, seen.picture, seen.at_m, seen.camera.mode, seen.camera.target], [true, join(home, 'lake.png'), [-112, 38], 'spot', [-112, 4, 38]]);
+      const [eye] = put.at(-1);
+      assert.ok(eye[1] > 15 && !(eye[0] > -112 && eye[2] > 38), `from above, not from behind the wall: ${eye}`);
+    }
+    assert.equal(opened, 2);
+    await assert.rejects(runLook(['0,0', '--eyes'], how), { code: 'usage' });
+    // what the copy says no picture can come of: no page is opened for it, and the nearest name is given
+    const before = Date.now(), knows = { ...how, ask: async (r) => (r.op === 'space' ? { ok: true, at: 42, origins: true, nodes: copied().map((n) => (n.id === 's-1' ? { ...n, origin: 'place_market' } : n)) } : { ok: false }) };
+    await assert.rejects(runLook(['the old cottage'], how), (e) => e.code === 'nothing-by-that-name' && e.choices[0] === 'cottage 1' && /cottage 1/.test(e.message) && /x,z in metres/.test(e.message));
+    await assert.rejects(runLook(['kitchin'], knows), (e) => e.code === 'nothing-by-that-name' && e.choices.join() === 'kitchen');
+    await assert.rejects(runLook(['zzqq'], knows), (e) => e.code === 'nothing-by-that-name' && !e.choices && /called zzqq in the world\. A spot/.test(e.message));
+    await assert.rejects(runLook(['bench 3', '--eyes'], how), (e) => e.code === 'eyes-are-a-souls');
+    assert.ok(Date.now() - before < 1000);
+    assert.equal(opened, 2, 'refused with no page opened');
+    // what only the page can tell is left to it, and so is all when there is no copy to ask
+    for (const [name, more] of [['market', knows], ['place_market', knows], ['body 5', knows], ['market'], ['bench 3', { ask: async () => ({ ok: false, code: 'unknown-op' }) }], ['no such thing', { ask: null }]]) await runLook([name], { ...how, ...more }).catch(() => {});
+    assert.equal(opened, 8);
+  } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
+});
+
 test('look --message: the view a message came with is drawn, and each thing selected is found in the picture', async () => {
   const home = mkdtempSync(join(tmpdir(), 'look-message-')), { ask: rest } = asking(), view = { from: [100, 8, 12], to: [100, 0, 0] }, evaluated = [];
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
