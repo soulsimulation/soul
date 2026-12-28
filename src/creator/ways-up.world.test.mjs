@@ -104,8 +104,9 @@ const placed = (answer) => { assert.equal(answer.ok, true, JSON.stringify(answer
 /** The climb thing `id` offers the Soul to its own deck, sent and waited for; `top` m up, within `half` [x, z] m of `mid`.
  *  A body on a floor gives its place in the frame of the thing that holds the floor. */
 async function climbs(id, bodyId, top, mid, half) {
-  const seen = await waitFor(() => { const a = cli(SOULS, soulHome, ['object', id]); return a.ok ? a : null; }, 20_000), offer = (seen.offers ?? []).find((o) => o.name.startsWith('climb to deck of '));
-  assert.ok(offer, `the climb is offered: ${JSON.stringify({ offers: seen.offers, places: seen.places, ways_up: seen.ways_up })}`);
+  let seen; // the Soul's own copy of the thing and its kind comes a moment later
+  const offer = await waitFor(() => { seen = cli(SOULS, soulHome, ['object', id]); return seen.offers?.find((o) => o.name.startsWith('climb to deck of ')); }, 20_000)
+    .catch(() => assert.fail(`the climb is offered: ${JSON.stringify(seen)}`));
   const up = cli(SOULS, soulHome, ['act', offer.place, '--wait']), now = () => cli(GOD, godHome, ['describe', bodyId]);
   assert.equal(up.phase ?? up.final ?? up.result, 'done', JSON.stringify(up));
   const on = await waitFor(() => { const b = now(); return b.in?.some((p) => p.id === id) && Math.abs(b.at[1] - top) <= 0.02 ? b.at : null; }, 20_000)
