@@ -156,10 +156,17 @@ function noneThere(form, words, { none, at }, ctx) {
   if (!row || a.read?.length || row.soul !== undefined || row.members || (itself && by)) return null; // "sit down on the bench": the bench
   const told = (a.found[0].why ?? []).filter((l) => !ASKED.test(l) && !NOT_ITS.test(l)).flatMap((l) => tokensOf(l.replace(/^\w+:/, '')));
   if (a.unmatched?.length && told.length && !itself) return null; // "the big mug" beside a mug: refused already, with the mug to try
-  const own = [...told, ...cardWordsOf(ctx.kinds[row.entry ?? row.kind])], said = tokensOf(none), name = tokensOf(row.name);
-  // "the kitchen chair by the table": a word may be of what the thing is in, where another is its own; never of the place said, which tells only where
-  const over = []; for (let r = ctx.rows.get(row.parent), n = 0; r && n < 64; r = ctx.rows.get(r.parent), n++) if (!at.includes(r)) over.push(...tokensOf(r.name));
-  if ((said.some((w) => hit(w, own, false)) && said.every((w) => hit(w, own, false) || hit(w, over, false))) || (name.length && name.every((w) => hit(w, said, false)))) return null; // "the big greens-bowl" is the greens-bowl
+  // A name written as one word (`prep-bowl`) is all the thing's own, by what it is called: a bowl on the prep-table is not the prep-bowl
+  const whole = none.split(/\s+/).map(tokensOf).filter((w) => w.length > 1), has = (words) => (w) => hit(w, words, false), said = tokensOf(none), name = tokensOf(row.name);
+  if (whole.every((w) => w.every(has(told)))) {
+    // Of plain words one is the thing's own, and another may be of the room it is in, or of what the place said is ("the table lamp on the table"),
+    // never only of that place's name: "the prep bowl on the prep table" is no other bowl there.
+    const over = [], own = has([...told, ...cardWordsOf(ctx.kinds[row.entry ?? row.kind])]), is = has(at.flatMap((p) => [p.kind, p.entry ?? '']).flatMap((k) => tokensOf(String(k).replace(/^.*:|@.*$/g, '').replace(/_/g, ' '))));
+    for (let r = ctx.rows.get(row.parent), n = 0; r && n < 64; r = ctx.rows.get(r.parent), n++) if (!at.includes(r)) over.push(...tokensOf(r.name));
+    const fits = (w) => own(w) || is(w) || has(over)(w), theirs = has(at.flatMap((p) => tokensOf(p.name)));
+    if (said.some(own) && said.every(fits)) return null;
+    if (name.length && name.every(has(said)) && !said.some((w) => !fits(w) && theirs(w))) return null; // "the big greens-bowl" is the greens-bowl
+  }
   const on = new Set(at.map((p) => p.id)), there = [...ctx.rows.values()].filter((r) => on.has(r.parent) && r.soul === undefined && r.name).slice(0, CHOICES_MOST).map((r) => `${nameSaid(r.name)} (${r.id})`);
   return `nothing here is called ${JSON.stringify(none)}${there.length ? `; ${nameSaid(at[0].name)} holds ${there.join(', ')}` : ''}`;
 }

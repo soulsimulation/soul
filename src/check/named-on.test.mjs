@@ -11,6 +11,7 @@ const kinds = {
   'my:body': { forms: { pick_up: { takes: { thing: { type: 'thing' } }, needs: [{ need: 'moves', by: 'carry' }] } } },
   'my:spoon': { motion: { how: 'one_hand' } }, 'my:post': { motion: { how: 'fixed' } }, 'my:table': { motion: { how: 'fixed' } },
   'my:chair': { motion: { how: 'fixed' }, slots: { seat: { posture: 'sit', admits: 'body' } }, forms: { sit: {} } },
+  'my:lamp': { motion: { how: 'one_hand' }, forms: { take: {} } },
   'my:hook': { motion: { how: 'fixed' }, forms: { hang: { takes: { thing: { type: 'thing' } } } } },
   'my:bowl': { motion: { how: 'one_hand' }, forms: { take: {} }, card: { text: 'card' }, text: { card: 'A bowl with four spoonfuls of stew.' } },
 };
@@ -139,4 +140,16 @@ test('a word of the room it is in may be said with a thing\'s own; a word of the
   assert.notEqual(does('the kitchen spoon on the table'), `take:${id(20)}`, 'never the bowl of "spoonfuls"');
   assert.equal(does('prep-bowl on prep-table'), null, 'the bowl there is the greens-bowl');
   assert.equal(does('kitchen fork on the table'), null, 'nothing of its own');
+});
+
+test('plain words may say what the place is, "the table lamp on the table"; a name in one word, or a word of the place\'s name alone, makes nothing else there the thing', () => {
+  const lamp = (n) => thing(n, `lamp ${n}`, 'lamp', 10);
+  const one = kitchen([lamp(50)]), two = kitchen([lamp(50), lamp(51)]), bare = kitchen([thing(52, 'Bowl', 'spoon', 10)]);
+  for (const verb of ['take', 'grab']) assert.equal(one.does('the table lamp on the table', verb), `${verb}:${id(50)}`);
+  assert.equal(one.does('the table lamp on the prep-table'), `take:${id(50)}`);
+  assert.equal(two.does('the table lamp on the table'), null);
+  assert.deepEqual(two.says('the table lamp on the table').choices?.map((c) => c.act), [`take:${id(50)}`, `take:${id(51)}`], 'two there: which one is asked');
+  assert.equal(one.does('table-lamp on the table'), null, 'one word is a name');
+  for (const w of ['prep-bowl on prep-table', 'the prep bowl on the prep table', 'kitchen-bowl on prep-table', 'stew-bowl on prep-table', 'the big prep-bowl on prep-table']) for (const { does } of [one, bare]) assert.equal(does(w), null, w);
+  assert.equal(one.does('the kitchen bowl on the table'), `take:${id(20)}`, 'the bowl of the kitchen');
 });
