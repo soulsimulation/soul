@@ -145,11 +145,13 @@ test('place and move --inside a room of the building: the table is in that room;
   assert.match(no.code, /^(place\.no-room|relation-unknown)$/);
 });
 
+// The answer is this client's, read from its copy and the kinds' entries: the served world need not know #11537 for it.
 test('soulsimulation/soulsimulation#11537: the building given to a Soul, by the id `who` shows: the answer names them and the door they can lock', async () => {
   const building = cli(GOD, godHome, ['describe']).nodes.find((n) => /:building/.test(n.kind));
   const floor = cli(GOD, godHome, ['describe']).nodes.find((n) => n.parent === building.id && /:floor/.test(n.kind));
   const door = placed(cli(GOD, godHome, ['place', 'eden:door', '--in', floor.id, '--at', '0,0,0', '--title', 'the side door']));
-  const [soul] = cli(GOD, godHome, ['who']).souls;
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  const soul = await waitFor(() => cli(GOD, godHome, ['who']).souls[0]);
   const given = cli(GOD, godHome, ['own', building.id, soul.id]);
   assert.equal(given.ok, true, JSON.stringify(given));
   assert.deepEqual(given.can.find((c) => c.id === door), { id: door, name: 'the side door', acts: ['lock', 'unlock'] });
