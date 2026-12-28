@@ -1575,7 +1575,7 @@ export const actsText = (acts, thing, asks = {}) => (acts?.length ? `yours to se
 
 /** The refusals that mean the seat or own place planned was taken while this Soul walked to it, or is held by another on
  *  its way there, which the copy does not show: planned again without it, until none is left (soulsimulation#9725). */
-const SEAT_TAKEN = /^(slot[_.-](taken|occupied)|place-taken)$/;
+const SEAT_TAKEN = /^(slot[_.-](taken|occupied)|place-taken|place[.-]not-from-here)$/; // the last: its own seat, which the world finds too far or turned away (soulsimulation#11308)
 /** The refusal of a join by a Soul that is a member already. */
 const ALREADY_LINKED = /(^|:)already_linked$/;
 

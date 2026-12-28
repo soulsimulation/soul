@@ -383,10 +383,13 @@ test('#11308: a seated Soul joins from its own seat, when it is near enough and 
   const far = hall({}, [[me, benchR, 1]]);
   far.get(benchR).pos = [1.4e6, 0, -9e6];
   assert.equal(seatOf(far).seat.split('/')[0], benchL, 'farther than its 12 m');
-  const sent = [], ask = async (r) => (r.step === 'plan' ? { ok: true, ...seatOf(sits, { skip: r.skip ?? [] }) } : { ok: true });
-  const end = async (r) => { sent.push(r.acts[1]); return sent.length === 1 ? { ok: false, code: 'slot_taken' } : { ok: true }; };
-  assert.equal((await joinSteps(ask, { activity: talk }, end)).joined, talk);
-  assert.deepEqual(sent, [`seat=${benchR}/left`, `seat=${benchR}/right`], 'a world from before');
+  // a world from before; and one that measures it a little farther than this Soul's copy does
+  for (const code of ['slot_taken', 'place.not-from-here']) {
+    const sent = [], ask = async (r) => (r.step === 'plan' ? { ok: true, ...seatOf(sits, { skip: r.skip ?? [] }) } : { ok: true });
+    const end = async (r) => { sent.push(r.acts[1]); return sent.length === 1 ? { ok: false, code } : { ok: true }; };
+    assert.equal((await joinSteps(ask, { activity: talk }, end)).joined, talk, code);
+    assert.deepEqual(sent, [`seat=${benchR}/left`, `seat=${benchR}/right`], code);
+  }
 });
 
 // souls#7903: a member of a thing with roles is told the other Souls there can be talked to, and how: on `look` (the
