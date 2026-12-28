@@ -22,8 +22,8 @@ function world(t, tree) {
   let asked = 0;
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
-  const make = ([n, kind, { at, fields = [], under = [], soul } = {}], parent) => put(new Map([[1, id(n)], [2, kind], ...(parent ? [[3, id(parent)]] : []), ...(fields.length ? [[6, new Map(fields)]] : []),
-    ...(at ? [[7, new Map([[2, at.map((v) => v * 1e6)], [3, [1 << 30, 0, 0, 0]], [4, new Map([[1, 1], [2, id(parent)], [3, 0]])]])]] : []), ...(soul ? [[9, [[id(n + 1000), new Map([[1, 'souls:body-of@1'], [2, [id(n), id(soul)]]])]]]] : []), ...(under.length ? [[10, [under.map((u) => make(u, n))].flat()]] : [])]));
+  const make = ([n, kind, { at, rot = [1 << 30, 0, 0, 0], fields = [], under = [], soul } = {}], parent) => put(new Map([[1, id(n)], [2, kind], ...(parent ? [[3, id(parent)]] : []), ...(fields.length ? [[6, new Map(fields)]] : []),
+    ...(at ? [[7, new Map([[2, at.map((v) => v * 1e6)], [3, rot], [4, new Map([[1, 1], [2, id(parent)], [3, 0]])]])]] : []), ...(soul ? [[9, [[id(n + 1000), new Map([[1, 'souls:body-of@1'], [2, [id(n), id(soul)]]])]]]] : []), ...(under.length ? [[10, [under.map((u) => make(u, n))].flat()]] : [])]));
   const local = Buffer.from(make(tree)).toString('hex');
   const copy = { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null };
   bind({
@@ -213,3 +213,25 @@ test('soulsimulation/soulsimulation#11699: a list that moves a deck finds what r
   await both((ops) => assert.deepEqual(put(ops), [0, 0, 2]), `remove ${text(100)}`, `place eden:lamp --beside ${C} --dir w --dist 1`);
 });
 
+test('soulsimulation/soulsimulation#11699: a deck put beside what stands on it and another thing beside that, and a small deck turned on one that moves, come right sent a line at a time', async (t) => {
+  const box = [[12, [[0, 0, 250, 250, 0, 0, 500]]]], floor = (n, half, high) => [n, 'eden:floor@1', { at: [0, 0, 0], fields: [[14, [[high, [[-half, -half], [half, -half], [half, half], [-half, half]]]]]] }];
+  // a deck 10 m square with a chair on it, and a small deck; a post 40 m off
+  const things = () => [[100, 'own:deck@1', { at: [0, 0, 0], under: [floor(101, 5000, 150)] }], [110, 'own:deck@1', { at: [2, 0.15, 2], under: [floor(111, 1000, 100)] }], [42, 'eden:chair@1', { at: [-2, 0.15, -2], fields: box }], [43, 'eden:post@1', { at: [40, 0, 0], fields: box }]];
+  const D = text(100), E = text(110), C = text(42), P = text(43);
+  /** Where each thing is after `lines`, each sent once the one before it is done: x and z, and how far it is turned, degrees. */
+  const oneByOne = async (...lines) => {
+    let tree = things();
+    for (const line of lines) {
+      const w = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { at: [0, 0, 0], under: tree }]] }]), out = await listed(line);
+      assert.equal(out.ok, true, JSON.stringify(out));
+      const ops = new Map(w.sent.flat().map((o) => [o.node, o]));
+      tree = tree.map(([n, kind, f]) => { const o = ops.get(text(n)); return [n, kind, o ? { ...f, at: o.at.map((v) => v / 1e6), rot: rotOf(o) ?? f.rot } : f]; });
+    }
+    return new Map(tree.map(([n, , { at, rot = [2 ** 30, 0, 0, 0] }]) => [n, [at[0], at[2], Math.round(Math.atan2(rot[2], rot[0]) * 360 / Math.PI)].map((v) => +v.toFixed(3) || 0)]));
+  };
+  const rotOf = (o) => o.orientation ?? (o.yaw === undefined ? undefined : [Math.cos(o.yaw / 1000 * Math.PI / 360), 0, Math.sin(o.yaw / 1000 * Math.PI / 360), 0].map((v) => Math.round(v * 2 ** 30)));
+  const deck = `move ${D} --beside ${C} --dir e --dist 9`, post = `move ${P} --beside ${C} --dir s --dist 1`;
+  const away = `move ${D} --at 20,0`, turned = `move ${E} --facing e`;
+  for (const lines of [[deck, post], [post, deck]]) assert.deepEqual([...await oneByOne(...lines)], [[100, [7, -2, 0]], [110, [9, 0, 0]], [42, [5, -4, 0]], [43, [5, -3, 0]]], lines[0]);
+  for (const lines of [[away, turned], [turned, away]]) assert.deepEqual([...await oneByOne(...lines)], [[100, [20, 0, 0]], [110, [22, 2, 90]], [42, [18, -2, 0]], [43, [40, 0, 0]]], lines[0]);
+});
