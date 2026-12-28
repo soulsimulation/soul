@@ -167,6 +167,11 @@ test('a file that could only wait is ended and says why: a port refused, a progr
   assert.equal(port.status, 1); assert.match(port.stderr, /port\.test\.mjs: listen EPERM: 127\.0\.0\.1, so the file is ended/);
   const none = waiting('none', `const p = spawn(${JSON.stringify(join(mine, 'worldd'))}); await new Promise((ok) => p.stdout.once('data', ok));`);
   assert.equal(none.status, 1); assert.match(none.stderr, /none\.test\.mjs: spawn .*worldd ENOENT, so the file is ended/);
+  // The rows that need no port are told all the same, and a file that can end by itself is not kept.
+  const told = spawnSync(process.execPath, [...node, at('told', `import { test } from 'node:test'; import { createServer } from 'node:net';
+    test('needs a port', async () => { const s = createServer(); setImmediate(() => s.emit('error', Object.assign(new Error('listen EPERM: 127.0.0.1'), { code: 'EPERM', syscall: 'listen' }))); await new Promise((ok) => setTimeout(ok, 50)); });
+    test('needs none', () => {});`)], { env: alone, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(told.status, 1); assert.match(told.stdout, /✖ needs a port/); assert.match(told.stdout, /✔ needs none/); assert.doesNotMatch(told.stderr, /is ended/);
   // The runner is ended the hard way; the file it ran and that file's own program write their numbers first.
   const ids = join(mine, 'ids'), f = at('orphan', `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { test } from 'node:test';
     test('a', async () => { const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(ids)}, process.pid + ' ' + p.pid); await new Promise(() => setInterval(() => {}, 1000)); });`);

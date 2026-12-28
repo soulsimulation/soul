@@ -174,10 +174,11 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
     if (code) try { writeSync(2, `${basename(process.argv[1])} ended with code ${code} after ${Math.round(performance.now())} ms; open: ${process.getActiveResourcesInfo().join(', ') || 'nothing'}; ${by}\n`); } catch { /* nobody reads it */ }
   };
   process.on('exit', endsRed);
-  // Where a file waits for ever in a run by plain `node --test` (tools/test.mjs looks for both itself): for a port that was
-  // refused or a program that is not there, when nobody listens for the error; and on, with what it started, once its runner is gone.
+  // Run by plain `node --test`, a file waits for ever for a port that was refused or a program that is not there, if nothing in
+  // it listens for the error, and it goes on after its runner is gone. It is ended here in both cases, with what it started:
+  // the first after 5 s, for the rows that need neither. (tools/test.mjs looks for both itself.)
   const waits = (why) => { for (const p of started) p.kill(); try { writeSync(2, `${basename(process.argv[1])}: ${why}, so the file is ended\n`); } catch { /* nobody reads it */ } exit.call(process, 1); };
-  process.on('uncaughtExceptionMonitor', (e) => { if (/^(listen|spawn)\b/.test(e?.syscall ?? '')) waits(e.message); });
+  process.on('uncaughtExceptionMonitor', (e) => { if (/^(listen|spawn)\b/.test(e?.syscall ?? '')) setTimeout(waits, 5000, e.message).unref(); });
   if (process.env.NODE_TEST_CONTEXT && isMainThread) {
     const runner = process.ppid;
     setInterval(() => { if (process.ppid !== runner) waits('its runner is gone'); }, 1000).unref();
