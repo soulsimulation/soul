@@ -460,7 +460,10 @@ function walkOf(copy) {
 
 /** The full names of the creator's own kinds (#3697) the copy holds: field 1 of each `souls:kind` node at a root. */
 export function definedNames(copy, read = (h) => { const bytes = copy.record(h); return bytes ? decode(bytes) : null; }) {
-  const out = new Set();
+  return new Set([...definedKinds(copy, read)].map(([full]) => full));
+}
+/** Those kinds as they come: `[full name, its node's fields]`. */
+function* definedKinds(copy, read) {
   for (const h of Object.values(JSON.parse(copy.roots()))) {
     const root = read(h);
     if (!root) continue;
@@ -468,10 +471,25 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
       const m = read(c);
       if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
       const f = fieldsButGround(copy, m), full = f.get(1) ?? f.get(1n);
-      if (typeof full === 'string') out.add(full);
+      if (typeof full === 'string') yield [full, f];
     }
   }
-  return out;
+}
+// The kinds of a creator whose rooms' names were read, by copy: a full name is one record for good.
+const ROOMS_READ = new WeakMap();
+/** soulsimulation/soulsimulation#11540: a house of a creator's own kind has rooms, whose records hold their names by hash alone.
+ *  The world tells only the names it was seeded with, so these are read where the creator said them, in the kind's record. */
+function namesOfRooms(copy, full, fields) {
+  const read = ROOMS_READ.get(copy) ?? new Set(), record = fields.get(2) ?? fields.get(2n);
+  if (read.has(full) || !(record instanceof Uint8Array)) return;
+  ROOMS_READ.set(copy, read.add(full));
+  try {
+    const { building, text } = JSON.parse(new TextDecoder().decode(record));
+    for (const { name } of building?.rooms ?? []) {
+      const said = typeof text?.[name] === 'string' ? text[name] : name;
+      if (typeof said === 'string') namesOf(copy).set(createHash('sha256').update(said).digest('hex'), said);
+    }
+  } catch { /* a record this client cannot read names nothing */ }
 }
 
 // #8395: the two optional ids used for world-run membership guidance are never printed as row data.
@@ -513,7 +531,9 @@ export function rowsOf(copy) {
     if (!d) { const bytes = copy.record(hash); if (!bytes) return null; fresh.set(hash, (d = decodedOf(decode(bytes, { kept: true })))); }
     return d;
   };
-  const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');
+  const own = new Set();
+  for (const [full, fields] of definedKinds(copy, (h) => read(h)?.m ?? null)) { own.add(full); namesOfRooms(copy, full, fields); }
+  const ownKey = [...own].sort().join(' ');
   const walk = (renames, prev) => {
     const rows = new Map(), nodes = new Map(), decoded = new Map();
     const todo = Object.values(JSON.parse(roots)).map((h) => [h, TOP]);

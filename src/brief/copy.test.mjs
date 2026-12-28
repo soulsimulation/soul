@@ -380,6 +380,23 @@ test('the key of the creator\'s kinds changes when one is defined, and not when 
   assert.notEqual(definedKey(copy), one, 'a kind defined');
 });
 
+// soulsimulation/soulsimulation#11540: the world tells no name it was not seeded with, so a room of a creator's own house would be "room 7".
+test('the rooms of a house of a creator\'s own go by the names said in its kind', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const pub = [5, new Map([[1, 1]])], digest = (s) => createHash('sha256').update(s).digest(), full = 'mine:tower@1220aa';
+  const building = { rooms: [{ id: 'room-0', name: 'room_0' }, { id: 'room-1', name: 'room_1' }] };
+  const kind = (record) => put(new Map([[1, [scope, 9]], [2, 'souls:kind'], [6, new Map([[1, full], [2, Buffer.from(record)]])], [10, []]]));
+  const room = (n, name) => put(new Map([[1, [scope, n]], [2, 'eden:room'], pub, [6, new Map([[4, digest(name)]])], [10, []]]));
+  const rowsWith = (record) => {
+    const house = put(new Map([[1, [scope, 4]], [2, full], pub, [10, [room(5, 'hall'), room(6, 'Reading room'), room(7, 'room_1')]]]));
+    const root = put(new Map([[1, [scope, 1]], [2, 'eden:ground'], [10, [house, kind(record)]]]));
+    return [...rowsOf({ roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) }).values()].filter((r) => r.kind === 'eden:room').map((r) => r.name).sort();
+  };
+  assert.deepEqual(rowsWith(JSON.stringify({ building, text: { room_0: 'hall', room_1: 'Reading room' } })), ['Reading room', 'hall', 'room 7'], 'a name nobody said stays unknown');
+  assert.deepEqual(rowsWith(JSON.stringify({ building })), ['room 5', 'room 6', 'room_1'], 'with no word for it a room goes by its key, as the world has it');
+  for (const odd of ['not json', '{"building":{"rooms":7}}', '{"building":null}', '{}']) assert.equal(rowsWith(odd).length, 3);
+});
+
 // souls#7822 A1: an importer gave a region's zone and its area one import name; a names batch titled the zone and kept
 // the import name among its other names. The area, still named only by the import name, goes by the live title in
 // every place path `find` and `look` give, and is still found by the import name.
