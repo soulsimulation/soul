@@ -5,7 +5,8 @@
 //
 //   where <x,z|name|id>                   the room and the areas it is in, and the nearest things
 //   clear <x,z|name|id> --size WxD         whether a W x D footprint there is free of things and buildings, and what is in it
-//   free WxD --near <x,z|name|id>          the nearest such footprint that is free, searched outward to FREE_M
+//   free WxD [--near <x,z|name|id>]        the nearest such footprint that is free, searched outward to FREE_M; with no
+//                                          place, from where new Souls arrive
 //
 // What fills ground is a thing's footprint (its solids, at any height) or a building's room outline; a thing with no
 // solids counts as a disc of THING_M. Areas (a plaza, a quarter) hold ground and never fill it, nor do roads and paths;
@@ -22,8 +23,11 @@ import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
+import { pointOf } from './said.mjs';
 
-export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id> [--most <1-8>] [--within <m>]  [--page <url>]';
+export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD [--near <x,z|name|id>] [--most <1-8>] [--within <m>]  [--page <url>]';
+/** The root's field for where new Souls arrive, `[x, z]` mm on the open ground (map.mjs). */
+const F_ARRIVES = 93;
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
 export const GATHER_M = 80, FREE_M = 60, STEP_M = 1, THING_M = 0.5;
 /** The most things a words-`look` lists as in the named one. */
@@ -33,8 +37,9 @@ const NEAREST = 6;
 export const SPOTS_MOST = 8, WITHIN_M = 250;
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
+const SIZE = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/;
 const size = (t) => {
-  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(t ?? ''));
+  const m = SIZE.exec(String(t ?? ''));
   if (!m || +m[1] <= 0 || +m[2] <= 0 || +m[1] > 500 || +m[2] > 500) throw fail('usage', `a size is WxD in metres, up to 500, not ${t}. ${USAGE}`);
   return [+m[1], +m[2]];
 };
@@ -46,10 +51,17 @@ export function parseSpace(verb, args) {
   if (verb === 'where') { if (a.length !== 1) throw fail('usage', USAGE); return { verb, at: a[0], page }; }
   if (verb === 'clear') { const s = take('--size'); if (a.length !== 1) throw fail('usage', USAGE); return { verb, at: a[0], size: size(s), page }; }
   if (verb === 'free') {
-    const near = take('--near'), whole = (k, least, most) => { const v = take(k); if (v === undefined) return undefined; if (!/^\d+$/.test(v) || +v < least || +v > most) throw fail('usage', `${k} is a whole number from ${least} to ${most}. ${USAGE}`); return +v; };
+    // `10 8` is `10x8`; a word beside the size is the place; with none it looks round where new Souls arrive (`runSpace`)
+    const whole = (k, least, most) => { const v = take(k); if (v === undefined) return undefined; if (!/^\d+$/.test(v) || +v < least || +v > most) throw fail('usage', `${k} is a whole number from ${least} to ${most}. ${USAGE}`); return +v; };
     const most = whole('--most', 1, SPOTS_MOST), within = whole('--within', 1, WITHIN_M);
-    if (a.length !== 1 || !near) throw fail('usage', USAGE);
-    return { verb, at: near, size: size(a[0]), page, ...(most ? { most } : {}), ...(within ? { within } : {}) };
+    let near = take('--near') ?? take('--at');
+    const s = take('--size');
+    const n = (t) => /^\d+(?:\.\d+)?$/.test(t ?? '');
+    if (s !== undefined) a.unshift(s);
+    if (n(a[0]) && n(a[1])) a.splice(0, 2, `${a[0]}x${a[1]}`);
+    if (near === undefined && a.length === 2) [near] = a.splice(SIZE.test(a[0]) ? 1 : 0, 1);
+    if (a.length !== 1) throw fail('usage', USAGE);
+    return { verb, at: near ?? null, size: size(a[0]), page, ...(most ? { most } : {}), ...(within ? { within } : {}) };
   }
   throw fail('usage', USAGE);
 }
@@ -195,6 +207,11 @@ export function copySpace(nodes) {
   };
   return {
     find,
+    /** The room `[x, z]` m lies in, on the lowest storey that has one there; null in the open. */
+    roomAt(p) {
+      const in_ = nodes.filter((n) => plainKind(n.kind) === 'eden:room' && n.outline?.length >= 3 && inside(outlineOf(n), p)).map((n) => String(n.id));
+      return in_.sort((a, b) => frame(a).p[1] - frame(b).p[1])[0] ?? null;
+    },
     /** One more thing on this plan, as `nodes` hold them: what is chosen next keeps clear of it. */
     add(n) { nodes.push(n); byId.set(String(n.id), n); under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]); },
     /**
@@ -222,7 +239,7 @@ export function copySpace(nodes) {
       return {
         id: String(n.id), name: n.name, kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
         centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
-        half, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
+        half, scale: (n.scale ?? 1_000_000) / 1_000_000, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
       };
     },
     /** A point in `id`'s own frame (mm, scaled as its solids are) on the world's plan: [x, z] m. */
@@ -386,7 +403,7 @@ export function overlap(p, q) {
   return false;
 }
 /** Whether the polygon `p` lies wholly in the polygon `q`: no corner out of it, and no edge or corner of `q` in it (a U's thin wall). */
-const lies = (p, q) => p.every((c) => inside(q, c)) && !q.some((c) => inside(p, c)) && !p.some((a, i) => q.some((c, j) => segs(a, p[(i + 1) % p.length], c, q[(j + 1) % q.length])));
+export const lies = (p, q) => p.every((c) => inside(q, c)) && !q.some((c) => inside(p, c)) && !p.some((a, i) => q.some((c, j) => segs(a, p[(i + 1) % p.length], c, q[(j + 1) % q.length])));
 const discHits = (poly, c, r) => inside(poly, c) || offLine([...poly, poly[0]], c) < r;
 const r1 = (n) => Math.round(n * 10) / 10;
 const named = (x) => ({ id: String(x.id).replace(/\.(\d+)$/, '-$1'), name: x.name });
@@ -454,7 +471,7 @@ function fillsAt(input, rect, box, { f, r, box: its }) {
  *  outline asked about). */
 export const blocking = (input, p, sz) => blockingPlan(input, rectOf(p, sz));
 /** The same for the plan `rect` (its corners), turned as the thing is. */
-function blockingPlan(input, rect) {
+export function blockingPlan(input, rect) {
   const box = boxOf(rect), out = new Map();
   for (const { f, r } of [...itemsAt(indexOf(input), box)].filter((it) => fillsAt(input, rect, box, it)).sort((a, b) => a.i - b.i)) {
     if (f) out.set(f.stand ? `${f.id}#${f.stand.point}` : f.id, { ...named(f), ...(f.stand ? { stand: f.stand } : {}) });
@@ -607,7 +624,7 @@ const axesOf = (yaw) => ({ x: [Math.cos(yaw), -Math.sin(yaw)], z: [Math.sin(yaw)
 /** How far a box of `half` (m along its own x and z) turned by `yaw` reaches along the unit direction `u`. */
 export const reachAlong = (half, yaw, u) => { const a = axesOf(yaw); return half[0] * Math.abs(u[0] * a.x[0] + u[1] * a.x[1]) + half[1] * Math.abs(u[0] * a.z[0] + u[1] * a.z[1]); };
 /** The corners of a thing of `half` at `p`, turned by `yaw`: what it covers, not the box round it (which, turned, reaches through the wall it stands at). */
-const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
+export const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
 /** The plan size, m, of the box round a thing of `half` turned by `yaw` (`free` takes it). */
 const sizeOf = (half, yaw) => [2 * reachAlong(half, yaw, [1, 0]), 2 * reachAlong(half, yaw, [0, 1])];
 const toward = (d) => Math.atan2(d[0], d[1]);
@@ -638,7 +655,7 @@ export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hyp
  * The spots a relation (`rel`: `{ near, dist, inside, against, along, count, step, between: [a, b], facing }`) picks
  * for a thing placed (`what`: `{ kind }`) or moved (`{ node }`) on `space` (a `copySpace`), with describe's `kinds`, the
  * home's kind `entries` and the open ground's id: `[{ in, of, at: [x, z] m in the plan, yaw }]`, one, or `count` for
- * `--along`. `yaw` is radians, or null for none chosen (a thing moved keeps its own); a `--facing` is that turn, and the spot is free for
+ * `--along` (with `rel.fewer`, called with those that have none, `[{ n, at, why }]`, the ones that are free). `yaw` is radians, or null for none chosen (a thing moved keeps its own); a `--facing` is that turn, and the spot is free for
  * the thing as it is turned. No
  * free spot is `place.no-room`, with the nearest free spot (plan metres) the finder saw, or in a room that room's name.
  * Beside a thing in a room is in that room, on its floor; `into` says that a thing moved goes there from another parent.
@@ -680,7 +697,9 @@ export function standsOf(entry) {
 }
 
 function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
-  const known = (id) => { const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
+  // a point in the world stands for a thing without a size, in the room it lies in, else on the open ground (#11607)
+  const spotAt = (p) => { const room = space.roomAt([p.x, p.z]); return { id: `${p.x},${p.z}`, kind: 'point', parent: room ?? ground, spot: true, centre: [p.x, p.z], half: [0, 0], yaw: 0, outline: null }; };
+  const known = (id) => { const p = pointOf(id); if (p) return spotAt(p); const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
   const self = what.node !== undefined ? known(what.node) : null;
   // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
   const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
@@ -758,6 +777,8 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       const o = known(rel.near), dist = rel.dist === undefined ? NEAR_M : Number(rel.dist), input = beside(o), host = seated(input, o);
       const beyond = []; // the first free spot on the far side of a thing (1) or of a wall (2), taken when there is none on this side
       if (!(dist > 0 && dist <= FREE_M)) throw fail('usage', `--dist is metres, more than 0 and at most ${FREE_M}`);
+      // near a point is at it, where it is free
+      if (o.spot) { const yaw = yawAt(input, o.centre, host); if (free(input, o.centre, yaw)) return [{ ...host, at: o.centre, yaw, gap: 0 }]; }
       for (let g = TOUCH_M; g <= dist + 1e-9; g += SEARCH_M) {
         for (let i = 0; i < 16; i++) {
           const u = [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]; // east first, then round by south
@@ -848,19 +869,21 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       if (!(gap > 0)) throw fail('usage', '--step is metres, more than 0');
       if ((n - 1) * gap > total + 1e-9) throw fail('place.no-room', `${n} things ${r1(gap)} m apart need ${r1((n - 1) * gap)} m; ${o.id} is ${r1(total)} m long`);
       const input = beside(o, alongLine(line, total / 2).p), host = seated(input, o), first = (total - (n - 1) * gap) / 2;
-      let blocked = null;
+      let blocked = null, most = null;
       for (const side of [1, -1]) { // to the line's left first, then its right
-        const spots = [];
+        const spots = [], out = [];
         for (let i = 0; i < n; i++) {
           const { p, n: left } = alongLine(line, first + i * gap);
           const { p: q, yaw } = settled((y) => step(p, left, side * (width + reachAlong(half, turn(y ?? yawAt(input, p, host)), left) + TOUCH_M)), (v) => yawAt(input, v, host));
-          if (!free(input, q, yaw)) { blocked ??= q; break; }
+          if (!free(input, q, yaw)) { blocked ??= q; if (!rel.fewer) break; out.push({ n: i + 1, at: q.map(r1), why: 'the spot is taken' }); continue; }
           const prev = spots.at(-1);
           if (prev && overlap(plan(prev.at, prev.yaw), plan(q, yaw))) throw fail('place.no-room', `${r1(gap)} m apart, ${full()} each would overlap the next: give a larger --step`);
-          spots.push({ ...host, ...(o.line ? { of: null } : {}), at: q, yaw });
+          spots.push({ ...host, ...(o.line ? { of: null } : {}), at: q, yaw, ...(rel.fewer ? { n: i + 1 } : {}) });
         }
         if (spots.length === n) return spots;
+        if (spots.length > (most?.spots.length ?? 0)) most = { spots, out };
       }
+      if (most && rel.fewer) { rel.fewer(most.out); return most.spots; }
       throw fail('place.no-room', `not every spot along ${o.id}${within(input)} is free for ${full()}`, nearest(input, blocked));
     }
     throw fail('usage', `a relation is one of --${SOLVED.join(', --')}`);
@@ -887,19 +910,21 @@ async function copyOf(ask) {
  * `--page`, or with no creator here, from the page drawn on this machine.
  */
 export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd(), pw, ask = null } = {}) {
-  const o = parseSpace(verb, args);
+  const o = parseSpace(verb, args), noPlace = o.at === null;
+  if (noPlace) o.at = '0,0';
   if (ask && !o.page) {
+    if (noPlace) { const f = await ask({ op: 'fields' }), p = f?.fields?.[F_ARRIVES]; if (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) o.at = p.map((mm) => mm / 1000).join(','); }
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
     const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...space.ways(), ...space.waters()] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
-    return { ok: true, ...out, from: 'copy', version: at };
+    return { ok: true, ...out, ...(noPlace ? { looked_round: `${o.at === '0,0' ? 'the middle of the world' : 'where new Souls arrive'}, ${o.at} (no --near)` } : {}), from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
   const roots = playwrightRoots(home, env, cwd);
   return withWorld({ address: page, profile: join(home, 'cache', 'shoot-browser'), size: [640, 360], pw: pw !== undefined ? pw : findPlaywright([...roots, globalNodeModules()]) }, async (p) => {
     const input = await p.evaluate(gatherSpace, [o.at, reachOf(verb)]);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the page; give x,z or an id describe lists`);
-    return { ok: true, ...answerOf(verb, o, input), t: input.t };
+    return { ok: true, ...answerOf(verb, o, input), ...(noPlace ? { looked_round: 'the middle of the world, 0,0 (no --near)' } : {}), t: input.t };
   });
 }
 

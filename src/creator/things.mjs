@@ -99,29 +99,46 @@ function subtree(kids, id) {
 }
 /** A shape's points moved by (dx, dz) mm. */
 const shifted = (pts, dx, dz) => pts.map(([x, z]) => [Number(x) + dx, Number(z) + dz]);
+/** The middle of a shape's points, mm: what it is turned round. */
+const middleOf = (pts) => [0, 1].map((k) => pts.reduce((a, q) => a + Number(q[k]), 0) / pts.length);
+/** A shape's points turned by `yaw` round `c`, the way a thing is. */
+/** `yaw` in degrees, and the side of the map a thing so turned faces (0 is south, a quarter more east). */
+const degreesOf = (yaw) => `${Math.round((yaw * 1800) / Math.PI) / 10} degrees`;
+const SIDES = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
+const sideFaced = (yaw) => SIDES[((Math.round(yaw / (Math.PI / 4)) % 8) + 8) % 8];
+const turnedAbout = (pts, c, yaw) => pts.map(([x, z]) => { const p = put({ x: c[0], z: c[1], yaw }, Number(x) - c[0], Number(z) - c[1]); return [Math.round(p.x), Math.round(p.z)]; });
 
 /**
  * The batch that moves each of `refs` by `by` ([dx, dz] metres) on `nodes` (an export of the copy), turned to `yaw`
  * (radians) when given; each may be a function of the ref instead (`arrange.mjs`), and `called(id)` names it in a refusal. `lift(xUm, zUm)` is the open ground's height there (µm, null off it), for things resting on
  * `ground` (its id). A ref under another ref rides with it. Gives { ops, says } or a refusal by name.
+ * #11583: a shape is turned by `yaw` round its own middle, for it has no facing to be set to; and what moves in a turned
+ * house goes along that house's own sides, so the answer says which way that is on the map.
+ * #11608: `turned` turns each by so much from how it stands, instead of to `yaw`.
+ * #11607: `up` metres higher too (lower below 0), then resting on nothing; a shape lies on the ground and stays there.
  */
-export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) => id } = {}) {
+export function moveByOps(nodes, refs, by, { yaw, turned: more, up = 0, ground, lift, called = (id) => id } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const missing = refs.filter((r) => !byId.has(r));
   if (!refs.length || missing.length) return no('move.where', `move <id> --by dx,dz: no ${missing.join(', ') || 'id'} in this world`);
   const byOf = typeof by === 'function' ? by : () => by, yawOfRef = typeof yaw === 'function' ? yaw : () => yaw;
   const chosen = new Set(refs);
   const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };
-  const ops = [];
+  const ops = [], frame = framesOf(nodes), went = [];
+  let shapes = 0;
   for (const id of new Set(refs)) {
     const n = byId.get(id);
     if (n.parent === null) return no('edit.root', 'the world\'s root is never moved');
     if (under(n)) continue;
-    const [dx, dz] = byOf(id).map((v) => Math.round(v * 1000)), turn = yawOfRef(id);
+    const [dx, dz] = byOf(id).map((v) => Math.round(v * 1000)), turn = more === undefined ? yawOfRef(id) : yawOf(n.pose?.orientation) + more;
     // A shape (a footpath, a lawn, a place) stands at its parent's origin and draws its points: they move, not it.
     const shape = [F.OUTLINE, F.LINE].filter((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
     if (shape.length) {
-      for (const f of shape) ops.push({ op: 'set', node: id, field: f, value: shifted(n.fields[f], dx, dz) });
+      if (up) return no('move.by', `${called(id)} lies on the ground: it has no height to change`);
+      const spin = more ?? (typeof yaw === 'number' ? yaw : 0), c = middleOf(n.fields[shape[0]]);
+      for (const f of shape) ops.push({ op: 'set', node: id, field: f, value: shifted(spin ? turnedAbout(n.fields[f], c, spin) : n.fields[f], dx, dz) });
+      if (spin) shapes += 1;
+      went.push(put({ x: 0, z: 0, yaw: frame(n).yaw }, dx / 1000, dz / 1000));
       continue;
     }
     if (!n.pose) return no('move.no-pose', `${called(id)} has no spot to move from`);
@@ -132,13 +149,22 @@ export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) =>
       if (h1 === null) return no('move.off-the-ground', `${called(id)} would be off the world's ground at ${nx / 1e6}, ${nz / 1e6}`);
       ny = y + (h1 - (h0 ?? h1));
     }
+    ny += Math.round(up * 1e6);
+    went.push(put({ x: 0, z: 0, yaw: frame(byId.get(n.parent)).yaw }, dx / 1000, dz / 1000));
     ops.push({
       op: 'move', node: id, atUm: [nx, ny, nz], orientation: turn === undefined ? n.pose.orientation.map(um) : quatOf(turn),
-      ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
+      ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(up ? null : n.pose.support),
     });
   }
-  const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1];
-  return { ops, says: still && yaw !== undefined ? `turned ${many}` : `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${yaw === undefined ? '' : ', and turned'}`}` };
+  const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1], lifted = up ? `${Math.abs(up)} m ${up > 0 ? 'up' : 'down'}` : '';
+  const cm = (p) => `(${[p.x, p.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')})`, ways = typeof by === 'function' || still ? [] : [...new Set(went.map(cm))];
+  const onMap = ways.length > 1 ? `, each along the sides of what it is in: on the map ${ways.slice(0, 3).join(', ')}${ways.length > 3 ? ' and more' : ''}` : ways.length && ways[0] !== cm({ x: by[0], z: by[1] }) ? `, along the sides of what it is in: on the map that is ${ways[0]} m` : '';
+  // a thing is turned TO `yaw` (sent twice, it stays), a shape BY it; `more` turns each by so much
+  const by_ = more ?? (typeof yaw === 'number' ? yaw : undefined), much = by_ === undefined ? '' : degreesOf(by_), way = more === undefined ? 'to' : 'by';
+  const one = much && !shapes && many === 1 ? byId.get(ops[0].node) : null, faces = one ? `: it faces ${sideFaced(frame(byId.get(one.parent)).yaw + (more === undefined ? yaw : yawOf(one.pose.orientation) + more))} now` : '';
+  const turned = yaw === undefined && more === undefined ? '' : !shapes ? `turned${much && ` ${way} ${much}${faces}`}` : shapes === many ? `turned round its own middle${much && ` by ${much}`}` : `turned${much && ` ${way} ${much}`}, ${shapes} of them${much && way === 'to' ? ' by that much' : ''} round ${shapes === 1 ? 'its' : 'their'} own middle`;
+  if (still && (lifted || turned)) return { ops, says: [lifted && `moved ${many} ${lifted}`, turned && `turned ${many}${turned.slice(6)}`].filter(Boolean).join('; ') };
+  return { ops, says: `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${onMap}${lifted ? ` and ${lifted}` : ''}${turned ? `, and ${turned}` : ''}`}` };
 }
 
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
@@ -188,7 +214,7 @@ export function cloneFile(nodes, ref, { at, count = 1, step, yaw, ground, lift, 
     for (const id of ids) {
       const n = byId.get(id), root = id === src.id;
       const fields = Object.fromEntries(Object.entries(n.fields ?? {}).map(([f, v]) => [f, renamed(v, to)]));
-      if (root) for (const f of [F.OUTLINE, F.LINE]) if (Array.isArray(fields[f])) fields[f] = shifted(fields[f], Math.round((x - x0) / 1000), Math.round((z - z0) / 1000));
+      if (root) for (const f of [F.OUTLINE, F.LINE]) if (Array.isArray(fields[f])) fields[f] = shifted(yaw ? turnedAbout(fields[f], [x0 / 1000, z0 / 1000], yaw) : fields[f], Math.round((x - x0) / 1000), Math.round((z - z0) / 1000));
       const pose = n.pose && {
         ...n.pose,
         ...(root && !shaped ? { at: [x, y, z], ...(yaw !== undefined ? { orientation: quatOf(yaw) } : {}) } : {}),
@@ -212,7 +238,7 @@ export function cloneFile(nodes, ref, { at, count = 1, step, yaw, ground, lift, 
   keep.sort((a, b) => depth(byId, a.id) - depth(byId, b.id));
   return {
     file: { format: FORMAT, nodes: [...keep, ...copies] },
-    says: `cloned ${ref}${count > 1 ? ` ×${count}` : ''} (${ids.length} node${ids.length > 1 ? 's' : ''} each) from ${(base[0] / 1e6).toFixed(2)}, ${(base[1] / 1e6).toFixed(2)}${count > 1 ? ` a step of ${s[0]}, ${s[1]} m` : ''}`,
+    says: `cloned ${ref}${count > 1 ? ` ×${count}` : ''} (${ids.length} node${ids.length > 1 ? 's' : ''} each) from ${(base[0] / 1e6).toFixed(2)}, ${(base[1] / 1e6).toFixed(2)}${count > 1 ? ` a step of ${s[0]}, ${s[1]} m` : ''}${yaw === undefined ? '' : shaped ? ', turned round its own middle' : ', turned'}`,
   };
 }
 
@@ -357,15 +383,15 @@ export function selectIn(nodes, names, words) {
 }
 
 /** Rooms, floors and named places: never selected, and not counted as things in one. */
-const NO_THING = /^eden:(room|floor|place|extent)$/;
+export const NO_THING = /^eden:(room|floor|place|extent)$/;
 /**
  * The things on `nodes` (an export of the copy) that match every filter given: `kind` (a part of the kind's name),
- * `name` (words in its name, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
+ * `name` (words in its title or another name of it, `names` by id as for `areasOf`, or in the name it came with, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
  * ([x, z] metres, within `radius` m, default 10) and `within` (a named area, `areaNamed`'s answer: what stands inside
  * one of its rings, not the area's own nodes). The world's root, the open ground and rooms and floors (a building's
  * own parts) are never selected. `ids`: these alone; `not`: all but these. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
  */
-export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within, ids, not } = {}, most = 1000) {
+export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within, ids, not, names } = {}, most = 1000) {
   const only = ids && new Set(ids), but = new Set(not ?? []);
   const byId = new Map(nodes.map((n) => [n.id, n])), spots = spotsOf(nodes);
   const isUnder = (n, id) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (p.id === id) return true; return false; };
@@ -377,13 +403,14 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
     // any kind whose name holds it
     if (kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
     const nm = textOf(n.fields?.[1]);
-    if (name !== undefined && !nm.toLowerCase().includes(String(name).toLowerCase())) continue;
+    if (name !== undefined && ![nm, ...(names?.get(n.id) ?? [])].some((v) => String(v ?? '').toLowerCase().includes(String(name).toLowerCase()))) continue;
     if (under !== undefined && !isUnder(n, under)) continue;
     const s = spots.get(n.id);
     if (area && !(s.x >= Math.min(area[0], area[2]) && s.x <= Math.max(area[0], area[2]) && s.z >= Math.min(area[1], area[3]) && s.z <= Math.max(area[1], area[3]))) continue;
     if (near && Math.hypot(s.x - near[0], s.z - near[1]) > radius) continue;
     if (within && (within.ids.includes(n.id) || !within.rings.some((r) => inside([s.x, s.z], r)))) continue;
-    out.push({ id: n.id, kind: k, ...(nm ? { name: cleanName(nm) } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
+    const called = names?.get(n.id)?.[0];
+    out.push({ id: n.id, kind: k, ...(nm ? { name: cleanName(nm) } : {}), ...(called && called !== nm ? { called: cleanName(called) } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
     if (out.length >= most) break;
   }
   return out;
@@ -509,7 +536,7 @@ export function removeOps(nodes, ids) {
 
 /** The most things one `select` changes (`--remove`, `--by`, `--replace`, `--set`, `--recolor`): past it, refused
  *  `select.too-many` whole, with the count. */
-export const SELECT_MOST = 128;
+export const SELECT_MOST = 512;
 
 /** Each of `ids` that is not under another of them (what is under one goes with it). */
 export const topsOf = (nodes, ids) => tops(new Map(nodes.map((n) => [n.id, n])), ids);
