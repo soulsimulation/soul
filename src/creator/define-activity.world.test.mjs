@@ -245,6 +245,12 @@ test('the record in `help acts`, copied as it stands, is made and placed by the 
     assert.equal((await when((s) => !!s.weaving)).state.rows, n);
   }
   await when((s) => !s.weaving); // it comes to rest by itself
+  // The page's own record is come to first; the same without its step is done from anywhere, and its maker is told so.
+  assert.equal(made.from_anywhere, undefined, 'one has to come to it');
+  const far = JSON.parse(withoutNotes(text)); far.kind = 'mine:far_loom'; far.forms.weave.steps = [];
+  writeFileSync(record, JSON.stringify(far));
+  const warned = cli(GOD, godHome, ['define', record]);
+  assert.deepEqual([warned.ok, warned.from_anywhere], [true, { 'mine:far_loom': ['weave'] }], JSON.stringify(warned));
   // The page's field that always moves, and its gate, in a record of their own.
   const more = JSON.parse(withoutNotes(text)), mill = JSON.parse(`{${/`("unit": "count", "default": \{[^`]*)`/.exec(page)[1]}}`);
   Object.assign(more, { kind: 'mine:mill' });

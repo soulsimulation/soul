@@ -419,6 +419,7 @@ import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './ca
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
+import { fromAnywhereNote } from './from-anywhere.mjs';
 import { drawable, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
@@ -3063,7 +3064,8 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#11484: what a refusal advises works as it is said
     if (req?.op === 'edit' || req?.op === 'check') answer = await leadOn(answer, { words: process.argv.slice(2), prefix: `${commandPrefix()} god `, ops: req.ops, kind: asked.put?.kind, ask: (r, ms) => ask(r, ms) });
     const said = await withNoWayIn(answer, asked.creator, levelNear);
-    out(withFix({ ...withThroughWall(withCrosses(withOffFloor(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator, loses), asked.creator), asked.creator), ...(asked.say ?? {}), ...choseNow(asked.say?.chose, answer), ...(asked.check && answer.ok !== false ? { sent: false } : {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: !!asked.several || ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    const answered = { ...withThroughWall(withCrosses(withOffFloor(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator, loses), asked.creator), asked.creator), ...(asked.say ?? {}) }; // its warnings are kept beside the one of `fromAnywhereNote`
+    out(withFix({ ...answered, ...choseNow(asked.say?.chose, answer), ...(asked.check && answer.ok !== false ? { sent: false } : {}), ...(answer.ok === false ? {} : { ...undrawnNote(req, kindsHere, answer), ...fromAnywhereNote(req, answered) }), ...(answer.build === undefined ? went() : {}) }, { undo: !!asked.several || ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)
