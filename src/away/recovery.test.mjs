@@ -10,7 +10,7 @@ import { createServer as createNetServer } from 'node:net';
 import { dispatch, setMode } from './dispatcher.mjs';
 import { awayCommand } from './away.mjs';
 import { area, lock, readState } from './state.mjs';
-import { reapable } from '../home/daemons.mjs';
+import { reap, reapable } from '../home/daemons.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -99,26 +99,32 @@ test('a recorded pid now held by a newer process is already gone: off and reap k
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
 });
-test('a record from before start times is stopped by its pid as before, and given its leader\'s start time first (souls#6704)', async (t) => {
+test('a turn recorded by its number alone, from before start times were kept, is never ended: off and reap say what it is', async (t) => {
   const { stopOwnedChild, childAlive, childRecord } = await import('./process.mjs'); const h = home(t);
   mkdirSync(area(h), { recursive: true });
-  const leaderStarted = Date.parse('2026-12-07T10:00:00Z'), d = new Date(leaderStarted);
+  const started = Date.parse('2026-12-07T10:00:00Z'), d = new Date(started);
   const lstart = `${d.toDateString().slice(0, 8)}${String(d.getDate()).padStart(2, ' ')} ${d.toTimeString().slice(0, 8)} ${d.getFullYear()}`;
-  const runs = {
-    win32: { live: new Set([400, 401]), exec(file, args) {
-      if (file === 'powershell.exe') return table([400, 4, leaderStarted], [401, 400, leaderStarted + 5]);
-      assert.equal(file, 'taskkill.exe'); this.live.delete(Number(args[1])); return '';
-    } },
-    linux: { live: new Set([400, -400]), exec(file) { assert.equal(file, 'ps'); return `${lstart}\n`; } },
-  };
-  for (const [platform, run] of Object.entries(runs)) {
-    writeFileSync(join(area(h), 'child.json'), JSON.stringify({ pid: 400, turnId: 'legacy' }));
-    const exec = run.exec.bind(run);
-    const kill = (pid, signal) => { if (!run.live.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); if (signal) { run.live.delete(pid); run.live.delete(-pid); } };
-    assert.equal(childAlive(h, { platform, exec, kill }), true, platform);
-    assert.equal(childRecord(h).started, leaderStarted, `${platform}: the leader's own start time is kept for the next stop`);
-    assert.equal(await stopOwnedChild(h, { platform, exec, kill, waitMs: 0 }), true, platform);
-    assert.equal(run.live.size, 0, `${platform}: the legacy turn was stopped`);
+  for (const platform of ['win32', 'linux']) {
+    const record = { pid: 400, turnId: 'legacy' }, ended = [], live = new Set([400, 401, -400]);
+    writeFileSync(join(area(h), 'child.json'), JSON.stringify(record));
+    const exec = (file, args) => {
+      if (file === 'powershell.exe') return table([400, 4, started], [401, 400, started + 5]);
+      if (file === 'ps') return `${lstart}\n`;
+      ended.push(args); return '';
+    };
+    const kill = (pid, signal) => { if (!live.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); if (signal) ended.push([pid, signal]); };
+    const options = { platform, exec, kill, waitMs: 0 };
+    assert.equal(childAlive(h, options), true, `${platform}: while it runs, no other turn starts beside it`);
+    assert.equal(await stopOwnedChild(h, options), false, platform);
+    const off = await awayCommand(['off'], { home: h, souls: [], ...options, remove: async () => ({ removed: true }) });
+    assert.equal(off.ok, false); assert.match(off.say, /process number, 400\. .*started at 2026-12-07T10:00:00.*may be another program.*away\/child\.json/, platform);
+    const reaped = await reap({ home: h, list: () => [], ...options });
+    assert.deepEqual([reaped.ok, reaped.orphanTurnsStopped, reaped.failed.map((f) => [f.pid, f.code])], [false, [], [[400, 'away-turn-unproven']]], platform);
+    assert.match(reaped.say, /may be another program/);
+    assert.deepEqual(ended, [], `${platform}: nothing was signalled or killed`);
+    assert.deepEqual(childRecord(h), record, `${platform}: its record is not given a start time that may be another program's`);
+    live.clear();
+    assert.equal(await stopOwnedChild(h, options), true, `${platform}: once nothing runs under the number, the record goes`);
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
 });

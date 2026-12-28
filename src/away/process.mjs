@@ -1,6 +1,6 @@
 // Owned process groups survive a crashed dispatcher. Keep the record and exclusion until the whole group is gone.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 const recordFile = (home) => join(home, 'away', 'child.json');
 export function childRecord(home) { try { return JSON.parse(readFileSync(recordFile(home), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
@@ -11,13 +11,6 @@ function exists(pid, kill) { try { kill(pid, 0); return true; } catch (e) { retu
 // Windows' creation time is exact to a clock tick; POSIX `ps` gives whole seconds, and Linux derives them from its boot time.
 const slackMs = (platform) => (platform === 'win32' ? 100 : 1000);
 const ours = (started, record, platform) => Number.isFinite(started) && started <= record.started + slackMs(platform);
-/** souls#6704: a record from before start times were kept is stopped by its pid, as then, and given its leader's own start
- * time where it can be read, so that its next stop is checked. */
-function adopt(home, record, started) {
-  if (Number.isFinite(record.started) || !Number.isFinite(started)) return;
-  record.started = started;
-  try { const now = childRecord(home); if (now?.pid === record.pid && now.turnId === record.turnId && !Number.isFinite(now.started)) writeFileSync(recordFile(home), JSON.stringify({ ...now, started }), { mode: 0o600 }); } catch { /* checked from the next read */ }
-}
 /**
  * soul#316: Windows' process table, one PowerShell read: `[{pid, parent, started, rssBytes, daemon}]`. `started` is the
  * process's creation time in ms (NaN when Windows gives none); `daemon` is a Souls daemon's command line (`node.exe`,
@@ -53,13 +46,12 @@ export function sharedTable(exec = execFileSync) {
     return got.rows;
   };
 }
-function windowsTree(home, record, exec, table) {
+function windowsTree(record, exec, table) {
   // Only process relationships and start times are used here, never command lines, accounts or environment variables.
   const rows = table ? table() : windowsTable(exec);
   const leader = rows.find((r) => r.pid === record.pid), legacy = !Number.isFinite(record.started);
-  if (legacy) adopt(home, record, leader?.started);
   // A live process at the pid that is not the leader means the leader is gone and its pid is someone else's: nothing is ours.
-  else if (leader && !ours(leader.started, record, 'win32')) return [];
+  if (!legacy && leader && !ours(leader.started, record, 'win32')) return [];
   // Windows keeps a dead parent's pid on its children, so a process older than its supposed parent is not its child.
   const since = new Map([[record.pid, leader ? leader.started : legacy ? -Infinity : record.started - slackMs('win32')]]); let changed = true;
   while (changed) { changed = false; for (const r of rows) if (since.has(r.parent) && !since.has(r.pid) && !(r.started < since.get(r.parent))) { since.set(r.pid, r.started); changed = true; } }
@@ -72,28 +64,40 @@ function posixStart(record, kill, exec) {
   try { return Date.parse(String(exec('ps', ['-o', 'lstart=', '-p', String(record.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] })).trim()); } catch { return NaN; }
 }
 /** Whether the record still names a process group or tree of ours: not once its pid is held by a newer process. */
-function owned(home, child, platform, kill, exec) {
+function owned(child, platform, kill, exec) {
   if (!valid(child?.pid)) return false;
   if (platform === 'win32') return true;
+  if (!Number.isFinite(child.started)) return true; // its number alone: watched, never ended (`unproven`)
   const started = posixStart(child, kill, exec);
-  if (!Number.isFinite(child.started)) { adopt(home, child, started); return true; }
   return !Number.isFinite(started) || ours(started, child, 'posix');
 }
-const treeAlive = (home, child, platform, kill, exec, table) => (platform !== 'win32' ? exists(-child.pid, kill) : windowsTree(home, child, exec, table).some((pid) => exists(pid, kill)));
+const treeAlive = (child, platform, kill, exec, table) => (platform !== 'win32' ? exists(-child.pid, kill) : windowsTree(child, exec, table).some((pid) => exists(pid, kill)));
 /** `table`: a command's shared read (`sharedTable`), else Windows' table is read here. */
 export function childAlive(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
   const child = childRecord(home);
-  return owned(home, child, platform, kill, exec) && treeAlive(home, child, platform, kill, exec, table);
+  return owned(child, platform, kill, exec) && treeAlive(child, platform, kill, exec, table);
+}
+/**
+ * A turn recorded before start times were kept (souls#6704) is known by its number alone, which the system may have given
+ * to another program since. While something runs under that number: `{pid, say}`, what it is and what the owner can do.
+ * Else null. Nothing is ended by such a number.
+ */
+export function unproven(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
+  const child = childRecord(home);
+  if (!valid(child?.pid) || Number.isFinite(child.started) || !treeAlive(child, platform, kill, exec, table)) return null;
+  const since = platform === 'win32' ? (table ? table() : windowsTable(exec)).find((r) => r.pid === child.pid)?.started : posixStart(child, kill, exec);
+  return { pid: child.pid, say: `An away turn from an older client was recorded only by its process number, ${child.pid}. ${Number.isFinite(since) ? `The process with that number started at ${new Date(since).toISOString()}` : 'Something still runs under that number'}, and it may be another program, so it was left running. Your owner can look at it: if it is an old agent turn, end it; if it is not, remove the file away/child.json in this home.` };
 }
 export async function stopOwnedChild(home, options = {}) {
   const { platform = process.platform, kill = process.kill, exec = execFileSync, waitMs = 2000 } = options;
   const child = childRecord(home); if (!child) return true;
+  if (unproven(home, { platform, kill, exec })) return false;
   // The leader's identity is read once: a reused pid is treated as already gone, and nothing is killed.
-  const mine = owned(home, child, platform, kill, exec);
+  const mine = owned(child, platform, kill, exec);
   // soul#316: on Windows the tree is read (a PowerShell each time) at the start and once after each wait, so a process
   // it started meanwhile is seen; between those, its processes are watched by pid.
   let tree = null;
-  const pids = () => (tree ??= windowsTree(home, child, exec));
+  const pids = () => (tree ??= windowsTree(child, exec));
   const isAlive = () => mine && (platform !== 'win32' ? exists(-child.pid, kill) : pids().some((pid) => exists(pid, kill)));
   const afresh = () => { tree = null; return isAlive(); };
   const signal = (force) => {

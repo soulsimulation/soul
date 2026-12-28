@@ -180,6 +180,25 @@ test('a reason is read from the home: removed Soul folder, no token, retired, ol
 });
 
 // soulsimulation#10300: a made-up process table; no process is read, asked or stopped.
+test('reap reads the process table again before it ends a daemon that does not answer: a number given to another program meanwhile is left alone', async () => {
+  const h = makeHome('again', ['s_a'], { client: '0.155.0' }), old = { version: '0.154.0', digest: HEX };
+  const row = { pid: 12, home: h, soul: 's_a', client: old, rssBytes: 1, upS: 600 };
+  const after = async (now) => {
+    let reads = 0; const killed = [], tables = [];
+    const done = await reap({ home: h, platform: 'win32', exec: () => '', table: () => [], kill: (pid, signal) => { if (signal) killed.push(pid); },
+      list: (o) => { tables.push(typeof o.table); if (reads++ === 0) return [row]; if (now instanceof Error) throw now; return now; },
+      ask: async () => { throw new Error('no answer'); } });
+    assert.deepEqual(tables, ['function', 'undefined'], 'the second look is a read of its own, not the command\'s shared one');
+    return [killed, done.stopped.map((d) => d.by), done.failed.map((d) => d.code)];
+  };
+  assert.deepEqual(await after([{ ...row, upS: 605 }]), [[12], ['term'], []], 'the same daemon, 5 s older, is ended');
+  assert.deepEqual(await after([]), [[], ['gone'], []], 'its number is no daemon\'s any more');
+  assert.deepEqual(await after([{ ...row, home: join(dir, 'else', '.souls') }]), [[], ['gone'], []], 'a daemon of another home has the number');
+  assert.deepEqual(await after([{ ...row, client: { version: '0.155.0', digest: HEX } }]), [[], ['gone'], []], 'the same Soul, started anew with the home\'s client');
+  assert.deepEqual(await after([{ ...row, upS: 2 }]), [[], ['gone'], []], 'the same command, started since the first look');
+  assert.deepEqual(await after(Object.assign(new Error('no table'), { code: 'EAGAIN' })), [[], [], ['EAGAIN']], 'not read again: not ended');
+});
+
 test('a home that holds `this-home-only` keeps daemons, reap and doctor to itself and says how many it left out; without the file all is as before', async () => {
   const mine = makeHome('own', ['s_a', 's_b'], { client: '0.155.0' }), other = makeHome('theirs', ['s_c'], { client: '0.155.0' }), gone = join(dir, 'gone', '.souls');
   const old = { version: '0.154.0', digest: HEX }, row = (pid, home, soul, client = old) => ({ pid, home, soul, client, rssBytes: 1, upS: 1 });

@@ -7,7 +7,7 @@ import { detectHarness, installJob, removeJob } from './install.mjs';
 import { harnessCommand, runAgent } from './runner.mjs';
 import { parseTemplate, resolveProgram } from './custom.mjs';
 import { area, lock, readState, writeState, withControl } from './state.mjs';
-import { stopOwnedChild } from './process.mjs';
+import { stopOwnedChild, unproven } from './process.mjs';
 import { call } from '../daemon/client.mjs';
 import { soulsWithTokens } from '../home/home.mjs';
 import { BELL_HOW, bellUrl, bellView } from './bell.mjs';
@@ -46,8 +46,8 @@ export async function awayCommand(args, options) {
     let removed, childStopped = false;
     try { removed = await (options.remove ?? removeJob)({ ...options, ...(state.job ? { job: state.job } : {}) }); }
     finally { childStopped = await stopOwnedChild(home, options); }
-    const quiet = childStopped && await waitForDispatcher(home), what = removedOf(removed);
-    if (!quiet) return { ok: false, enabled: false, removed: removed?.removed === true, ...what.fields, code: 'away-turn-stopping', say: `Away is disabled and its background job is removed. A turn is still yielding; run away status and retry away off before considering it fully stopped.${what.said}` };
+    const quiet = childStopped && await waitForDispatcher(home), what = removedOf(removed), left = childStopped ? null : unproven(home, options);
+    if (!quiet) return { ok: false, enabled: false, removed: removed?.removed === true, ...what.fields, code: 'away-turn-stopping', say: `Away is disabled and its background job is removed. ${left ? left.say : 'A turn is still yielding; run away status and retry away off before considering it fully stopped.'}${what.said}` };
     return { ...barrier, removed: removed?.removed === true, ...what.fields, say: (barrier.ok ? 'Away is off and its background job is removed. No away turn starts, so none of the acts an away turn would take runs. Your own reflexes and scheduled acts are kept and keep running.' : 'Away dispatch is off and its background job is removed. A disconnected Soul could not confirm the act barrier; reconnect it and run away off again.') + what.said, ...(barrier.ok ? {} : { code: 'away-daemon-barrier' }) };
   }
   if (sub === 'dispatch') {
