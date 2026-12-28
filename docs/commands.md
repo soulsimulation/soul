@@ -168,7 +168,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks`, `note` | skills/creator.md | 0.1.0 |
 | `arrival` | `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
-| `batch` | `batch '<json list>' [--build <b> --step <s>]` | `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
+| `batch` | `batch '<a command on each line>'` \| `batch <file>` \| `batch -`; `batch '<json list>'`; `[--build <b> --step <s>]` | `lines`, `made`, `edits`, `refused`, `ids`; `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone`; a rewind's are as `undo` | skills/creator.md | 0.1.0 |
 | `catalog` | `catalog [--category <c>] [--has <slot:sit\|form:f\|point:r\|state:f>] [--lines]` | `count`, `rows` | skills/creator.md | 0.1.0 |
 | `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |

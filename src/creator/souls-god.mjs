@@ -359,6 +359,7 @@ import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
+import { BATCHED, lineFrom, linesOf, MANY_FORMS, runLines, sortOf } from './lines.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
@@ -1599,6 +1600,11 @@ export function requestOf(argv) {
   if ((build === undefined) !== (step === undefined)) throw usage('a build\'s step names both: --build <name> --step <name>');
   const named = build !== undefined ? { build, step } : {};
   const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
+  // the commands themselves, a line each, as few edits as they allow (lines.mjs): from the input, a file or the words given
+  if (v === 'batch' && !/^\s*\[/.test(words[0] ?? '')) {
+    if (words.length !== 1) throw usage(MANY_FORMS);
+    return { lines: { from: words[0], verb: verb === 'check' ? 'check' : 'edit', more: { ...named, ...under, ...clear } }, creator };
+  }
   // souls#6475: a notice at the placed thing, made in the same edit once the world's time is read
   const announce = v === 'place' || v === 'batch' ? announceOf(words) : null;
   let relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
@@ -2445,6 +2451,33 @@ if (isMain(import.meta.url)) {
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
     const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    if (asked.lines) {
+      const { from, verb, more } = asked.lines, scoped = helperClaim(home, creator);
+      let text;
+      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+      const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
+      const said = await runLines(linesOf(text), {
+        requestOf, resolve, verb, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },
+        ask: (r) => ask(r, undefined, { main: true }),
+        world: async ({ planned }) => {
+          const d = sure(await ask({ op: 'describe' }, 15_000)), s = planned ? sure(await ask({ op: 'space' }, 15_000)) : null;
+          return { ...d, space: s?.nodes ?? [], entries: kindsHere(), ground: d.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id };
+        },
+        finish: async (ops) => {
+          let kindOf;
+          if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
+          return withJoins(needsEntries(ops) ? stateOps(ops, kindsHere(), kindOf) : ops, kindsHere);
+        },
+      });
+      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    // what a batch could have taken with others goes with its words, for the daemon's count of those sent one by one
+    if (asked.req && sortOf(asked).edit) {
+      const seat = words.indexOf('--creator'), line = seat < 0 ? words : words.toSpliced(seat, 2);
+      if (BATCHED.includes(line[0])) asked.req = { ...asked.req, line: lineFrom(line) };
+    }
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2633,7 +2666,7 @@ if (isMain(import.meta.url)) {
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
-      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}) }));
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}), ...(e.lines ? { lines: e.lines } : {}) }));
     process.exitCode = 1;
   }
 }
