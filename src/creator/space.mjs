@@ -881,10 +881,36 @@ async function messageAbout(id, ask) {
 const SPOT_WIDE_M = 24;
 /** `look`'s words as `parseShoot` takes them, or a spot: `x,z` in metres, a minus and all (`around`). */
 export function parseLook(args) {
-  const o = parseShoot(args), spot = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(o.name ?? '');
+  const rest = [...args], i = rest.indexOf('--hour'), hour = i < 0 ? null : rest.splice(i, 2)[1], now = rest.includes('--now');
+  if (hour !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour ?? '')) throw fail('usage', '--hour is a time of day, 00:00 to 23:59, as --hour 21:00');
+  if (now && hour !== null) throw fail('usage', '--now is the hour as it is in the world, --hour another one: one of them');
+  const o = parseShoot(rest.filter((a) => a !== '--now')), spot = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(o.name ?? '');
+  // by daylight, so that what was built can be judged at night too; not what a Soul sees, nor a page of its own hour or moment
+  o.hour = hour ?? (now || o.eyes || OWN_HOUR.test(o.page ?? '') ? null : NOON);
+  o.noon = hour === null && o.hour === NOON;
   if (!spot) return o;
   if (o.eyes || o.face) throw fail('usage', '--eyes and --face take a Soul by its name, not a spot');
   return { ...o, around: [Number(spot[1]), Number(spot[2]), SPOT_WIDE_M] };
+}
+/** The hour a creator's look is drawn at unless another is asked for. */
+const NOON = '12:00';
+/** A page address with an hour or a past moment of its own. */
+const OWN_HOUR = /[?&]hour=|#.*\bt=/;
+
+/** Whether a kind gives light: its look has a part that glows, or that a state of it makes glow. */
+export const givesLight = (record) => [...(record?.looks?.table ?? []).filter((r) => r?.do === 'glow'), ...(record?.looks?.shape?.shapes ?? []).filter((s) => s?.glow)].length > 0;
+
+/** What a look's answer says of its light: the hour drawn, and at noon whether what it shows, or a thing in it, gives light
+ *  itself, which nobody can judge by day. `lit`: of these kinds, those that give light. */
+async function lightOf(o, id, ask, lit) {
+  if (!o.hour && OWN_HOUR.test(o.page ?? '')) return { hour: 'the page\'s', is: 'the hour or moment the page you gave has' };
+  if (!o.hour) return { hour: 'now', is: 'the hour as it is in the world' };
+  if (!o.noon) return { hour: o.hour, is: 'the light of the hour you asked for, not of the world\'s now' };
+  const day = { hour: o.hour, is: 'by daylight; --now shows the hour as it is' };
+  if (!id || !ask || !lit) return day;
+  const copy = await copyOf(ask).catch(() => null), key = String(id).replace(/\.(\d+)$/, '-$1'), of = (copy?.nodes ?? []).filter((n) => n.id === key || n.parent === key);
+  const gives = new Set(of.length ? await lit([...new Set(of.map((n) => plainKind(n.kind)))]).catch(() => []) : []), hits = of.filter((n) => gives.has(plainKind(n.kind)));
+  return hits.length ? { ...day, is: `by daylight; ${hits.some((n) => n.id === key) ? 'it' : 'a thing in it'} gives light: add --now or --hour 21:00 to see it` } : day;
 }
 
 /** The names most like `asked`: of those that share the most words with it, the ones with the fewest letters changed; with no
@@ -924,7 +950,7 @@ async function canBeSeen(o, ask) {
  * as `shoot` does. `message` (`look --message <id>`): what the owner saw as they wrote it, from the view their message
  * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null } = {}) {
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null } = {}) {
   const o = message === null ? parseLook(args) : parseShoot([`message-${message.slice(0, 12)}`, ...args]);
   if (message === null && ask && !o.page && !o.around) await canBeSeen(o, ask);
   let about;
@@ -939,7 +965,8 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
   try {
     const page = pageOf(o, home, env);
     const drawn = await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
-    return about ? { ...drawn, about } : drawn;
+    const light = await lightOf(o, drawn.spot?.role === 'soul' ? null : drawn.spot?.id, ask, lit);
+    return { ...drawn, light, ...(about ? { about } : {}) };
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
     const step = { ...(about ? { about } : {}), ...(e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {}) };

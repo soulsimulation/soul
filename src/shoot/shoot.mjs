@@ -115,6 +115,14 @@ export function anonymous(page) {
   return u.href;
 }
 
+/** The page's address with the light and sky of `hour` (`HH:MM`): the picture's only, the world's clock goes on. */
+export function atHour(page, hour) {
+  let u;
+  try { u = new URL(page); } catch { return page; } // `anonymous` says what is wrong with it
+  u.searchParams.set('hour', hour);
+  return u.href;
+}
+
 /** The world page to shoot: `--page`, else `SOULS_PAGE`, else the page of the home's only world. */
 export function pageOf(o, home, env = {}) {
   if (o.page) return o.page;
@@ -288,7 +296,7 @@ export function inPicture(id) {
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
   const started = Date.now();
-  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: !o.view && !o.around, waits }, async (page, drawn) => {
+  return withWorld({ address: o.hour ? atHour(address, o.hour) : address, profile, size: o.size, pw, fallback: true, nearly: !o.view && !o.around, waits }, async (page, drawn) => {
     // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
     if (!drawn.capture) {
       if (o.view) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put where your owner\'s stood');
@@ -311,6 +319,8 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     const frame = o.face ? 'face' : undefined;
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     if (!aimed) {
+      const why = await page.evaluate((n) => globalThis.v2.capture.why?.(n) ?? null, o.name);
+      if (why) throw fail('not-placed', `${nameSaid(o.name)} is in the world, and ${/not drawn now$/.test(why) ? 'is not drawn now' : 'the page cannot tell where'}: no picture of somewhere else is taken for it. \`look x,z\` shows a spot you know`);
       const known = await page.evaluate(() => globalThis.v2.capture.where().filter((s) => !/^souls:kind\b/.test(globalThis.v2.world?.nodes?.get?.(s.id)?.kind ?? '')).slice(0, 12).map((s) => s.name));
       throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.map((n) => nameSaid(n)).join(', ')}`);
     }

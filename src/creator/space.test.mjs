@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
-import { blocking, clearOf, copySpace, freeOf, freeSpots, gatherSpace, inside, overlap, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
+import { blocking, clearOf, copySpace, freeOf, freeSpots, gatherSpace, givesLight, inside, overlap, parseLook, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
 // a lamp with no solids at 4,0; a Soul at 1,1.
@@ -273,6 +273,33 @@ test('look x,z: a picture of the ground there, from a corner nothing stands befo
     for (const [name, more] of [['market', knows], ['place_market', knows], ['body 5', knows], ['market'], ['bench 3', { ask: async () => ({ ok: false, code: 'unknown-op' }) }], ['no such thing', { ask: null }]]) await runLook([name], { ...how, ...more }).catch(() => {});
     assert.equal(opened, 8);
   } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
+});
+
+test('a look is drawn by daylight unless another hour is asked for, says which, and says when what it shows gives light', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'look-day-')), { ask } = asking(), urls = [], was = globalThis.v2;
+  let shown = { id: 's.1', name: 'kitchen', role: 'place' };
+  globalThis.v2 = { capture: { ready: () => true, aim: () => shown && { spot: shown, aim: { eye: [1, 2, 3], target: [0, 0, 0] } }, why: (n) => (n === 'kitchen' ? 'kitchen is in the world, and the page cannot tell where' : null), where: () => [] }, director: { t: 7 }, world: { nodes: new Map() } };
+  const page = { goto: async (u) => urls.push(new URL(u).searchParams.get('hour')), screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('director') ? 7 : undefined) };
+  const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+  const kinds = [], lit = async (names) => { kinds.push(...names); return names.filter((n) => /bench/.test(n)); }, how = { home, ask, pw, env: { SOULS_PAGE: 'https://soul.example/w/local' }, cwd: home, lit };
+  try {
+    const light = async (...args) => { const r = await runLook(['kitchen', '--out', 'k.png', ...args], how); return [urls.at(-1), r.light.hour, r.light.is]; };
+    const [hour, said, is] = await light();
+    assert.deepEqual([hour, said], ['12:00', '12:00']);
+    assert.match(is, /^by daylight/);
+    assert.deepEqual(await light('--now'), [null, 'now', 'the hour as it is in the world']);
+    assert.deepEqual((await light('--hour', '21:00')).slice(0, 2), ['21:00', '21:00']);
+    shown = { id: 's.3', name: 'bench 3', role: 'thing' };
+    assert.match((await light())[2], /^by daylight; it gives light: add --now or --hour 21:00 to see it$/);
+    assert.ok(kinds.length && kinds.every((k) => !k.includes('@')), 'asked for by the kind\'s plain name');
+    // what a Soul sees keeps its hour, and so does a page given with an hour or a moment of its own
+    for (const args of [['Ada', '--eyes'], ['x', '--page', 'https://soul.example/w/local?hour=19:00'], ['x', '--page', 'https://soul.example/w/local/#w=1&t=9']]) assert.equal(parseLook(args).hour, null, args.join(' '));
+    for (const args of [['x', '--hour', '24:00'], ['x', '--hour'], ['x', '--now', '--hour', '21:00']]) assert.throws(() => parseLook(args), { code: 'usage' });
+    assert.equal((await light('--page', 'https://soul.example/w/local?hour=19:00'))[1], 'the page\'s');
+    shown = null; // the page has it, and cannot tell where it is
+    await assert.rejects(runLook(['kitchen'], how), (e) => e.code === 'not-placed' && /the page cannot tell where: no picture of somewhere else/.test(e.message) && /look x,z/.test(e.message));
+  } finally { globalThis.v2 = was; }
+  assert.deepEqual([{ looks: { table: [{ part: 'light', do: 'glow' }] } }, { looks: { shape: { shapes: [{ kind: 'box' }, { kind: 'box', glow: 800 }] } } }, { looks: { shape: { shapes: [{ kind: 'box' }] } } }, {}, null].map(givesLight), [true, true, false, false, false]);
 });
 
 test('look --message: the view a message came with is drawn, and each thing selected is found in the picture', async () => {
