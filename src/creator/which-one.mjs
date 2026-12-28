@@ -88,7 +88,16 @@ export function theOne(plan, asked, { sure = false } = {}) {
   if (!list.length) return null;
   const rows = got.some ?? some(plan, list.map((n) => ({ n }))), where = said ? ` ${said.how} "${said.place}"` : '';
   throw fail('name-ambiguous', list.length === 1 ? `nothing is called "${said?.name ?? asked}"${where}; one name holds the words: ${NOTHING}`
-    : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, ...told(rows) });
+    : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, exact, ...told(rows) });
+}
+
+/** The one node of `space` (space.mjs) called exactly `asked`, null for none: for a word that is first of all something else (a
+ *  kind). Several called exactly so: `name-ambiguous`, as `theOne` says it; names that only hold the word are none. */
+export function theOneCalled(space, asked) {
+  try { return space.find(asked, { sure: true }); } catch (e) {
+    if (e.code !== 'name-ambiguous') throw e;
+    return e.exact ? space.find(asked) : null;
+  }
 }
 
 /** What of a request the daemon makes its operations of may be a name (`land flatten --in Market`), by its verb. */

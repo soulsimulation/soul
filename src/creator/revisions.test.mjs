@@ -2,7 +2,10 @@
 // world's own record, how one is written short, and what a piece of a hash can mean.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byPiece, inOrder, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from './revisions.mjs';
+import { activityHelp } from '../help/activity.mjs';
+import { freeSlot } from './free-slot.mjs';
+import { byPiece, definitionsMade, inOrder, isFull, isPiece, lineageOf, madeAt, newestOf, newestOnly, recordOf, revisionOf, shortOf, withNewest } from './revisions.mjs';
+import { kindFacts } from './space.mjs';
 
 const pin = (head) => `1220${head}${'0'.repeat(64 - head.length)}`;
 const A = `yard:bench@${pin('e7377f79a7')}`, B = `yard:bench@${pin('b8a0d54e74')}`, C = `yard:bench@${pin('e7377f79ff')}`;
@@ -64,4 +67,44 @@ test('a copy\'s version gives the world\'s lineage; a node\'s id where it was ma
   assert.equal(lineageOf(null), null);
   assert.deepEqual(madeAt(`${WORLD}-65`), at(WORLD, 65));
   assert.equal(madeAt('not an id'), null);
+});
+
+// Three revisions of one kind; the hashes sort B, A, C, the world pinned A, then B, then C, and a copy lists them so.
+const crate = (mm, more = {}) => ({ kind: 'yard:bench', geometry: { bounds_mm: [mm, 500, mm] }, ...more });
+const HELD = { [A]: crate(1000), [B]: crate(2000), [C]: crate(3000), 'eden:bench': { kind: 'eden:bench' }, [OTHER]: { kind: 'yard:stool' } };
+const row = (full, counter, scope = WORLD) => ({ id: `${scope}-${counter}`, kind: 'souls:kind', text: [full] });
+const factsOf = (rows, lineage = WORLD) => ({ made: definitionsMade(rows, new Set(Object.keys(HELD)), lineage), lineage });
+const wide = (r) => r?.geometry?.bounds_mm[0];
+
+test('the record a name means: its own by the full name or a piece of the hash, the newest by the plain name, however they are listed', () => {
+  const rows = [row(A, 65), row(B, 70), row(C, 91), row(A, 95), { id: `${WORLD}-3`, kind: 'eden:bench', text: ['a bench'] }], facts = factsOf(rows);
+  assert.deepEqual([...facts.made].map(([k, v]) => [k, v.counter]), [[A, 65], [B, 70], [C, 91]], 'where each was first pinned');
+  for (const held of [HELD, Object.fromEntries(Object.entries(HELD).reverse())]) {
+    assert.deepEqual([A, B, C, 'yard:bench@b8a0', 'yard:bench'].map((n) => wide(recordOf(held, n, facts))), [1000, 2000, 3000, 2000, 3000]);
+    // what `place --scatter` and `--each` and the free spot after a refusal size a thing by, and `select`'s lean and fall, which no command offers yet
+    const kinds = withNewest(held, () => facts);
+    assert.deepEqual([A, B, C, 'yard:bench'].map((n) => wide(kindFacts(n, {}, kinds).entry)), [1000, 2000, 3000, 3000]);
+    assert.deepEqual(Object.entries(newestOnly(held, facts)).filter(([, r]) => r.kind === 'yard:bench').map(([n]) => n), [C]);
+  }
+  assert.equal(recordOf(HELD, 'eden:bench@1220aa').kind, 'eden:bench', 'the library\'s, held by its plain name');
+  assert.equal(recordOf(HELD, 'yard:lamp', facts), null);
+  let asked = 0;
+  const one = { [A]: HELD[A], [OTHER]: HELD[OTHER] };
+  assert.equal(withNewest(one, () => { asked++; return facts; }), one);
+  assert.equal(asked, 0, 'the order is read only where a name has several');
+  // a fork's own come after those it was made with, whatever their counters
+  assert.equal(wide(recordOf(HELD, 'yard:bench', factsOf([row(A, 65), row(C, 91), row(B, 12, FORK)], FORK))), 2000);
+});
+
+test('a slot is looked for among those of the thing\'s own revision', () => {
+  const kinds = { [B]: { slots: { 1: ['thing'] } }, [A]: { slots: { 4: ['thing'] } }, [C]: { slots: {} } };
+  assert.deepEqual(freeSlot(kinds, shortOf(A, [A, B, C]), [], 'eden:lamp'), { slot: 4 });
+  assert.deepEqual(freeSlot(kinds, shortOf(B, [A, B, C]), [], 'eden:lamp'), { slot: 1 });
+  assert.deepEqual(freeSlot(kinds, shortOf(C, [A, B, C]), [], 'eden:lamp'), { none: true });
+});
+
+test('a how-to tells a kind defined more than once by its newest record, once', () => {
+  const held = Object.fromEntries([[A, 'old'], [B, 'mid'], [C, 'new']].map(([full, card]) => [full, { kind: 'yard:bench', owner: 'thing', card: { text: 'card' }, text: { card }, forms: {} }]));
+  const told = activityHelp('', 'bench', newestOnly(held, factsOf([row(A, 65), row(B, 70), row(C, 91)]))).howto;
+  assert.deepEqual(told.map((h) => h.what), ['new']);
 });

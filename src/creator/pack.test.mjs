@@ -248,3 +248,11 @@ test('every refusal of a pack says what to do', () => {
   assert.deepEqual([...codes].filter((c) => !PACK_FIX[c]), []);
   assert.ok(readdirSync(resolve(here, '../../skills/creator')).includes('packs.md'));
 });
+
+test('the list tells a kind defined more than once by its newest card, whichever way round the copy lists them', async () => {
+  const said = [[`${S}-5`, OLD, 'An old chair.'], [`${S}-9`, CHAIR, 'A new chair.']], fields = (r) => { const [, full, card] = said.find(([id]) => id === r.node); return { ok: true, fields: { 1: full, 2: hex({ kind: 'mine:chair', text: { card } }) } }; };
+  for (const order of [said, [...said].reverse()]) {
+    const list = await runPack(packArgs(['list']), null, { mine: mkdtempSync(join(tmpdir(), 'packs-')), worlds: [{ world: 'north', ask: askOf({ describe: () => ({ ok: true, nodes: order.map(([id]) => ({ id, kind: 'souls:kind' })) }), fields }) }] });
+    assert.deepEqual(list.worlds[0].kinds.map((k) => k.card), ['A new chair.'], JSON.stringify(list));
+  }
+});

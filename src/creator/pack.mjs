@@ -45,9 +45,9 @@ import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { modelsNamed, OPS_MOST } from './genesis.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
-import { byPiece, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
+import { byPiece, eldestFirst, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
 import { checkScene, leftOf, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
-import { eldestFirst, sameName } from './same-name.mjs';
+import { sameName } from './same-name.mjs';
 import { copySpace } from './space.mjs';
 import { bringModels, uploadHash } from './uploads.mjs';
 
@@ -251,7 +251,7 @@ export function ownKind(asked, made, d) {
   const hits = isPiece(s) ? byPiece(names, s) : names.filter((n) => plainOf(n) === s || plainOf(n).split(':')[1] === s);
   if (hits.length === 1) return hits[0];
   if (hits.length > 1) {
-    const newest = new Set(hits.map(plainOf)).size === 1 ? inOrder(hits, new Map(hits.map((h) => [h, madeAt(made.get(h).id)])), null)?.at(-1) : null;
+    const newest = new Set(hits.map(plainOf)).size === 1 ? inOrder(hits, new Map(hits.map((h) => [h, madeAt(made.get(h).id)])), d.lineage)?.at(-1) : null;
     if (newest) return newest;
     throw refused('pack.kind-unknown', `${cleanName(s)} is one of several here`, { choices: hits.slice(0, 8) });
   }
@@ -332,7 +332,7 @@ async function saveOnce(a, ask, { mine, gateway, helper }) {
     ({ say, ...left } = { ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene) });
   }
   // over all that goes in: a record may name another kind of a name that is wanted too
-  const kinds = definitionsOf(made, eldestFirst([...definitionsOf(made, wanted).keys()], made));
+  const kinds = definitionsOf(made, eldestFirst([...definitionsOf(made, wanted).keys()], made, d.lineage));
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
   const list = [...kinds.values()], names = new Set([...kinds.keys()].map(plainOf));
   const sizes = scene?.ops.filter((o) => o.fields?.[F_SCALE] !== undefined).length ?? 0;
@@ -376,8 +376,8 @@ async function listOnce(a, { mine, worlds = [] }) {
     const made = await madeIn(ask, d).catch((e) => ({ unread: e.code ?? 'failed' })), kinds = [], stand = new Map();
     if (made.unread) { here.push({ world, unread: made.unread, ...(made.unread === 'daemon.older' ? { fix: `run \`${commandPrefix()} god quit --world ${commandWord(world)}\`, then this command again: its daemon is older than this command` } : {}) }); continue; }
     for (const n of d.nodes) stand.set(plainOf(n.kind), [...(stand.get(plainOf(n.kind)) ?? []), n.id]);
-    for (const def of definitionsOf(made, [...made.keys()].reverse()).values()) {
-      const r = JSON.parse(recordOf(def)), kind = plainOf(def.fields[1]);
+    for (const full of eldestFirst([...made.keys()], made, d.lineage).reverse()) { // the newest of a name is the one told
+      const r = JSON.parse(made.get(full).record), kind = plainOf(full);
       if (kinds.some((k) => k.kind === kind) || !fits(kind.replace(/[:_]/g, ' '), Object.values(r.text ?? {}).filter((t) => typeof t === 'string'))) continue;
       kinds.push({ kind, ...(r.text?.card ? { card: cleanName(r.text.card, Infinity) } : {}), ...(stand.has(kind) ? { stand: stand.get(kind).length, one: stand.get(kind)[0] } : {}) });
     }

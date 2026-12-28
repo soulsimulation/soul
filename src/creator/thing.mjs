@@ -3,7 +3,7 @@
 // to the world's root, and its spot in its parent, mm), its numbered fields under the names its kind's state gives
 // them, its slots and what holds each, what is in it, and its owner and access marks. Read only: nothing is sent.
 
-import { byPiece } from './revisions.mjs';
+import { recordOf } from './revisions.mjs';
 import { cleanAll, cleanName, cleanText } from '../soul/clean.mjs';
 
 /** The kind's entry the home keeps, by its plain name (`ns:name`), or null. */
@@ -23,8 +23,7 @@ export function describeThing(id, d, fields, entries = {}) {
   const named = Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [byN.get(String(k)) ?? k, cleanAll(v, cleanText)]));
   // its slots (the pinned kind's, by number) and what holds each; and everything in it
   // soulsimulation/soulsimulation#9461: a thing of a creator's kind with several revisions reads its own revision's slots
-  const mine = n.revision ? byPiece(Object.keys(d.kinds ?? {}), n.revision) : [];
-  const pinned = mine.length === 1 ? d.kinds[mine[0]] : Object.entries(d.kinds ?? {}).find(([full]) => full.split('@')[0] === String(n.kind).split('@')[0])?.[1];
+  const pinned = recordOf(d.kinds ?? {}, n.revision ?? n.kind);
   const inside = d.nodes.filter((c) => String(c.parent) === String(n.id));
   const slots = pinned?.slots ? Object.fromEntries(Object.entries(pinned.slots).map(([s, def]) => [s, { ...(Array.isArray(def) ? { admits: def } : def), holds: inside.filter((c) => String(c.slot) === s).map((c) => c.id) }])) : undefined;
   return {

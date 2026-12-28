@@ -12,6 +12,7 @@ import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
 import { bind, creatorOp, keptEdits, NO_ROWS_OUT, UNNAMED, unreadEdits } from './ops-creator.mjs';
 import { answerParts } from './refusal.mjs';
+import { ownEntries } from '../creator/scenes.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-refused-edit-'));
@@ -1466,6 +1467,50 @@ test('describe gives a thing on a course the place it was put, where it is now a
   const [ferry, moored] = ['73636f7065-2', '73636f7065-3'].map((id) => nodes.find((n) => n.id === id));
   assert.deepEqual([ferry.at, ferry.moving, ferry.now], [[2000, 0, 0], true, [9000, 0, -4000]]);
   assert.deepEqual([moored.at, moored.moving, moored.now], [[2000, 0, 0], undefined, undefined]);
+});
+
+test('in a fork a kind defined again there is the newest for the command as for the world, however the two scopes sort', async () => {
+  const definer = `souls:kind@1220${'e'.repeat(64)}`, was = `mine:watch@1220${'a1'.repeat(32)}`, now = `mine:watch@1220${'b2'.repeat(32)}`;
+  for (const [first, fork] of [['ff', '00'], ['00', 'ff']]) {
+    const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return Buffer.from(h, 'hex'); };
+    const from = Buffer.from(first.repeat(16), 'hex'), own = Buffer.from(fork.repeat(16), 'hex');
+    // the counter of the fork's is the smaller one: it is the scope that tells
+    const kid = (scope, n, kind, ...f) => put(new Map([[1, [scope, n]], [2, kind], [3, [from, 1]], [6, new Map(f)], [10, []]]));
+    const kids = [kid(from, 9, definer, [1, was]), kid(from, 12, was), kid(own, 3, definer, [1, now])];
+    const root = put(new Map([[1, [from, 1]], [2, 'eden:place'], [10, kids]])).toString('hex'), copy = { roots: () => JSON.stringify({ 0: root }), record: (h) => held.get(h) };
+    bind({ closing: (a, more) => ({ ...a, ...more(rowsOf(copy)) }), copy, home: tmpdir(), seat: { world: 'local', grant: { actor: 'creator' } }, state: {},
+      wire: { definedKinds: () => JSON.stringify({ [was]: { admits: [], slots: {} }, [now]: { admits: [], slots: {} } }), definitionKind: () => definer }, daemon: { copyVersion: `8450${fork.repeat(16)}000107` } });
+    const record = { [`${first.repeat(16)}-9`]: was, [`${fork.repeat(16)}-3`]: now };
+    const ask = async (r) => (r.op === 'describe' ? creatorOp(r) : { ok: true, fields: { 1: record[r.node], 2: Buffer.from(JSON.stringify({ kind: 'mine:watch', state: { [record[r.node] === now ? 'beats' : 'train']: { n: 28 } } })).toString('hex') } });
+    const { nodes } = await ask({ op: 'describe' });
+    assert.equal(nodes.find((n) => n.id === `${first.repeat(16)}-12`).newer, 'mine:watch@b2b2b2b2', 'the one `place` takes');
+    assert.deepEqual((await ownEntries(ask)).map(([full, r]) => [full, Object.keys(r.state)]), [[now, ['beats']], [was, ['train']]], `${first} before ${fork}`);
+  }
+});
+
+test('`select --set` names a state of a kind of one\'s own, each thing\'s by the revision it is of', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-select-set-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const scope = Buffer.alloc(16, 0x5e), was = `mine:watch@1220${'a1'.repeat(32)}`, now = `mine:watch@1220${'b2'.repeat(32)}`, text = (n) => `${'5e'.repeat(16)}-${n}`;
+  const kid = (n, kind, x) => put(new Map([[1, [scope, n]], [2, kind], [3, [scope, 2]], [7, new Map([[2, [x * 1e6, 0, 0]], [3, [1 << 30, 0, 0, 0]]])]]));
+  const ground = put(new Map([[1, [scope, 2]], [2, 'eden:ground@1220bb'], [3, [scope, 1]], [10, [kid(3, was, 1), kid(4, now, 2)]]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'souls:place@1220dd'], [10, [ground]]])).toString('hex');
+  const record = (state) => ({ kind: 'mine:watch', owner: 'thing', state }), sent = [], editsWaiting = new Map();
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => held.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => ({ [was]: record({ wound: { n: 28, type: 'bool' } }), [now]: record({ clock: { n: 28, type: 'bool' }, wound: { n: 29, type: 'bool' } }) }), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: {} })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definitionKind: () => 'souls:kind@1220ee', definedKinds: () => JSON.stringify({ [was]: { admits: [], slots: {} }, [now]: { admits: [], slots: {} } }) },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const set = (words, ids) => creatorOp({ op: 'edit', world: { verb: 'select', ids, set: words } });
+  const both = await set({ wound: true }, `${text(3)},${text(4)}`);
+  assert.equal(both.ok, true, JSON.stringify(both));
+  assert.deepEqual(sent.at(-1).map((o) => [o.op, o.node, o.field, o.value]), [['set', text(3), 28, true], ['set', text(4), 29, true]]);
+  const lacks = await set({ clock: true }, text(3));
+  assert.deepEqual([lacks.ok, lacks.code, sent.length], [false, 'state.unknown', 1], JSON.stringify(lacks));
 });
 
 test('a colour on a part that nobody would see is refused before anything is sent, in an edit and in a check', async (t) => {

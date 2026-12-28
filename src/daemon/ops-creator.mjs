@@ -60,7 +60,7 @@ import { F_TINT, wholeRows } from '../creator/recolor.mjs';
 import { definedInList, kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { walksServed } from '../pair/pair.mjs';
-import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
+import { byPiece, definitionsMade, isFull, isPiece, lineageOf, newestOf, revisionOf, shortOf, withNewest } from '../creator/revisions.mjs';
 import { isOperator } from '../account/operator-id.mjs';
 import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 import { calledOf as writtenOf, cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
@@ -155,17 +155,11 @@ const pinned = () => { const { boot, own } = pins(); return { ...boot, ...own };
 /** soulsimulation/soulsimulation#9461: what tells the revisions of a creator's own kind apart and in order
  *  (creator/revisions.mjs): the header's kinds, the creator's, where each of those was defined, the world's lineage. */
 function revisionFacts(p = pins()) {
-  const own = new Set(Object.keys(p.own)), made = new Map(), kind = String(wire.definitionKind()).split('@')[0];
-  const lineage = lineageOf(daemon.copyVersion);
-  for (const r of rowsOf(copy).values()) {
-    if (r.kind !== kind) continue;
-    const full = (r.text ?? []).find((t) => own.has(t)), at = madeAt(r.id);
-    const was = made.get(full);
-    // defined more than once: its place in the order is where it was first pinned
-    if (full && at && (!was || (was.scope === at.scope ? at.counter < was.counter : at.scope !== lineage))) made.set(full, at);
-  }
-  return { own, boot: Object.keys(p.boot), made, lineage };
+  const own = new Set(Object.keys(p.own)), lineage = lineageOf(daemon.copyVersion);
+  return { own, boot: Object.keys(p.boot), made: definitionsMade(rowsOf(copy).values(), own, lineage), lineage };
 }
+/** The kinds held here with the newest revision of a creator's own under its plain name, as `place` takes that name. */
+const kindsNewest = () => withNewest(heldKinds(), revisionFacts);
 /** #3697: a `define` operation as the world reads it: a `souls:kind` node at the root holding the record's bytes. */
 function definition(o) {
   const text = typeof o.entry === 'string' ? o.entry : JSON.stringify(o.entry ?? null);
@@ -1482,7 +1476,7 @@ async function selectBatch(w) {
     out = arrangeOps(nodes, ids, { lineUp: w.lineUp === true, spread: w.spread === true, between, face, gap: num(w.gap), yaw: num(w.yaw) }, { ...lifted, called });
   } else
   if (vary) {
-    const lifted = await liftOf(), entries = heldKinds(), records = new Map(), entryOf = (kind) => { if (!records.has(kind)) records.set(kind, kindFacts(kind, {}, entries).entry); return records.get(kind); };
+    const lifted = await liftOf(), entries = kindsNewest(), records = new Map(), entryOf = (kind) => { if (!records.has(kind)) records.set(kind, kindFacts(kind, {}, entries).entry); return records.get(kind); };
     if (lifted.ok === false) return lifted;
     out = varyOps(nodes, ids, w, { ...lifted, entryOf, building: (id) => ROOMS.has(told.get(id)?.scale), rowsFor: (kind, rgb) => { const e = entryOf(kind); return e && wholeRows(e, partsOf(kind, e), rgb); }, calm: w.calm ?? {}, why: w.why ?? {} });
     if (out.ok !== false) out.space = () => copySpace(planRows([...told.values()]));
@@ -1495,7 +1489,7 @@ async function selectBatch(w) {
     out = setOps(ids, w.set);
     if (out.ok !== false) {
       const kinds = new Map(nodes.map((n) => [n.id, n.kind]));
-      try { out = { ...out, ops: stateOps(out.ops, kindsIn(kindsDir(home, seat.world)), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
+      try { out = { ...out, ops: stateOps(out.ops, heldKinds(), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
     }
   }
   if (out.ok === false) return out;
@@ -1549,7 +1543,7 @@ async function asideOf(no, ops, req) {
   try {
     // `at` is over the ground for what stands on it (things.mjs groundedOps); the world's spot is in the ground's own frame
     const op = Array.isArray(asked.at) && Array.isArray(asked.atUm) ? { ...asked, at: asked.atUm.map((v) => Math.round(Number(v) / 1000)) } : asked;
-    const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), { nodes } = viewOf(copy), entries = heldKinds(), row = op.op === 'move' ? rows.get(String(op.node)) : null;
+    const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), { nodes } = viewOf(copy), entries = kindsNewest(), row = op.op === 'move' ? rows.get(String(op.node)) : null;
     const up = rows.get(String(op.in ?? (row ? row.parent : [...rows.values()].find(isGround)?.id)));
     if (!up) return {};
     const parent = String(up.id), indoors = !isGround(up), entryOf = (k) => kindFacts(k, {}, entries).entry;
@@ -1585,7 +1579,7 @@ async function manyBatch(w, claim, checking) {
   // a ground without heights is flat: its edge is the world's to say, as for a scene
   const under = lifted.ground ?? nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id;
   if (under === undefined) return { ok: false, code: 'place.no-area', detail: 'this world has no open ground' };
-  const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = heldKinds(), ground = String(under);
+  const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = kindsNewest(), ground = String(under);
   const entryOf = (k) => kindFacts(k, {}, entries).entry, avoid = Array.isArray(w.avoid) ? w.avoid : [];
   const inside = (words) => selectIn(nodes, new Map([...rows.values()].map((r) => [r.id, writtenOf(r)])), words);
   const guardIn = guardsIn({ rows, nodes, space, entryOf, claim, lift: lifted.lift });
@@ -1727,7 +1721,7 @@ async function levelled(w, claim) {
       const foot = r.parent === ground && r.pos && !gone.has(r.id) ? footOf(entryOf(r.entry ?? r.kind)) : null;
       return foot ? [{ foot, at: r.pos.map(Number), q: (r.rot ?? [2 ** 30, 0, 0, 0]).map((c) => Number(c) / 2 ** 30), scale: Number(rowOf(r.id).fields[23] ?? 1e6) / 1e6 }] : [];
     });
-    const { nodes } = viewOf(copy), there = [...rows.values()].filter((r) => !gone.has(r.id)), space = copySpace(planRows(there)), entries = heldKinds();
+    const { nodes } = viewOf(copy), there = [...rows.values()].filter((r) => !gone.has(r.id)), space = copySpace(planRows(there)), entries = kindsNewest();
     const guard = guardOf({ space, nodes: nodes.filter((n) => !gone.has(String(n.id))), claims: claimsOf(nodes), claim, coverOf: (k) => !!kindFacts(k, {}, entries).entry?.ground });
     const inputs = houses.map((h) => ({ ...space.gather(`${h.at[0] / 1e6},${h.at[2] / 1e6}`, 40), named: null }));
     const taken = (p, size) => { const g = guard(p, size), [c] = g === 'court' ? space.outlinedNear(p, size[0] / 2) : []; if (g) return c ? `${c.name ?? WHY[g]} (${c.id})` : WHY[g] ?? g; const t = inputs.flatMap((input) => blocking(input, p, size))[0]; return t ? `${t.name ?? 'a thing'} (${t.id})` : null; };
@@ -1904,8 +1898,10 @@ export async function creatorOp(req) {
       // soulsimulation/soulsimulation#9461: a thing of the creator's own kind says which revision it is, short, as
       // `place` takes it back, and the newer one when there is one
       const p = pins(), facts = Object.keys(p.own).length ? revisionFacts(p) : null, said = new Map();
+      // the order of the revisions as `place` reads it, for the commands that read their records themselves (`madeIn`)
+      const lineage = facts?.lineage ? { lineage: facts.lineage } : {};
       const revision = (r) => { if (!facts || !isFull(r.entry) || !facts.own.has(r.entry)) return {}; if (!said.has(r.entry)) said.set(r.entry, revisionOf(r.entry, facts)); return said.get(r.entry); };
-      return {
+      return { ...lineage,
       // #5006 row 17: `name` only for a thing's own name (a title, a body's name), never its kind and counter
       nodes: [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, ...revision(r), parent: r.parent, ...(r.titled ? { name: r.name, ...(req.written === true && r.called ? { called: r.called } : {}) } : {}), ...poses.get(r.id), ...courseSpot(r, poses.get(r.id)?.at, clock), ...(r.text ? { text: r.text } : {}), ...(r.hours ? { hours: r.hours } : {}), ...marksOf(r) })),
       kinds: Object.fromEntries(Object.entries({ ...p.boot, ...p.own }).map(([n, k]) => [n, { admits: k.admits, ...(Object.keys(k.slots).length ? { slots: k.slots } : {}) }])),

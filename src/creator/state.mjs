@@ -15,6 +15,7 @@
 //             thing with things in it is refused `move.has-contents` (remove takes the whole subtree).
 
 import { batchValue } from './genesis.mjs';
+import { byPiece } from './revisions.mjs';
 import { conj, qmul, quatOfYaw, signed, unit } from './named.mjs';
 
 /** A node's words (`ABOUT` in souls-god.mjs: title, aliases, description, uses) and its owner and access marks. */
@@ -38,8 +39,10 @@ const plainOf = (kind) => String(kind ?? '').split('@')[0];
 /** The kind's entry the home keeps: by its plain name (`eden:candle`), else the one kind of that short name. */
 export function entryFor(entries, kind) {
   const plain = plainOf(kind);
+  // one revision of a creator's own kind, asked for by its hash (`withOwn`)
+  if (Object.hasOwn(entries, String(kind))) return entries[String(kind)];
   if (entries[plain]) return entries[plain];
-  const short = Object.values(entries).filter((e) => e.kind.split(':').pop() === plain);
+  const short = [...new Set(Object.values(entries))].filter((e) => e.kind.split(':').pop() === plain);
   return short.length === 1 ? short[0] : null;
 }
 
@@ -96,7 +99,7 @@ export function valueFor(entries, kind, name, value) {
 export function stockFields(entries, kind) {
   const e = entryOrRefuse(entries, kind), counts = Object.values(e.stock ?? {}).map((s) => s?.count).filter((c) => typeof c === 'string');
   if (!counts.length) throw refused('place.no-stock', `${e.kind} keeps no stock`);
-  return [...new Set(counts)].map((name) => ({ name, n: fieldNumber(entries, e.kind, name), max: e.state?.[name]?.max }));
+  return [...new Set(counts)].map((name) => ({ name, n: fieldNumber(entries, kind, name), max: e.state?.[name]?.max }));
 }
 
 /** The count fields set to `count`, or each to its `max` (`true`): `{ <n>: value }`. */
@@ -115,11 +118,27 @@ function stocked(entries, kind, count) {
 export const needsEntries = (ops) => needsKinds(ops) || (Array.isArray(ops) && ops.some((o) => o?.op === 'place' && (o.stocked !== undefined || Object.keys(o.fields ?? {}).some((k) => !isNumber(k)))));
 /** Whether the batch names a state of a thing already there (a `set` by name, a `stock`): its kind is read first. */
 export const needsKinds = (ops) => Array.isArray(ops) && ops.some((o) => o?.op === 'stock' || (o?.op === 'set' && !isNumber(o.field)));
-/** Whether a state is named of a kind `entries` do not have, while they have others. */
+/** Whether a state is named that `entries` do not have, of a kind they lack or hold an older record of, while they have others. */
 export function withoutEntry(ops, entries, kindOf = () => null) {
   if (!needsEntries(ops) || !Object.keys(entries ?? {}).length) return false;
   const placed = new Map(ops.filter((o) => o?.op === 'place').map((o) => [o.name, o.kind])), kind = (id) => (typeof id === 'number' ? placed.get(id) : kindOf(id));
-  return ops.some((o) => needsEntries([o]) && !entryFor(entries, o.op === 'place' ? o.kind : kind(o.node)));
+  return ops.some((o) => {
+    if (!needsEntries([o])) return false;
+    const e = entryFor(entries, o.op === 'place' ? o.kind : kind(o.node));
+    return !e || (o.op === 'place' ? Object.keys(o.fields ?? {}) : o.op === 'set' ? [o.field] : []).some((n) => !isNumber(n) && !e.state?.[n]);
+  });
+}
+
+/** `entries` with the world's own kinds over them (`own`: full name to record, the newest first): the newest under the plain name,
+ *  and a revision `ops` ask for by its hash under the name they ask by. */
+export function withOwn(entries, own, ops, kindOf = () => null) {
+  const out = { ...entries }, names = [...own.keys()];
+  for (const full of [...names].reverse()) out[plainOf(full)] = own.get(full);
+  for (const o of ops) {
+    const kind = String((o?.op === 'place' ? o.kind : typeof o?.node === 'string' ? kindOf(o.node) : null) ?? ''), hits = kind.includes('@') ? byPiece(names, kind) : [];
+    if (hits.length === 1) out[kind] = own.get(hits[0]);
+  }
+  return out;
 }
 
 /**

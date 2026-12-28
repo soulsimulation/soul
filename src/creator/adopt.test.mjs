@@ -307,3 +307,8 @@ test('A2, A3 at the command: refused before anything is sent or saved', () => {
   assert.equal(existsSync(join(home, 'kinds-own')), false, 'nothing saved');
   assert.equal(existsSync(join(home, 'uploads')), false, 'nothing uploaded');
 });
+
+test('adopt names a word it does not know, and what stands a model where another thing is', () => {
+  assert.throws(() => adoptOf(['a.glb', '--name', 'mine:cart', '--title', 'My cart']), { code: 'usage', message: /^--title: not a word it knows here; nothing was sent\. adopt / });
+  assert.throws(() => adoptOf(['a.glb', '--name', 'mine:cart', '--instead', 'ab-12']), { code: 'usage', message: /^--instead goes with define: .*`define kinds-own\/<namespace>\.<name>\.json --instead <id>`/ });
+});

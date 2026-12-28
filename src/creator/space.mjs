@@ -29,6 +29,7 @@ import { boundTo } from '../find/said-id.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
 import { ASKED_OF, clearBeyond, groundOf, roomFor } from './open-ground.mjs';
 import { blocking, blockingPlan, boxOf, clearOf, filled, FREE_M, freeAt, freeOf, freeSpots, inside, lies, meets, named, offLine, overlap, r1, rectOf, segs, THING_M, whereOf } from './plan-geometry.mjs';
+import { recordOf } from './revisions.mjs';
 import { pointOf } from './said.mjs';
 import { stillHere, useOf } from './what-for.mjs';
 import { distance } from './things.mjs';
@@ -547,11 +548,9 @@ export const STAND_KEEP_M = 2 * WALK_CLEAR_M;
 /** The relations chosen here. */
 export const SOLVED = ['near', 'inside', 'against', 'along', 'between'];
 
-/** A kind's describe row and its entry, by the name a creator writes (full, `ns:name` or bare). */
-export function kindFacts(name, kinds = {}, entries = {}) {
-  const want = plainKind(name), same = (k) => [plainKind(k), plainKind(k).split(':')[1]].includes(want);
-  return { row: Object.entries(kinds).find(([k]) => same(k))?.[1] ?? null, entry: Object.values(entries).find((e) => same(e?.kind)) ?? null };
-}
+/** A kind's describe row and its entry, by the name a creator writes (full, `ns:name` or bare); of a creator's own kind defined
+ *  more than once, the revision that name means (`recordOf`; the daemon's `entries` have the newest under the plain name). */
+export const kindFacts = (name, kinds = {}, entries = {}) => ({ row: recordOf(kinds, name), entry: recordOf(entries, name) });
 const slotsOf = (k) => [...Object.values(k.row?.slots ?? {}), ...Object.values(k.entry?.slots ?? {})];
 /** A kind with a seat: a slot a body takes, or one with a posture. */
 export const hasSeat = (k) => slotsOf(k).some((s) => s?.admits === 'body' || !!s?.posture);
