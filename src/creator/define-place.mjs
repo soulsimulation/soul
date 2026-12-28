@@ -35,11 +35,19 @@ export function putOf(words) {
 /** The full name of what this record is in the world: the one just defined, or the one the refusal says is there. */
 const revisionOf = (answer, kind) => answer.defines?.[0] ?? /^(\S+@\S+) is defined already/.exec(answer.detail ?? '')?.[1] ?? kind;
 
-/** The answer to a define with a place asked: the define's own, and `placed`, the place's; `place(kind, where)` puts it. */
+/** The answer to a define with a place asked: the define's own, and `placed`, the place's; `place(kind, where)` puts it. The
+ *  thing's id goes first, as `thing`, and `names` has it as after `place`; the definition's own is `definition`: agents took
+ *  the first id they read for the thing, and what they then did to it was refused. */
 export async function definedAndPlaced(answer, kind, where, place) {
   const there = answer.code === 'kind.collision';
   if (answer.ok === false && !there) return answer;
   const placed = await place(revisionOf(answer, kind), where), said = there ? { ok: true, kind, already: 'the very same kind was defined before' } : answer;
   // the kind stands, the thing does not: said as a refusal, with what is left to do
-  return placed.ok === false ? { ...said, ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...said, placed };
+  return placed.ok === false ? { ...said, ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...thingFirst(said, placed), placed };
+}
+function thingFirst(said, placed) {
+  const thing = placed.names?.[1];
+  if (thing === undefined) return said;
+  const { ok, names, ...rest } = said;
+  return { ok, thing, names: placed.names, ...(names?.[1] === undefined ? {} : { definition: names[1] }), ...rest };
 }

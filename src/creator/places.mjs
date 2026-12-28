@@ -5,7 +5,8 @@
 // daemon's copy and sent as any edit is: checked, committed or refused whole, logged and undoable.
 //
 //   name-place '<name>' <where> [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']    a new named place
-//   reshape <place id> <where>                                            its outline (and building) again
+//   reshape <place id> <where>                                            its outline (and building) again; a wood's or
+//                                                                         a lawn's too, on the open ground
 //
 // where is one of:
 //   --around <id> [<id> ...] [--pad m]       the box round those things, padded (1.5 m); their building and storey
@@ -48,7 +49,7 @@ export const usesWords = (list) => [...new Set(list.map((u) => u.trim()))].join(
 /** The most things an answer lists as held. */
 export const HOLDS_MOST = 24;
 const HOW = "name-place '<name>' (--room <thing, Soul or room> | --around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']";
-const RESHAPE = 'reshape <place id> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]])';
+const RESHAPE = 'reshape <id of a named place, a wood, a lawn> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]])';
 
 const no = (code, detail) => ({ ok: false, code, detail });
 const plain = (k) => String(k).split('@')[0];
@@ -216,6 +217,22 @@ function roomAt(room, nodes) {
   return { area, ...(floor && isFloor(floor) ? { in: floor.parent, level: Number(floor.fields?.[F.LEVEL] ?? 0) } : {}) };
 }
 
+/** An area laid on the open ground by its outline alone, as `place eden:woodland --area` lays it: no road (a line), no
+ *  water (its hollow is dug), nothing of a building. */
+const LINE = 16, WATER = 18;
+function isArea(n, nodes) {
+  const under = nodes.find((x) => x.id === n.parent);
+  return /:ground$/.test(plain(under?.kind)) && n.fields?.[F.OUTLINE]?.length >= 3 && !n.fields[LINE]?.length && n.fields[WATER] === undefined;
+}
+/** `reshape` of such an area: the same outline field, in the area's own frame. What it is of (a wood's trees) stays. */
+function areaAgain(n, at, world) {
+  if (at.in) return no('place.where', `${n.id}, of kind ${plain(n.kind)}, lies on the open ground: give its new outline there, with --rect, --circle or --area and no --in`);
+  const f = framesOf(world.nodes)(n), c = Math.cos(f.yaw), s = Math.sin(f.yaw);
+  const value = at.area.map(([x, z]) => [((x - f.x) * c - (z - f.z) * s) * 1000, ((x - f.x) * s + (z - f.z) * c) * 1000].map((v) => Math.round(v) + 0));
+  const view = { id: n.id, ...viewOf(at, world) };
+  return { ops: [{ op: 'set', node: n.id, field: F.OUTLINE, value }], says: `reshaped ${plain(n.kind)} ${n.id}: ${said(view)}`, place: view };
+}
+
 /**
  * The batch `name-place` or `reshape` (`placeVerbOf`) makes on the copy: `nodes` an export of it, `rows` its rows,
  * `ground` the open ground's id, `kind` the world's `eden:place`. Gives { ops, says, place } or a refusal by name.
@@ -229,7 +246,8 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
   if (at.ok === false) return at;
   if (w.verb === 'reshape') {
     const p = nodes.find((n) => n.id === String(w.ref));
-    if (!p || plain(p.kind) !== 'eden:place') return no('place.where', `${w.ref} is not a named place: describe lists them (kind eden:place)`);
+    if (p && plain(p.kind) !== 'eden:place' && isArea(p, nodes)) return areaAgain(p, at, { nodes, rows });
+    if (!p || plain(p.kind) !== 'eden:place') return no('place.where', `${w.ref}${p ? `, of kind ${plain(p.kind)}, has no outline of its own on the open ground` : ' is nothing in the world'}: reshape takes a named place (kind eden:place), or a wood, a lawn or another area on the open ground`);
     const ops = [{ op: 'set', node: p.id, field: F.OUTLINE, value: at.area.map(([x, z]) => [Math.round(x * 1000), Math.round(z * 1000)]) }];
     if (at.in) ops.push({ op: 'set', node: p.id, field: F.IN, value: inValue(at) });
     else if (p.fields?.[F.IN] !== undefined) ops.push({ op: 'set', node: p.id, field: F.IN, value: false });

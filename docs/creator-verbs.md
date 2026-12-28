@@ -62,7 +62,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `build claim/release`, `--helper` | `build claim <part> --area ... \| --district <id> [--helper [--ttl m]]`, `build claims`, `build release <claim>`; edits `--claim <claim>` | has |
 | `build rewind` | `build rewind <build> --to <step> [--dry]` | has |
 | `about` | `about <id> [--title] [--alias ...] [--what] \| --set '{..}' \| --clear` | has |
-| none | `name-place '<name>' <where>` and `reshape <place id> <where>`: a named place every Soul's `find` reaches | has (new) |
+| none | `name-place '<name>' <where>` and `reshape <id> <where>` (a wood or a lawn too): a named place every Soul's `find` reaches | has (new) |
 | none | `label '<name>' <where> [--box] [--as <kind>]`: a part of a building's model as a thing Souls find and walk to | has (new) |
 | none | `arrival <place> \| --clear`: where new Souls arrive | has (new) |
 
