@@ -421,6 +421,10 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   assert.deepEqual([w.stands(), a.furnish], [['shed', 'stool'], undefined], JSON.stringify(a));
   assert.match(a.furnished, /^its rooms got 1 thing: stool; one undo takes back house and furniture; /);
   assert.match((await creatorOp({ op: 'edit', world: { verb: 'furnish', ref: text(3) } })).did, /1 dropped; dropped: e_1\/shed-workbench \(edit\.place-in-passage\)/);
+  // a Soul in the way moves on: nothing is left out for it, and `--when-clear` waits
+  w = world(); w.blocks = through('edit.would-bury', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnished], [['shed'], undefined], JSON.stringify(a));
+  assert.equal((await creatorOp({ op: 'edit', world: { verb: 'furnish', ref: text(3) } })).code, 'edit.would-bury');
   // refused as a whole (another's claim): nothing is tried piece by piece
   w = world(); w.blocks = through('edit.claimed', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
   assert.deepEqual([w.stands(), a.furnished], [['shed'], undefined]);
