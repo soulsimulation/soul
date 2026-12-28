@@ -34,6 +34,7 @@ import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
+import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
@@ -454,7 +455,7 @@ async function editOn(req, held) {
   }
   // soulsimulation/soulsimulation#9461: a plain name that fits several revisions places the newest, and the answer says which
   const meant = new Map();
-  const batch = undo ? null : batchOf(w.ops, req.claim, meant, req.going || check ? req.stood : undefined), off = undo ? {} : await offTopOf(batch);
+  const batch = undo ? null : batchOf(w.ops, req.claim, meant, req.going || check ? req.stood : undefined), off = undo ? {} : await offTopOf(batch), across = undo ? null : crossesOf(w.ops, batch);
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
@@ -534,7 +535,8 @@ async function editOn(req, held) {
   const out = a.answer === 1
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
-  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
+  if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
+  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -1067,6 +1069,24 @@ async function underGroundOf(ops, batch, names = {}) {
   } catch { return {}; }
 }
 
+/** soulsimulation/soulsimulation#11484: what the edit's large things stand across that the world does not refuse, a path, water, the
+ *  ground at a door, read on the copy as it is before the edit (`creator/crosses.mjs`), or `refused`, where it could stand; null for words that cannot be made. */
+function crossesOf(ops, batch, refused = false) {
+  try {
+    const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
+    if (!list.some((o) => ['place', 'move'].includes(o.op) && Array.isArray(o.at))) return null;
+    const rows = rowsOf(copy), kinds = heldKinds(), defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
+    return crosses(list, {
+      ground: [...rows.values()].find(isGround)?.id,
+      entryOf: (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]],
+      rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, rot: r.rot?.map((c) => Number(c) / 2 ** 30), fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) }; },
+      space: () => copySpace(planRows([...rows.values()])), refused,
+    });
+  } catch { return null; }
+}
+/** The same in an answer, a placed thing by its new id (`names`). */
+const crossesSaid = (found, names = {}) => (found?.things.length ? { crosses: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { crosses_more: found.more } : {}) } : {});
+
 /** soulsimulation/soulsimulation#9634: what `batch`'s moves leave in the air beside what they stood on, read on the copy
  *  as it is before the edit: `{ off_top, off_top_more }`; `{}` for nothing, and for words that cannot be made. */
 async function offTopOf(batch) {
@@ -1450,7 +1470,7 @@ export async function creatorOp(req) {
       const w = await batchFor(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
-      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};
+      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...crossesSaid(crossesOf(w.ops, kept.batch)) } : {};
       return closing({ ...namingThing(v, w), ...under, local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ...(w.varied ? { varied: w.varied } : {}), ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {

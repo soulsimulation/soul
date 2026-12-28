@@ -107,6 +107,10 @@
 //                                                a model you uploaded: `"looks": {"model": "upload:<hash>"}`, the hash
 //                                                `upload` answered; a hash that is not an allowed upload is refused
 //                                                (kind.model-unknown) and nothing is sent
+//   souls-god.mjs define <record.json> --place (--at x,z | --near <id>) [--facing <id|n|e|s|w>]
+//                                                soulsimulation/soulsimulation#11484: defined, then placed (define-kit
+//                                                too; define-place.mjs); a line of the record that starts with `//`
+//                                                is a note, and left out
 //   souls-god.mjs define <record.json> --tops    the same, with its model's walkable tops (the answer upload kept in
 //                                                this home) written as geometry.floors (souls#6468); a top more than
 //                                                0.44 m up only with a stair or ladder declared, else listed back
@@ -400,6 +404,7 @@ import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
 import { insteadOps, makeOf, runMake } from './make.mjs';
+import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -407,6 +412,7 @@ import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { printWhole } from '../cli/whole.mjs';
 import { withOffTop } from './off-top.mjs';
+import { withCrosses } from './crosses.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { nearLevel, withNoWayIn } from './way-in.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
@@ -566,6 +572,7 @@ export const FIX = {
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
+  'edit.child-not-admitted-slot': 'that slot (its number is in the detail) does not take this: describe <id of what it goes into> lists its slots by number, each with what it admits (of one not placed yet, describe <its kind> gives them by name), and place <kind> --in <id> with no --slot takes the first free one that does',
   'edit.node-missing': 'that id is not there now: describe again and use an id it lists',
   'edit.name-unknown': 'a later op names an earlier place by that place\'s "name" number',
   'joint-undeclared': 'joins are named only for a part whose kind declares a joint (its entry\'s links): place a part of such a kind, or leave --joins out',
@@ -976,6 +983,7 @@ export function definitionOf(verb, words) {
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
   else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
+  text = withoutNotes(text); // #11484: its `//` lines
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
@@ -1635,9 +1643,12 @@ export function requestOf(argv) {
   }
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
+  // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
+  const put = ['define', 'define-kit'].includes(verb === 'check' ? rest[0] : verb) ? putOf(rest) : null;
+  const putAs = (ops, more = under) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put, under: more } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
   if (verb === 'define-kit') {
-    const { not_carried } = definitionOf(verb, rest);
-    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}) };
+    const { not_carried } = definitionOf(verb, rest), ops = opsOf(verb, rest);
+    return { req: { op: 'edit', ops, ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}), ...putAs(ops) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
   // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
@@ -1672,7 +1683,7 @@ export function requestOf(argv) {
   const turned = !!relation && Object.keys(relation).every((k) => k === 'facing'); // it says which way, not where
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
-  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}) };
+  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
@@ -2026,6 +2037,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
+  : out?.ok === false && out.code === 'edit.child-not-admitted' && /\(slot Some\(\d+\)\)| slot \d+ does not admit/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.child-not-admitted-slot'] }
   : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
   : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
@@ -2115,7 +2127,7 @@ const kindsOf = (home, creator) => kindsIn(kindsDir(home, creator && worldsOf(ho
  * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
  * resolved on the copy's plan with the new record's footprint), as `place` sends it.
  */
-export async function placeAdopted(kind, record, where, ask, home, creator) {
+export async function placeAdopted(kind, record, where, ask, home, creator, under = {}) {
   const d = await ask({ op: 'describe' }, 15_000);
   if (d.ok === false) return d;
   let words;
@@ -2127,18 +2139,18 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   }
   if (where.facing !== undefined) words.push('--facing', where.facing);
   const p = requestOf(words);
-  let req = p.req, chose;
+  let req = { ...p.req, ...under }, chose;
   try {
     if (p.relation) {
       const s = await ask({ op: 'space', now: true }, 15_000); // the copy `describe` has just had confirmed
       if (s.ok === false) return s;
-      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind]: record } }));
+      ({ chose, ...req } = resolve(req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind.split('@')[0]]: record, [kind]: record } }));
     }
   } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}) };
+  return { ...withCrosses(withOffTop(withUnderGround(answer, creator), creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2566,7 +2578,7 @@ if (isMain(import.meta.url)) {
           return withJoins(needsEntries(ops) ? stateOps(ops, await entriesFor(ops, kindOf), kindOf) : ops, kindsHere);
         },
       });
-      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2667,7 +2679,7 @@ if (isMain(import.meta.url)) {
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
       const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: (kinds) => kindsNamed(kindsDir(home, creator && worldsOf(home, creator)[0]), kinds), mine: homeScenes(home) });
-      out(withFix({ ...withOffTop(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withCrosses(withOffTop(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2742,7 +2754,9 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.customs ? await runCustoms(asked.customs, ask) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : (req?.op === 'edit' || req?.op === 'check') && req.world?.verb === 'select' && varies(req.world) ? await sendVaried((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    let answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.customs ? await runCustoms(asked.customs, ask) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : (req?.op === 'edit' || req?.op === 'check') && req.world?.verb === 'select' && varies(req.world) ? await sendVaried((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    // #11484: the thing itself, once the world has its kind
+    if (asked.put && asked.put.kind) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, where, ask, home, creator, asked.put.under));
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
@@ -2759,7 +2773,7 @@ if (isMain(import.meta.url)) {
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     const said = await withNoWayIn(answer, asked.creator, (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000)));
-    out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

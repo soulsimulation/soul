@@ -171,19 +171,19 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `batch` | `batch '<a command on each line>'` \| `batch <file>` \| `batch -`; `batch '<json list>'`; `[--build <b> --step <s>]` | `lines`, `made`, `edits`, `refused`, `ids`; `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone`; a rewind's are as `undo` | skills/creator.md | 0.1.0 |
 | `catalog` | `catalog [--category <c>] [--has <slot:sit\|form:f\|point:r\|state:f>] [--lines]` | `count`, `rows` | skills/creator.md | 0.1.0 |
-| `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
+| `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things`, `note` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
 | `customs` | `customs ['<words>' \| --clear]` | `customs`, `was`, `say` | skills/creator.md | 0.6.42 |
-| `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
-| `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
+| `define` | `define <record.json> [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>]]` | `names`, `defines`, `build`, `step`, `kind`, `already`, `placed` | skills/creator.md | 0.1.0 |
+| `define-kit` | `define-kit <kit.json> [--ns <namespace>] [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>]]` | `names`, `defines`, `not_carried`, `kind`, `already`, `placed` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
 | `describe` | `describe [<id>\|<kind>]` | `nodes`, `kinds`; with a kind: `kind`, `what`, `also`, `size_m`, `parts`, `souls`, `holds`, `top_m`, `state`, `souls_can`, `place`, `make`, refused `near`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path` | skills/creator.md | 0.1.0 |
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `export` | `export [<file>]` | `file`, `nodes`, `bodies`, `models`, `without_model`, `weather_rule` | skills/creator.md | 0.1.0 |
 | `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches`, `your_own` | skills/creator.md | 0.1.0 |
-| `free` | `free <WxD> --near <x,z\|name\|id> [--page <url>]` | `near`, `size`, `distance`, `within`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
+| `free` | `free <WxD> --near <x,z\|name\|id> [--most <1-8>] [--within <m>] [--page <url>]` | `near`, `size`, `distance`, `within`, `spots`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `ground` | `ground --palette <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
 | `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |

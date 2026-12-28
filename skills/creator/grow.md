@@ -1,5 +1,5 @@
 # god help grow
-When: the ground, weather, sky, hours, owners, arrival, welcome, customs.
+When: ground, weather, sky, hours, owners, arrival, welcome, customs.
 
 - `node ~/.souls/soul.mjs god expand <m>` grows the ground to a square `m` metres a side, round the middle;
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1`. New ground

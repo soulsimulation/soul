@@ -397,6 +397,36 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
 // soulsimulation/soulsimulation#8271: the plan holds a picnic table's legs, not the box under its top, which the world
 // counts (`edit.overlaps-thing`). So free asks the world about each spot, as a check-only edit, and gives the first it
 // would take.
+test('soulsimulation/soulsimulation#11484: free --most gives several spots the world takes, none in another\'s ground, each with its areas', async () => {
+  const wood = { id: 'w-1', name: 'old wood', kind: 'eden:woodland@x', parent: 's-0', pos: [0, 0, 0], outline: [[24, 20], [60, 20], [60, 60], [24, 60]].map(([x, z]) => [x * 1000, z * 1000]) };
+  const path = { id: 'p-1', name: 'mill path', kind: 'eden:footpath@x', parent: 's-0', pos: [0, 0, 0], line: [[0, 36_000], [80_000, 36_000]], width: 4000 };
+  // a name laid along the hills, 100 m wide, over all of it: no way, so its ground is free
+  const hills = { ...path, id: 'h-1', name: 'the hills', kind: 'eden:place@x', line: [[-90_000, 40_000], [90_000, 40_000]], width: 100_000 };
+  const nodes = [...copied().slice(0, 3), wood, path, hills], sent = [];
+  const ask = async (r) => {
+    if (r.op === 'space') return { ok: true, nodes, at: 7 };
+    sent.push(r);
+    const [x, , z] = r.ops[1].at.map((v) => v / 1000);
+    return Math.hypot(x - 30, z - 30) < 3 ? { ok: false, code: 'edit.overlaps-thing' } : { ok: true, checked: true, names: {} };
+  };
+  const f = await runSpace('free', ['6x4', '--near', '30,30', '--most', '5', '--within', '40'], { home: tmpdir(), ask, pw: null });
+  assert.deepEqual([f.ok, f.world, f.spots.length], [true, 'takes', 5], JSON.stringify(f));
+  for (const [i, a] of f.spots.entries()) for (const b of f.spots.slice(i + 1)) assert.ok(Math.abs(a.at[0] - b.at[0]) >= 6 || Math.abs(a.at[1] - b.at[1]) >= 4, `${a.at} and ${b.at}`);
+  assert.deepEqual(f.spots[0].areas.filter((a) => a.name === 'old wood'), [{ name: 'old wood', kind: 'eden:woodland' }]);
+  assert.ok(f.spots.every(({ at: [, z] }) => Math.abs(z - 36) >= 4), `none on the path: ${JSON.stringify(f.spots.map((x) => x.at))}`);
+  assert.ok(sent.every((r) => r.check === true) && f.passed[0].code === 'edit.overlaps-thing');
+  // A point deep in a wood, a meadow far off: the answer names both, and the open ground, not five spots under trees.
+  const land = [...copied().slice(0, 3), ...[['w-2', 'wood', -40, 40], ['m-2', 'meadow', 60, 160]].map(([i, name, x0, x1]) => ({ id: i, name, kind: `eden:${name}@x`, parent: 's-0', pos: [0, 0, 0], outline: [[x0, -40], [x1, -40], [x1, 40], [x0, 40]].map((p) => p.map((v) => v * 1000)) }))];
+  const over = async (no, args) => runSpace('free', ['10x10', '--near', '0,0', ...args], { home: tmpdir(), pw: null, ask: async (r) => (r.op === 'space' ? { ok: true, nodes: land, at: 7 } : no) });
+  const wide = await over({ ok: true }, ['--most', '5', '--within', '200']);
+  assert.equal(wide.spots.length, 5);
+  for (const only of ['wood', '', 'meadow']) assert.ok(wide.spots.some((x) => x.areas.map((a) => a.name).join() === only), `${only}: ${JSON.stringify(wide.spots)}`);
+  const none = await over({ ok: false, code: 'edit.overlaps-thing' }, ['--most', '5']);
+  assert.deepEqual([none.spots, none.world, none.passed.length], [[], 'refuses', 12]);
+  assert.match(none.note, /^the world refused 12 spots, and no more were asked about/);
+  for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
+});
+
 test('#8271: free gives no spot under a picnic table\'s top: it asks the world, and passes over what it refuses', async () => {
   // A 2 x 1.6 m picnic table at 0,0: four 0.1 m legs at its corners, its top 0.75 m up. The world's own rule (a
   // stand-in here): a box over the table's span that reaches through its top's height overlaps it.

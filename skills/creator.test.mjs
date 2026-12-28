@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { withoutNotes } from '../src/creator/define-place.mjs';
+import { definitionOf } from '../src/creator/souls-god.mjs';
 
 const CORE = readFileSync(new URL('./creator.md', import.meta.url), 'utf8');
 const PAGE_FILES = readdirSync(new URL('./creator/', import.meta.url)).filter((f) => f.endsWith('.md')).sort();
@@ -36,7 +38,7 @@ function code(text) {
 
 test('every position in an example is metres, not millimetres', () => {
   // A kind's record (`souls-entry/1`, help acts) is the one thing in millimetres: a block that is one is passed over.
-  const isRecord = (text) => { try { return JSON.parse(text).format === 'souls-entry/1'; } catch { return false; } };
+  const isRecord = (text) => { try { return JSON.parse(withoutNotes(text)).format === 'souls-entry/1'; } catch { return false; } };
   const far = [], guide = GUIDE.replace(/```json\n([\s\S]*?)```/g, (block, text) => (isRecord(text) ? '' : block));
   assert.ok(guide.length < GUIDE.length && guide.includes('"birdbath"'), 'the record is passed over, the kit is read');
   for (const c of code(guide)) {
@@ -67,10 +69,12 @@ test('souls#6455: the guide never tells an agent to dump the world, redirect, pi
   for (const verb of ['search', 'who', 'names todo']) assert.ok(code(GUIDE).some((c) => c.startsWith(`${SHAPE} ${verb}`)), `${verb}: one line that writes it`);
 });
 
-test('souls#6472: the core is under 7,000 bytes, each page under 2,500', () => {
+// `acts` alone is longer: it stands in for a 200 KB description that six of eight agents fetched before they made their
+// first thing that moves, and it holds one whole thing to copy, its seat with it (soulsimulation/soulsimulation#11484).
+test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 9,000', () => {
   assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
-  const over = Object.entries(PAGES).filter(([, t]) => Buffer.byteLength(t) >= 2500).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
-  assert.deepEqual(over, [], 'pages of 2,500 bytes or more');
+  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= (p === 'acts' ? 9000 : 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
+  assert.deepEqual(over, [], 'pages longer than that');
 });
 
 test('souls#6472: the core\'s index names each page once, by its When: line; god help prints each, and the index', async () => {
@@ -89,4 +93,15 @@ test('souls#6472: the core\'s index names each page once, by its When: line; god
   assert.equal(all.topics.length, CREATOR_PAGES.length);
   const unknown = spawnSync(process.execPath, [god, 'help', 'nope'], { encoding: 'utf8', env });
   assert.deepEqual([unknown.status, JSON.parse(unknown.stdout).code, JSON.parse(unknown.stdout).topics], [1, 'help-topics', creatorIndex()]);
+});
+
+// soulsimulation/soulsimulation#11484: the first command of a wish carries its kit in its own words, so an agent writes no
+// file before something stands. It is run in a world by src/creator/under-ground.world.test.mjs.
+test('the first command of a wish is a kit as it stands, a few shapes, true in size, on the ground', () => {
+  const [, kit] = /define-kit '([^']+)' --ns mine --place --at/.exec(CORE), { entry, not_carried } = definitionOf('define-kit', [kit, '--ns', 'mine']);
+  const { kind, geometry: { bounds_mm: [w, h, d], parts } } = JSON.parse(entry), [, fw, fd] = /god free (\d+)x(\d+) --near 0,0/.exec(CORE).map(Number);
+  assert.deepEqual([kind, not_carried, parts.length], ['mine:radio_dish', undefined, 2]);
+  assert.ok(w <= fw * 1000 && d <= fd * 1000 && h > 10_000, `${w} x ${h} x ${d} mm on ${fw} x ${fd} m`);
+  assert.ok(CORE.indexOf('## A wish') < CORE.indexOf("## The world's shape"), 'it comes before anything else about the work');
+  assert.ok(CORE.includes(`--replace ${kind}`), 'and the finer one takes the place of this one');
 });

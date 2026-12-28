@@ -13,8 +13,8 @@ When: shapes of your own (a kit); the library's.
    "shapes": [{"kind": "cyl", "at": [0, 0.4, 0], "r": 0.18, "h": 0.8, "material": "stone"},
               {"kind": "sphere", "at": [0, 0.9, 0], "r": 0.5, "material": "stone"}]}
   ```
-  `node ~/.souls/soul.mjs god define-kit birdbath.kit.json --ns garden` makes `garden:birdbath`; then
-  `node ~/.souls/soul.mjs god place garden:birdbath --in <room id> --at 1,0,1`. Every shape, its
+  `node ~/.souls/soul.mjs god define-kit birdbath.kit.json --ns garden --place --at 3,4` makes `garden:birdbath` and
+  puts one there; without `--place`, `place garden:birdbath` does. Every shape, its
   fields and what a page draws: `help shapes`. It does nothing: `actions`, `components`, `state` are not carried (`not_carried`).
 - **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:
   a whole one to copy, and where the format is written, in `help acts`. Whole numbers (mm, millidegrees,

@@ -293,3 +293,44 @@ test('a thing placed at a point on open ground stands in the ground, with no par
   assert.equal(free.stands_in, undefined);
   assert.equal(god('describe', placed(free)).in[0].id, ground);
 });
+
+// soulsimulation/soulsimulation#11484: a path has no solids, so the world takes a cottage across it; the answer says so.
+test('a cottage across a path is made and told so, by a check too, and the command it prints, run as printed, stands it clear', async () => {
+  const path = placed(god('place', 'eden:footpath', '--path', '[[-90,100],[-50,100]]', '--width', '3', '--title', 'the mill path'));
+  await waitFor(() => god('describe').nodes.some((n) => n.id === path), 10_000);
+  const words = ['place', 'eden:cottage', '--at', '-70,101', '--title', 'Mill cottage'], over = [[path, 'path']];
+  const said = god('check', ...words);
+  assert.deepEqual([said.ok, said.crosses?.[0].over.map((w) => [w.id, w.what])], [true, over], JSON.stringify(said));
+  const a = god(...words), id = placed(a);
+  assert.deepEqual(a.crosses.map((c) => [c.id, c.over.map((w) => [w.id, w.what])]), [[id, over]], JSON.stringify(a));
+  assert.ok(a.warning.includes('the mill path') && a.warning.includes(a.crosses[0].fix), a.warning);
+  await waitFor(() => god('describe').nodes.some((n) => n.id === id), 10_000);
+  const moved = god(...wordsOf(a.crosses[0].fix));
+  assert.deepEqual([moved.ok, moved.crosses], [true, undefined], JSON.stringify(moved));
+  // a bench at the path's edge is meant so
+  assert.equal(god('place', 'eden:bench', '--at', '-55,101').crosses, undefined);
+});
+
+// soulsimulation/soulsimulation#11484: the guide's own first commands for a wish, as they stand there: a free spot, the
+// rough masses with the kit in the command's own words; then the finer kit under the same name takes its place.
+test('a wish begins as the guide says: rough masses on the free spot, then a finer kit where they stood', async () => {
+  const guide = readFileSync(join(v2, 'skills/creator.md'), 'utf8');
+  const [, size] = /god free (\S+) --near 0,0/.exec(guide), [, kit] = /define-kit '([^']+)' --ns mine --place --at/.exec(guide);
+  const spot = god('free', size, '--near', '0,0').at;
+  assert.ok(Array.isArray(spot), 'a free spot');
+  const rough = quiet(god('define-kit', kit, '--ns', 'mine', '--place', '--at', spot.join(',')));
+  assert.equal(rough.ok, true, JSON.stringify(rough));
+  const first = placed(rough.placed);
+  await waitFor(() => god('describe').nodes.some((n) => n.id === first), 10_000);
+  const finer = JSON.parse(kit);
+  finer.shapes.push({ kind: 'sweep', path: [[0, 9.5, 1.2], [0, 12.5, 3.2]], r: 0.1 });
+  const again = god('define-kit', JSON.stringify(finer), '--ns', 'mine');
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.notEqual(again.defines[0], rough.defines[0]);
+  const swapped = god('select', '--ids', first, '--replace', 'mine:radio_dish');
+  assert.equal(swapped.ok, true, JSON.stringify(swapped));
+  const there = await waitFor(() => { const all = god('describe').nodes.filter((n) => n.kind.startsWith('mine:radio_dish')); return all.length === 1 && all[0].id !== first && all[0]; }, 10_000);
+  const { at, revision } = god('describe', there.id);
+  assert.ok(Math.hypot(at[0] - spot[0], at[2] - spot[1]) < 0.01, `${at} for ${spot}`);
+  assert.ok(again.defines[0].startsWith(`mine:radio_dish@1220${revision.split('@')[1]}`), `${revision} is the finer one, ${again.defines[0]}`);
+});

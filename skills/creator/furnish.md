@@ -8,10 +8,10 @@ When: buildings, placing beside, on, in rows.
 - `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: its
   own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
   doorways and off the stairs; one that does not fit is named. A double bed with no room gives way
-  to `eden:bunk`; where none fits, `no bed fits` and why. A piece already there (by recipe name) is left. `check furnish <id>` shows it, sends none.
+  to `eden:bunk`; where none fits, `no bed fits` and why. A piece already there is left. `check furnish <id>` sends none.
 - Where things go (world metres, no browser): `where <x,z or name>` (room, areas, nearest things),
-  `clear <x,z or name> --size WxD` (free of things and buildings? `blocked_by`), `free WxD --near <x,z or name>`
-  (the nearest). A name two things share: `name-ambiguous`, ids in `choices`.
+  `clear <x,z or name> --size WxD` (`blocked_by`), `free WxD --near <x,z or name>`
+  (the nearest; `--most 5 --within 200`: several, apart, off paths). A name two things share: `name-ambiguous`, ids in `choices`.
 - `place <kind> --at x,z` stands on what lies there: a room's floor, a deck (pier, bridge; under it: x,y,z), the ground.
   By relation, as `move`: `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
   north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
