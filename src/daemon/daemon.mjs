@@ -189,7 +189,7 @@ import { exactlyNamed } from '../find/exact.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
-import { aroundOf, stateDefsOf, stateOf as looksOf, thingContents, thingStateWords } from '../find/state.mjs';
+import { aroundOf, postureWord, stateDefsOf, stateOf as looksOf, thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
@@ -2366,6 +2366,11 @@ function fire(event) {
   habitsOn(event);
 }
 
+/** How `body` holds itself (`at`), and its kind's entry (`own`). */
+function heldLike(rows, body) {
+  const kinds = heldKinds(), own = kinds[body.entry ?? body.kind];
+  return { at: looksOf(body, stateDefsOf(own), rows, aroundOf(rows, { kinds })), own };
+}
 /** Why a habit is left out now, in words for the owner, or null: whatever the Soul does, has joined, carries or rests in
  *  comes first, and so does a message of its owner's. `walk`: one that is to walk is not taken from its seat either. */
 function busyFor(rows, body, walk) {
@@ -2375,7 +2380,7 @@ function busyFor(rows, body, walk) {
   if (joinedIn(rows)) return 'it was in something it had joined';
   if (rideNow(rows)) return 'it was on a ride';
   if (holdingOf(rows, () => false).holding?.length) return 'it was carrying something';
-  const kinds = heldKinds(), own = kinds[body.entry ?? body.kind], at = looksOf(body, stateDefsOf(own), rows, aroundOf(rows, { kinds }));
+  const { at, own } = heldLike(rows, body);
   if (at.posture === 'lie' || at.on?.posture === 'lie') return 'it was lying down';
   // a walk gets up from the ground as from a seat: a Soul that sat down, knelt or leans there stays
   const stands = [undefined, 'stand', own?.state?.posture?.default].includes(at.posture);
@@ -3128,7 +3133,7 @@ function meNow(rows) {
   if (!body) return {};
   const r = receipts.get(going.at(-1)), on = body.parent ? rows.get(body.parent) : null;
   const work = crewWork(rows, mineIn(rows), (id) => nameIn(rows, id));
-  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : 'standing';
+  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : postureWord(heldLike(rows, body).at.posture);
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
