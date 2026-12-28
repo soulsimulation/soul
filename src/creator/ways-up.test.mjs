@@ -2,7 +2,7 @@
 //   node --test src/creator/ways-up.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOOR_LEAST_MM, nothingToDo, STEP_UP_MM, wayUp } from './ways-up.mjs';
+import { FLOOR_LEAST_MM, nothingToDo, noWayUp, STEP_UP_MM, wayUp } from './ways-up.mjs';
 
 const thing = (bounds_mm, solids_mm, more = {}) => ({ format: 'souls-entry/1', owner: 'thing', kind: 'mine:it', geometry: { bounds_mm, ...(solids_mm ? { solids_mm } : {}), ...more.geometry }, ...more.top });
 // a hull with a house on its rear half, as an agent wrote its ship: the free top is the fore deck
@@ -23,6 +23,19 @@ test('a top with something over it is not offered; with room for a body under it
   assert.equal(under(1000).floors[0].top_mm, 6000);
   assert.equal(under(2799).floors[0].top_mm, 6000);
   assert.equal(under(2800).floors[0].top_mm, 1000);
+});
+
+test('a floor with no way up is told so, with the ladder; a low one, one with stairs and a joined one are not', () => {
+  // a giant's table as an agent left it: a floor 7 m up, nearer the back, and nothing to climb
+  const table = (floors, more = {}) => thing([28_000, 11_600, 36_000], [], { geometry: { floors, ...more } }), top = { top_mm: 7020, size_mm: [17_000, 22_350], at_mm: [2800, -5825] };
+  const { use } = nothingToDo([table([top])]);
+  assert.equal(use.say, 'its floor 7.02 m up has no way up of its own');
+  const rows = JSON.parse(`{${use.up.slice(use.up.indexOf('"ladders"'))}}`);
+  assert.deepEqual(rows, { ladders: [{ face: 'back', at_mm: 2800, bottom_mm: 0, top_mm: 7020 }] });
+  assert.deepEqual(nothingToDo([table([top], rows)]), {});
+  assert.deepEqual(nothingToDo([table([{ ...top, top_mm: STEP_UP_MM }])]), {});
+  assert.equal(noWayUp(table([top], { stairs: [{ from_mm: [0, 9000], to_mm: [0, 5000], bottom_mm: 0, top_mm: 7020, width_mm: 1200 }] })), null);
+  assert.equal(noWayUp(table([{ ...top, while_joined: true }])), null, 'a place that is ground only beside another part');
 });
 
 test('a low top needs no ladder; the ladder stands at the nearer face', () => {
@@ -49,7 +62,7 @@ test('no rows where no box gives a level top: the page is named alone', () => {
 });
 
 test('a record that is not as it should be never throws', () => {
-  for (const g of [undefined, null, {}, { bounds_mm: 'x' }, { bounds_mm: [1, 2] }, { bounds_mm: [6000, 4000, 6000], solids_mm: 7 }, { bounds_mm: [6000, 4000, 6000], solids_mm: [null, [1], ['a', 0, 0, 0, 0, 0, 0]] }]) {
+  for (const g of [undefined, null, {}, { bounds_mm: 'x' }, { bounds_mm: [1, 2] }, { bounds_mm: [6000, 4000, 6000], solids_mm: 7 }, { bounds_mm: [6000, 4000, 6000], solids_mm: [null, [1], ['a', 0, 0, 0, 0, 0, 0]] }, { bounds_mm: [6000, 4000, 6000], floors: [null, {}, { top_mm: 'x' }, { top_mm: 900, size_mm: 4 }] }]) {
     assert.doesNotThrow(() => { nothingToDo([{ owner: 'thing', kind: 'mine:it', geometry: g }]); wayUp({ owner: 'thing', geometry: g }); }, JSON.stringify(g));
   }
 });

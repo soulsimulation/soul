@@ -3,7 +3,7 @@
 // The creator uploads a model built here from boxes (a 3 m deck 0.3 m high and a block whose top is 0.9 m up), defines
 // a kind of it with `define --tops` and places one: the god is told the block's top is too high, and the seeded Soul
 // walks onto the deck's floor and stands on its top. The same record defined without --tops (as today) gives its thing
-// no floor. Set aside in tools/test.mjs (AWAY) while the world gives a god-defined kind's floors no floor node. Run as places.world.test.mjs is run (the kit's world programs and assets-check, or
+// no floor. Run as places.world.test.mjs is run (the kit's world programs and assets-check, or
 // WORLDD, GATEWAYD, TESTWORLD, ASSETS_CHECK and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder under
 // the OS temp dir.
 
