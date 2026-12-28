@@ -11,8 +11,9 @@ function valueOf(row, def, now) {
   const raw = row.fields?.get(def.n) ?? row.fields?.get(BigInt(def.n));
   if (def.type === 'int') return Number.isSafeInteger(Number(raw ?? NaN)) ? Number(raw) : null;
   if (def.type !== 'timed' || !Array.isArray(raw)) return null;
-  const [value, perS, set] = raw.map(Number), v = Math.floor(value + (perS * Math.max(0, Number(now) - set)) / 1e6);
-  return Number.isSafeInteger(v) ? Math.min(Math.max(v, def.min ?? -Infinity), def.max ?? Infinity) : null;
+  const [value, perS, set] = raw.map(Number), within = (n) => Math.min(Math.max(n, def.min ?? -Infinity), def.max ?? Infinity);
+  const v = within(within(value) + Math.trunc((perS * Math.max(0, Number(now) - set)) / 1e6)); // the world's own rule (`replica::timed`)
+  return Number.isSafeInteger(v) ? v : null;
 }
 
 /**

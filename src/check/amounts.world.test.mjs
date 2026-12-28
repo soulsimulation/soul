@@ -99,6 +99,7 @@ test('partly, dry, full and poured out: each receipt says what both hold now, an
     const r = ok(ada, 'act', ...a, '--wait');
     assert.equal(r.phase, 'done');
     assert.match(r.receipt.amounts.moved, /^not told/);
+    assert.deepEqual(r.amounts, r.receipt.amounts, 'on the waited row too');
     return Object.fromEntries(r.receipt.amounts.now.map((n) => [n.name, [n.amount, n.unit, n.most]]));
   };
   assert.equal(ok(ada, 'act', `take:${can}`, '--wait').receipt.amounts, undefined, 'a take moves no amount');

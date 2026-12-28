@@ -28,6 +28,8 @@ test('a value that dries is said as of now, in its own unit and within its bound
   const at = (v) => short(amountsNow('water', 'can', { plant: 'bed' }, world(['can', 'can', [[28, 100]]], ['bed', 'bed', [[28, v]]])))[1];
   assert.equal(at([4_000_000, -15, 0]), 'the bed 3999850mg/4000000 water');
   assert.equal(at([100, -15, 0]), 'the bed 0mg/4000000 water');
+  // the world's own rule: the change cut toward zero, falling as rising, and the stored value within its bounds first
+  assert.deepEqual([[1000, -15, 9_500_000], [1000, 15, 9_500_000], [5_000_000, -15, 9_000_000]].map((v) => at(v).split('/')[0]), ['the bed 993mg', 'the bed 1007mg', 'the bed 3999985mg']);
 });
 
 test('two fields of one thing are both said', () => {
