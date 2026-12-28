@@ -98,6 +98,9 @@ test('a definition is written for its world\'s page on its way; the world is ask
   // one already read is sent as one
   const read = await forPage({ ops: [{ op: 'define', entry: kept(cases.loft) }] }, to('0.201'));
   assert.equal(read.ops[0].entry.geometry.parts.length, 6);
+  // one edit that defines it and puts it in another's place: only the record changes, the rest and the order stay
+  const rest = [{ op: 'remove', id: 'a-1' }, { op: 'place', kind: { defined: 1 }, at: [1, 0, 2] }], one = await forPage({ op: 'edit', reason: 'finer', ops: [{ ...news.ops[1] }, ...rest] }, to('0.201'));
+  assert.deepEqual([one.reason, one.ops[0].op, one.ops[0].name, one.ops.slice(1)], ['finer', 'define', 1, rest]);
 });
 
 test('a pack goes in as it was saved, and what its page does not draw yet is said', async () => {
