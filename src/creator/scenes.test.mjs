@@ -227,6 +227,19 @@ test('the footprint: free ground takes it; a thing or a building there refuses i
   const room = spotOf(space, nodes, { in: 'hall room' }, [6, 6]);
   assert.deepEqual([room.parent, room.world], ['s-2', [15, 0]]);
   assert.equal(no({ in: 'hall room' }, [12, 4]).code, 'scene.no-room');
+  // soulsimulation/soulsimulation#11656: a point in a room is in the room, at that point, and what does not fit there is refused
+  const there = spotOf(space, nodes, { at: [16, 1] }, [4, 4]);
+  assert.deepEqual([there.parent, there.centre, there.open], ['s-2', [16_000, 1000], false]);
+  assert.match(no({ at: [19, 0] }, [4, 4]).message, /it does not fit inside the room/);
+  // of rooms over each other the one on the ground storey, whichever the copy has first; the others are in nobody's way
+  const tall = [...nodes, ...[['s-10', 3], ['s-11', 0], ['s-12', -3]].flatMap(([id, y]) => [{ id: `${id}0`, name: 'floor', kind: 'eden:floor@x', parent: 's-0', pos: um(0, y, 0) }, { id, name: 'room', kind: 'eden:room@x', parent: `${id}0`, outline: [[60000, 0], [70000, 0], [70000, 10000], [60000, 10000]] }])];
+  assert.equal(spotOf(copySpace(tall), tall, { at: [65, 5] }, [4, 4]).parent, 's-11');
+  assert.equal(spotOf(copySpace(tall), tall, { in: 's-10' }, [4, 4]).parent, 's-10');
+  const byRoom = tall.map((n) => ({ ...n, ...(/^s-1[012]0$/.test(n.id) ? { pos: um(0, 0, 0) } : /^s-1[012]$/.test(n.id) ? { pos: tall.find((f) => f.id === `${n.id}0`).pos } : {}) }));
+  assert.equal(spotOf(copySpace(byRoom), byRoom, { at: [65, 5] }, [4, 4]).parent, 's-11', 'the height may be in the rooms');
+  // a middle that is 0 but for the last bit of a number is a point too
+  const middle = [...nodes, { id: 's-20', name: 'middle', kind: 'eden:place@x', parent: 's-0', outline: [[-100, 12000], [300, 12000], [-200, 12300]] }];
+  assert.equal(spotOf(copySpace(middle), middle, { in: 'middle' }, [1, 1]).parent, 's-0');
   // A named place is not a parent: the ground under its middle
   const plaza = spotOf(space, nodes, { in: 'plaza' }, [6, 6]);
   assert.deepEqual([plaza.parent, plaza.world], ['s-0', [-30, 30]]);
