@@ -1276,10 +1276,10 @@ test('soulsimulation/soulsimulation#11473: a plain edit goes on the copy the wor
   const home = mkdtempSync(join(tmpdir(), 'souls-edit-at-once-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const editsWaiting = new Map(), went = [], own = [], held = { age: 40, stale: false }, asked = { age: 0, stale: false }, ages = [];
-  let has = held, known = true, says = [{ answer: 1, names: { 1: 'n-1' } }], questions = 0;
+  let has = held, comes = null, known = true, says = [{ answer: 1, names: { 1: 'n-1' } }], questions = 0;
   const daemon = { copyVersion: '00', signedIn: true };
   bind({
-    ageAfter: async () => { questions++; known = true; return asked; }, heldAge: () => has, itsOwn: (ids) => own.push(...ids),
+    ageAfter: async () => { questions++; known = true; has ??= comes; return asked; }, heldAge: () => has, itsOwn: (ids) => own.push(...ids),
     closing: async (a, _f, { age = null } = {}) => { if (!age) questions++; ages.push(age); return a; },
     copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
@@ -1300,9 +1300,12 @@ test('soulsimulation/soulsimulation#11473: a plain edit goes on the copy the wor
   says = [{ answer: 2, reason: 'edit.overlaps-thing' }];
   assert.equal((await ask()).code, 'edit.overlaps-thing');
   assert.equal(went.length, 1, 'any other refusal is the answer');
-  says = [{ answer: 1, names: {} }]; has = null; // its own last edit is not in the copy
+  says = [{ answer: 1, names: {} }]; has = null; comes = held; // its own last edit is not in the copy yet
   assert.equal((await ask()).ok, true);
-  assert.deepEqual([questions, went.length], [2, 1], 'as every edit went before');
+  assert.deepEqual([questions, went.length], [1, 1], 'waited for once, and nothing after it');
+  has = comes = null; // no copy the world has confirmed
+  assert.equal((await ask()).ok, true);
+  assert.deepEqual([questions, went.length], [3, 1], 'as every edit went before');
   has = held;
   assert.equal((await ask({ op: 'edit', check: true, ops })).ok, true);
   assert.equal(questions > 0, true, 'a check asks as it did');

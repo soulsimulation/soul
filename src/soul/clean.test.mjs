@@ -102,7 +102,7 @@ const CLEANS = /\b(?:clean(?:Name|Text|Entry|All|About)|unticked|shownKindWords|
 const PARSES = /\.json\(\)|\bJSON\.parse\(/;
 const KNOWN = {
   'src/brief/copy.mjs': [10, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed'],
-  'src/check/state.mjs': [1, 'parsed here, cleaned as an entry two lines on (`cleanEntry`)'],
+  'src/check/state.mjs': [2, 'parsed here, cleaned as an entry two lines on (`cleanEntry`); the entries as they are, for a creator\'s own edit (`kindsNamed`)'],
   'src/creator/area-cover.mjs': [1, 'cleaned where it is a name (`named`)'],
   'src/creator/catalog.mjs': [1, 'each word is cleaned as it is said (`said`)'],
   'src/creator/first-build.mjs': [1, 'kinds\' forms and sizes, no words'],
@@ -153,7 +153,7 @@ const KNOWN_JSON = Object.fromEntries([
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
   ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],
   ['cleaned on a line after it',
-    'check/state 4, find/page-names 1, home/news 2'],
+    'check/state 5, find/page-names 1, home/news 2'],
   ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',

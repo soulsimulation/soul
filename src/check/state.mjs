@@ -32,6 +32,21 @@ export function kindsIn(dir, body) {
   }
   return withBody(kinds, body);
 }
+/**
+ * The entries of these kinds alone, each read from the file its name gives; all of `dir` (`kindsIn`) when one is not
+ * found so. A home holds some 600, and a command that needs four read them all, 0.1 s of its answer.
+ */
+export function kindsNamed(dir, kinds) {
+  const out = {};
+  try {
+    for (const kind of kinds) {
+      const e = /^[\w-]+:[\w-]+$/.test(kind) ? JSON.parse(readFileSync(join(dir, `${kind.replace(':', '.')}.json`), 'utf8')) : null;
+      if (e?.format !== 'souls-entry/1' || e.kind !== kind) throw new Error('not there');
+      out[kind] = e;
+    }
+    return out;
+  } catch { return kindsIn(dir); }
+}
 /** `kindsIn` with each entry as it is printed (`shownEntry`); a creator's own edit reads `kindsIn`. */
 export const shownKindsIn = (dir, body) => shownEntries(kindsIn(dir, body));
 /** `kinds` with the family entry for `body` where it has none of its own (`kindsIn`); `kinds` itself is not changed. */

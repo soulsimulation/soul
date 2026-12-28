@@ -691,7 +691,7 @@ const markedOf = (ops, things, copy) => ops.filter((o) => o.furnish !== undefine
 
 /**
  * `scene list` and `scene place` through `ask` (the daemon): the scene loaded and checked, its kinds held against the
- * home's library (`entries`), its footprint against the copy's plan, then one edit (`check` when dry). The answer:
+ * home's library (`entries`, or a function that reads those of the kinds it is given), its footprint against the copy's plan, then one edit (`check` when dry). The answer:
  * `{ok, scene, at, yaw, in, things: {<scene name>: id}, suffix}`, or the refusal.
  */
 export async function runScene(a, ask, opts = {}) {
@@ -728,6 +728,7 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (a.act === 'list') return { ok: true, scenes: scenesHere(mine, dir), note: 'scene place <name> --at x,z | --in <room or named place> [--yaw r]: the whole place, one edit; --along <path> --count n [--side left|right|both]: n copies facing the path; a saved scene by a shipped one\'s name wins' };
   if (a.act === 'save') return saveOnce(a, ask, { mine, dir });
   const scene = loadScene(a.scene, mine ? [mine, dir] : dir), ops = expandScene(scene);
+  if (typeof entries === 'function') entries = entries([...new Set(ops.map((o) => plainKind(o.kind)))]);
   if (!Object.keys(entries).length) throw refused('no-library', 'no kind entries in this home, so the scene\'s kinds cannot be checked');
   let missing = kindsMissing(ops, entries);
   if (missing.length) { // soulsimulation/soulsimulation#10091: a creator's own kinds are in the world, not in the home's library
