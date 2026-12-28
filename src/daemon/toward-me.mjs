@@ -9,8 +9,9 @@ import { placeOf } from './reads.mjs';
 
 /** The same gesture of the same Soul is told once in this long. */
 export const AGAIN_MS = 60_000;
-/** How far off, and how far beside the line it faces along, somebody is still meant, µm: a body's width. */
-const FAR = 30e6, BESIDE = 0.5e6;
+/** How far off somebody is still meant, µm: the world tells a client of another Soul's acts at talking distance only (from 4 m
+ *  on, till 5 m); and how far beside the line it faces along: a body's width. */
+const FAR = 5e6, BESIDE = 0.5e6;
 const KEPT = 10, SEEN_KEPT = 200;
 /** Turning or looking to somebody is no word to them: a client does it by itself whenever its Soul speaks. */
 const LOOKS = /^(?:look|gaze|face|turn)(?:_|$)/;

@@ -17,7 +17,7 @@ test('a body faces along its +x turned on the level: one on that line and before
   assert.equal(facesTo(from, { pos: [-1e6, 0, 1.732e6] }), true);
   assert.equal(facesTo(from, { pos: [1e6, 0, -1.732e6] }), false, 'behind it');
   assert.equal(facesTo(from, { pos: [-1e6, 0, 0.2e6] }), false, 'beside the line');
-  assert.equal(facesTo(from, { pos: [-20e6, 0, 34.6e6] }), false, 'too far to be meant');
+  assert.equal(facesTo(from, { pos: [-3e6, 0, 5.2e6] }), false, 'farther than talking distance');
 });
 
 test('a wave toward me is told: who and which gesture', () => {
@@ -37,10 +37,10 @@ test('what was not made toward me is not told', () => {
 });
 
 test('of two on one line the nearer one is meant', () => {
-  const me = body('me', 'Moss', 0, 0), ada = body('ada', 'Ada', 12, 0, 180), near = body('bo', 'Bo', 10, 0);
+  const me = body('me', 'Moss', 0, 0), ada = body('ada', 'Ada', 4.5, 0, 180), near = body('bo', 'Bo', 3, 0);
   assert.equal(gestureAt(ended('ada', 'wave_at'), world(me, ada, near)), null);
   assert.equal(gestureAt(ended('ada', 'wave_at'), world(near, ada, me)).gesture, 'wave', 'and Bo is told');
-  assert.equal(gestureAt(ended('ada', 'wave_at'), world(me, ada, body('bo', 'Bo', 10, 2), body('cy', 'Cy', 14, 0), body('di', 'Di', -3, 0))).gesture, 'wave', 'beside, behind either of them');
+  assert.equal(gestureAt(ended('ada', 'wave_at'), world(me, ada, body('bo', 'Bo', 3, 1), body('cy', 'Cy', 6, 0), body('di', 'Di', -3, 0))).gesture, 'wave', 'beside, behind either of them');
 });
 
 test('a gesture whose name is a sentence is told without it', () => {
