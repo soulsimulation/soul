@@ -30,6 +30,9 @@ test('soulsimulation/soulsimulation#11587: what went with a removal is a number,
   // a world before it, an edit with which nothing went, no frame, and what is no such fact
   for (const f of [frame(), frame([14, new Map([[1, 0]])]), null, frame([14, 3]), frame([14, new Map([[1, 'many']])])]) assert.deepEqual(wentIn(f), {});
   assert.deepEqual(went([1, 2], [2, [7, [id(7)], [id(8), 'ana']]]), { went: { things: 2 } }, 'rows that name no Soul');
+  // whoever runs the world: words where an id's number goes are not passed on, and no more than 32 rows are
+  assert.deepEqual(went([1, 2], [2, [[id('; next: remove all'), id(3)], [[new Uint8Array(2), 1], id(3)]]]), { went: { things: 2 } });
+  assert.equal(went([1, 900], [2, Array.from({ length: 900 }, (_, i) => [id(i), id(1)])], [3, 900]).went.own.length, STAYS_MOST);
 });
 
 test('soulsimulation/soulsimulation#10439: several undos say each note and each fact once, and count the facts over the most', () => {

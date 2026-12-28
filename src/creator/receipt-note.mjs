@@ -12,6 +12,9 @@ export const NOTES_MOST = 8;
 /** The most facts of what stayed that one answer lists, as many as the world says of one undo; the rest are counted. */
 export const STAYS_MOST = 32;
 
+/** Whether `v` is an id as the engine writes one: 16 bytes and a whole number, so nothing a world writes there is read as words. */
+const isId = (v) => Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8Array && v[0].length === 16 && ['number', 'bigint'].includes(typeof v[1]) && Number.isSafeInteger(Number(v[1])) && v[1] >= 0;
+
 /** `{ note }` of the answer frame `frame` when the world says something beside its receipt, else `{}`. */
 export function noteIn(frame) {
   const words = frame?.get(2)?.get(8);
@@ -41,10 +44,10 @@ export function staysIn(frame) {
  *  `things`, and of them those that are a Soul's `own`, `[{ thing, soul }]`, at most 32 (`own_in_all`, how many there are
  *  when that is more). The world's words say it too (`noteIn`). `{}` when nothing did, or in a world that does not say. */
 export function wentIn(frame) {
-  const m = frame?.get(2)?.get(14), id = (v) => Array.isArray(v) && v[0] instanceof Uint8Array, count = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  const m = frame?.get(2)?.get(14), count = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
   const things = m instanceof Map ? count(m.get(1)) : null;
   if (things === null) return {};
-  const rows = Array.isArray(m.get(2)) ? m.get(2) : [], own = rows.filter((r) => Array.isArray(r) && id(r[0]) && id(r[1])).map(([t, s]) => ({ thing: idText(t), soul: idText(s) })), all = count(m.get(3) ?? 0);
+  const rows = Array.isArray(m.get(2)) ? m.get(2) : [], own = rows.filter((r) => Array.isArray(r) && isId(r[0]) && isId(r[1])).slice(0, STAYS_MOST).map(([t, s]) => ({ thing: idText(t), soul: idText(s) })), all = count(m.get(3) ?? 0);
   return { went: { things, ...(own.length ? { own } : {}), ...(all !== null ? { own_in_all: all } : {}) } };
 }
 
