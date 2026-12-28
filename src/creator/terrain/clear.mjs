@@ -120,5 +120,5 @@ export function clearOf(a, hit, { outline, judge, further, free = () => true, le
 }
 /** Of the two that `clearOf` found, the one to make: one that keeps most of its size, else the one beside, else what there is. */
 export const chosen = ({ smaller, beside }) => (smaller?.keeps >= KEEPS ? smaller : beside ?? smaller);
-/** `clearOf`'s two as finished commands, for whoever asked for it --exact. */
-export const waysOut = ({ smaller, beside }) => [smaller && `smaller: \`${smaller.said()}\``, beside && `beside it: \`${beside.said()}\``].filter(Boolean).join('; or ');
+/** `clearOf`'s two as finished commands, for whoever asked for it --exact; a lake of 28 m made 3 m wide is none beside a whole one. */
+export const waysOut = ({ smaller, beside }) => [smaller && (smaller.keeps >= 0.25 || !beside) && `smaller: \`${smaller.said()}\``, beside && `beside it: \`${beside.said()}\``].filter(Boolean).join('; or ');
