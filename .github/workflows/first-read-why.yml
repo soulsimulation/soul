@@ -1,0 +1,36 @@
+name: first-read-why
+on:
+  push:
+    branches: [trial/l24-first-read]
+permissions:
+  contents: read
+concurrency: { group: "first-read-why-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  why:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { beside: [2, 4, 6] }
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: The first read, again and again, ${{ matrix.beside }} at a time
+        shell: bash
+        run: |
+          red=0; runs=0; until=$((SECONDS + 1080)); names=(a b c d e f)
+          while [ $SECONDS -lt $until ]; do
+            for k in $(seq 0 $((${{ matrix.beside }} - 1))); do node --test --test-reporter=tap src/daemon/why-${names[$k]}.test.mjs > out-$k.txt 2>&1 & done; wait
+            for k in $(seq 0 $((${{ matrix.beside }} - 1))); do runs=$((runs + 1)); grep -oE "STOP .*" out-$k.txt | awk '$3 > 300 {print "SLOW " $0}' || true
+              if grep -q "^not ok" out-$k.txt; then red=$((red + 1)); echo "RED run $runs"; grep -E "WHY|error:|^not ok|code:" out-$k.txt || true; fi; done
+          done
+          echo "RUNS $runs RED $red"
