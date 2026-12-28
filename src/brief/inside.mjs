@@ -11,6 +11,7 @@
 // its own test and a few outlines (the places are kept in a grid of GRID_MM cells by their boxes), not the world's.
 
 import { middleOn, placeIn } from './laid.mjs';
+import { goes } from './roams.mjs';
 import { dirOf } from '../view/where.mjs';
 
 const ONE = 2 ** 30;
@@ -77,13 +78,13 @@ export function insideOf(rows) {
   if (done) return done;
   const was = kept, frames = new Map();
   /** A row's frame in the world's (µm, a unit quaternion), the same object while its pose and its parents' are. A thing
-   *  the world itself moves is in the places its home is in. */
+   *  the world itself moves is in the places its home is in; a Soul aboard it is where it is (`aboard`). */
   const frameOf = (id, depth = 0) => {
     const has = frames.get(id);
     if (has) return has.f;
     const r = rows.get(id);
     if (!r || depth > 64) return null;
-    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = r.roam ? r.pos : placeIn(rows, r), rot = r.rot, level = r.level;
+    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = goes(r) ? r.pos : placeIn(rows, r), rot = r.rot, level = r.level;
     const old = was.frames.get(id);
     if (old && old.up === up && old.level === level && same(old.pos, pos) && same(old.rot, rot)) { frames.set(id, old); return old.f; }
     const p = pos ?? [0, 0, 0], q = rot ?? [ONE, 0, 0, 0];
@@ -152,10 +153,24 @@ export function insideOf(rows) {
     held.set(r.id, { f, self, x, z, list: list.length ? list : NONE });
   }
   kept = { frames, held, geo, all };
+  /** soulsimulation/soulsimulation#11169: where a Soul is that is aboard a thing the world moves, [x, z] mm, worked out at each
+   *  ask, since nothing in the copy changes as it goes; null for any other row. */
+  const above = (r) => { const up = [r]; for (let at = rows.get(r.parent); at && up.length < 64; at = rows.get(at.parent)) up.push(at); return up; };
+  const riders = new Set([...rows.values()].filter((r) => r.soul !== undefined && above(r).some(goes)).map((r) => r.id));
+  const aboard = (id) => {
+    if (!riders.has(id)) return null;
+    const up = above(rows.get(id));
+    let f = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
+    for (const one of up.reverse()) f = { pos: turn(f.rot, placeIn(rows, one) ?? [0, 0, 0]).map((c, k) => c + f.pos[k]), rot: times(f.rot, one.rot ?? [ONE, 0, 0, 0]) };
+    return [f.pos[0] / 1000, f.pos[2] / 1000];
+  };
   let holds = null;
   const out = {
     places,
-    of: (id) => held.get(id)?.list ?? NONE,
+    of: (id) => {
+      const at = aboard(id);
+      return at ? [...places.values()].filter((g) => holdsRow(g, rows.get(id), ...at)).sort(nearer) : held.get(id)?.list ?? NONE;
+    },
     /** The ids of the rows a place holds, worked out when first asked. */
     holds: (id) => {
       if (!holds) { holds = new Map(); for (const [row, h] of held) for (const g of h.list) (holds.get(g.id) ?? holds.set(g.id, []).get(g.id)).push(row); }
@@ -163,6 +178,8 @@ export function insideOf(rows) {
     },
     /** The row's point in the world's frame, `[x, z]` mm (a place's: its box's middle), or null. */
     point: (id) => {
+      const on = aboard(id);
+      if (on) return on;
       const g = places.get(id), r = rows.get(id), f = frames.get(id)?.f;
       return g ? [(g.box[0] + g.box[2]) / 2, (g.box[1] + g.box[3]) / 2] : f && r ? spotOf(r, f) : null;
     },
