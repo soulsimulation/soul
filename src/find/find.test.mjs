@@ -116,6 +116,10 @@ test('soulsimulation/soulsimulation#11592: something to eat, to wear: what gives
   assert.deepEqual(ask([oven], 'something to eat').slice(0, 2), [['o'], 'Nothing here gives you something to eat now: the nearest that could help is "oven o" (9 m).']);
   assert.deepEqual(ask([at('l', 'rag_line', 3)], 'something to eat').slice(0, 2), [[], 'Nothing here gives you something to eat now.']);
   assert.deepEqual(ask([oven, at('l', 'rag_line', 3)], 'something to wear'), [['l'], undefined, ['gives: cloak (unhook)']]);
+  // one that gives it stands there, and the other words leave it out: it is named, never "nothing here"
+  const rag = at('l', 'rag_line', 3), other = 'Nothing that fits all of these words gives you something to';
+  assert.deepEqual(ask([oven, rag], 'something to wear on my head').slice(0, 2), [[], `${other} wear now; the nearest that does is "rag_line l" (3 m).`]);
+  assert.deepEqual(ask([oven, bare, full], 'something to eat by the oven')[1], `${other} eat now; the nearest that does is "cake_tree f" (50 m).`);
   // by its name: the full tree before the bare one, whichever is nearer
   assert.deepEqual(ask([bare, full], 'moon'), [['f', 'b'], undefined, ['gives: moon cake (pluck)']]);
   assert.deepEqual(ask([bare], 'moon')[2], ['gives: moon cake (pluck), none left now']);

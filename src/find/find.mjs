@@ -639,8 +639,17 @@ function search(rows, asked, opts = {}) {
    *  nearest that could help (a stove); undefined where a row does, and for a use no kind gives a thing for. */
   const noneGives = (out) => {
     if (!GIVEN_ASKED.test(fold(words)) || out.some((r) => canNow(r.w, usedFor)) || !Object.values(kinds).some((e) => givesOf(e, kinds).some((g) => usedFor.some((u) => hit(u, g.does, false))))) return undefined;
+    const at = (r) => `${nameSaid(r.row.name)}${Number.isFinite(r.m) ? ` (${Math.round(r.m)} m)` : ''}`;
+    // a thing that gives it and that the other words leave out ("to wear on my head", "in the library") is named: it is there
+    let giver = null;
+    for (const row of each()) {
+      if (!row || (within && !within.has(row.id)) || mine(row)) continue;
+      const { w } = infoOf(row), m = canNow(w, usedFor) ? metresOf(row, w) : null;
+      if (m !== null && (!giver || m < giver.m)) giver = { row, m };
+    }
+    if (giver) return `Nothing that fits all of these words gives you something to ${use} now; the nearest that does is ${at(giver)}.`;
     const near = [...out].sort((a, b) => a.m - b.m), ran = near.find((r) => r.w.gone.some((g) => usedFor.some((u) => hit(u, g.does, false)))), helps = near.find((r) => !r.w.gone.length);
-    const at = (r) => `${nameSaid(r.row.name)}${Number.isFinite(r.m) ? ` (${Math.round(r.m)} m)` : ''}`, more = [...(ran ? [`${at(ran)} has run out`] : []), ...(helps ? [`the nearest that could help is ${at(helps)}`] : [])];
+    const more = [...(ran ? [`${at(ran)} has run out`] : []), ...(helps ? [`the nearest that could help is ${at(helps)}`] : [])];
     return `Nothing here gives you something to ${use} now${more.length ? `: ${more.join(', and ')}` : ''}.`;
   };
   /** Whether what a row's words `w` say it lets one do, or gives now, is the use asked for. */
