@@ -189,10 +189,12 @@ function rods(was, now, held) {
 }
 
 /** The shapes of a thing one drives, `by` times as large: what a sitter holds keeps its size and goes with its seat, a wheel stays round and on the ground, the rest grows. */
-function sizedWhole(shapes, by, whole, held) {
+function sizedWhole(shapes, by, whole, held, things = []) {
   // where a point is on a piece that moves (a pedal), that piece alone is held, not the frame beside it
   const at = Object.values(held), moves = new Set();
-  const near = (s) => { const b = boxOf(s); return oneBodys(b) ? at.find((h) => farOf(middleOf(b), h.at) <= HELD_MM && (pieceOf(s) || !moves.has(h))) : undefined; };
+  // a basket is where a thing is put, not what a hand holds: it grows with the thing, as that place does
+  const takes = (b) => things.some((p) => p.every((v, k) => v >= b.lo[k] - 20 && v <= b.hi[k] + 20));
+  const near = (s) => { const b = boxOf(s); return oneBodys(b) && !takes(b) ? at.find((h) => farOf(middleOf(b), h.at) <= HELD_MM && (pieceOf(s) || !moves.has(h))) : undefined; };
   const pieces = new Map(); // a piece that moves is held as a whole: an oar with its blade
   for (const s of shapes) { const p = pieceOf(s), h = p && near(s); if (h) { pieces.set(p, h); for (const o of at) if (farOf(middleOf(boxOf(s)), o.at) <= HELD_MM) moves.add(o); } }
   const moved = (s, f) => ({ ...s, ...Object.fromEntries(['at', 'from', 'to', 'pivot'].filter((k) => Array.isArray(s[k])).map((k) => [k, f(s[k]).map(round)])) });
@@ -221,7 +223,7 @@ function resized(e, want) {
   const beside = (p) => p.map((v, k) => { const half = whole[k] / 2; return k !== 1 && Math.abs(v) > half ? round(Math.sign(v) * (half * by[k] + Math.abs(v) - half)) : round(v * by[k]); });
   const most = Math.max(by[0], by[2]);
   const box = (r) => [round(r[0] * by[0]), round(r[1] * by[2]), ...(r[4] % 180_000 === 0 ? [round(r[2] * by[0]), round(r[3] * by[2])] : [round(r[2] * most), round(r[3] * most)]), r[4], round(r[5] * by[1]), round(r[6] * by[1])];
-  const held = heldBySitters(e, (spot) => beside(spot).map((v, k) => v - spot[k])), look = (shapes) => (e.vehicle ? sizedWhole(shapes, by, whole, held) : shapes.map((s) => sized(s, by, whole)));
+  const held = heldBySitters(e, (spot) => beside(spot).map((v, k) => v - spot[k])), look = (shapes) => (e.vehicle ? sizedWhole(shapes, by, whole, held, Object.values(e.slots ?? {}).filter((s) => s.admits === 'thing' && Array.isArray(s.at_mm)).map((s) => s.at_mm)) : shapes.map((s) => sized(s, by, whole)));
   const { floors: _f, tops: _t, ...kept } = e.geometry; // measured on the other size
   const geometry = { ...kept, bounds_mm: want };
   if (Array.isArray(geometry.solids_mm)) geometry.solids_mm = geometry.solids_mm.map(box);

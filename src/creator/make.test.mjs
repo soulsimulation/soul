@@ -196,6 +196,10 @@ test('soulsimulation/soulsimulation#11169: in another size nothing of it comes a
   for (const by of [1, 1.2, 1.5]) assert.ok(apart(like(sailboat, '--height', size(sailboat, 1, by)), hull, (s) => s.tint === 'deck') <= 5, `the deck lies on the hull, ${by} times as high`);
   for (const by of [1, 0.8, 1.2, 1.5]) assert.ok(apart(like(bicycle, '--depth', size(bicycle, 2, by)), bar, (s) => s.tint === 'frame') <= 5, `the handlebar is on the frame, ${by} times as long`);
   for (const by of [1, 1.5]) assert.ok(apart(like(car, ...all(car, by)), column, (s) => s.tint === 'paint' || s.tint === 'glass') <= 5, `the column is on the car, ${by} times as large`);
+  for (const by of [0.8, 1, 1.2, 1.5]) {
+    const r = like(bicycle, '--depth', size(bicycle, 2, by)), basket = boxOf(shapesOf(r).find((s) => s.tint === 'basket')), spot = r.slots.basket.at_mm;
+    assert.ok([0, 2].every((k) => spot[k] >= basket.lo[k] && spot[k] <= basket.hi[k]), `what is put in the basket lies in it, ${by} times as long`);
+  }
   assert.equal(shapesOf(like(bicycle, '--colour', 'frame=#aa3322')).length, shapesOf(bicycle).length, 'no rod where nothing came apart');
 });
 
