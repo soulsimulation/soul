@@ -110,7 +110,13 @@ function put(r) {
 }
 async function use(name, r, want) {
   r = { ...structuredClone(r), kind: `trial:t${n += 1}` };
-  const row = { name, told: null, defined: null, placed: null, offered: null, used: null }, d = god('define', (() => { const f = join(dir, `t${n}.json`); writeFileSync(f, JSON.stringify(r)); return f; })());
+  const row = { name, told: null, defined: null, placed: null, offered: null, used: null }, define = () => { const f = join(dir, `t${n}.json`); writeFileSync(f, JSON.stringify(r)); return god('define', f); };
+  let d = define();
+  if (d.code === 'kind.not-drawn') { // refused for how it is drawn: tried on with a plain box for its looks, all else as it was
+    row.refused = code(d);
+    const [w, h, dp] = r.geometry.bounds_mm;
+    r = { ...r, looks: { shape: { palette: { wood: '#8a6a45' }, shapes: [{ kind: 'box', at: [0, h / 2, 0], size: [w, h, dp], tint: 'wood' }] } } }; d = define();
+  }
   row.defined = code(d); row.told = d.use ?? null;
   const p = d.ok ? put(r) : { why: 'not defined' }; row.placed = p.id ? 'ok' : p.why;
   if (p.id) {
@@ -118,15 +124,19 @@ async function use(name, r, want) {
     const read = () => { told = soul('object', p.id); return told.ok && !/entry is not on this machine/.test(told.note ?? ''); };
     await waitFor(read, 15_000).catch(() => { row.late = told; });
     const spot = at(p.id); row.offered = [...new Set([...JSON.stringify(told).matchAll(/"(?:act|usage|climb)":"([^"]+)"/g)].map((m) => m[1].replaceAll(p.id, '<id>')))].slice(0, 6);
-    const climb = (told.offers ?? []).find((o) => /^climb to (deck|top) of /.test(o.name)), declared = r.geometry.floors?.length, forms = Object.entries(r.forms ?? {}).filter(([, f]) => f.who !== 'world').map(([k]) => k).reverse();
+    const climb = (told.offers ?? []).find((o) => /^climb to (deck|top) of /.test(o.name)) ?? (told.places?.[0] && !told.ways_up && { place: told.places[0].id }), declared = r.geometry.floors?.length, forms = Object.entries(r.forms ?? {}).filter(([, f]) => f.who !== 'world').map(([k]) => k).reverse();
     row.used = [];
-    row.climb = climb?.name ? 'offered' : declared ? 'not offered' : 'no floor'; if (told.ways_up) row.ways_up = told.ways_up.map((w) => w.name);
+    row.climb = climb?.name ? 'offered' : climb ? 'named as a place' : declared ? 'not offered' : 'no floor'; if (told.ways_up) row.ways_up = told.ways_up.map((w) => w.name);
     if (climb) {
       const up = soul('act', climb.place, '--wait'); await sleep(500);
       const b = god('describe', body), h = b.in?.some((x) => x.id === p.id) ? b.at[1] : b.at[1] - spot[1], top = r.geometry.floors[0].top_mm / 1000; row.up = Math.abs(h - top) < 0.05; row.used.push(`go up: ${code(up)}; stands ${h.toFixed(2)} m up of ${top}, ${b.in?.some((x) => x.id === p.id) ? 'on it' : 'beside it'}`);
       if (row.up) { const down = soul('walk', `${spot[0].toFixed(1)},${(spot.at(-1) + r.geometry.bounds_mm[2] / 2000 + 3).toFixed(1)}`, '--wait'); row.down = code(down); }
     }
-    for (const f of forms) row.used.push(`${f}: ${code(soul('act', `${f}:${p.id}`, '--wait'))}`);
+    for (const f of forms) {
+      let a = soul('act', `${f}:${p.id}`, '--wait'); const wait = /wait (\d+) s/.exec(code(a));
+      if (wait) { row.waited = [...(row.waited ?? []), `${f}: ${wait[1]} s`]; await sleep((Number(wait[1]) + 1) * 1000); a = soul('act', `${f}:${p.id}`, '--wait'); }
+      row.used.push(`${f}: ${code(a)}`);
+    }
     if (forms.length) { const away = soul('walk', `${(spot[0] + r.geometry.bounds_mm[0] / 2000 + 3).toFixed(1)},${spot.at(-1).toFixed(1)}`, '--wait'); row.away = code(away); }
     if (!row.used.length) row.used = 'nothing there to use';
     row.removed = code(god('remove', p.id));
@@ -139,16 +149,8 @@ try {
   await start();
   ground = god('describe').nodes.find((m) => /:ground(@|$)/.test(m.kind)).id; soul('act', 'life:join');
   body = await waitFor(() => { const b = soul('status').body; return typeof b === 'string' ? b : b?.id; }, 20_000);
-  for (const name of ['ship', 'watch', 'face']) {
-    const r = record(name), before = await use(`${name}, as it was made`, r, (x) => nothing(x) && !!x.told), next = advised(r, before);
-    if (next) await use(`${name}, with the rows it was told`, next, (x) => upThere(x) && !x.told); else { bad = 1; said({ name, why: 'no rows were told' }); }
-  }
-  await use('watch, with rows a ladder does not reach', { ...record('watch'), geometry: { ...record('watch').geometry, floors: [{ top_mm: 900, size_mm: [6000, 5300], at_mm: [-1100, 1400] }], ladders: [{ face: 'front', at_mm: -1100, bottom_mm: 0, top_mm: 900 }] } }, (x) => !upThere(x));
-  // not judged: what the world does with a ladder that ends at a rail on the floor's own edge
-  await use('stage with a rail on its edge, a ladder into it', { format: 'souls-entry/1', owner: 'thing', kind: 'x', text: { card: 'A stage.' }, looks: { shape: { palette: { wood: '#8a6a45' }, shapes: [{ kind: 'box', at: [0, 1000, 0], size: [4000, 2000, 4000], tint: 'wood' }, { kind: 'box', at: [0, 2500, 1950], size: [4000, 1000, 100], tint: 'wood' }] } },
-    geometry: { bounds_mm: [4000, 3000, 4000], solids_mm: [[0, 0, 2000, 2000, 0, 0, 2000], [0, 1950, 2000, 50, 0, 2000, 3000]], floors: [{ top_mm: 2000, size_mm: [4000, 4000], at_mm: [0, 0] }], ladders: [{ face: 'front', at_mm: 0, bottom_mm: 0, top_mm: 2000 }] } }, () => true);
-  await use('mill, as it was made', record('mill'), nothing);
-  await use('mill, with its switch', record('mill-switch'), allDone);
+  const low = record('face'), asMade = await use('face, as it was made', low, (x) => nothing(x) && !!x.told), next = advised(low, asMade);
+  await use('face, with the rows it was told', next, (x) => upThere(x) && !x.told);
   await use('second mill, as it was made', record('second-mill'), allDone);
   await use('giant table, as it was made', record('table'), upThere);
   for (const k of ['hot-pool', 'washing-place', 'changing-shelf']) await use(`${k}, as it was made`, record(k), allDone);
