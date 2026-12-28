@@ -140,7 +140,8 @@ const turned = (op, { relation }, world, resolve) => (relation?.facing === undef
  *  `refused`, the lines whose own words cannot be resolved here, with those that need them. */
 function gather(lines, { requestOf, resolve, world, done, needs }) {
   let nodes = [...world.nodes], space = [...(world.space ?? [])], gone = [], last = 0;
-  const ops = [], by = [], no = [], here = new Map();
+  const ops = [], by = [], no = [], here = new Map(), turns = new Set();
+  let leans = false; // whether a line's place is read of where another thing is
   // where an earlier line puts a thing is where the lines after it find it, and what one takes away is not there for them
   const after = (op) => {
     const id = String(op.node);
@@ -168,6 +169,8 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
       // a line's own names (a row's, a grid's) counted on from the lines' before; an earlier line's are smaller, so kept
       const shifted = asked.req.ops.map((o) => (o.name === undefined ? o : { ...o, name: undefined, own: o.name }));
       const made = asked.relation ? resolve({ op: 'edit', ops: shifted }, asked.relation, { ...world, nodes, space }).ops : shifted;
+      const [first] = shifted, turn = first?.op === 'move' && [first.at, first.atUm, first.in, first.slot].every((x) => x === undefined) && Object.keys(asked.relation ?? {}).every((x) => x === 'facing');
+      leans ||= asked.relation !== undefined || turn;
       if (made.some((o) => o.op === 'move' && o.in !== undefined)) throw refused('batch.line', 'a move into another parent makes a new thing: send this line by itself');
       for (const [k, o] of made.entries()) {
         const { own: _, name: __, ...given } = o;
@@ -182,6 +185,7 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
           l.stands = { ...standsIn(to, holder), not_in: n ? l.stands.not_in : String(holder.id) };
         }
         const op = l.shifted && ['place', 'move'].includes(o.op) ? turned(putAside(as, l.shifted), asked, { ...world, nodes, space }, resolve) : as;
+        if (turn) turns.add(op); // no move of its own: it goes along with the deck it stands on
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
         ops.push({ ...op, name }); by.push(l);
@@ -196,8 +200,15 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
       if (title !== undefined) gone.push({ title, line: l.line });
     }
   }
-  return { ops, by, no, here };
+  return { ops, by, no, here, turns, leans };
 }
+/** `world` with each of `places` (`{ id, at, rot }`, mm) where it says. */
+function withPlaces(world, places) {
+  const to = new Map(places.map((p) => [String(p.id), p])), put = (n, f) => (to.has(String(n.id)) ? { ...n, ...f(to.get(String(n.id))) } : n);
+  return { ...world, nodes: world.nodes.map((n) => put(n, (p) => ({ at: p.at }))), space: world.space?.map((n) => put(n, (p) => ({ pos: p.at.map((c) => c * 1000), rot: p.rot }))) };
+}
+/** How often a list's places are read anew, when a deck is itself put beside what stands on it. */
+const LEANS_MOST = 3;
 /** A line that puts its thing close to another: it steps aside less far. */
 const CLOSE = ['--beside', '--against', '--between'];
 /**
@@ -218,10 +229,11 @@ const boxOf = (entries, kind) => { const solids = solidsOf(entries?.[String(kind
 /**
  * Sends `lines` in their order, as few edits as they allow. `ask(req)` is the daemon's; `world({ planned })` its copy as
  * `resolve` takes it, read again for each edit; `finish(ops)` the last changes a verb's operations get (state by name,
- * stock, joints). `verb` `check` asks and makes nothing.
+ * stock, joints); `leaves(ops)` where moves and removals not sent yet leave what stands on a low floor of theirs, mm: `[{ id, at, rot }]`.
+ * `verb` `check` asks and makes nothing.
  * Returns `{ ok, lines, made, edits, ids, refused, … }`.
  */
-export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more: asked = {}, exact = false, many = null, meant = (words) => ({ words }) }) {
+export async function runLines(lines, { requestOf, resolve, ask, world, leaves = async () => [], finish = async (ops) => ops, verb = 'edit', more: asked = {}, exact = false, many = null, meant = (words) => ({ words }) }) {
   let more = asked;
   // another word for a command is that command first (`add`, `--label`), so that a title it gives is found like any other
   for (const l of lines) try { const m = meant(l.words); l.words = m.words; if (m.said) l.meant = m.said; } catch { /* `readable` names it */ }
@@ -263,6 +275,21 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     }
     return live[from];
   };
+  /** `gather`, with what stands on a deck that a line moves or removes where the list leaves it: the lines before that one and
+   *  after it, beside such a thing or turned to it, are all read there (soulsimulation/soulsimulation#11699). */
+  const gathered = async (part, at) => {
+    const about = { requestOf, resolve, done, needs };
+    let g = gather(part, { ...about, world: at }), before = '';
+    for (let n = 0; n < LEANS_MOST && g.leans && part.length > 1; n++) {
+      const gone = g.ops.filter((o) => ['move', 'remove'].includes(o.op) && !g.turns.has(o)), as = JSON.stringify(gone);
+      if (!gone.length || as === before) break;
+      const places = await leaves(gone).catch(() => []) ?? []; // none from an older daemon, which does not know the question
+      if (!places.length && !before) break;
+      before = as;
+      g = gather(part, { ...about, world: withPlaces(at, places) });
+    }
+    return g;
+  };
   const together = async (part) => {
     const planned = part.some((l) => l.asks.plan);
     let at;
@@ -270,7 +297,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     for (let tries = 0; ; tries++) {
       const live = part.filter((l) => !l.dropped);
       if (!live.length) return null;
-      const g = gather(part, { requestOf, resolve, world: at, done, needs });
+      const g = await gathered(part, at);
       if (g.no.length) { for (const { l, ...a } of g.no) refuse(l, a); continue; }
       // a thing with its colour is two operations by the time it is sent
       const size = g.ops.reduce((n, o) => n + (o.colour ? 2 : 1), 0);
@@ -304,7 +331,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       if (of.length === 1 && a.code === NOT_TAKEN_IN && ops[a.op]?.op === 'place' && ops[a.op].slot === undefined && !of[0].stays && (of[0].out ?? 0) < HOLDERS_MOST) {
         of[0].out = (of[0].out ?? 0) + 1;
         try { if (!at.whole) at = { ...await world({ planned: true }), whole: true }; } catch (e) { return { ok: false, code: e.code ?? 'failed', detail: e.message }; }
-        const again = gather(part, { requestOf, resolve, world: at, done, needs });
+        const again = await gathered(part, at);
         if (!of[0].stays && !again.no.length) continue;
         of[0].out--; delete of[0].stands;
       }

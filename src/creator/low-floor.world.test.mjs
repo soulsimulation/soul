@@ -207,6 +207,15 @@ test('a deck that is moved takes along what stands on it, one removed sets it do
   assert.deepEqual([typeof both, more, listed.stands_in.map((s) => s.on)], ['string', undefined, [deck.id]]);
   assert.deepEqual([(await at(both))[1], (await at(deck.id))[1]], [0.15, 0]);
   assert.deepEqual(await sitAndLeave(both, '50,53'), LEFT);
+  // beside a thing that rides, in the list that moves the deck: beside it where it comes to, though that line is first; one undo
+  const old = new Set(god('describe').nodes.map((n) => n.id));
+  ok(god('batch', `place eden:chair --beside ${chair} --dir w --dist 1.2\nmove ${deck.id} --at 40,70`));
+  await later();
+  const [next] = god('describe').nodes.filter((n) => !old.has(n.id) && /:chair(@|$)/.test(n.kind)).map((n) => n.id), [rode, by] = await Promise.all([chair, next].map(at));
+  assert.deepEqual([rode, by.map((v, k) => Math.round((v - rode[k]) * 100) / 100)], [[41.5, 0.15, 68.5], [-1.2, 0, 0]]);
+  ok(god('undo'));
+  await later();
+  assert.deepEqual([await at(chair), god('describe').nodes.some((n) => n.id === next)], [[41.5, 0.15, 53.5], false]);
   const gone = ok(god('remove', deck.id));
   await later();
   assert.deepEqual((await Promise.all([other.id, chair, cup, both].map(at))).map((p) => p[1]), [0, 0, 0.05, 0]);

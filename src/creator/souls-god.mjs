@@ -2802,6 +2802,7 @@ if (isMain(import.meta.url)) {
           const d = sure(await ask({ op: 'describe' }, 15_000)), s = planned ? sure(await ask({ op: 'space' }, 15_000)) : null;
           return { ...d, space: s?.nodes ?? [], entries: kindsHere(), ground: d.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id };
         },
+        leaves: async (ops) => (await ask({ op: 'space', leaves: ops }, 15_000)).places,
         finish: async (ops) => {
           let kindOf;
           if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }

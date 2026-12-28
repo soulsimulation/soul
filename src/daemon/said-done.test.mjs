@@ -7,8 +7,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { requestOf, withFix } from '../creator/souls-god.mjs';
+import { requestOf, resolve, withFix } from '../creator/souls-god.mjs';
 import { reparentOps } from '../creator/state.mjs';
+import { rowsOf } from '../brief/copy.mjs';
+import { linesOf, runLines } from '../creator/lines.mjs';
 import { encode } from '../history/day.mjs';
 import { bind, creatorOp } from './ops-creator.mjs';
 
@@ -23,15 +25,16 @@ function world(t, tree) {
   const make = ([n, kind, { at, fields = [], under = [], soul } = {}], parent) => put(new Map([[1, id(n)], [2, kind], ...(parent ? [[3, id(parent)]] : []), ...(fields.length ? [[6, new Map(fields)]] : []),
     ...(at ? [[7, new Map([[2, at.map((v) => v * 1e6)], [3, [1 << 30, 0, 0, 0]], [4, new Map([[1, 1], [2, id(parent)], [3, 0]])]])]] : []), ...(soul ? [[9, [[id(n + 1000), new Map([[1, 'souls:body-of@1'], [2, [id(n), id(soul)]]])]]]] : []), ...(under.length ? [[10, [under.map((u) => make(u, n))].flat()]] : [])]));
   const local = Buffer.from(make(tree)).toString('hex');
+  const copy = { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null };
   bind({
     // one sentence is a few edits: more is one that never ends
-    ageAfter: async () => { assert.ok(asked++ < 40, 'the edits of one sentence end'); return 0; }, closing: (a) => a, copy: { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    ageAfter: async () => { assert.ok(asked++ < 40, 'the edits of one sentence end'); return 0; }, closing: (a, more) => ({ ...a, ...more?.(rowsOf(copy)) }), copy, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(99) } })),
     wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { sent.push(JSON.parse(a[5])); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon: { copyVersion: '00', signedIn: true },
   });
-  return { sent, god: (...words) => { const { req } = requestOf(words); return creatorOp(req); } };
+  return { sent, next: () => { asked = 0; }, god: (...words) => { const { req } = requestOf(words); return creatorOp(req); } };
 }
 const SOUL = 90, chair = (n, more = []) => [n, 'eden:chair@1', { at: [n / 100, 0, 0], fields: more }];
 const house = (n, under, fields = []) => [n, 'eden:house@1', { at: [n, 0, 0], fields, under: [[n + 1, 'eden:floor@1', { at: [0, 0, 0], under: [[n + 2, 'eden:room@1', { at: [0, 0, 0], fields: [[11, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]], under }]] }]] }];
@@ -171,3 +174,37 @@ test('soulsimulation/soulsimulation#11699: a list that moves a deck and puts a b
     assert.deepEqual([went.at, put.in, put.at], [[3e6, 0, -32e6], text(2), [ops.some((o) => o.yaw) ? 4.5e6 : 1.5e6, 150_000, -32e6]], JSON.stringify(ops));
   }
 });
+
+/** The `lines` as `god batch` sends them to this daemon. */
+const listed = (lines) => runLines(linesOf(lines), {
+  requestOf, resolve, ask: creatorOp, leaves: async (ops) => (await creatorOp({ op: 'space', leaves: ops })).places,
+  world: async () => ({ nodes: (await creatorOp({ op: 'describe' })).nodes, space: (await creatorOp({ op: 'space' })).nodes, kinds: {}, entries: {}, ground: text(2) }),
+});
+
+test('soulsimulation/soulsimulation#11699: a list that moves a deck finds what rides on it where the deck brings it, by every word for a place, whichever line is first', async (t) => {
+  // a deck 6 m square at 0, 0 with a chair and a stool on it, a cup on the stool; a post 40 m off
+  const box = [[12, [[0, 0, 250, 250, 0, 0, 500]]]], deck = [100, 'own:deck@1', { at: [0, 0, 0], under: [[101, 'eden:floor@1', { at: [0, 0, 0], fields: [[14, [[150, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]]]] }]] }];
+  const w = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { at: [0, 0, 0], under: [deck, [41, 'eden:chair@1', { at: [1, 0.15, 2], fields: box }], [42, 'eden:stool@1', { at: [1, 0.15, -1], fields: box, under: [[44, 'eden:cup@1', { at: [0, 0.5, 0] }]] }], [43, 'eden:post@1', { at: [40, 0, 0], fields: box }]] }]] }]);
+  const go = async (...lines) => { w.next(); const a = await listed(lines.join('\n')); assert.deepEqual([a.ok, a.edits, a.refused], [true, 1, undefined], JSON.stringify(a)); return w.sent.at(-1); };
+  const put = (ops) => ops.find((o) => o.op === 'place').at.map((v) => v / 1e6), of = (ops, n) => ops.find((o) => o.op === 'move' && o.node === text(n)).at.map((v) => v / 1e6);
+  const both = async (check, ...lines) => { check(await go(...lines)); check(await go(...lines.toReversed())); };
+  const deckTo = `move ${text(100)} --at 20,0`, C = text(41), S = text(42);
+  await both((ops) => assert.deepEqual([put(ops), of(ops, 41), of(ops, 42)], [[20, 0.15, 2], [21, 0.15, 2], [21, 0.15, -1]]), deckTo, `place eden:lamp --beside ${C} --dir w --dist 1`);
+  // turned a quarter: the chair at 1, 2 comes to 2, -1 from the deck's middle
+  await both((ops) => assert.deepEqual([put(ops), of(ops, 41)], [[22, 0.15, 0], [22, 0.15, -1]]), `${deckTo} --yaw 90`, `place eden:lamp --beside ${C} --dir s --dist 1`);
+  const near = (ops, [x, z], most, why) => { const [a, , c] = put(ops); assert.ok(Math.hypot(a - x, c - z) <= most, `${why}: ${a}, ${c}`); };
+  for (const word of ['--near', '--against']) await both((ops) => near(ops, [21, 2], 1.5, word), deckTo, `place eden:lamp ${word} ${C}`);
+  await both((ops) => near(ops, [21, 0.5], 1, '--between'), deckTo, `place eden:lamp --between ${C} ${S}`);
+  // turned to the chair: from 21, -2 it is straight south
+  await both((ops) => assert.equal(ops.find((o) => o.op === 'place').yaw, 0, JSON.stringify(ops)), deckTo, `place eden:lamp --at 21,-2 --facing ${C}`);
+  // on it, and in what stands on it: it is a part of that, and goes where that goes
+  await both((ops) => { const o = ops.find((x) => x.op === 'place'); assert.deepEqual([o.in, of(ops, 42)], [S, [21, 0.15, -1]]); }, deckTo, `place eden:lamp --on ${S}`);
+  // the chair only turned: it goes along all the same; and moved beside something that rides
+  await both((ops) => assert.deepEqual([of(ops, 41), ops.filter((o) => o.node === C).length], [[21, 0.15, 2], 1]), deckTo, `move ${C} --facing n`);
+  await both((ops) => assert.deepEqual(of(ops, 43).filter((_, k) => k !== 1), [20, -1]), deckTo, `move ${text(43)} --beside ${S} --dir w --dist 1`);
+  // a chair the list itself makes, by its title
+  assert.deepEqual((await go(deckTo, "place eden:chair --at 21,-2 --title 'the new one'", "place eden:lamp --beside 'the new one' --dir w --dist 1")).filter((o) => o.op === 'place').map((o) => o.at[0] / 1e6), [21, 20]);
+  // the deck taken away: what stood on it is set down, and the lamp beside it
+  await both((ops) => assert.deepEqual(put(ops), [0, 0, 2]), `remove ${text(100)}`, `place eden:lamp --beside ${C} --dir w --dist 1`);
+});
+
