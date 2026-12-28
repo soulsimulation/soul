@@ -149,5 +149,5 @@ test('the client is stopped while the Soul is outside: started again, it brings 
   writeFileSync(s.rt.state, JSON.stringify({ ...state, rejoin: { params: '{"preset":"casual"}', as: 'casual', old: s.pip, out: true, at: 0 } }));
   await cli(s, 'status');
   assert.equal((await worn(s)).worn, 'look');
-  assert.equal(JSON.parse(readFileSync(s.rt.state, 'utf8')).rejoin, undefined, 'and is done with it');
+  await until('it is done with it', () => JSON.parse(readFileSync(s.rt.state, 'utf8')).rejoin === undefined);
 });
