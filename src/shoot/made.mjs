@@ -92,7 +92,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
   const boxes = things.length ? things : unseen.map((id) => { const p = at(id); return { id, lo: [p[0] - 9, p[1] - 1, p[2] - 9], hi: [p[0] + 9, p[1] + 3, p[2] + 9] }; });
   const lo = [0, 1, 2].map((i) => Math.min(...boxes.map((b) => b.lo[i]))), hi = [0, 1, 2].map((i) => Math.max(...boxes.map((b) => b.hi[i])));
   const half = ((c.fov ?? 45) * Math.PI) / 360, others = [];
-  // what else stands round here (`world` marks the ground itself), by the box it is drawn in: a roof hides what stands behind it, a bench does not
+  // what else stands round here (`world`: the ground, and what is laid along or over it, a wall by its line, a hedge, scattered plants: not counted), by the box it is drawn in: a roof hides what stands behind it, a bench does not
   const reach = 2.5 * Math.hypot(...lo.map((v, i) => hi[i] - v)) + 30, center = lo.map((v, i) => (v + hi[i]) / 2);
   for (const [key, d] of built) if (!mine.has(key) && !d.world && d.obj?.matrixWorld && others.length < 1_500) {
     const m = d.obj.matrixWorld.elements; if (Math.hypot(m[12] - center[0], m[14] - center[2]) > reach) continue;
@@ -150,7 +150,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       // under a roof on a wide spot is not inside of it: there only a corner would be seen
       if (m > Math.max(size[0], size[2]) / 2) best = { hidden: 0, turn: best.turn, target: up, far: m, eye: up.map((v, i) => v + ((most.eye[i] - v) * m) / most.full), inside: m < most.full - 0.5 };
     }
-    const said = (v) => ({ eye: v.eye, target: v.target, metres: Math.round(v.far * 10) / 10, ...(v.inside ? { inside: true } : { from: ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round(v.turn / 45) % 8] }), ...(v.hidden ? { behind: v.hidden } : {}) });
+    const said = (v) => ({ eye: v.eye, target: v.target, metres: Math.round(v.far * 10) / 10, ...(v.inside ? { inside: true } : { from: ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round(v.turn / 45) % 8] }), ...(v.hidden ? { behind: v.hidden, ...(v.hidden >= some.length ? { all: true } : {}) } : {}) });
     // the three other sides, but for one from which nothing of it can be seen
     const others = from !== null || best.inside ? [] : [90, 180, 270].map((d) => fromSide((best.turn + d) % 360, best.up)).filter((v) => v.hidden < some.length);
     return { ...said(best), others: others.map(said) };
@@ -204,7 +204,7 @@ export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
   if (!seen?.whole || (spot?.role === 'place' && Math.max(...seen.size) > 80)) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
   if (seen.waits.length) notes.push(`${seen.waits.length} of ${ids.length} not drawn yet: look again in a moment`);
   if (drawn.note) notes.push(drawn.note);
-  if (seen.whole.behind) notes.push(around && !ids.length ? `part of it lies behind something from the ${seen.whole.from}` : `${seen.whole.behind} of ${seen.count} stand behind something from the ${seen.whole.from}`);
+  if (seen.whole.behind) notes.push(around && !ids.length ? `${seen.whole.all ? 'all' : 'part'} of it lies behind something from the ${seen.whole.from}` : `${seen.whole.behind} of ${seen.count} stand behind something from the ${seen.whole.from}`);
   if (seen.whole.inside) notes.push('walls stand round it: seen from inside, so not all of it may be in the picture');
   if (drawn.noCard) notes.push('this computer has no graphics card: the page is drawn as on a phone, with simpler shadows, and small, so that it comes sooner');
   const shot = async (view, file) => {

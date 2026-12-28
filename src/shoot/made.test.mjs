@@ -93,11 +93,12 @@ test('soulsimulation/soulsimulation#11473: a roof in the middle of a wide spot, 
   const free = viewsOf([[], 16 / 9, [0, 0, 60]]).whole;
   walls([[-3, -3], [3, -3], [3, 3], [-3, 3], [-3, -3]], [[-3, -3], [3, 3]]);
   const spot = viewsOf([[], 16 / 9, [0, 0, 60]]);
+  assert.equal(spot.whole.all, undefined, 'its middle alone may be covered');
   assert.deepEqual([spot.whole.inside, spot.whole.from, spot.whole.metres, spot.near.inside], [undefined, free.from, free.metres, undefined], 'seen from outside, as wide as before');
   pageWith({ 's.1': [0, 0, 30, 1] });
   walls([[-2, -2], [2, -2], [2, 2], [-2, 2], [-2, -2]], [[-2, -2], [2, 2]]);
   const large = viewsOf([['s-1']]).whole;
-  assert.deepEqual([large.inside, large.behind], [undefined, 1], 'its middle is covered from every side: said, and seen from outside');
+  assert.deepEqual([large.inside, large.behind, large.all], [undefined, 1, true], 'its middle is covered from every side: said, and seen from outside');
 });
 
 test('soulsimulation/soulsimulation#11473: the three other sides are given with the best one, each by its name, and none when one is asked for', () => {
