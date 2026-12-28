@@ -134,12 +134,15 @@ export const unusedOf = (row, flags) => flags.find((f) => f !== '--soul' && !(f 
 /**
  * The most words each command takes behind its name, and its form: `set-down <held> on <table> x=1 z=0` was sent without its last two words,
  * and answered done. A row of two words is that command's when the second word follows it, as in FLAGS; `null` is one whose words are free
- * text or a list, or which refuses its own (the commands of the home that do have no row). What a third entry says is where the word left over may have been meant for.
+ * text or a list, or which refuses its own (OWN_WORDS, of the home's). What a third entry says is where the word left over may have been meant for;
+ * a fourth, the words that are read wherever they stand and are not counted.
  */
-const NAMES = 'what it is: find <words>', QUOTED = 'a name of several words stands in quotes', ONE_SOUL = 'one Soul of several is named in front: <name> <command>';
+const NAMES = 'what it is: find <words>', QUOTED = 'a name of several words stands in quotes', ONE_SOUL = 'one Soul of several is named in front: <name> <command>', URL = /^https?:\/\//;
 export const WORDS = {
   accounts: [0, 'accounts [--use <alias>]'],
-  ack: null, act: null, batch: null,
+  ack: null, act: null,
+  adopt: [1, 'adopt <Soul id or grant> [<world url>]', QUOTED, URL],
+  batch: null,
   browse: [1, 'browse [<id>]', NAMES],
   calendar: null,
   'calendar interest': [2, 'calendar interest <id>'],
@@ -167,15 +170,18 @@ export const WORDS = {
   daemons: [0, 'daemons'],
   default: [1, 'default <Soul id or name>|none', QUOTED],
   digest: [0, 'digest [--since <time>] [--refs] | digest --source <ref>'],
+  doctor: [0, 'doctor [--fix [--drop <world>...]]'],
   events: [0, 'events [--since <cursor>]'],
   export: [1, 'export <Soul id or name> --out <folder>', QUOTED],
   find: null, first: null, follow: null, give: null, help: null,
   here: [0, 'here', 'one thing: inspect <id or name>'],
   history: [0, 'history --at <place>|--thing <id>|--soul <name>'],
+  import: [1, 'import <folder>', 'a path with spaces stands in quotes'],
   inspect: null, invite: null, join: null, leave: null,
   lie: [1, 'lie <bed id>'],
   list: [0, 'list [--account]'],
   listen: null, listening: null,
+  login: [0, 'login [<world url>] [--as <alias>]', undefined, URL],
   logout: [0, 'logout [--as <alias>]'],
   look: [1, 'look [<assembly id>]', 'one thing: inspect <id or name>'],
   'look ladder': null,
@@ -202,6 +208,8 @@ export const WORDS = {
   quit: [0, 'quit', ONE_SOUL],
   reap: [0, 'reap'],
   receipt: [1, 'receipt [<sequence>]'],
+  'recordings off': [1, 'recordings off'],
+  'recordings on': [1, 'recordings on [--limit-mb <n>]'],
   reflex: null, remember: null, resolve: null, routine: null, rule: null, say: null,
   retire: [1, 'retire <name|id> [--as <alias>]', QUOTED],
   revoke: [1, 'revoke <name|id> [--as <alias>]', QUOTED],
@@ -225,12 +233,15 @@ export const WORDS = {
   whatson: [0, 'whatson [--hours <n>]'],
   whisper: null,
 };
+/** The home's commands that refuse a word they do not know themselves, or take free text. */
+export const OWN_WORDS = new Set(['cast', 'dashboard', 'moments', 'news', 'profile', 'recordings', 'skill']);
 /** The flags of a command's own whose value stands behind them in its words, beside BEFORE. */
-const VALUED = new Set([...BEFORE, '--name', '--look', '--within', '--source', '--gap', '--as', '--use', '--soul']);
+const VALUED = new Set([...BEFORE, '--name', '--look', '--within', '--source', '--gap', '--as', '--use', '--limit-mb', '--seconds', '--page', '--time', '--ago', '--device', '--label', '--soul']);
 /** The refusal of words behind command `op` that it does not take (`rest`, the words as they were read), or null: nothing it was told is left out of what is sent. */
 export function wordsOver(op, rest) {
-  const words = rest.filter((w, k) => !w.startsWith('--') && !VALUED.has(rest[k - 1]) && w.trim()), two = `${op} ${words[0]}`;
-  const row = Object.hasOwn(WORDS, two) ? two : op, [most, form, other] = WORDS[row] ?? [Infinity], over = words.slice(most);
+  const last = rest.indexOf('--drop'), own = last < 0 ? rest : rest.slice(0, last); // `--drop` takes every word behind it
+  const words = own.filter((w, k) => !w.startsWith('--') && !VALUED.has(own[k - 1]) && w.trim()), two = `${op} ${words[0]}`;
+  const row = Object.hasOwn(WORDS, two) ? two : op, [most, form, other, free] = WORDS[row] ?? [Infinity], over = words.filter((w) => !free?.test(w)).slice(most);
   if (!over.length) return null;
   const said = over.join(' '), shown = plainName(said.slice(0, 80), 40);
   return { refused: 'unknown-word', detail: `${JSON.stringify(shown)}: not a word ${row} takes; nothing was sent. ${form}${other ? `; ${other}` : ''}` };
