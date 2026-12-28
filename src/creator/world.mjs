@@ -12,7 +12,7 @@
 //                                     Souls' clocks and calendars never change (world time never stops or slows)
 //   arrival <place> | --clear         where new Souls arrive (#5006, `replica::arrival`): a place of the world, by its id
 //                                     or its facts id; births ring round its middle from the next one, with no restart
-//   weather | sky | ground | time | arrival, alone: how it is now; nothing is sent (soulsimulation/soulsimulation#11607)
+//   sky | ground | time | arrival, alone: how it is now; nothing is sent (soulsimulation/soulsimulation#11607)
 //
 // A refusal is by name, with what was wrong, before anything is sent. Levels are today's 0 to 1 and E6's 0 to 100.
 
@@ -169,10 +169,6 @@ const bare = (v) => String(v ?? '').replace(/^souls:/, '');
 function asItIs(found, w, now) {
   if (Object.keys(w).some((k) => k !== 'verb' && w[k] !== undefined)) return null;
   const { world, ground } = found, f = world?.fields;
-  if (w.verb === 'weather' && f) {
-    const kind = bare(f.get(SKY.WEATHER)) || 'clear', [clouds, rain, wind] = [SKY.CLOUD, SKY.RAIN, SKY.WIND].map((k) => Number(f.get(k) ?? 0)), left = Math.ceil((Number(f.get(SKY.WEATHER_UNTIL) ?? 0) - now) / MINUTE_US);
-    return { now: true, weather: { kind, clouds: clouds / 100, rain: rain / 100, wind: wind / 100 }, says: `${kind} now: clouds ${clouds}%, rain ${rain}%, wind ${wind}%${left > 0 ? `, for ${left} more world minutes` : ''}. Another: weather <${Object.keys(KINDS).join('|')}>` };
-  }
   if (w.verb === 'sky' && f) { const p = bare(f.get(SKY.PALETTE)) || null; return { now: true, palette: p, says: `the sky's palette is ${p ?? 'none (the plain sky)'}. Another: sky <${PALETTES.join('|')}>; its hour: time <HH:MM>` }; }
   if (w.verb === 'ground' && ground) { const p = bare(ground.fields.get(GROUND_PALETTE)) || null; return { now: true, palette: p, says: `the ground is ${p ?? 'as the world was made'}. Another: ground <${GROUND_PALETTES.join('|')}>` }; }
   if (w.verb === 'time' && f) {

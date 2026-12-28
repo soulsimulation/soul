@@ -58,7 +58,7 @@ export function wholeRows(entry, parts, rgb) {
 export async function runRecolor(r, ask, wholeOf = null) {
   const f = await ask({ op: 'fields', node: r.node });
   if (f.ok === false) return f;
-  const n = wholeOf && r.part === WHOLE ? (await ask({ op: 'describe' })).nodes?.find((x) => String(x.id) === String(r.node)) : null;
+  const n = wholeOf && r.part === WHOLE ? f.kind !== undefined ? f : (await ask({ op: 'describe' })).nodes?.find((x) => String(x.id) === String(r.node)) : null; // a client's process from before says no kind there
   const rows = (n && wholeOf(n.kind, r.rgb)) ?? tintRows(f.fields?.[String(F_TINT)], r.part, r.rgb);
   const out = await ask({ op: 'edit', ops: [{ op: 'set', node: r.node, field: F_TINT, value: rows }] });
   return out.ok === false ? out : { ...out, tint: Object.fromEntries(rows.map(([p, c]) => [p === WHOLE ? '*' : p.slice(5), hex(c)])) };

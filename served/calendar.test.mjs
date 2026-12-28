@@ -46,7 +46,7 @@ function run(path, args, ready, opts = {}) {
     const take = (d) => { out += d; const m = ready?.exec(out); if (m) ok({ p, m, out: () => out }); };
     p.stdout.on('data', take);
     p.stderr.on('data', take);
-    p.on('exit', (c) => (ready ? fail(new Error(`${path} ended (${c}) before it was ready: ${out.slice(-2000)}`)) : ok({ p, out, code: c })));
+    p.on('close', (c) => (ready ? fail(new Error(`${path} ended (${c}) before it was ready: ${out.slice(-2000)}`)) : ok({ p, out, code: c })));
   });
   done.text = () => out;
   return done;
@@ -69,7 +69,7 @@ function souls(home, ...args) {
     const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
-    p.on('exit', () => ok(JSON.parse(out.trim().split('\n').at(-1))));
+    p.on('close', () => ok(JSON.parse(out.trim().split('\n').at(-1))));
   });
 }
 

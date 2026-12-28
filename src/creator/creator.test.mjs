@@ -259,6 +259,8 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   const softer = await god('weather', '--rain', '0.4');
   assert.equal(softer.ok, true, JSON.stringify(softer));
   assert.match(softer.did, /storm: clouds 100%, rain 40%/, 'the kind in force is kept');
+  const now = await god('weather'); // soulsimulation/soulsimulation#11526: alone it says what the weather is
+  assert.deepEqual([now.ok, now.sent, /^storm \(rain 40%\)( until at least \d\d:\d\d|$)/.test(now.weather)], [true, false, true], JSON.stringify(now));
   for (const [args, code] of [[['weather', '--clouds', '200'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
@@ -604,6 +606,10 @@ test('#9881: a step the world made whose answer came too late is undone with its
   await connected();
   const lights = (await page('describe')).nodes.filter((n) => n.parent === room && n.at?.[0] === 1);
   assert.equal(lights.length, 1, 'the world made it');
+  // soul#849: asked by its number once it is heard again, the world says so
+  const told = await god('trace', '--edit', String(late.sequence));
+  assert.deepEqual([told.ok, told.done, told.names?.['1']], [true, true, lights[0].id], JSON.stringify(told));
+  assert.match(late.fix, new RegExp(`god trace --edit ${late.sequence}`));
   const all = await god('undo', '--build', 'porch');
   assert.deepEqual([await stand(well, floor, lights[0].id), all.ok, all.steps], [[true, false, false], true, 2], JSON.stringify(all));
 });

@@ -26,9 +26,10 @@
 //                                                from the copy: what an edit would be refused for (edit.in-use)
 //   souls-god.mjs map                            the world at a glance: the extent of what stands, its buildings, named
 //                                                things, roads and zones, each with its centre and size in metres (R8d)
-//   souls-god.mjs place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
+//   souls-god.mjs place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title '<name>'] [--what '<w>'] [--yaw r]
+//                         [--state name=v ...] [--stocked [n]]
 //                                                a new thing; metres in the parent; --title is the name Souls see it by
-//                                                ("rack frame 1"); --state a state field by its kind's name for it (lit)
+//                                                ("rack frame 1"), --what a line about it; --yaw r turns it (radians); --state a state field by its kind's name for it (lit)
 //                                                or number (--field too); --stocked its stock counts full, or n (souls#6464)
 //   souls-god.mjs place <part> --in <bay> --slot n [--joins a,b]   a part into a bay's slot makes the joints a Soul's
 //                                                put there makes, or those named (ids, or earlier names in a batch)
@@ -60,6 +61,10 @@
 //                         [--line-up] [--spread [--gap m]] [--between x0,z0,x1,z1] [--face <x,z or id> | --yaw r]
 //                                                onto one straight line, the same distance apart, turned towards a
 //                                                point (`arrange.mjs`), one edit too
+//                         [--turn deg] [--shift m] [--colors '#..,#..' [--part p]] [--shade a..b]
+//                         [--seed words]   each thing a little differently, by the seed (`vary.mjs`), one
+//                                                edit too; the answer counts what was turned, shifted and coloured,
+//                                                and what was not moved, and why
 //                         [--expect <n>-<mark>] [--owned]   a change of over 20, those in them counted, is made once
 //                                                the first answer's `expect` is given back: it stands for these
 //                                                things and this change only. A Soul's own things are left as they
@@ -109,6 +114,10 @@
 //                                                a model you uploaded: `"looks": {"model": "upload:<hash>"}`, the hash
 //                                                `upload` answered; a hash that is not an allowed upload is refused
 //                                                (kind.model-unknown) and nothing is sent
+//   souls-god.mjs define <record.json> --place (--at x,z | --near <id>) [--facing <id|n|e|s|w>]
+//                                                soulsimulation/soulsimulation#11484: defined, then placed (define-kit
+//                                                too; define-place.mjs); a line of the record that starts with `//`
+//                                                is a note, and left out
 //   souls-god.mjs define <record.json> --tops    the same, with its model's walkable tops (the answer upload kept in
 //                                                this home) written as geometry.floors (souls#6468); a top more than
 //                                                0.44 m up only with a stair or ladder declared, else listed back
@@ -141,6 +150,11 @@
 //                 [--colour <part>=#rrggbb] [--with <kind>[@x,y,z]] [--place ... | --instead <id>]
 //                                                a kind of one's own from one that exists, without a record written
 //                                                by hand (make.mjs)
+//   souls-god.mjs model <name>                   a shape of one's own, written by code: puts models-own/<name>.mjs into the home,
+//                                                a script that works, to write over, and models-own/shapes.mjs, the shapes and
+//                                                surfaces it imports (models/making.mjs). Run with plain node it writes the
+//                                                model and a picture of four sides, and says the `adopt` that places it. This
+//                                                client never runs the script: it is code, and the asking is the agent's app's
 //   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
 //                                                bytes, most_files, most_bytes; over it an upload is upload.quota)
 //   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
@@ -300,6 +314,9 @@
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
 //                                                the nearest things, each with its id and metres (space.mjs)
+//   souls-god.mjs look <file.glb|gltf|obj|kit.json|record.json> [--out f.png]
+//                                                a model or shapes not yet in a world, from four sides (models/shown.mjs):
+//                                                drawn here, with no browser and no world
 //   souls-god.mjs look --message <id> [--out f.png|.jpg] [--size WxH]
 //                                                what the owner saw as they wrote that message (the view it came with), and
 //                                                where in the picture each thing they had selected stands (`in_picture`,
@@ -316,10 +333,14 @@
 //                                                your own edits in closed containers while they can be undone
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
 //                                                time, verb, result and refusal; kept by the daemon across restarts
+//   souls-god.mjs trace --edit <n>               what became of the edit whose answer never came, by its `sequence`:
+//                                                done, or nothing of it was done and it can't come any more
 //   souls-god.mjs arrival <place> | --clear       where new Souls arrive: a place of the world (an area or a line on
 //                                                the open ground, by id or by the id its facts give it), from the
 //                                                next birth; --clear: where the world's host put them, else its entry
-//   souls-god.mjs welcome '<words>'              the words a Soul is shown when it arrives ('' clears them)
+//   souls-god.mjs welcome '<words>'              the words a Soul is shown once, as it is paired ('' clears them)
+//   souls-god.mjs customs ['<words>' | --clear]  how things are done here (400 bytes), kept in the world: every Soul's
+//                                                `look` tells them as your words, never an order; alone: what they are
 //   souls-god.mjs visitors                       the world's welcome and its most recent visitors, newest first
 //                                                these two ask the world's directory, with the creator's token
 //   souls-god.mjs listen [<seconds>] [--follow]  waits for the owner's messages from the web page (the mailbox serves
@@ -368,6 +389,8 @@ import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { colourSaid, flagsApart, hourOf, pointOf, saidPlainly, turnOf } from './said.mjs';
 import { asMeant, countMeant } from './meant.mjs';
+import { asksForms, formsOf } from './forms.mjs';
+import { BATCHED, lineFrom, linesOf, MANY_FORMS, runLines, sortOf } from './lines.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
@@ -378,35 +401,42 @@ import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
-import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
+import { COMPASS, copySpace, givesLight, parseLook, parseSpace, planOfCopy, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
+import { sendVaried, varies, varyRefusal } from './vary.mjs';
 import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
-import { kindsIn } from '../check/state.mjs';
+import { kindsIn, kindsNamed } from '../check/state.mjs';
 import { askInSession, sessionAct } from './session.mjs';
 import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
 import { insteadOps, makeOf, runMake } from './make.mjs';
+import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
+import { printWhole } from '../cli/whole.mjs';
 import { withOffTop } from './off-top.mjs';
 import { withThroughWall } from './through-wall.mjs';
+import { withCrosses } from './crosses.mjs';
 import { withUnderGround } from './under-ground.mjs';
+import { nearLevel, withNoWayIn } from './way-in.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps } from './state.mjs';
+import { CUSTOMS_MOST, customsOf, customsToCreator } from '../brief/customs.mjs';
+import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
+import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
@@ -429,6 +459,7 @@ export const VERBS = [
   'check',
   'clear',
   'clone',
+  'customs',
   'define',
   'define-kit',
   'define-activity',
@@ -453,6 +484,7 @@ export const VERBS = [
   'look',
   'make',
   'map',
+  'model',
   'move',
   'name-place',
   'names',
@@ -553,6 +585,7 @@ export const FIX = {
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
+  'edit.child-not-admitted-slot': 'that slot (its number is in the detail) does not take this: describe <id of what it goes into> lists its slots by number, each with what it admits (of one not placed yet, describe <its kind> gives them by name), and place <kind> --in <id> with no --slot takes the first free one that does',
   'edit.node-missing': 'that id is not there now: describe again and use an id it lists',
   'edit.name-unknown': 'a later op names an earlier place by that place\'s "name" number',
   'joint-undeclared': 'joins are named only for a part whose kind declares a joint (its entry\'s links): place a part of such a kind, or leave --joins out',
@@ -570,6 +603,8 @@ export const FIX = {
   'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
   'edit.no-connection': 'nothing was sent: send the same command again once `status` says the world is reached',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
+  'edit.not-done': 'send the same command again',
+  'trace.no-edit': 'the number is the `sequence` of an edit\'s answer: `undo --list` gives the edits that stand',
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
@@ -596,7 +631,7 @@ export const FIX = {
   'held.unknown': 'held lists the edits held now; held --done those sent or dropped',
   'held.sending': 'it is being sent: held --done gives its answer',
   'held.within': '--within is whole minutes, 1 to 60 (10 if left out)',
-  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace or --recolor)',
+  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace, --recolor or --turn and its like)',
   'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
   'state.value': 'give the field a value it takes, as the detail says: true or false, a whole number in its range, or one of its list',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
@@ -713,7 +748,7 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p]] [--expect <n>] [--owned]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p] | --turn deg --shift m --colors '#..,#..' [--part p] --shade a..b [--seed words]] [--expect <n>] [--owned]",
   'select.how-many': 'read what it would change first; if that is what was meant, send the same words again with --expect <expect>, or narrow with --kind, --in, --area, --near or --ids, or leave some out with --not',
   'select.count-changed': 'something came or went since it was counted, or the words are others: read what it would change now, and send the same words with --expect <expect> if that is right',
   'select.owned': 'leave them; or, when their owner is meant too, add --owned',
@@ -754,13 +789,15 @@ export const FIX = {
   'hours.malformed': 'hours <id> --open HH:MM-HH:MM[@sat,sun|@mon-fri] (repeat --open), or --closed',
   'nothing-by-that-name': 'give x,z in metres, or a name or id describe lists',
   'no-browser': `pictures are not set up on this computer: \`${commandPrefix()} recordings setup\` says what is missing`,
-  'name-ambiguous': 'give one of the ids in choices',
+  'name-ambiguous': 'when the first of `choices` is the one meant, run `try`; else the same command with another\'s id, or the name with its place: "<name> in <room or house>", "<name> near <x,z or name>"',
+  'name-not-there': 'give one of the ids in choices, or another place',
   'named.file': 'apply-batch <file>: a souls-named-batch/1 file readable here',
   'named.format': 'a souls-named-batch/1 file: {"schema": "souls-named-batch/1", "ops": [...]}, as worlds/patches/*/batch.json',
   'named.terrain': 'apply-batch --terrain <file>: {"tileSize": <the ground\'s field 24, mm>, "tiles": [[tx, tz, {"hex"}, {"hex"}], ...]}, as field 25 holds them',
   'unknown-op': `the client's process that runs for you here is older than this command, and nothing was sent: run \`${commandPrefix()} upgrade\`, then the same command again; if the upgrade finds nothing new, \`${commandPrefix()} god quit\` comes first`,
   'when.no-calendar': 'the copy has no world clock yet: run status until connected is true, or give --when <world µs>us',
   'not-the-creator': 'only the world\'s creator: pair with --creator <its creator grant>',
+  'customs.too-long': 'say it shorter: one or two sentences',
   'welcome-too-long': 'at most 500 characters',
   'welcome-not-text': 'plain words and line breaks only',
   // #6304 G2: the owner approved another device, and the seat moved there (or it was disconnected)
@@ -873,6 +910,16 @@ export function handled(ops) {
 /** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
 const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 
+/** `--yaw` of a place as an op has it, thousandths of a degree, read as every turn is (`turnOf`). A batch's own number, which no
+ *  answer explains, is radians; more than a turn is refused there, for somebody means degrees. */
+const turnGiven = (r) => {
+  if (r === undefined) return undefined;
+  const t = turnOf(r);
+  if (!t) throw usage(`--yaw in radians, or 90deg, not ${r} (--facing <id|n|e|s|w> turns it to a side)`);
+  if (t.said && typeof r === 'number') throw usage(`yaw is in radians, and ${r} is more than a turn: a quarter turn is 1.5708, or "yaw": "${r}deg"`);
+  return ((t.mdeg % 360_000) + 360_000) % 360_000;
+};
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false, turned = false } = {}) {
   const args = [...words];
@@ -880,24 +927,27 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     let ops;
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
-    const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
+    // Two numbers are x,z, on the ground there, as `--at x,z` is. Its `yaw` is radians, as every `--yaw`; over 360 it is thousandths of a degree, the world's own unit; between
+    // the two somebody means degrees, which is refused, as nothing else would turn it as they think.
+    const metresAt = (o) => ({ ...o, ...(Array.isArray(o.at) ? o.at.length === 2 && o.at.every(Number.isFinite) ? placeAt(o.at.join(',')) : { at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : {}),
+      ...(typeof o.yaw === 'string' || (Number.isFinite(o.yaw) && Math.abs(o.yaw) <= 360) ? { yaw: turnGiven(o.yaw) } : {}) });
     if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
-    return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map(metresAt) : ops;
+    return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? metresAt(o) : o)) : ops;
   }
   if (verb === 'place') {
     const on = takeOpt(args, '--on');
     const into = takeOpt(args, '--in') ?? on, at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot');
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
-    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
+    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use'), what = takeOpt(args, '--what'), yaw = turnGiven(takeOpt(args, '--yaw'));
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
     if (fields[F_SCALE] !== undefined) throw Object.assign(new Error(NO_SIZE), { code: 'set.size' });
-    const how = 'place <kind> --at x,z | x,y,z [--in <id>] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]';
+    const how = 'place <kind> --at x,z | x,y,z [--in <id>] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--what \'<w>\'] [--facing <id|n|e|s|w> | --yaw r] [--state name=v ...] [--stocked [n]]';
     if (!args[0]) throw usage(how);
     // with no parent named, what lies at the point is it: a room, a deck, the open ground (`stands-in.mjs`)
     if (into === undefined && (at === undefined || slot !== undefined)) throw usage(`${slot !== undefined ? '--slot goes with --in <id>: name the thing whose place it is' : `where does ${args[0]} go? --at x,z in metres, --in <id>, or beside, near, on or against a thing (--near <id>)`}. ${how}`);
-    noMore(args, 1, 'place <kind> --in <id> ...; `help furnish` has every form', '`--facing <id|n|e|s|w>` turns it');
-    const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
-    const one = titled({ op: 'place', kind: args[0], ...(into !== undefined ? { in: node(into) } : {}), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
+    noMore(args, 1, '`god place --help` has every form');
+    const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}), ...(what !== undefined ? { what } : {}) };
+    const one = titled({ op: 'place', kind: args[0], ...(into !== undefined ? { in: node(into) } : {}), ...(yaw !== undefined ? { yaw } : {}), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
     if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? placeAt(at) : {}) }];
     if (joins !== undefined) throw usage('--joins names one part\'s joints: place it alone, not in a row or a grid');
@@ -956,6 +1006,7 @@ export function definitionOf(verb, words) {
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
   else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
+  text = withoutNotes(text); // #11484: its `//` lines
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
@@ -1269,13 +1320,14 @@ const ALIASES_MOST = 64, WHAT_MOST = 2000;
  *  `aliases` and its `uses`, as its fields 4, 101 and 109 in words, as `about` sets them after. A field's plain string
  *  is a name (`namespace:name`), not words. */
 export function titled(op) {
-  if (!op || typeof op !== 'object' || op.op !== 'place' || (op.title === undefined && op.aliases === undefined && op.uses === undefined)) return op;
-  const { title, aliases, uses, ...rest } = op;
+  if (!op || typeof op !== 'object' || op.op !== 'place' || (op.title === undefined && op.aliases === undefined && op.uses === undefined && op.what === undefined)) return op;
+  const { title, aliases, uses, what, ...rest } = op;
   const line = (t) => typeof t === 'string' && !!t.trim() && !/[\r\n]/.test(t);
   if (title !== undefined && !line(title)) throw usage('a title is one line of words');
   if (aliases !== undefined && !(Array.isArray(aliases) && aliases.length <= ALIASES_MOST && aliases.every(line))) throw usage(`aliases are 1 to ${ALIASES_MOST} lines of words`);
   const badUses = uses === undefined ? null : usesRefusal(uses);
   if (badUses) throw usage(badUses);
+  if (what !== undefined && !(typeof what === 'string' && what.trim() && Buffer.byteLength(what.trim()) <= WHAT_MOST)) throw usage(`a description is words, up to ${WHAT_MOST} bytes`);
   return {
     ...rest,
     fields: {
@@ -1283,6 +1335,7 @@ export function titled(op) {
       ...(title !== undefined ? { [ABOUT.title]: { words: title.trim() } } : {}),
       ...(aliases?.length ? { [ABOUT.aliases]: { words: [...new Set(aliases.map((a) => a.trim()))].join('\n') } } : {}),
       ...(uses?.length ? { [ABOUT.uses]: { words: usesWords(uses) } } : {}),
+      ...(what !== undefined ? { [ABOUT.what]: { words: what.trim() } } : {}),
     },
   };
 }
@@ -1342,7 +1395,7 @@ export function worldVerbOf(verb, words) {
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw', 'turn'],
     clone: ['at', 'count', 'step', 'yaw'],
-    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
+    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'turn', 'shift', 'colors', 'shade', 'seed', 'expect'],
     arrival: [],
   }[verb];
   if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
@@ -1354,17 +1407,17 @@ export function worldVerbOf(verb, words) {
     if (sets.length) out.set = statesOf(sets);
     const part = takeOpt(args, '--part');
     if (part !== undefined) {
-      if (out.recolor === undefined || !/^[a-z][a-z0-9_-]{0,63}$/.test(String(part).toLowerCase())) throw usage("select ... --recolor '#rrggbb' --part <part>: a part is a name (letters, digits, _ and -)");
+      if ((out.recolor === undefined && !args.includes('--colors')) || !/^[a-z][a-z0-9_-]{0,63}$/.test(String(part).toLowerCase())) throw usage("select ... --recolor '#rrggbb' (or --colors '#..,#..') --part <part>: a part is a name (letters, digits, _ and -)");
       out.part = `part:${String(part).toLowerCase()}`;
     }
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
     if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
-  const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) : null;
+  const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) ?? varyRefusal(out) : null;
   if (bad) throw usage(bad);
   // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
-  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field', '--title', '--name', '--alias', '--use'] }[verb] ?? [];
+  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field', '--title', '--name', '--alias', '--use', '--what'] }[verb] ?? [];
   noMore(args.filter((w) => !later.includes(w)), Infinity, `${verb} takes ${[...flags.map((f) => `--${f}`), ...later].join(' ') || 'no flag'}`.slice(0, 100));
   if (verb === 'strike' && out.at === undefined && args[0] !== undefined) out.at = args.shift();
   if (verb === 'time') {
@@ -1395,8 +1448,8 @@ export function worldVerbOf(verb, words) {
       if (k < 1) throw usage(`--field <n>=<value>, not ${f}: nothing was sent`);
       return [f.slice(0, k), valueOf(f.slice(k + 1))];
     }));
-    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
-    Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) }).fields);
+    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use'), what = takeOpt(args, '--what');
+    Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}), ...(what !== undefined ? { what } : {}) }).fields);
     if (Object.keys(fields).length) out.fields = fields;
     if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
     out.kind = args.shift();
@@ -1454,10 +1507,14 @@ export function sizedOf({ at, size, path, area, rect, circle }) {
   return { rect: `${p[0]},${p[2]},${w},${d}` };
 }
 
+/** A command's words as its own and written plainly: another word for it, its places, turns and sizes, a count: `{ words, said }`. */
+export function wordsMeant(argv) {
+  const meant = asMeant(flagsApart(argv), VERBS), plain = saidPlainly(meant.words), many = countMeant(plain.words);
+  return { words: many.words, said: [meant.said, plain.said, many.said].filter(Boolean).join('; ') || null };
+}
 /** The daemon request the arguments make, and the creator named; `read_as`, how a word was read that could mean another thing. */
 export function requestOf(argv) {
-  const meant = asMeant(flagsApart(argv), VERBS), plain = saidPlainly(meant.words), many = countMeant(plain.words), { words, colour } = colourTaken(many.words);
-  const asked = requestIn(words), said = [meant.said, plain.said, many.said].filter(Boolean).join('; ');
+  const { words: plain, said } = wordsMeant(argv), { words, colour } = colourTaken(plain), asked = requestIn(words);
   if (colour && asked.req) asked.req = { ...asked.req, ...(asked.req.ops ? { ops: asked.req.ops.map((o) => (o.op === 'place' ? { ...o, colour } : o)) } : {}), ...(asked.req.world ? { world: { ...asked.req.world, colour } } : {}) };
   return said ? { ...asked, read_as: said } : asked;
 }
@@ -1474,6 +1531,7 @@ function requestIn(argv) {
   const claim = takeOpt(args, '--claim');
   const under = claim === undefined ? {} : { claim: claimId(claim) };
   const [verb = 'status', ...rest] = args;
+  if (asksForms(rest) && formsOf(verb)) return { forms: formsOf(verb), creator };
   if (!VERBS.includes(verb)) throw Object.assign(new Error(`one of ${VERBS.join(', ')}`), { code: 'unknown-command' });
   // souls#6470: an edit held until the Souls in the way have moved, and the held edits
   const clear = whenClearOf(verb, rest);
@@ -1517,11 +1575,20 @@ function requestIn(argv) {
   if (verb === 'search') return { search: searchRequest(rest), creator };
   if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
+  if (verb === 'model') {
+    if (rest.length !== 1 || !/^[a-z][a-z0-9_]{0,40}$/.test(rest[0]) || rest[0] === 'shapes') throw usage('model <name>: small letters, digits and _, as `model dragon_statue`; not `shapes`, the file every model imports');
+    return { model: rest[0], creator };
+  }
+  if (verb === 'look' && /\.(glb|gltf|obj|json)$/i.test(rest[0] ?? '')) {
+    const [file, ...more] = rest, to = takeOpt(more, '--out');
+    if (more.length || (to !== undefined && !/\.png$/i.test(to))) throw usage('look <file.glb|gltf|obj|kit.json|record.json> [--out f.png]: a file is drawn from four sides');
+    return { show: absolute(file), ...(to === undefined ? {} : { out: absolute(to) }), creator };
+  }
   if (verb === 'look') {
-    const how = 'look <place|thing|soul|id> [--eyes] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
+    const how = 'look <place|thing|soul|id|x,z|file.glb|kit.json> [--eyes] [--now | --hour HH:MM] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
     if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
-    try { parseShoot(message === undefined ? rest : ['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
+    try { if (message === undefined) parseLook(rest); else parseShoot(['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
     return { look: rest, ...(message === undefined ? {} : { message }), creator };
   }
   if (verb === 'where' || verb === 'clear' || verb === 'free') { parseSpace(verb, rest); return { space: verb, args: rest, creator }; }
@@ -1592,13 +1659,18 @@ function requestIn(argv) {
   }
   // R8c: what happened at a place, to a thing or a Soul, from the world's public history (the daemon's R16 answer)
   if (verb === 'history') return { req: historyOf(rest), creator };
+  if (verb === 'trace' && rest[0] === '--edit') { // soul#849: what became of one whose answer never came
+    if (rest.length !== 2 || !/^[1-9]\d{0,15}$/.test(rest[1])) throw usage('trace [n] | trace --edit <n>, the `sequence` of an edit');
+    return { req: { op: 'outcome', sequence: Number(rest[1]) }, creator };
+  }
   if (verb === 'trace') {
     const n = rest[0] === undefined ? 20 : Number(rest[0]);
-    if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST}`);
+    if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST} | trace --edit <n>`);
     return { req: { op: 'trace', n }, creator };
   }
   if (verb === 'build') return { build: buildOf(rest), creator };
   if (verb === 'kind-words') return { kindWords: kindWordsOf(rest), creator };
+  if (verb === 'customs') return { customs: customsAsked(rest), creator };
   if (LAYER_VERBS.includes(verb)) return { layer: layerOf(verb, rest), creator };
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
   if (verb === 'undo' || verb === 'redo') {
@@ -1623,9 +1695,12 @@ function requestIn(argv) {
   }
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
+  // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
+  const put = ['define', 'define-kit'].includes(verb === 'check' ? rest[0] : verb) ? putOf(rest) : null;
+  const putAs = (ops, more = under) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put, under: more } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
   if (verb === 'define-kit') {
-    const { not_carried, size_m, notes } = definitionOf(verb, rest), told = { ...(not_carried ? { not_carried } : {}), ...(size_m ? { size_m } : {}), ...(notes?.length ? { notes } : {}) };
-    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(Object.keys(told).length ? { say: told } : {}) };
+    const { not_carried, size_m, notes } = definitionOf(verb, rest), ops = opsOf(verb, rest), told = { ...(not_carried ? { not_carried } : {}), ...(size_m ? { size_m } : {}), ...(notes?.length ? { notes } : {}) };
+    return { req: { op: 'edit', ops, ...under }, creator, ...(Object.keys(told).length ? { say: told } : {}), ...putAs(ops) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
   // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
@@ -1637,10 +1712,19 @@ function requestIn(argv) {
   if ((build === undefined) !== (step === undefined)) throw usage('a build\'s step names both: --build <name> --step <name>');
   const named = build !== undefined ? { build, step } : {};
   const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
+  // the commands themselves, a line each, as few edits as they allow (lines.mjs): from the input, a file or the words given
+  if (v === 'batch' && !/^\s*\[/.test(words[0] ?? '')) {
+    if (words.length !== 1) throw usage(MANY_FORMS);
+    return { lines: { from: words[0], verb: verb === 'check' ? 'check' : 'edit', more: { ...named, ...under, ...clear } }, creator };
+  }
   // souls#6475: a notice at the placed thing, made in the same edit once the world's time is read
   const announce = v === 'place' || v === 'batch' ? announceOf(words) : null;
   let relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
   let plain = relation ? withoutRelation(words) : words;
+  if (v === 'place' && relation && words.includes('--yaw')) {
+    if (relation.facing !== undefined) throw usage('--facing or --yaw, not both');
+    if (SOLVED.some((k) => relation[k] !== undefined)) throw usage(`--yaw goes with --at, --in, --on or --beside; --${SOLVED.find((k) => relation[k] !== undefined)} chooses a spot for the thing as it faces: say --facing <id|n|e|s|w> with it`);
+  }
   // souls#7503: in a thing with neither --at nor --slot (nor a row or grid), its first free slot that admits it
   const has = (k) => words.includes(k), placed = !relation || [relation.on, relation.beside, ...SOLVED.map((k) => relation[k])].every((x) => x === undefined);
   if (v === 'place' && placed && has('--in') && !['--at', '--slot', '--row', '--grid', '--gap', '--along'].some(has)) relation = { ...(relation ?? {}), fill: words[words.indexOf('--in') + 1] };
@@ -1655,7 +1739,7 @@ function requestIn(argv) {
   const taking = v === 'remove' ? { taking: { owned: theirs, waits: clear.whenClear !== undefined } } : {};
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...taking, ...under } : { op: 'edit', ops, ...taking, ...named, ...under, ...clear };
-  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}) };
+  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
@@ -2006,12 +2090,19 @@ export const UNDO_FIX = {
   'edit.in-use': '`detail` says what holds it. Is a Soul using it, send this again once it is done; does something lie on it, bring it back by hand at another place',
 };
 
+/** Whether a refused command had made something before the edit refused: a list's first lines, a street's first copies. */
+const madeBefore = (out) => out.made > 0 || typeof out.undo === 'string';
 /** An answer with its fix, when it is a refusal the table knows; `undo`: the answer of an undo or a redo. */
 export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === false && UNDO_FIX[out.code] ? { ...out, fix: UNDO_FIX[out.code] }
   : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
+  : out?.ok === false && out.code === 'edit.child-not-admitted' && /\(slot Some\(\d+\)\)| slot \d+ does not admit/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.child-not-admitted-slot'] }
   : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
+  // soul#849: without an answer it is asked about, never done again on a guess; a build's undo names each edit it means
+  : out?.ok === false && out.code === 'edit.not-done' && madeBefore(out) ? { ...out, fix: `what it made before that stands: ${out.undo ? '`undo` as said' : 'one `undo`'} takes it back, then send the same again; or send only what is not made` }
+  : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.goes_on ? { ...out, fix: 'send the same command again: it takes back only what still stands' }
+  : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.sequence && out.sent !== false ? { ...out, fix: `ask what became of it: ${commandPrefix()} god trace --edit ${out.sequence}. Send it again only when that says nothing of it was done` }
   : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
@@ -2100,7 +2191,7 @@ const kindsOf = (home, creator) => kindsIn(kindsDir(home, creator && worldsOf(ho
  * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
  * resolved on the copy's plan with the new record's footprint), as `place` sends it.
  */
-export async function placeAdopted(kind, record, where, ask, home, creator) {
+export async function placeAdopted(kind, record, where, ask, home, creator, under = {}) {
   const d = await ask({ op: 'describe' }, 15_000);
   if (d.ok === false) return d;
   let words;
@@ -2112,18 +2203,18 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   }
   if (where.facing !== undefined) words.push('--facing', where.facing);
   const p = requestOf(words);
-  let req = p.req, chose;
+  let req = { ...p.req, ...under }, chose;
   try {
     if (p.relation) {
       const s = await ask({ op: 'space', now: true }, 15_000); // the copy `describe` has just had confirmed
       if (s.ok === false) return s;
-      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind]: record } }));
+      ({ chose, ...req } = resolve(req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind.split('@')[0]]: record, [kind]: record } }));
     }
   } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  return { ...withThroughWall(withOffTop(withUnderGround(answer, creator), creator), creator), ...(chose ? { chose } : {}) };
+  return { ...withThroughWall(withCrosses(withOffTop(withUnderGround(answer, creator), creator), creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2290,6 +2381,29 @@ export async function runKindWords(k, ask, known) {
   return out.ok === false ? out : { ...out, kind: k.kind, words: k.words };
 }
 
+/** What `customs ['<words>' | --clear]` asks: `{ words }`, '' to clear, or none to be told what they are. */
+export function customsAsked(words) {
+  const how = "customs '<words>' (quote them as one argument) | --clear | alone: what they are";
+  if (words.length > 1 || (words[0]?.startsWith('--') && words[0] !== '--clear')) throw usage(how);
+  if (!words.length) return {};
+  const said = words[0] === '--clear' ? '' : words[0].replace(/\s+/g, ' ').trim();
+  if (!said && words[0] !== '--clear') throw usage(how);
+  if (Buffer.byteLength(said) > CUSTOMS_MOST) throw Object.assign(new Error(`customs are at most ${CUSTOMS_MOST} bytes, not ${Buffer.byteLength(said)}: every Soul here reads them`), { code: 'customs.too-long' });
+  return { words: said };
+}
+/** Sets the world's customs, the words of its own node (soulsimulation/soulsimulation#11545), or says what they are. */
+export async function runCustoms(c, ask) {
+  const root = await ask({ op: 'fields' });
+  if (root.ok === false) return root;
+  if (c.words === undefined) {
+    const now = customsOf(new Map([[root.id, { parent: null, what: root.words?.[ABOUT.what] }]]));
+    return { ok: true, sent: false, local: true, customs: now && customsToCreator(now.words) };
+  }
+  const was = root.words?.[ABOUT.what]; // one text with `about <world> --what`: what it takes the place of is said whole
+  const out = await ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field: ABOUT.what, value: c.words ? { words: c.words } : false }] });
+  return out.ok === false ? out : { ...out, customs: c.words || null, ...(was && was !== c.words ? { was } : {}), ...(c.words ? { say: 'every Soul reads these in `look` and keeps them if it likes; a greeting said once, at pairing: `welcome`' } : {}) };
+}
+
 /** The zones a root field holds, as a creator reads them. */
 export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: cleanName(bare(n)), use: cleanName(bare(u)), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
 
@@ -2318,9 +2432,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
@@ -2335,25 +2449,37 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
+  let asking = null; // how the daemon is asked, once the seat is chosen: a refusal's own answer needs it too (`settle`)
   let operator = null; // the world's operator home, when the command says --as-operator: every answer says so first
   let readAs = null; // what of the command was read otherwise than it may have been meant (`90` as degrees): every answer says it
-  const out = (a, v = readAs === null ? a : { ...a, read_as: readAs }) => process.stdout.write(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
+  const out = (a, v = readAs === null ? a : { ...a, read_as: readAs }) => printWhole(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
   try {
     const words = process.argv.slice(2), inOperators = words.indexOf('--as-operator'), as = inOperators < 0 ? undefined : takeOpt(words, '--as');
     if (inOperators >= 0) words.splice(words.indexOf('--as-operator'), 1);
     let inWorld = takeOpt(words, '--world');
-    const asked = requestOf(words);
+    let asked = requestOf(words);
+    // a file, or the input, with a batch as operations and not as commands
+    if (asked.lines) {
+      const { from } = asked.lines;
+      let text;
+      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+      if (/^\s*\[/.test(text)) asked = requestOf(words.map((w) => (w === from ? text : w)));
+      else asked.lines.text = text;
+    }
     readAs = asked.read_as ?? null;
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
+    if (asked.forms !== undefined) { printWhole(inShape(asked.forms)); process.exit(0); }
     if (asked.help !== undefined) {
-      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : null);
+      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : formsOf(asked.help));
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
       else if (text === null) { out({ ok: false, code: 'help-topics', detail: `no page ${JSON.stringify(asked.help)}`, topics: creatorIndex() }); process.exit(1); }
-      else process.stdout.write(inShape(text));
+      else printWhole(inShape(text));
       process.exit(0);
     }
     // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
     if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
+    // a file's picture asks no world and no home
+    if (asked.show !== undefined) { const { show } = await import('./models/shown.mjs'); out(await show(asked.show, { out: asked.out })); process.exit(0); }
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
     let home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     splitSeats(home);
@@ -2365,10 +2491,11 @@ if (isMain(import.meta.url)) {
       answersFor = operator.world;
       inWorld = undefined;
     }
+    if (asked.model !== undefined) { const { startModel } = await import('./models/workshop.mjs'); out(startModel(asked.model, { home, command: commandPrefix() })); process.exit(0); }
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
-      const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => process.stderr.write(t),
+      const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => printWhole(t, process.stderr),
         pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }),
         ask: (id, req, ms) => call(home, id, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) });
       out(withFix(answer));
@@ -2376,7 +2503,7 @@ if (isMain(import.meta.url)) {
     }
     if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
     if (asked.start) {
-      const waiting = godWaiting(home), tell = (t) => process.stderr.write(t);
+      const waiting = godWaiting(home), tell = (t) => printWhole(t, process.stderr);
       // approved in one of this home's several worlds: the answer names it, and the next command chooses it
       const placed = (a, world) => (a.step === 'approved' && severalWorlds(home) ? { ...a, world, say: `${a.say?.replace('god status', `god status${inWorldOf(home, a.soul)}`) ?? ''}${nowHolds(home, a.soul)}` } : a);
       if (waiting.length <= 1) {
@@ -2414,7 +2541,13 @@ if (isMain(import.meta.url)) {
       const who = drawn && !asked.message && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
       if (answersFor && asked.look && !drawn) { const page = pageOfWorld(home, answersFor); if (page) asked.look.push('--page', page); }
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
-      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
+      asking = ask;
+      // of these kinds, those that give light: the world's library, else what its creator made
+      const lit = async (names) => {
+        const here = kindsOf(home, who), mine = async () => { const d = await ask({ op: 'describe' }); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].map((k) => JSON.parse(k.record)); };
+        return [...names.map((n) => here[n]), ...(names.some((n) => !here[n]) ? await mine() : [])].filter((r) => r && names.includes(r.kind) && givesLight(r)).map((r) => r.kind);
+      };
+      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null, lit }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's
@@ -2426,7 +2559,7 @@ if (isMain(import.meta.url)) {
     const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsOf(home, creator); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
-      if (typeof said === 'string') process.stdout.write(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
+      if (typeof said === 'string') printWhole(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2435,6 +2568,7 @@ if (isMain(import.meta.url)) {
     if (!creator && creators.length === 0) throw Object.assign(new Error('no creator is paired in this home yet'), { code: 'pairing-none' });
     if (asked.directory) {
       const said = await askDirectory(home, creator, asked.directory, asked.body);
+      if (said.ok !== false && asked.body.welcome) said.say = 'said once, as a Soul is paired; what always holds here: `customs`';
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -2445,8 +2579,8 @@ if (isMain(import.meta.url)) {
       for (;;) {
         const got = await call(home, creator, { op: 'wait', seconds }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: seconds * 1000 + 5000 });
         if (got.ok === false) { out(withFix(got)); process.exitCode = 1; break; }
-        if (!follow || !got.timedOut) out(got);
-        if (!follow) break;
+        const read = follow && got.timedOut ? true : out(got);
+        if (!follow || !read) break; // whoever read it has gone
       }
       process.exit();
     }
@@ -2490,7 +2624,47 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
+    asking = ask;
+    // where a house nobody can walk into would stand well
+    const levelNear = (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000));
+    // the kinds made in this world, newest first
+    const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
+    /** The entries `ops` name states by: the home's, and the world's own kinds where one is of those (its files are read
+     *  when the program starts, so a kind made a minute ago is not among them: soulsimulation/soulsimulation#11484). */
+    const entriesFor = async (ops, kindOf) => (withoutEntry(ops, kindsHere(), kindOf) ? { ...kindsHere(), ...Object.fromEntries((await ownKinds()).reverse().map((e) => [String(e.kind), e])) } : kindsHere());
+    if (asked.lines) {
+      const { text, verb, more } = asked.lines, scoped = helperClaim(home, creator);
+      const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
+      const said = await runLines(linesOf(text), {
+        requestOf, resolve, verb, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },
+        ask: (r) => ask(r, undefined, { main: true }),
+        world: async ({ planned }) => {
+          const d = sure(await ask({ op: 'describe' }, 15_000)), s = planned ? sure(await ask({ op: 'space' }, 15_000)) : null;
+          return { ...d, space: s?.nodes ?? [], entries: kindsHere(), ground: d.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id };
+        },
+        finish: async (ops) => {
+          let kindOf;
+          if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
+          return withJoins(needsEntries(ops) ? stateOps(ops, await entriesFor(ops, kindOf), kindOf) : ops, kindsHere);
+        },
+      });
+      const housed = await withNoWayIn(said, asked.creator, levelNear);
+      out(withFix({ ...withThroughWall(withCrosses(withOffTop(withUnderGround(housed, asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    // what a batch could have taken with others goes with its words, for the daemon's count of those sent one by one
+    if (asked.req && sortOf(asked).edit) {
+      const typed = wordsMeant(words).words, seat = typed.indexOf('--creator'), line = seat < 0 ? typed : typed.toSpliced(seat, 2);
+      if (BATCHED.includes(line[0])) asked.req = { ...asked.req, line: lineFrom(line) };
+    }
+    // soulsimulation/soulsimulation#11580: a thing named by its name, with its place or not, where an id is asked for: the
+    // one that fits, by its id; of several none, and nothing is sent
+    if (asked.req?.ops || asked.req?.world) {
+      const meant = await meantIds({ ops: asked.req.ops, relation: asked.relation, world: asked.req.world }, () => planOfCopy(ask));
+      if (meant.length) asked.say = { ...asked.say, meant };
+    }
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2544,7 +2718,7 @@ if (isMain(import.meta.url)) {
         }
         let kindOf;
         if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
-        if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, kindsHere(), kindOf) };
+        if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, await entriesFor(req.ops, kindOf), kindOf) };
       } catch (e) {
         out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
         process.exit(1);
@@ -2583,8 +2757,8 @@ if (isMain(import.meta.url)) {
       // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit;
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
-      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsOf(home, creator), mine: homeScenes(home) });
-      out(withFix({ ...withThroughWall(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
+      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: (kinds) => kindsNamed(kindsDir(home, creator && worldsOf(home, creator)[0]), kinds), mine: homeScenes(home) });
+      out(withFix({ ...withThroughWall(withCrosses(withOffTop(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2599,8 +2773,8 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     if (asked.names?.todo) {
-      const said = await namesTodo(asked.names, ask, (t) => process.stdout.write(t));
-      if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(answersFor ? { ...said, world: answersFor } : said)}\n`);
+      const said = await namesTodo(asked.names, ask, (t) => printWhole(t));
+      if (said.ok === false || asked.names.out) out(withFix(said)); else printWhole(`${JSON.stringify(answersFor ? { ...said, world: answersFor } : said)}\n`, process.stderr);
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2618,7 +2792,6 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     // soulsimulation/soulsimulation#10091: a kind asked about by its name; a creator's own are read from the copy
-    const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
     if (asked.thing !== undefined && namesKind(asked.thing)) {
       const e = kindNamed(Object.values(kindsHere()), asked.thing) ?? kindNamed(await ownKinds(), asked.thing);
       out(withFix(e ? kindCard(e) : { ok: false, code: 'kind.unknown', detail: `${cleanName(asked.thing)} is no kind of this world's library, nor one you made`, near: nearKinds(Object.values(kindsHere()), asked.thing.split(':').pop().replaceAll('_', ' ')) }));
@@ -2637,6 +2810,8 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     if (asked.thing !== undefined) {
+      const one = FULL_ID.test(asked.thing) ? null : (await planOfCopy(ask)).find(asked.thing);
+      if (one) asked.thing = String(one.id);
       const d = await ask({ op: 'describe' }, 15_000), f = d.ok === false ? null : await ask({ op: 'fields', node: asked.thing }, 15_000);
       const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsOf(home, creator));
       for (const k of ['at', 'now']) if (Array.isArray(said[k])) said[k] = said[k].map(metres); // printed in metres, as every position (#4700)
@@ -2660,7 +2835,9 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    let answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.customs ? await runCustoms(asked.customs, ask) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : (req?.op === 'edit' || req?.op === 'check') && req.world?.verb === 'select' && varies(req.world) ? await sendVaried((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    // #11484: the thing itself, once the world has its kind
+    if (asked.put && asked.put.kind) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, where, ask, home, creator, asked.put.under));
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
@@ -2676,11 +2853,15 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: `placed again in its new parent, so its id changed: use now${left ? `. Not carried along: ${left.join(', ')}` : ''}` } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withThroughWall(withOffTop(withUnderGround(answer, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
+    const said = await withNoWayIn(answer, asked.creator, levelNear);
+    out(withFix({ ...withThroughWall(withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
-    out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
-      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}) }));
+    // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)
+    const told = e.some && asking ? await settle(e, asking, { words: process.argv.slice(2), prefix: `${commandPrefix()} god ` }) : e.choices ? { choices: e.choices } : {};
+    out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...told, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}), ...(e.lines ? { lines: e.lines } : {}) }));
     process.exitCode = 1;
   }
 }

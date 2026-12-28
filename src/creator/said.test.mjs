@@ -61,10 +61,9 @@ function copyOf(fields, ground = {}) {
   return { roots: () => JSON.stringify({ local: Buffer.from(root).toString('hex') }), record: (h) => records.get(h) ?? null };
 }
 
-test('how it is now: weather, sky, ground, time and arrival alone send nothing', () => {
+test('how it is now: sky, ground, time and arrival alone send nothing', () => {
   const now = 10 * 3_600_000_000, copy = copyOf({ 75: 'souls:rain', 76: 90, 77: 60, 78: 30, 65: now + 600_000_000, 89: 'souls:clear-day', 91: 14 * 3_600_000_000 }, { 103: 'souls:sand' });
   const as = (verb, c = copy) => { const w = worldOps(c, { verb }, now); assert.deepEqual([w.now, w.ops], [true, undefined], verb); return w; };
-  assert.match(as('weather').says, /^rain now: clouds 90%, rain 60%, wind 30%, for 10 more world minutes\. Another: weather </);
   assert.deepEqual([as('sky').palette, as('ground').palette], ['clear-day', 'sand']);
   assert.deepEqual([as('time').hour, as('time').shown], ['11:00', '14:00'], 'the zone\'s offset in force counts');
   assert.match(as('time', copyOf({ 91: 'souls:live' })).says, /^it is 11:00 in the world; the sky is shown at that hour\./);
@@ -77,6 +76,14 @@ test('how it is now: weather, sky, ground, time and arrival alone send nothing',
   assert.match(sunset.says, /^sunset is an hour: the sky is shown at 18:00/);
   for (const [hour, us] of [['noon', 12], ['14', 14], ['2:30 pm', 14.5], ['night', 22]]) assert.equal(worldOps(copy, { verb: 'time', hour }, now).ops[0].value, us * 3_600_000_000, hour);
   assert.equal(worldOps(copy, { verb: 'time', hour: 'soon' }, now).code, 'time.form');
+});
+
+test('the acts on many things take a turn, a shift and colours as they are written elsewhere', () => {
+  const words = (...w) => saidPlainly(['select', '--kind', 'chair', ...w]).words.slice(3);
+  assert.deepEqual(words('--turn', '30'), ['--turn', '30'], 'degrees already');
+  assert.deepEqual([words('--turn', '30deg'), words('--turn', '0.5rad')], [['--turn', '30'], ['--turn', '28.648']]);
+  assert.deepEqual(words('--shift', '50', 'cm'), ['--shift', '0.5']);
+  assert.match(words('--colors', 'red, blue')[1], /^#[0-9a-f]{6},#[0-9a-f]{6}$/);
 });
 
 test('weather in plain words', () => {

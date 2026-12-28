@@ -21,6 +21,8 @@ export const STOREY_UM = 3_000_000;
 const STEP_UM = 500_000, STEPS_MOST = 16;
 /** The most things an answer names, each with its command: past them the rest are counted, their shapes not read. */
 export const NAMED_MOST = 16;
+/** Whether an edit writes the open ground itself: its heights as the copy has them are the old ones then, and nothing is judged by them. */
+export const writesGround = (ops) => ops.some((o) => Number(o?.field) === F.TILES);
 
 const Q = 2 ** 30;
 export const rows = (v) => (Array.isArray(v) ? v : []);
@@ -100,7 +102,7 @@ export const onFloor = (floors, at, self) => floors.some((f) => f.of !== self &&
 export function underGround(ops, { ground, lift, entryOf, rowOf, nodes }) {
   const out = { things: [], more: 0 };
   // a batch that writes the ground (a landform and what it lifts) is judged by neither the ground before nor after it
-  if (!ground || !lift || ops.some((o) => Number(o?.field) === F.TILES)) return out;
+  if (!ground || !lift || writesGround(ops)) return out;
   let floors;
   for (const o of ops) {
     if (!['place', 'move'].includes(o?.op) || !Array.isArray(o.at) || (o.slot !== undefined && o.slot !== null)) continue;
@@ -135,5 +137,5 @@ export function withUnderGround(answer, creator) {
   const first = said[0], stands = first.fix ? `\`${first.fix}\` stands it there` : `--at ${first.at.join(',')} stands it there`;
   const warning = all.length === 1 && !more ? `${m(first)}, where nobody sees it; ${stands}`
     : `${all.length} things are under the ground, where nobody sees them, the first ${m(first)}; ${stands}${first.fix ? ', and each has its own fix' : ''}${more ? `; ${more} more were put lower than the ground too and not looked at` : ''}`;
-  return { ...answer, under_ground: said, warning };
+  return { ...answer, under_ground: said, warning: [answer.warning, warning].filter(Boolean).join('. ') };
 }

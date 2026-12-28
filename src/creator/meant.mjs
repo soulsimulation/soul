@@ -31,7 +31,7 @@ const TURNED = { '--rotation': '--yaw', '--rotate': '--yaw', '--angle': '--yaw' 
 const FLAGS = {
   place: { ...TURNED, ...SPOT, ...MANY, '--color': '--colour', '--label': '--title', '--spacing': '--gap' },
   move: { ...TURNED, ...SPOT }, clone: { ...TURNED, ...SPOT, ...MANY }, make: { '--color': '--colour' },
-  select: { ...TURNED, '--recolour': '--recolor', '--colour': '--recolor', '--color': '--recolor', '--delete': '--remove', '--type': '--kind' },
+  select: { ...TURNED, '--recolour': '--recolor', '--colour': '--recolor', '--color': '--recolor', '--colours': '--colors', '--delete': '--remove', '--type': '--kind' },
   about: { '--name': '--title', '--description': '--what' }, weather: { '--type': '--kind' }, land: SPOT,
 };
 const DRY = ['--dry', '--dry-run', '--simulate'];

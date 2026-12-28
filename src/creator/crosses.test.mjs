@@ -1,0 +1,93 @@
+// soulsimulation/soulsimulation#11484: a large thing across a path, in water or at a door is told so, with clear ground near.
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { crosses, NAMED_MOST, withClearGround, withCrosses } from './crosses.mjs';
+import { copySpace, overlap } from './space.mjs';
+
+const M = 1_000_000, Q = 2 ** 30, at = (x, z) => [x * M, 0, z * M];
+const KINDS = {
+  'eden:house': { geometry: { bounds_mm: [10_000, 6000, 6000] } }, 'eden:bench': { geometry: { bounds_mm: [1600, 850, 600] } },
+  'eden:boat': { vehicle: {}, geometry: { bounds_mm: [3000, 4000, 5000] } }, 'eden:leaves': { geometry: { bounds_mm: [5000, 100, 5000] } },
+  'mine:dragon': { roams: {}, geometry: { bounds_mm: [6000, 3000, 9000] } }, 'eden:bridge': { owner: 'place', geometry: { bounds_mm: [10_000, 3000, 4000] } }, 'eden:punt': { card: { category: 'getting_around' }, geometry: { bounds_mm: [3400, 550, 1350] } },
+  'mine:statue': { points: { look: { role: 'stand', at_mm: [0, 0, 4000], yaw_mdeg: 180_000 } }, slots: { look: { admits: 'body', posture: 'stand', stand: 'look', at_mm: [0, 0, 4000] } }, geometry: { bounds_mm: [1000, 2000, 1000] } },
+  // two legs 8 m apart, and a beam 3 m up
+  'mine:arch': { geometry: { bounds_mm: [9000, 4000, 1000], solids_mm: [[-4000, 0, 300, 300, 0, 0, 3000], [4000, 0, 300, 300, 0, 0, 3000], [0, 0, 4300, 300, 0, 3000, 4000]] } },
+};
+// A path 3 m wide along x at z 0; a pond round 40,40; a house (own frame turned a quarter) whose door looks along x at -31,40; a name along a line.
+const land = [
+  { id: 'g', name: 'ground', kind: 'eden:ground@1', parent: null },
+  { id: 'p-1', name: 'mill path', kind: 'eden:footpath@1', parent: 'g', pos: at(0, 0), line: [[-60_000, 0], [60_000, 0]], width: 3000 },
+  // a statue at 100,100 that Souls look at from 4 m south of it
+  { id: 's-1', name: 'statue', kind: 'mine:statue@1', parent: 'g', pos: at(100, 100), solids: [[0, 0, 500, 500, 0, 0, 2000]] },
+  { id: 'n-1', name: 'the hills', kind: 'eden:place@1', parent: 'g', pos: at(0, 0), line: [[-90_000, 0], [90_000, 0]], width: 180_000 },
+  { id: 'w-1', name: 'pond', kind: 'eden:pond@1', parent: 'g', pos: at(0, 0), outline: [[30_000, 30_000], [50_000, 30_000], [50_000, 50_000], [30_000, 50_000]] },
+  { id: 'h-1', name: 'Ada\'s house', kind: 'eden:house@1', parent: 'g', pos: at(-35, 40), rot: [Math.round(Math.SQRT1_2 * Q), 0, Math.round(Math.SQRT1_2 * Q), 0], solids: [[0, 0, 4000, 4000, 0, 0, 5000]] },
+  { id: 'f-1', name: 'floor', kind: 'eden:floor@1', parent: 'h-1', pos: at(0, 0), level: 0 },
+  { id: 'f-2', name: 'upper floor', kind: 'eden:floor@1', parent: 'h-1', pos: [0, 3 * M, 0], level: 1 },
+  { id: 'r-1', name: 'hall', kind: 'eden:room@1', parent: 'f-1', pos: at(0, 0), outline: [[-3900, -3900], [3900, -3900], [3900, 3900], [-3900, 3900]], doors: [[0, 4000, 0, 1000]] },
+  { id: 'r-2', name: 'loft', kind: 'eden:room@1', parent: 'f-2', pos: at(0, 0), outline: [[-3900, -3900], [3900, -3900], [3900, 3900], [-3900, 3900]], doors: [[0, -4000, 0, 1000]] },
+];
+const run = (ops, refused) => { let asked = 0; const got = crosses(ops, {
+  ground: 'g', refused, entryOf: (k) => KINDS[String(k).split('@')[0]], rowOf: (id) => { const n = land.find((x) => x.id === id); return n && { parent: n.parent, kind: 'eden:house', rot: n.rot?.map((c) => c / Q) }; },
+  space: () => { asked++; return copySpace(structuredClone(land)); },
+}); return { ...got, asked }; };
+const place = (kind, x, z, more = {}) => ({ op: 'place', name: 1, kind, in: 'g', at: at(x, z), ...more });
+const over = (...a) => run([place(...a)]).things.flatMap((t) => t.over.map((w) => [w.what, w.id]));
+
+test('a house across a path, half in a pond or before a door is told what is there, and clear ground near', () => {
+  assert.deepEqual(over('eden:house', 0, 3), [['path', 'p-1']]);
+  assert.deepEqual(over('eden:house', 27, 40), [['water', 'w-1']]);
+  // Ada's door is at -31,40 and looks east
+  assert.deepEqual(over('eden:house', -25.5, 40), [['doorway', 'h-1']]);
+  const [t] = run([place('eden:house', 0, 3)]).things, [x, z] = t.nearest.at;
+  const plan = [[x - 5, z - 3], [x + 5, z - 3], [x + 5, z + 3], [x - 5, z + 3]];
+  assert.ok(!overlap(plan, [[-60, -1.5], [60, -1.5], [60, 1.5], [-60, 1.5]]) && t.nearest.distance < 4, JSON.stringify(t));
+  assert.deepEqual(run([place('eden:house', x, z)]).things, [], 'and there nothing more is said');
+});
+
+test('its turn counts, and only what stands on the ground: a path under an arch is free', () => {
+  assert.deepEqual(over('eden:house', 0, 5.5), []);
+  assert.deepEqual(over('eden:house', 0, 5.5, { yaw: 90_000 }), [['path', 'p-1']]);
+  const quarter = Math.round(Math.SQRT1_2 * Q);
+  assert.deepEqual(over('eden:house', 0, 5.5, { orientation: [quarter, 0, quarter, 0] }), [['path', 'p-1']]);
+  assert.deepEqual(over('mine:arch', 0, 0, { yaw: 90_000 }), [], 'a leg on either side, the beam 3 m up');
+  assert.deepEqual(over('mine:arch', 0, 0), [['path', 'p-1']], 'both legs on it');
+});
+
+test('nothing is said, and no plan read, of what is small, low, a crossing, carries Souls, or goes into something else', () => {
+  for (const o of [place('eden:bench', 0, 0), place('eden:leaves', 0, 0), place('eden:boat', 40, 40), place('eden:punt', 40, 40), place('mine:dragon', 0, 0), place('eden:bridge', 40, 40), place('eden:house', 0, 0, { in: 'r-1' }), place('eden:house', 0, 0, { slot: 1 }), { op: 'set', node: 'h-1' }]) {
+    const got = run([o]);
+    assert.deepEqual([got.things, got.asked], [[], 0], JSON.stringify(o));
+  }
+});
+
+test('a thing moved does not stand in its own way, nor before its own door', () => {
+  const move = (x, z) => run([{ op: 'move', node: 'h-1', at: at(x, z) }]).things;
+  assert.deepEqual(move(-34, 40), []);
+  const [t] = move(-34, 3);
+  assert.deepEqual([t.id, t.over.map((w) => w.id)], ['h-1', ['p-1']]);
+  assert.ok(t.nearest.distance < 8, JSON.stringify(t));
+});
+
+test('refused for the way to a seat, it is told ground that is clear of where Souls stand, too', () => {
+  const ops = [place('eden:house', 100, 107)], why = { ok: false, code: 'edit.free-place-blocked', detail: 'stand point (100, 104) m on ground (g-1)' };
+  assert.deepEqual(run(ops).things, [], 'it crosses nothing: no word of it when the world takes it');
+  const got = run(ops, true), [{ nearest: { at: [x, z], distance } }] = got.things;
+  assert.ok(distance > 0 && !overlap([[x - 5, z - 3], [x + 5, z - 3], [x + 5, z + 3], [x - 5, z + 3]], [[99.9, 103.9], [100.1, 103.9], [100.1, 104.1], [99.9, 104.1]]), JSON.stringify(got));
+  assert.equal(withClearGround(why, got).detail, `${why.detail}; clear ground for it is ${distance} m away: --at ${x},${z}`);
+  // the world's own spot is enough, another refusal is not about where, and of two things nobody says which
+  for (const a of [{ ...why, code: 'edit.overlaps-thing', detail: 'a goes through b; free spot: (1, 0, 2) m' }, { ...why, code: 'edit.denied' }]) assert.deepEqual(withClearGround(a, got), a);
+  assert.deepEqual(withClearGround(why, run([...ops, place('eden:house', 130, 107, { name: 2 })], true)), why);
+  assert.deepEqual(withClearGround(why, null), why);
+});
+
+test('the answer has a fix for each, one warning beside another, and no more rows than it names', () => {
+  const many = run(Array.from({ length: NAMED_MOST + 2 }, (_, i) => place('eden:house', -50 + i * 11, 0, { name: i + 1 })));
+  assert.deepEqual([many.things.length, many.more, many.asked], [NAMED_MOST, 2, 1]);
+  const row = { over: [{ id: 'p-1', name: 'mill path', what: 'path' }], nearest: { at: [0, 5], distance: 2 } };
+  const made = withCrosses({ ok: true, warning: 'first', crosses: [{ ...row, id: 'a-9' }] }, 'pat');
+  assert.match(made.crosses[0].fix, /god move a-9 --at 0,5 --creator pat$/);
+  assert.match(made.warning, /^first\. it stands across the path mill path \(p-1\), which the world allows; if it isn't meant to, clear ground is 2 m away: `.*god move a-9 --at 0,5/);
+  assert.match(withCrosses({ ok: true, crosses: [{ ...row, name: 1 }] }).warning, /2 m away: --at 0,5$/, 'a check placed nothing');
+  assert.deepEqual(withCrosses({ ok: true }), { ok: true });
+});

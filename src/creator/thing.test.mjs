@@ -27,6 +27,8 @@ test('describe <id>: its kind and card, each frame it is in, its spot, its field
   assert.deepEqual(t.fields, { clean: true, 7: 3 }, 'a state field by its name; any other number stays a number');
   assert.deepEqual(t.slots, { 1: { admits: 'thing', holds: ['aa-3'] }, 2: { admits: 'thing', holds: [] } });
   assert.deepEqual(t.holds, [{ id: 'aa-3', kind: 'eden:cup', slot: 1 }, { id: 'aa-4', kind: 'eden:cup' }]);
+  // the world's kinds give a slot as the list of what it admits
+  assert.deepEqual(describeThing('aa-2', { ...d, kinds: { 'eden:table@1220ab': { admits: ['thing'], slots: { 1: ['eden:cup'], 2: ['thing'] } } } }, {}, entries).slots, { 1: { admits: ['eden:cup'], holds: ['aa-3'] }, 2: { admits: ['thing'], holds: [] } });
   assert.deepEqual(t.marks, { owner: 's_x-1', access: 2 });
   assert.equal(describeThing('zz-9', d, {}).code, 'edit.node-missing');
   assert.equal(describeThing('aa-4', d, {}).card, undefined, 'no entry kept: no card, nothing invented');

@@ -128,15 +128,15 @@ const sizeSaid = (text) => { const m = new RegExp(`^(${NUMBER})${UNIT}\\s*(?:x|Ã
 
 const POINT = ['--at', '--near', '--from', '--to', '--by', '--step', '--face', '--facing', '--beside', '--gap'], TURNS = ['--yaw', '--turn'];
 const SIDE = ['--facing', '--dir', '--toward'], LISTS = { '--rect': 4, '--circle': 3, '--box': 3, '--bounds': 4 }, PATHS = ['--path', '--area', '--along'];
-const LENGTHS = ['--dist', '--gap', '--step', '--radius', '--width', '--height', '--depth', '--level', '--amount', '--peak', '--edge', '--metres', '--ahead', '--pad', '--up'];
-const COLOUR = ['--colour', '--color', '--recolor'], MINUTES = ['--minutes', '--for'], HOUR = ['--when'], OPEN = ['--open'], SIZES = ['--size'];
+const LENGTHS = ['--dist', '--shift', '--gap', '--step', '--radius', '--width', '--height', '--depth', '--level', '--amount', '--peak', '--edge', '--metres', '--ahead', '--pad', '--up'];
+const COLOUR = ['--colour', '--color', '--recolor'], COLOUR_LIST = ['--colors'], MINUTES = ['--minutes', '--for'], HOUR = ['--when'], OPEN = ['--open'], SIZES = ['--size'];
 /** Commands whose first word may be a point. */
 const AT_FIRST = ['strike', 'where', 'clear', 'look'];
 /** A word that is one number of a list, with the comma or the bracket that stood by it. */
 const LOOSE = new RegExp(`^[([]?\\s*(?:[xyz]\\s*[=:]\\s*)?${NUMBER}${UNIT}\\s*[,;)\\]]*$`, 'i'), UNITS = /^(?:mm|cm|km|m|metres?|meters?|ft|foot|feet|Â°|deg|degrees?|rad|radians?|min|minutes?|h|hours?|days?|am|pm)$/i;
 
-/** How the value of `flag` is written plainly: `{ take: how many words it was, text, said? }`, or null to leave it. */
-function plainly(flag, words) {
+/** How the value of `verb`'s `flag` is written plainly: `{ take: how many words it was, text, said? }`, or null to leave it. */
+function plainly(flag, words, verb) {
   const [one] = words, one2 = words.length > 1 && UNITS.test(words[1]) ? `${one} ${words[1]}` : null, run = words.findIndex((w) => !LOOSE.test(w)), loose = run < 0 ? words.length : run;
   const tryAll = (read, most) => { // the longest run of single numbers that reads as one value; else the word alone
     // `3 4 m`: the unit after the last number is said for all of them
@@ -147,6 +147,8 @@ function plainly(flag, words) {
   };
   const withUnit = (read) => { for (const [text, take] of [[one2, 2], [one, 1]]) { const v = text === null ? null : read(text); if (v !== null && v !== undefined) return { take, ...v }; } return null; };
   if (SIDE.includes(flag)) { const s = sideOf(one); if (s) return { take: 1, text: s }; }
+  // `select --turn 30`: degrees, up to so much to either side (vary.mjs)
+  if (flag === '--turn' && verb === 'select') return withUnit((t) => { const v = /^[-+.\d]+$/.test(bare(t)) ? null : turnOf(t); return v && { text: String(v.mdeg / 1000) }; });
   if (TURNS.includes(flag)) return withUnit((t) => { const v = turnOf(t); return v && { text: Number(t) === v.rad ? t : String(Math.round(v.rad * 1e6) / 1e6), ...(v.said ? { said: `${flag} ${v.said}` } : {}) }; });
   if (POINT.includes(flag)) { const p = tryAll(pointSaid, 3); if (p) return p; }
   if (LISTS[flag]) return tryAll((t) => listSaid(t, LISTS[flag]), LISTS[flag]);
@@ -162,6 +164,10 @@ function plainly(flag, words) {
     // `dark green` is two words
     for (const n of [2, 1]) { const v = n <= words.length ? colourSaid(words.slice(0, n).join(' ')) : null; if (v) return { take: n, ...v }; }
     return null;
+  }
+  if (COLOUR_LIST.includes(flag)) {
+    const many = words.join(' ').split(/\s*,\s*/).map((c) => colourSaid(c)?.text);
+    return many.every((c) => c && !c.includes('=')) ? { take: words.length, text: many.join(',') } : null;
   }
   if (LENGTHS.includes(flag)) return withUnit((t) => { const v = metresOf(t); return v === null ? null : { text: numbersIn(t)?.[0].n ?? String(v) }; });
   if (MINUTES.includes(flag)) return withUnit((t) => { const v = minutesOf(t); return v === null ? null : { text: String(v) }; });
@@ -179,14 +185,14 @@ export const flagsApart = (argv) => argv.flatMap((w) => { const m = /^(--[a-z][a
  * `look` without a flag is its spot.
  */
 export function saidPlainly(given) {
-  const argv = flagsApart(given), out = [], said = [];
+  const argv = flagsApart(given), out = [], said = [], verb = argv[verbAt(argv)];
   for (let i = 0; i < argv.length; i++) {
     out.push(argv[i]);
     const flag = String(argv[i]);
     if (!flag.startsWith('--') || argv[i + 1] === undefined || String(argv[i + 1]).startsWith('--')) continue;
     let end = i + 1;
     while (end < argv.length && !String(argv[end]).startsWith('--')) end++;
-    const v = plainly(flag, argv.slice(i + 1, end).map(String));
+    const v = plainly(flag, argv.slice(i + 1, end).map(String), verb);
     if (!v) { if (KNOWN.has(flag)) out.push(argv[++i]); continue; }
     out.push(v.text);
     if (v.said) said.push(v.said);
@@ -194,14 +200,17 @@ export function saidPlainly(given) {
   }
   return { words: spotted(out), said: said.length ? said.join('; ') : null };
 }
-const KNOWN = new Set([...POINT, ...TURNS, ...SIDE, ...Object.keys(LISTS), ...PATHS, ...LENGTHS, ...COLOUR, ...MINUTES, ...HOUR, ...OPEN, ...SIZES]);
+const KNOWN = new Set([...POINT, ...TURNS, ...SIDE, ...Object.keys(LISTS), ...PATHS, ...LENGTHS, ...COLOUR, ...COLOUR_LIST, ...MINUTES, ...HOUR, ...OPEN, ...SIZES]);
 
-/** `words` with a point that has no flag where its verb looks for it, and the short forms of a turn and a lift. */
-function spotted(words) {
+/** Where the command's own verb stands: after the seat, and after `check`. */
+function verbAt(words) {
   let at = 0;
   while (['--creator', '--claim'].includes(words[at])) at += 2;
-  if (words[at] === 'check') at += 1;
-  const verb = words[at], first = at + 1, has = (f) => words.includes(f);
+  return words[at] === 'check' ? at + 1 : at;
+}
+/** `words` with a point that has no flag where its verb looks for it, and the short forms of a turn and a lift. */
+function spotted(words) {
+  const at = verbAt(words), verb = words[at], first = at + 1, has = (f) => words.includes(f);
   if (AT_FIRST.includes(verb)) {
     const k = words[first] === '--' ? first + 1 : first, rest = words.slice(k).map(String), n = rest.findIndex((w) => !LOOSE.test(w)), loose = n < 0 ? rest.length : n;
     const sized = (after) => { const size = verb === 'clear' && !has('--size') && after.length ? sizeSaid(after.join(' ')) ?? (/^[\d.]+x[\d.]+$/.test(after[0]) && after.length === 1 ? after[0] : null) : null; return size ? ['--size', size] : after; };

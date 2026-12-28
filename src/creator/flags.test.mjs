@@ -55,6 +55,7 @@ const RIGHT = [
   ['label', 'screen', '--at', '1,0,1', '--in', 'f:1', '--yaw', '1', '--box', '1,1,1', '--ahead', '2', '--as', 'eden:television'], ['label', 'arm', '--on', 'a:1'],
   ['build', 'claim', 'yard', '--area', '0,0,4,4', '--helper', '--ttl', '30'], ['build', 'claim', 'yard', '--district', 'd1', '--plots', 'p1'], ['build', 'rewind', 'shed', '--to', 'roof'], ['build', 'start', 'shed', '--steps', 'a,b', '--brief', 'a shed'],
   ['event', 'g', 'a dance', '--when', '19:00', '--for', '30', '--at', '1,0,1', '--place', 'a:1'], ['announce', 'a:1', 'new', '--for', '30'], ['zone', 'green', 'park', '--rect', '0,0,4,4'], ['adopt', 'chair.glb', '--name', 'mine:chair', '--like', 'eden:chair', '--place', '--at', '1,2'],
+  ['model', 'dragon_statue'],
   ['make', '--name', 'mine:long_bench', '--like', 'eden:bench', '--width', '3', '--height', '1', '--depth', '0.6', '--seats', '4', '--colour', 'wood=#aa5500', '--without', 'arms', '--with', 'eden:lantern@0,1,0', '--alias', 'long seat', '--card', 'A long bench.', '--place', '--near', 'a:1'],
   ['make', '--name', 'mine:red_bench', '--like', 'a:1', '--color', '#aa0000', '--place', '--at', '1,2'], ['make', '--name', 'mine:red_bench', '--like', 'a:1', '--instead', 'a:1'],
   ['pack', 'save', 'corner', '--kind', 'mine:chair', '--what', 'a chair'], ['pack', 'add', 'corner', '--at', '1,2', '--yaw', '1', '--again', '--yes', '1234abcd'], ['pack', 'add', 'corner', '--in', 'g'],
@@ -87,7 +88,7 @@ const MORE = [
 ];
 const NO_FILE = new Set(['define', 'define-kit', 'define-activity']); // the file is read here, so only the refusal is asked
 const READS = ['catalog', 'clear', 'describe', 'export', 'find', 'free', 'help', 'history', 'layers', 'listen', 'look', 'map', 'names', 'pending', 'prayers', 'recommend', 'search', 'start', 'status', 'taxonomy', 'trace', 'visitors', 'where', 'who', 'zone-suggest', 'check', 'secret']; // `secret` is off
-const WORDS = ['ack', 'announce', 'answer', 'welcome']; // their last words are said as they are
+const WORDS = ['ack', 'announce', 'answer', 'customs', 'welcome']; // their last words are said as they are
 
 test('#9873: every creator command that changes something refuses a word or a flag it does not know, and nothing is sent', () => {
   const seen = new Set(), refused = (words) => assert.throws(() => requestOf(words), { code: 'usage' }, words.join(' '));
@@ -111,7 +112,7 @@ test('#9873: the refusal names the word and the form', () => {
 
 test('#9873: --yaw beside a relation says what turns a thing; with a spot, or alone, it is the way a moved thing faces (#11607)', () => {
   const says = /^--yaw: .*nothing was sent\. `--facing <id\|n\|e\|s\|w>` turns it/;
-  for (const words of [['place', 'eden:bench', '--in', 'g', '--at', '1,2'], ['place', 'eden:bench', '--beside', 'a:1']]) refused([...words, '--yaw', '1.5'], says);
+  refused(['place', 'eden:bench', '--near', 'a:1', '--yaw', '1.5'], /^--yaw goes with --at, --in, --on or --beside; --near chooses a spot .* say --facing/);
   refused(['move', 'a:1', '--near', 'a:2', '--yaw', '1.5'], /a relation turns the thing by --facing/);
   refused(['move', 'a:1', '--at', '1,2', '--facing', 'n', '--yaw', '1.5'], /--facing or --yaw, not both/);
   assert.deepEqual(requestOf(['move', 'a:1', '--at', '1,2', '--yaw', '90']).req.ops, [{ op: 'move', node: 'a:1', at: [1000, 0, 2000], on_ground: true, yaw: 90_000 }]);

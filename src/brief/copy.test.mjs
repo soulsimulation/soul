@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, definedKey, isGround, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, isGround, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rememberRooms, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
 import { brief } from './brief.mjs';
 import { definedIn } from '../check/state.mjs';
 import { clockOf } from '../clock/clock.mjs';
@@ -142,7 +142,7 @@ test('a node\'s shape: its slot, outline, solids, slots, line and scale, mm in i
   const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
   const cup = put(new Map([[1, [scope, 3]], [2, 'eden:cup'], [3, [scope, 2]], [4, 1], [10, []]]));
   const table = put(new Map([[1, [scope, 2]], [2, 'eden:table'], [3, [scope, 1]], [6, new Map([[12, [[0, 0, 500, 250, 0, 0, 700]]], [13, [[1, 500, 0, 0, 90000, 1]]], [23, 2_000_000]])], [10, [cup]]]));
-  const path = put(new Map([[1, [scope, 4]], [2, 'eden:footpath'], [3, [scope, 1]], [6, new Map([[16, [[0, 0], [5000, 0]]]])], [10, []]]));
+  const path = put(new Map([[1, [scope, 4]], [2, 'eden:footpath'], [3, [scope, 1]], [6, new Map([[1, 'path_market'], [16, [[0, 0], [5000, 0]]]])], [10, []]]));
   // a doorway's row and a stair's, as the world writes them: [link, door, x, z, turn, width, height, ...] on the room, [link, kind, level, width, y0, y1, path] on the floor
   const room = put(new Map([[1, [scope, 1]], [2, 'eden:room'], [6, new Map([[11, [[0, 0], [4000, 0], [4000, 2000]]], [22, [[[scope, 9], 0, 2000, 0, 90000, 900, 2100]]]])], [10, [table, path]]]));
   const floor = put(new Map([[1, [scope, 5]], [2, 'eden:floor'], [6, new Map([[5, 1], [21, [[[scope, 8], 0, 2, 900, 0, 3000, [[0, 0], [3000, 0]]]]]])], [10, [room]]]));
@@ -151,7 +151,7 @@ test('a node\'s shape: its slot, outline, solids, slots, line and scale, mm in i
   assert.deepEqual(s.get('73636f7065-5'), { level: 1, stairs: [[2, 900, [[0, 0], [3000, 0]]]] });
   assert.deepEqual(s.get('73636f7065-2'), { solids: [[0, 0, 500, 250, 0, 0, 700]], slots: [[1, 500, 0, 0, 90000, 1]], scale: 2_000_000 });
   assert.deepEqual(s.get('73636f7065-3'), { slot: 1 });
-  assert.deepEqual(s.get('73636f7065-4'), { line: [[0, 0], [5000, 0]] });
+  assert.deepEqual(s.get('73636f7065-4'), { line: [[0, 0], [5000, 0]], origin: 'path_market' });
 });
 
 // #4837: a book a shelf's take made holds its title and first page as references (fields 29 and 30 of eden:book), and
@@ -378,6 +378,41 @@ test('the key of the creator\'s kinds changes when one is defined, and not when 
   assert.equal(definedKey(copy), one, 'a step changes no kind');
   world([toast, kind(2, 'party:raise_a_toast_activity@1220bb')], 2);
   assert.notEqual(definedKey(copy), one, 'a kind defined');
+});
+
+// soulsimulation/soulsimulation#11591: the world tells the words of the names it was seeded with, and a room's record holds its name by hash alone,
+// so the kitchen of a cottage placed since was "room 6" to every Soul.
+test('the rooms of a house of the library placed since the world began go by the names its kind gives them', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const pub = [5, new Map([[1, 1]])], digest = (s) => createHash('sha256').update(s).digest();
+  const room = (n, name) => put(new Map([[1, [scope, n]], [2, 'eden:room'], pub, [6, new Map([[4, digest(name)]])], [10, []]]));
+  const house = put(new Map([[1, [scope, 4]], [2, 'eden:cottage'], pub, [10, [room(5, 'Living room'), room(6, 'Kitchen'), room(7, 'room_attic'), room(8, 'cellar')]]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'eden:ground'], [10, [house]]])), copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
+  const rooms = () => [...rowsOf(copy).values()].filter((r) => r.kind === 'eden:room').map((r) => r.name).reverse();
+  assert.deepEqual(rooms(), ['room 5', 'room 6', 'room 7', 'room 8']);
+  const entries = { 'eden:bench': {}, 'eden:cottage': { building: { rooms: [{ name: 'room_living' }, { name: 'room_kitchen' }, { name: 'room_attic' }, {}] }, text: { room_living: 'Living room', room_kitchen: 'Kitchen' } } };
+  rememberRooms(copy, entries);
+  assert.deepEqual(rooms(), ['Living room', 'Kitchen', 'room_attic', 'room 8'], 'one without a word goes by its key, as the world has it; one nobody names stays unknown');
+  const was = rowsOf(copy);
+  rememberRooms(copy, entries); rememberRooms(copy, { ...entries });
+  assert.equal(rowsOf(copy), was, 'nothing new: the rows are not read again');
+});
+
+test('soulsimulation/soulsimulation#11473: a kind defined or undone reads its own things again and no other', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  let roots = {};
+  const copy = { roots: () => JSON.stringify(roots), record: (h) => held.get(h) }, LAMP = 'mine:lamp@1220aa';
+  const thing = (n, kind) => put(new Map([[1, [scope, n]], [2, kind], [3, [scope, 1]], [10, []]])), things = [thing(2, 'eden:chair'), thing(3, LAMP)];
+  const world = (...kinds) => {
+    roots = { 0: put(new Map([[1, [scope, 1]], [2, 'eden:place'], [10, [...kinds, ...things]]])).toString('hex') };
+    const rows = rowsOf(copy);
+    return [2, 3].map((n) => rows.get(`73636f7065-${n}`));
+  };
+  const [chair, lamp] = world(), [chair1, lamp1] = world(put(new Map([[1, [scope, 50]], [2, 'souls:kind'], [3, [scope, 1]], [6, new Map([[1, LAMP]])], [10, []]])));
+  assert.deepEqual([lamp.entry, lamp1.entry], [undefined, LAMP], 'its thing goes by the kind once it is defined');
+  const [chair2, lamp2] = world();
+  assert.equal(lamp2.entry, undefined, 'and no more once that is undone');
+  assert.ok(chair1 === chair && chair2 === chair, 'the chair is not read again');
 });
 
 // souls#7822 A1: an importer gave a region's zone and its area one import name; a names batch titled the zone and kept
