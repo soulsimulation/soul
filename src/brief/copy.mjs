@@ -851,6 +851,7 @@ export function shapesOf(copy) {
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (s.line && get(17) !== undefined) s.width = Number(get(17));
     if (get(18) !== undefined) s.water = true;
+    if (s.outline && get(19) !== undefined) { const p = plantsOf(get(19)); if (p) s.plants = p; }
     // the id it had in the file it came from, by which a page finds it too
     if (get(1) instanceof Uint8Array || typeof get(1) === 'string') s.origin = typeof get(1) === 'string' ? get(1) : Buffer.from(get(1)).toString();
     // In the building's frame, mm (sim `ground/scene.rs`): a room's doorways (22), [x, z, turn mdeg, width]; a floor's stairs
@@ -866,6 +867,14 @@ export function shapesOf(copy) {
   }
   walk.done();
   return out;
+}
+
+/** How a page scatters plants over an outline, `{ density a m², apart m }`, from the node's field 19 (JSON); null for none. */
+function plantsOf(v) {
+  try {
+    const { density, minSpacing } = JSON.parse(typeof v === 'string' ? v : Buffer.from(v).toString());
+    return Number.isFinite(density) && Number.isFinite(minSpacing) ? { density, apart: minSpacing } : null;
+  } catch { return null; }
 }
 
 /** What changed between two sets of rows: the names added, removed or changed in their own record, in name order. */

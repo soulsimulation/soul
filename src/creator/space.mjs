@@ -27,6 +27,7 @@ import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { boundTo } from '../find/said-id.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
+import { ASKED_OF, clearBeyond, groundOf, roomFor } from './open-ground.mjs';
 import { pointOf } from './said.mjs';
 import { distance } from './things.mjs';
 import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
@@ -385,6 +386,8 @@ export function copySpace(nodes) {
         return [...(ring ? [one(ring)] : []), ...strips(n).map(one)];
       });
     },
+    /** The woods and meadows whose plants a page scatters over an outline, `[{ id, name, poly, plants: { density, apart } }]`. */
+    woods: () => nodes.filter((n) => n.plants && n.outline).map((n) => ({ id: String(n.id), name: n.name, poly: outlineOf(n), plants: n.plants })),
     /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width. A named
      *  place drawn along a line is only a name (of a path, or of hills 100 m wide), and the ground under it is as free as any. */
     ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind)) && !/:place$/.test(plainKind(n.kind))).flatMap((n) => strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly }))),
@@ -513,7 +516,7 @@ export function blockingPlan(input, rect) {
 }
 /** Whether `blocking` gives anything, without the rest of it: what filled the last footprint is tried first, for it
  *  mostly fills the next one, a metre on, too. */
-function filled(input, p, sz) {
+export function filled(input, p, sz) {
   const rect = rectOf(p, sz), box = boxOf(rect), ix = indexOf(input);
   if (ix.last && fillsAt(input, rect, box, ix.last)) return true;
   for (const it of itemsAt(ix, box)) if (fillsAt(input, rect, box, it)) { ix.last = it; return true; }
@@ -534,7 +537,7 @@ export function clearOf(input, sz) {
 export function freeOf(input, sz, most = FREE_M) {
   return freeAt(input, sz, most, freeSpots(input, sz, most).next().value);
 }
-const freeAt = (input, sz, most, best) => (best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most });
+export const freeAt = (input, sz, most, best) => (best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most });
 
 /** The footprints free on the plan, in the order `free` takes them: ring by ring outward, nearest first in a ring. */
 export function* freeSpots(input, sz, most = FREE_M) {
@@ -579,14 +582,18 @@ export function probeOps(ground, [x, z], [w, d]) {
  * point used up every question. So spots clear of the Souls the copy has come first (`souls`: who stands in a spot). And
  * each refusal (`passed`) widens the step from the refused ones, by a twelfth of the footprint, so that what the plan
  * does not know is walked round as well. Only when none of those is left come the ones between, then those on a Soul.
+ * Each time the clear ground comes first, then the less there is of paths, water and trees (`rank`, `open-ground.mjs`), each
+ * rank with questions of its own (ASKED_OF), which a clearer spot found later may use too.
  */
-function* spotsToAsk(input, sz, most, passed, souls) {
+function* spotsToAsk(all, sz, passed, souls, rank) {
   const given = new Set(), close = (p) => passed.some((o) => [0, 1].every((i) => Math.abs(o.at[i] - p[i]) < (sz[i] * passed.length) / PROBE_MOST));
-  for (const [wide, on] of [[true, false], [false, false], [false, true]]) {
-    for (const s of freeSpots(input, sz, most)) {
-      if (given.has(s.p.join()) || (wide && close(s.p)) || (!on && souls(s.p).length)) continue;
+  for (const [wide, on] of [[true, false], [false, false], [false, true]]) for (const [worst, most] of ASKED_OF.entries()) {
+    let asked = 0;
+    for (const s of all()) {
+      if (given.has(s.p.join()) || (wide && close(s.p)) || (!on && souls(s.p).length) || rank(s.p) > worst) continue;
       given.add(s.p.join());
       yield s;
+      if (++asked >= most) break;
     }
   }
 }
@@ -594,19 +601,26 @@ function* spotsToAsk(input, sz, most, passed, souls) {
 /** Why no more spots: the asking ended, or there is no more room. */
 const refusedAll = (passed, within) => (passed.length >= PROBE_MOST ? `the world refused ${PROBE_MOST} spots, and no more were asked about: try from another place, or a smaller size` : `no more room for it within ${within} m`);
 
-/** `free` on the copy, each spot asked of the world (`ask`, the daemon) until it would take one. */
-export async function freeAsked(input, sz, nodes, ask, most = FREE_M) {
+/** `free` on the copy, each spot asked of the world (`ask`, the daemon) until it would take one; `laid`, the paths, waters and
+ *  woods of the plan. `across` names what the spot stands on, `nearer` a free one that was passed over for that. */
+export async function freeAsked(input, sz, nodes, ask, most = FREE_M, laid = {}) {
   const near = input.point.map(r1), ground = nodes.find((n) => /:ground$/.test(String(n.kind ?? '').split('@')[0]));
   const passed = [], bodies = input.things.filter((t) => t.soul), souls = (p) => bodies.filter((t) => [0, 1].every((i) => Math.abs(t.p[i] - p[i]) < sz[i] / 2 + WALK_CLEAR_M));
-  const spots = spotsToAsk(input, sz, most, passed, souls), first = spots.next().value, nearest = freeSpots(input, sz, most).next().value;
+  // the free spots of the plan, looked for once and gone through again for each kind of ground
+  const plain = freeSpots(input, sz, most), found = [], all = function* () { for (let i = 0; ; i++) { if (i === found.length) { const n = plain.next(); if (n.done) return; found.push(n.value); } yield found[i]; } };
+  const g = groundOf(laid, sz), spots = spotsToAsk(all, sz, passed, souls, g.rank), first = spots.next().value, nearest = found[0];
   // who the spot given makes room for: they stand where a nearer one would be
-  const kept = nearest && nearest.p.join() !== first.p.join() ? { kept_clear_of: souls(nearest.p).map((t) => t.name ?? t.id) } : {};
-  const plan = { ...freeAt(input, sz, most, first), ...kept };
+  const kept = nearest && nearest.p.join() !== first.p.join() && souls(nearest.p).length ? { kept_clear_of: souls(nearest.p).map((t) => t.name ?? t.id) } : {};
+  const on = (s) => {
+    const over = found.find((o) => o.d < s.d && g.rank(o.p) > g.rank(s.p) && !souls(o.p).length && !passed.some((x) => x.at.join() === o.p.join())), across = g.across(s.p);
+    return { ...(across ? { across } : {}), ...(over ? { nearer: { at: over.p, distance: r1(over.d), across: g.across(over.p) } } : {}) };
+  };
+  const plan = { ...freeAt(input, sz, most, first), ...(first ? on(first) : {}), ...kept };
   if (!ground || !plan.at) return { ...plan, world: 'unasked', ...(ground ? {} : { why: 'this world has no open ground' }) };
   for (let s = first; s; s = spots.next().value) {
     if (passed.length >= PROBE_MOST) break;
     const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
-    if (a.ok !== false) return { near, size: sz, at: s.p, distance: r1(s.d), world: 'takes', ...kept, ...(passed.length ? { passed } : {}) };
+    if (a.ok !== false) return { near, size: sz, at: s.p, distance: r1(s.d), world: 'takes', ...on(s), ...kept, ...(passed.length ? { passed } : {}) };
     if (!SPOT_TAKEN.has(a.code)) return { ...plan, world: 'unasked', why: a.code, ...(a.detail ? { detail: a.detail } : {}), ...(passed.length ? { passed } : {}) };
     passed.push({ at: s.p, code: a.code });
   }
@@ -963,6 +977,18 @@ async function copyOf(ask) {
   return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true };
 }
 
+/** No spot: what does fit here, and where the size asked for would (`open-ground.mjs`); a spot that isn't clear: the nearest clear one beyond. */
+async function otherRoom(out, { space, o, input, nodes, ask, laid }) {
+  const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind))), within = o.within ?? FREE_M;
+  if (!ground || out.why) return {};
+  let asked = 0; // as many questions again as `free` itself has, whatever the sizes
+  const takes = async (p, sz) => asked++ < PROBE_MOST && (await ask({ op: 'edit', check: true, ops: probeOps(ground.id, p, sz) })).ok !== false;
+  const how = { within, most: WITHIN_M, plan: laid, wide: () => space.gather(o.at, GATHER_M + WITHIN_M), takes };
+  if (out.at) return clearBeyond(o.size, how);
+  const room = await roomFor(input, o.size, how);
+  return { ...room, note: [out.note ?? `${o.size.join('x')} does not fit within ${within} m`, ...(room.fits ? ['`fits` is the largest of this form found that does'] : []), ...(room.farther ? ['`farther` is the nearest spot for it beyond'] : [])].join('; ') };
+}
+
 /** The ground of the spot or the spots `free` gives, in words (`ground-words.mjs`), so that nobody draws bare ground to know it. */
 async function saidGround(out, { space, size: sz, nodes, ask }) {
   const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind))), { groundWords } = await import('./ground-words.mjs');
@@ -984,7 +1010,11 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
     if (noPlace) { const f = await ask({ op: 'fields' }), p = f?.fields?.[F_ARRIVES]; if (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) o.at = p.map((mm) => mm / 1000).join(','); }
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
-    const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...space.ways(), ...space.waters()] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
+    const laid = verb === 'free' ? { ways: space.ways(), waters: space.waters(), woods: space.woods() } : null;
+    const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...laid.ways, ...laid.waters] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within, laid);
+    // the spots of --most are the nearest ones: what is in each is said (`freeMany` keeps off paths and water)
+    if (out.spots) { const g = groundOf(laid, o.size); out.spots = out.spots.map((s) => { const across = g.across(s.at); return across ? { ...s, across } : s; }); }
+    if (laid && (out.across || (!out.at && !out.spots?.length))) Object.assign(out, await otherRoom(out, { space, o, input, nodes, ask, laid }));
     const said = verb === 'free' ? await saidGround(out, { space, size: o.size, nodes, ask }) : {};
     return { ok: true, ...out, ...said, ...(noPlace ? { looked_round: `${o.at === '0,0' ? 'the middle of the world' : 'where new Souls arrive'}, ${o.at} (no --near)` } : {}), from: 'copy', version: at };
   }
