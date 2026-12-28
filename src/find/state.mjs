@@ -147,7 +147,7 @@ export function stateWordsOf(s) {
     }
     else if (name === 'heldBy') out.push({ word: 'held', said: `held by ${nameSaid(v.name)}` });
     else if (name === 'moving') out.push({ word: 'moving', said: 'moving' });
-    else if (name === 'on') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${nameSaid(v.name)}` }); }
+    else if (name === 'on' && typeof v === 'object') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${nameSaid(v.name)}` }); }
     else if (name === 'holding') { const said = `holding ${v.map((h) => nameSaid(h.name)).join(', ')}`; out.push({ word: 'holding', said }, { word: 'carrying', said }); }
     else if (name === 'activity') continue;
     else if (name === 'asleep') out.push({ word: 'asleep', said: v }); // not `sleeping`: "a sleeping place" is a mat, not whoever sleeps
