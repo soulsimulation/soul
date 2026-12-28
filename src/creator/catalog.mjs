@@ -265,6 +265,11 @@ export function undrawnNote(req, kindsOf, answer = {}) {
   return noteOf([answer, { note: `drawn as a plain box: ${new Set(placed).size === 1 ? 'this kind has' : `${bare.join(', ')} have`} no shape yet` }]);
 }
 
+/** Where to go when no kind is what the owner means: the words of `god model` (help model), for `words` the library has nothing for. */
+const yourOwn = (words) => `no kind here is ${words.map((w) => `"${w}"`).join(' or ')}: any shape, with its own surfaces, is a short script of yours: \`${commandPrefix()} god model ${words.join('_').replace(/[^a-z0-9_]/g, '').replace(/^[^a-z]+/, '').slice(0, 40) || 'my_thing'}\` (help model)`;
+/** Whether a kind of `hits` goes by a word that was asked for, and not only is of its sort. */
+const byName = (hits) => hits.some((h) => h.why.some((w) => /^(name|aka)[=~]/.test(w)));
+
 /** The library's shape: categories with counts and a few kinds each, and what kinds offer (`--has` names) with counts. */
 export function taxonomy(entries) {
   const cats = new Map(), has = new Map();
@@ -307,22 +312,24 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
   if (verb === 'find') {
     if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all] [--undrawn]' };
     const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25);
-    if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out };
-    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.`;
+    const own = q && !byName(hits) ? { your_own: yourOwn(words(q)) } : {};
+    if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out, ...own };
+    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.${own.your_own ? ` Or: ${own.your_own}.` : ''}`;
     return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
   }
   if (verb === 'recommend') {
     if (!q) return { ok: false, code: 'usage', detail: 'recommend <what you want to make>, e.g. recommend a camp with a fire and chairs' };
     const d = recommend(entries, q, { per: Math.min(8, Math.max(1, Number(per ?? 3) || 3)), undrawn, scenes });
+    const own = d.unmatched.length ? { your_own: yourOwn(d.unmatched) } : {};
     // the picks as commands, a line each: one edit
     const { example, ...rest } = d, together = example.length ? asBatch(example.map((o) => `place ${o.kind} --at <x,z>`)) : null;
-    if (json) return { ok: true, ...rest, ...(together ? { example: together } : {}) };
+    if (json) return { ok: true, ...rest, ...(together ? { example: together } : {}), ...own };
     return [
       `for "${q}"${leftOut(d.left_out)}:`,
       ...(d.scene ? [`scene: ${d.scene.name} (${d.scene.footprint_m.join('x')} m) - ${d.scene.what} The whole place, one edit: ${d.scene.place}`] : []),
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.dig ?? []).map((c) => `${raises(c) ? 'a hill is raised ground' : 'water is dug'}, an edit of its own: ${c}`),
-      ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
+      ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy). ${own.your_own}`] : []),
       ...(together ? [`example, one edit (the first pick of each need; put its spot in each line): ${together}`] : []),
     ].join('\n');
   }

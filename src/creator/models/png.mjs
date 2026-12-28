@@ -119,7 +119,8 @@ export function readPng(b, shrink = 1) {
   return { width: W, height: H, data };
 }
 
-export function writePng({ width, height, data }) {
+/** `made`: who made it, written into the file (`tEXt`, Software). */
+export function writePng({ width, height, data }, { made } = {}) {
   let grey = true, solid = true;
   for (let i = 0; i < data.length && (grey || solid); i += 4) {
     if (data[i] !== data[i + 1] || data[i] !== data[i + 2]) grey = false;
@@ -177,6 +178,7 @@ export function writePng({ width, height, data }) {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
     part('IHDR', head),
+    ...(made ? [part('tEXt', Buffer.from(`Software\0${made}`, 'latin1'))] : []),
     part('IDAT', deflateSync(raw, { level: 9 })),
     part('IEND', Buffer.alloc(0)),
   ]);

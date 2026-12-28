@@ -15,7 +15,8 @@ const GUIDE = [CORE, ...Object.values(PAGES)].join('\n');
 const SHAPE = 'node ~/.souls/soul.mjs god';
 /** Back-ticked spans that start with `node ` but are not commands to run as written. */
 // souls#6931: the Start's one setup step for pictures, the client's own `recordings setup`, is the one command not `god`'s.
-const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/.souls/soul.mjs', 'node ~/.souls/soul.mjs recordings setup --yes']);
+// soulsimulation/soulsimulation#11550: a script of the agent's own, which it runs itself: it is code, so its app asks for it by its own name.
+const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/.souls/soul.mjs', 'node ~/.souls/soul.mjs recordings setup --yes', 'node ~/.souls/models-own/dragon_statue.mjs']);
 /** What a command never has: each is a second program, a new approval or a home of its own. */
 const FORBIDDEN = [' | ', ' > ', '&&', 'cd ', 'SOULS_HOME=', '--home'];
 /** Where a command starts: the client, or a shell habit the guide must not teach. */
