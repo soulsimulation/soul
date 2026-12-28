@@ -11,7 +11,7 @@
 //             slabs over them, `slab-1` and on, are counted the same way.
 
 import { F_TINT, WHOLE, wholeRows } from './recolor.mjs';
-import { LIST_MOST } from './many-edits.mjs';
+import { LIST_MOST } from './genesis.mjs';
 import { colourSaid } from './said.mjs';
 
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/, LEVEL = /^level-\d$/, SLAB = /^slab-\d$/;
