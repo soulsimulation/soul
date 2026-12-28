@@ -1,5 +1,6 @@
 // What a Soul does by itself when something happens near it (habit.mjs): the table alone, with no world and no daemon.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
 import { EVERY_LEAST_MS, HABITS_MOST, Habits, REST_MS, SPACING_MS, habitAct, habitSaid, lengthOf, parseHabit, whoOf } from './habit.mjs';
@@ -155,4 +156,24 @@ test('rule add "<event>" act <act>: on the owner\'s yes only, with the question 
     [['soul-arrives', 'act', 'wave:them', '--until', '2027-01-01T00:00:00Z', '--yes'], 'unknown-flag']]) {
     assert.equal(requestOf(['rule', 'add', ...words]).refused, c, words.join(' '));
   }
+});
+
+test('every example of help habits, without its --yes, is refused with the question for the owner', () => {
+  const page = readFileSync(new URL('../help/habits.md', import.meta.url), 'utf8');
+  const examples = [...page.matchAll(/^- `(rule add [^`]+)`/gm)].map((m) => [...m[1].matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((w) => w[1] ?? w[2] ?? w[3]));
+  assert.equal(examples.length, 4);
+  for (const words of examples) {
+    assert.equal(words.at(-1), '--yes');
+    const asked = requestOf(words.slice(0, -1));
+    assert.deepEqual([asked.refused, /^May your Soul do this by itself/.test(asked.ask)], ['habit-needs-owner-yes', true], words.join(' '));
+    assert.equal(requestOf(words).req?.op, 'habit', words.join(' '));
+  }
+});
+
+test('the question and the owner\'s line name all a habit waits for: which words, from whom, to it alone', () => {
+  const when = (w) => requestOf(['rule', 'add', JSON.stringify(w), 'act', 'nod:them', '--every', '1h']).ask;
+  assert.match(when({ event: 'souls:said', fields: { 1: 'come here' } }), /, when words are said near it, only the words "come here", at most once in 1h/);
+  assert.match(when({ event: 'souls:said', toMe: true, from: [ADA] }), /, when words are said near it, by s_ada, only what is meant for it alone, at most/);
+  assert.match(when({ event: PROPOSED, fields: { 2: 7 } }), /, only with "7" as its field 2, at most/);
+  assert.match(habitSaid(new Habits(ME).add({ when: { event: 'souls:said', fields: { 1: 'come here' } }, act: 'nod:them' }, T0), T0), /only the words "come here"/);
 });
