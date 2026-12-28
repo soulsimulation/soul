@@ -1,0 +1,13 @@
+{
+  "schema": "souls-scene/1",
+  "name": "cafe",
+  "what": "A cafe to go into: tables with chairs, a counter, cups of coffee in the kitchen, a bench outside.",
+  "about": "The library's cafe, its door to the front (+z), furnished in its own style once it stands (the next edit of the same call): two tables with chairs, a sofa, a counter with apples, and in the kitchen a counter with four cups of coffee, filled again ten minutes after one is taken. Outside, clear of the door: a bench, a sandwich board and two potted plants.",
+  "footprint_m": [10, 12],
+  "ops": [
+    {"op": "place", "name": "cafe", "kind": "eden:cafe", "in": "spot", "at": [0, 0, -0.6], "title": "Cafe", "aliases": ["cafe", "coffee shop"], "furnish": true},
+    {"op": "place", "name": "plant", "kind": "eden:potted_plant", "in": "spot", "at": [0, 0, 5.3], "title": "Potted plant", "repeat": {"count": 2, "row_m": 7}},
+    {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [-1.9, 0, 5.3], "title": "Garden bench", "aliases": ["bench"]},
+    {"op": "place", "name": "board", "kind": "eden:sandwich_board", "in": "spot", "at": [1.7, 0, 5.3], "title": "Sandwich board"}
+  ]
+}

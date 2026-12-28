@@ -186,8 +186,9 @@ test('a house nobody can walk into is told of whichever edit of the lines placed
   const w = worldOf(), asks = w.asks, shut = (id) => ({ id, kind: 'eden:cottage', at: [0, 0, 0] });
   const a = await run("place eden:cottage --at 40,2\nplace eden:road --path '[[0,0],[9,0]]' --width 3\nplace eden:cottage --at 80,2", { ...w, asks: async (req) => {
     const said = await asks(req), first = Object.values(said.names ?? {})[0];
-    return req.ops?.some((o) => o.kind === 'eden:cottage') ? { ...said, no_way_in: [shut(first)], no_way_in_more: 1 } : said;
+    return req.ops?.some((o) => o.kind === 'eden:cottage') ? { ...said, no_way_in: [shut(first)], no_way_in_more: 1, furnish: `furnish ${first}` } : said;
   } });
   const houses = w.sent.filter((r) => r.ops?.some((o) => o.kind === 'eden:cottage')).length;
   assert.deepEqual([a.ok, a.made, a.no_way_in?.length, a.no_way_in_more], [true, 3, houses, houses], JSON.stringify(a));
+  assert.equal(a.furnish.split('; ').length, houses, 'a batch leaves its houses empty and says how each is furnished');
 });

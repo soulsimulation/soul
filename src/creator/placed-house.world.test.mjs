@@ -1,8 +1,8 @@
 // soulsimulation/soulsimulation#11591, on a real local world: what a creator and a Soul meet at a house of the library placed while the world
 // runs. Its rooms go by their names, and on ground too uneven to walk in the answer says so, with a command that, run as printed,
-// moves it to where a Soul walks in. The world is N2's test world with the whole library and an open ground of its own: a lawn
-// at height 0 and a slope of 2.5 m from x 36 to 44. One Soul and a creator. Run as places.world.test.mjs is run. Its own folder
-// under the OS temp dir.
+// moves it to where a Soul walks in. It comes furnished, and one undo takes that back with the house. The world is N2's test
+// world with the whole library and an open ground of its own: a lawn at height 0 and a slope of 2.5 m from x 36 to 44. One Soul
+// and a creator. Run as places.world.test.mjs is run. Its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
@@ -148,4 +148,40 @@ test('a cottage on a slope is placed, and said to be shut; the command, run as p
   const moved = god(...words);
   assert.deepEqual([moved.ok, moved.no_way_in], [true, undefined], JSON.stringify(moved));
   await goesTo(id, 'living');
+});
+
+/** What stands in each room of a house, by the room's name: `{ Kitchen: ['chair', ...] }`, but for what the house itself came with. */
+const OWN = /:(door|window|arch|doorway|stairs)$/;
+const standsIn = (all, id) => Object.fromEntries(roomsOf(all, id).map((r) => [r.name, all.filter((n) => n.id !== r.id && !OWN.test(plain(n.kind)) && n.id !== body && within(all, n, r.id)).map((n) => plain(n.kind).replace(/^.*:/, ''))]));
+
+test('a cottage comes furnished in every room, with --bare in none; a Soul goes in and sits down; one undo takes back house and furniture, one redo brings both', async () => {
+  const bare = god('place', 'eden:cottage', '--in', ground, '--at', '16,-20', '--bare'), empty = placed(bare);
+  assert.deepEqual([bare.furnished, bare.furnish], [undefined, `its rooms are empty: \`furnish ${empty}\` puts in what belongs there`]);
+  await waitFor(() => roomsOf(nodes(), empty).length === 3, 10_000);
+  assert.deepEqual(standsIn(nodes(), empty), { Bedroom: [], Kitchen: [], 'Living room': [] });
+
+  // in the square, clear of the first cottage; the test world's hall begins at z 42
+  const a = god('place', 'eden:cottage', '--in', ground, '--at', '16,8'), id = placed(a);
+  assert.match(a.furnished ?? '', /^its rooms got \d+ things: .*; one undo takes back house and furniture; `--bare` places a house empty$/, JSON.stringify(a));
+  const put = Number(/got (\d+)/.exec(a.furnished)[1]);
+  const stands = await waitFor(() => { const s = standsIn(nodes(), id); return Object.values(s).flat().length >= put ? s : null; }, 10_000);
+  assert.equal(Object.values(stands).flat().length, put, JSON.stringify(stands));
+  assert.ok(stands.Bedroom.some((k) => /bed|bunk/.test(k)) && stands.Kitchen.includes('chair') && stands['Living room'].length > 0, JSON.stringify(stands));
+  assert.deepEqual(standsIn(nodes(), empty), { Bedroom: [], Kitchen: [], 'Living room': [] }, 'a house that stands is left as it is');
+
+  const gone = () => waitFor(() => !nodes().some((n) => n.id === id), 10_000);
+  const undone = god('undo');
+  assert.equal(undone.ok, true, JSON.stringify(undone));
+  await gone();
+  assert.ok(nodes().some((n) => n.id === empty), 'the house placed before it stays');
+  assert.equal(god('redo').ok, true);
+  await waitFor(() => { const all = nodes(); return all.some((n) => n.id === id) && Object.values(standsIn(all, id)).flat().length === put; }, 10_000);
+
+  await goesTo(id, 'kitchen');
+  const all = nodes(), kitchen = roomsOf(all, id).find((r) => r.name === 'Kitchen'), chair = all.find((n) => plain(n.kind) === 'eden:chair' && within(all, n, kitchen.id));
+  done(soul('act', `sit:${chair.id}`, '--wait'));
+  done(soul('act', 'rise', '--wait'));
+  done(soul('walk', '16,14', '--wait'));
+  assert.equal(god('undo').ok, true, 'after somebody was in it');
+  await gone();
 });
