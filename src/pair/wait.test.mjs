@@ -84,6 +84,9 @@ const runtimes = (home) => (existsSync(join(home, 'souls')) ? readdirSync(join(h
 /** Every command an answer names, in back-ticks or as a field: each is a whole command line. */
 const commandsOf = (answer) => [answer.listen, answer.help, ...(answer.try ? [answer.try] : []), ...[...String(answer.say).matchAll(/`([^`]+)`/g)].map((m) => m[1])];
 
+/** A world's address as a printed command has it here. */
+const typed = (url) => (process.platform === 'win32' ? `"${url}"` : `'${url}'`);
+
 test('A1, A2, A5: one call: the link and code at once on stderr, nothing runs while it waits, approved it starts the Soul and answers once, under 1,280 bytes', async () => {
   const d = await directory(), home = join(dir, 'one', '.souls');
   homes.push(home);
@@ -148,7 +151,7 @@ test('A4: no answer within the bound exits 2 with the same command to try; it wa
   const first = await cli(home, ['pair', d.url, '--name', 'Fern', '--wait', '--within', '2']).done;
   assert.equal(first.status, 2, first.out + first.err);
   const [w] = first.lines;
-  assert.deepEqual([w.step, w.code, w.try], ['waiting', 'BCDF-GHJ1', `node soul.mjs pair '${d.url}' --name "Fern" --wait --within 2`]);
+  assert.deepEqual([w.step, w.code, w.try], ['waiting', 'BCDF-GHJ1', `node soul.mjs pair ${typed(d.url)} --name "Fern" --wait --within 2`]);
   assert.match(w.say, /^No answer yet after 2 s; nothing is running\. Run the same command again/);
   assert.deepEqual(runtimes(home), []);
   const second = await cli(home, ['pair', d.url, '--name', 'Fern', '--wait', '--within', '2']).done;
