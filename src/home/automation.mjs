@@ -157,7 +157,7 @@ export async function automationCommand(args, { home, env = process.env, ...rest
     const names = Object.fromEntries(listSouls(home).map((s) => [s.id, s.name]));
     const rules = bySoul(runsByItself, view.souls);
     if (sub === 'pause') return { ...view, held: rules, say: `Paused. ${rules.length ? 'None of what `held` lists' : 'Nothing'} runs by itself, and Away starts no turn, until automation resume; the rules stay. ` +
-      'What a Soul has already begun or joined goes on to its ordinary end. A timed act whose moment passes meanwhile is not done late: automation resume lists it. An offer that comes meanwhile is not answered by itself. Your messages still reach your Souls.' };
+      'What a Soul has already begun or joined goes on to its ordinary end; a plan waits at its step. A timed act whose moment passes meanwhile is not done late: automation resume lists it. An offer that comes meanwhile is not answered by itself. Your messages still reach your Souls.' };
     const missed = bySoul((s) => s.missedInPause ?? [], was.souls);
     return { ...view, runs: rules, ...(missed.length ? { missed } : {}), say: `Running again${rules.length ? ': what `runs` lists' : ''}. ${missed.length ? '`missed` lists the timed acts whose moment passed in the pause: they were not done and are not sent now; a repeating one goes on at its next time. ' : was.paused ? 'No timed act was missed. ' : ''}Wakes that waited are handed within the budget.` };
   }
