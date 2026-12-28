@@ -9,7 +9,7 @@
 // - **floor**: who has the floor at a thing near whose floor goes with a held thing (#8648), and how it passes.
 // - **work**: group work near that wants hands (crew offers to me, crews short of carriers), as the client reads it
 //   from the copy (`../carry/carry.mjs` `workLines`).
-// - **me**: what my body is doing (its act still going, else seated or standing) and what it holds; aboard a thing on a
+// - **me**: what my body is doing (its act still going, else its seat or its posture) and what it holds; aboard a thing on a
 //   course (a bus), `ride`: its next stop, in how many seconds, and how to get off (`../check/aboard.mjs`).
 // - **place**: the named place my body is in by the places' outlines (K16, `inside.mjs`), a cinema in a hall.
 // - **cards outward**: the places around my room by name and kind: its parent and the parent's other places, then the

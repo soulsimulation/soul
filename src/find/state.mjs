@@ -116,8 +116,17 @@ export function doingOf(s) {
   return out.length ? out.join('; ') : null;
 }
 const POSTURE = { sit: 'sitting', lie: 'lying', kneel: 'kneeling', lean: 'leaning' };
-/** How a body holds itself, in one word: a Soul sits on the ground too, with nothing under it to name. */
-export const postureWord = (posture) => POSTURE[posture] ?? 'standing';
+
+/** A kind's entry names its postures (`kneel`) and gives no words for them, so these are ours; any other is said as named. */
+const HELD_BY_ITSELF = { ...POSTURE, stand: 'standing', kneel: 'kneeling', lean: 'leaning' };
+/** How a body in no seat holds itself, by the `posture` its own kind declares, whatever its number and values: `kneeling`,
+ *  or `in the posture crouch` for one a kind adds. A kind that declares none, or not to everyone: `standing`. */
+export function postureSaid(body, kinds) {
+  const { posture } = stateOf(body, stateDefsOf(kinds?.[body.entry ?? body.kind]));
+  if (typeof posture !== 'string' || !posture) return HELD_BY_ITSELF.stand;
+  const word = posture.replace(/^[^:]*:/, '');
+  return Object.hasOwn(HELD_BY_ITSELF, word) ? HELD_BY_ITSELF[word] : `in the posture ${nameSaid(word.replace(/_/g, ' '))}`;
+}
 
 /** The bool fields whose false reads as a plain word of its own. */
 const OPPOSITE = { open: 'closed', on: 'off', locked: 'unlocked' };
