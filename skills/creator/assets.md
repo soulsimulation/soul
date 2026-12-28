@@ -22,6 +22,6 @@ When: your models, pictures, tints.
 - A world holds 200 files and 200 MB (`upload.quota`): `node ~/.souls/soul.mjs god uploads` lists them, and
   `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); caches may keep it.
 - Then `node ~/.souls/soul.mjs god define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`;
-  over 0.44 m: `walk.top-too-high`).
+  over 0.44 m only with `geometry.stairs` or `.ladders`, else `walk.top-too-high`).
 - `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part
   (`walls`, `roof`; a wrong name is told the right ones); `undo` takes it back.

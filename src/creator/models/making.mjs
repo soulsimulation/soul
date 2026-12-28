@@ -87,7 +87,7 @@ export function flickers(form, deep = 0.012) {
   return found;
 }
 
-/** Wide surfaces that lean one way at two heights or more, with next to none that are level: a ship turned whole, its decks with it. In words, or null: a roof
+/** Wide surfaces that lean one way at two heights or more, with next to none that are level and no level deck: a ship turned whole, its decks with it. In words, or null: a roof
  *  slopes at one height, or over walls that are level. A thing's floors are level, so nobody stands on such a deck (soulsimulation/soulsimulation#11745). */
 export function leans(form, command = 'node ~/.souls/soul.mjs') {
   const ways = new Map(), flat = 'level';
