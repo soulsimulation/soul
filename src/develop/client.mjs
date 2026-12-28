@@ -31,17 +31,17 @@ const namesOf = (a) => ({ commands: a?.commands ?? [], pages: (a?.topics ?? []).
 /** What of `mine` is not in `theirs`; null when the world's client did not say. */
 const lacks = (mine, theirs) => (theirs ? mine.filter((n) => !theirs.includes(n)) : null);
 
-/** This client's own names: the Soul's commands and pages, the creator's commands and pages. */
-export async function ownNames() {
-  const [{ help }, god] = await Promise.all([import('../cli/souls.mjs'), import('../creator/souls-god.mjs')]);
-  const soul = namesOf(help(null, null, undefined));
+/** This client's own names: the Soul's commands and pages, the creator's commands and pages. `help()` is what its own `help`
+ *  answers, given by the program that runs: imported here, that program would be waited for by the command it waits for. */
+export async function ownNames(help) {
+  const god = await import('../creator/souls-god.mjs'), soul = namesOf(help());
   return { soul: soul.commands, soulPages: soul.pages, god: [...god.VERBS], godPages: namesOf({ topics: god.creatorIndex() }).pages };
 }
 /** The creator's commands of the world's client: an unknown one is refused with the whole list (`one of a, b, c`). Null for a
  *  list that was cut (clients before 0.6.41 print 200 characters of it): half a list would name commands that are there. */
 const verbsOf = (a) => { const said = String(a?.detail ?? ''), l = /^one of (.+)$/s.exec(said)?.[1]; return l && said.length !== 200 && !/…$/.test(l) ? l.split(', ') : null; };
 
-export async function client(args = [], { home = null, ask = told, own = ownNames, served = servedBy, files = fetchChecked, take = takeFrom } = {}) {
+export async function client(args = [], { home = null, help, ask = told, own = () => ownNames(help), served = servedBy, files = fetchChecked, take = takeFrom } = {}) {
   const yes = args.includes('--yes'), rest = args.filter((a) => a !== '--yes'), usage = 'develop client <folder of a world here, by its full path> [--yes]';
   if (rest.length !== 1 || rest[0].startsWith('-') || !isAbsolute(rest[0])) fail('develop-usage', usage);
   const folder = rest[0].replace(/(.)\/+$/, '$1'), theirs = join(folder, 'home', '.souls'), soul = join(folder, 'soul');

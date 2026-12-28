@@ -1,13 +1,16 @@
 // `develop client`: what a world on this computer lacks, said before anything is fetched; and that what it gets comes from
 // the owner's own site alone, checked, with the way back. No socket: the site and the world's own commands are stood in for.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { takeFrom } from '../upgrade/served.mjs';
 import { client, ownNames } from './client.mjs';
+import { help } from '../cli/souls.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'develop-client-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -92,8 +95,23 @@ test('no older client, no other place, no home of its own', async () => {
 });
 
 test('its own names are the ones its help and its commands have', async () => {
-  const mine = await ownNames();
+  const mine = await ownNames(() => help(null, null, undefined));
   for (const [k, has] of Object.entries({ soul: ['act', 'look', 'develop'], soulPages: ['acts', 'safety'], god: ['place', 'customs', 'undo'], godPages: ['kinds', 'movements'] })) for (const n of has) assert.ok(mine[k].includes(n), `${k}: ${n}`);
   // names alone, so that they can be held against another client's
   for (const l of Object.values(mine)) for (const n of l) assert.match(n, /^[a-z][a-z0-9-]*$/);
+});
+
+test('typed as a command it answers: the program names its own commands and does not wait for itself', () => {
+  const w = world(), home = owner(), net = join(root, 'net.mjs');
+  // the owner's own site, stood in for
+  writeFileSync(net, `import https from 'node:https'; import { EventEmitter } from 'node:events'; import { Readable } from 'node:stream';
+    https.request = (url, _o, took) => { const req = new EventEmitter(), body = String(url).endsWith('/v1/config') ? { soulClient: ${JSON.stringify(described('0.6.42'))} } : {};
+      req.write = req.setTimeout = req.destroy = () => req;
+      req.end = () => { setImmediate(() => took(Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { statusCode: 200, headers: {}, headersDistinct: {} }))); return req; };
+      return req; };`);
+  const r = spawnSync(process.execPath, ['--import', net, fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), 'develop', 'client', w.folder],
+    { cwd: root, encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH, HOME: join(home, '..'), SOULS_HOME: home } });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const a = JSON.parse(r.stdout);
+  assert.deepEqual([a.ok, a.world_client, a.served, a.unread.length], [true, '0.6.40', '0.6.42', 4]);
 });
