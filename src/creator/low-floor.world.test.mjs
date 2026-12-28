@@ -185,3 +185,28 @@ test('on a deck of 5 cm too; a deck of 30 cm keeps its chair in its own floor, a
   const [c] = placed(god('place', 'eden:chair', '--at', `${x.toFixed(2)},${z.toFixed(2)}`, '--facing', 'e'));
   assert.match((await thing(c)).in[0].kind, /:room(@|$)/);
 });
+
+test('a deck that is moved takes along what stands on it, one removed sets it down, and a list that moves both is read as it ends', async () => {
+  const at = async (id) => (await thing(id)).at, later = () => sleep(700);
+  const deck = await slab(150, 5, '40,40'), other = await slab(50, 2, '39,41');
+  const [chair] = placed(god('place', 'eden:chair', '--at', '41.5,38.5')), [cup] = placed(god('place', 'eden:stool', '--at', '39,41')), [table] = placed(god('place', 'eden:chair', '--at', '42.4,40'));
+  assert.deepEqual((await Promise.all([other.id, chair, cup, table].map(at))).map((p) => p[1]), [0.15, 0.15, 0.2, 0.15]);
+  const moved = ok(god('move', deck.id, '--at', '40,55'));
+  await later();
+  assert.deepEqual(await Promise.all([deck.id, other.id, chair, cup, table].map(at)), [[40, 0, 55], [39, 0.15, 56], [41.5, 0.15, 53.5], [39, 0.2, 56], [42.4, 0, 40]]);
+  assert.match(moved.did, /3 things on it went along: .*; 1 thing on it reaches past its edge and stayed there, on the ground: /);
+  assert.deepEqual(await sitAndLeave(chair, '50,53'), LEFT);
+  ok(god('undo'));
+  await later();
+  assert.deepEqual(await Promise.all([deck.id, chair, table].map(at)), [[40, 0, 40], [41.5, 0.15, 38.5], [42.4, 0.15, 40]], 'one undo takes all of it back');
+  // a list: the deck goes, a chair is placed where it goes to
+  const both = placed(god('batch', `place eden:chair --at 40,56\nmove ${deck.id} --at 40,55`))[0];
+  await later();
+  assert.deepEqual([(await at(both))[1], (await at(deck.id))[1]], [0.15, 0]);
+  assert.deepEqual(await sitAndLeave(both, '50,53'), LEFT);
+  const gone = ok(god('remove', deck.id));
+  await later();
+  assert.deepEqual((await Promise.all([other.id, chair, cup, both].map(at))).map((p) => p[1]), [0, 0, 0.05, 0]);
+  assert.match(gone.did, /4 things on it stand on the ground there now: `.* god remove .*` takes them away too/);
+  assert.deepEqual(await sitAndLeave(chair, '50,53'), LEFT);
+});

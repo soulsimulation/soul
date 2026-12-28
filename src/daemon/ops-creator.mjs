@@ -45,6 +45,7 @@ import { boxesOf, underGround } from '../creator/under-ground.mjs';
 import { reading } from '../creator/unread.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { lowFloors, lowSaid, offLowFloors, walkedLift } from '../creator/low-floor.mjs';
+import { floorEdits, floorEditsSaid, movesFloor, READ as READ_ON } from '../creator/low-floor-moves.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -405,6 +406,8 @@ const leftOfBuild = (undone) => leftOf(undone, (a) => goneOf((a[TURNED]?.things 
 
 /** On an edit's answer: the number by which an undo names it (`of`). */
 const FIRST = Symbol('first');
+/** Marks each edit of a longer one: what goes along with the low floors of the whole is among its operations already (`withStood`). */
+const STOOD = Symbol('what stood goes along');
 /** On an edit's answer, for this file: the buildings it put down with bare rooms, the kinds a furnishing put in. */
 const BARE = Symbol('bare houses'), PUT = Symbol('kinds put in');
 /** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
@@ -493,7 +496,7 @@ async function inParts(w, req, check) {
   // what the copy can say of a later edit is said before the first is sent; where one makes room for another it can't
   const kinds = new Set(w.ops.map((o) => (['remove', 'move'].includes(o.op) ? 'out' : o.op === 'place' ? 'in' : ''))), v = kinds.has('out') && kinds.has('in') ? { ok: true } : checkedInParts(w.ops, (ops) => checkOn(ops, req.claim), w.most);
   if (v.ok === false) return closing({ ...namingThing(v, w), sent: false, local: true }, null, { now: true });
-  const a = await sendParts(w.ops, (r) => editOnce({ ...r, ...(req.claim === undefined ? {} : { claim: req.claim }) }), { most: w.most, ...(req.build === undefined ? {} : { build: String(req.build), step: String(req.step ?? '') }) });
+  const a = await sendParts(w.ops, (r) => editOnce({ ...r, [STOOD]: true, ...(req.claim === undefined ? {} : { claim: req.claim }) }), { most: w.most, ...(req.build === undefined ? {} : { build: String(req.build), step: String(req.step ?? '') }) });
   if (a.ok === false) return namingThing(a, w);
   return { ...a, ...(w.says ? { did: w.says } : {}), ...(w.land ? { land: w.land } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.left_out ? { left_out: w.left_out } : {}) };
 }
@@ -1189,7 +1192,8 @@ function standsSaid(stands, names) {
 function parented(ops, lift) {
   const at = (o) => o?.op === 'place' && Array.isArray(o.at);
   if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
-  return withParents(ops, { low: () => lowHere(lift), ...floorsRead() });
+  let low;
+  return withParents(ops, { low: () => (low ??= lowAfter(ops, lift).low), ...floorsRead() });
 }
 
 const plainOf = (kind) => String(kind).split('@')[0], isFloor = (r) => Boolean(r) && plainOf(r.kind).endsWith(':floor');
@@ -1221,6 +1225,23 @@ function lowHere(lift) {
   return lowRead.low;
 }
 
+/** The low floors as the edit `ops` leaves them, with what it does to what stands on them (`creator/low-floor-moves.mjs`): as they
+ *  are, for an edit that moves and removes none. */
+function lowAfter(ops, lift) {
+  const low = lowHere(lift), ground = groundRow()?.id, rows = [...rowsOf(copy).values()];
+  const fieldsOf = (r, list) => { const out = {}; for (const f of list) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
+  if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'move' || o?.op === 'remove') || !movesFloor(ops, rows.map((r) => ({ id: r.id, parent: r.parent, fields: fieldsOf(r, [F_SURFACES]) })), ground)) return { low };
+  const nodes = rows.map((r) => ({ id: r.id, kind: r.kind, entry: r.entry, parent: r.parent, soul: r.soul, unplaced: !r.pos, fields: fieldsOf(r, new Set([...READ, ...READ_ON])), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })), kinds = heldKinds();
+  return floorEdits(ops, { nodes, ground, lift, low, entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]] }) ?? { low };
+}
+
+/** The edit `w` with what goes along with a low floor it moves, and what it sets down; said in its `says`. */
+async function withStood(w) {
+  const { lift, ok } = await liftOf();
+  const found = ok === false ? {} : lowAfter(w.ops, lift), said = found.ops ? floorEditsSaid(found) : '';
+  return said ? { ...w, ops: [...w.ops, ...found.ops], says: [w.says, said].filter(Boolean).join('; ') } : w;
+}
+
 /** `floorsRead`, without the floors walked as the open ground: a thing moved onto one belongs to the ground. */
 async function floorsWalked() {
   const { nodes } = lowHere((await liftOf()).lift);
@@ -1238,7 +1259,7 @@ async function offLow(req, w) {
   if (w.ok === false || !Array.isArray(w.ops) || !copy) return w;
   const parentOf = (id) => rowsOf(copy).get(id)?.parent, inFloor = (o) => isFloor(rowsOf(copy).get(String(o?.op === 'place' ? o.in : o?.op === 'move' ? parentOf(String(o.node)) : '')));
   if (req.going || !w.ops.some(inFloor)) return w.stands ? { ...w, stands: lowSaid(w.stands) } : w;
-  const { lift } = await liftOf(), ground = groundRow()?.id, low = lowHere(lift);
+  const { lift } = await liftOf(), ground = groundRow()?.id, { low } = lowAfter(w.ops, lift);
   const { ops, stands } = low.size ? offLowFloors(w.ops, { ground, low, parentOf, ...floorsRead() }) : { ops: w.ops, stands: [] };
   const gone = new Set(stands.filter((s) => s.name !== undefined).map((s) => s.name)), said = lowSaid([...(w.stands ?? []).filter((s) => !gone.has(s.name)), ...stands]);
   return { ...w, ops, ...(said.length ? { stands: said } : {}) };
@@ -1250,9 +1271,9 @@ async function onGround(ops) {
   // the ground's heights are read only for an edit that asks for them
   const lifted = flat ? await liftOf() : {};
   // what stands on the ground stands on the low floors on it, which are walked as the ground
-  const low = flat && lifted.ok !== false ? lowHere(lifted.lift) : null;
-  if (low?.size) Object.assign(lifted, { ground: groundRow().id, lift: walkedLift(lifted.lift ?? (() => 0), low) });
-  return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
+  const low = flat && lifted.ok !== false ? lowHere(lifted.lift) : null, after = low && lowAfter(ops, lifted.lift), raw = lifted.lift ?? (() => 0);
+  if (low?.size || after?.low.size) Object.assign(lifted, { ground: groundRow().id, lift: walkedLift(raw, after.low), before: walkedLift(raw, low) });
+  return lifted.ok === false ? lifted : groundedOps(ops.map((o) => after?.settled?.get(o) ?? o), lifted, (id) => rowsOf(copy).get(id));
 }
 
 /** A floor's walked surfaces (`v2/tools/import-eden`). */
@@ -1766,15 +1787,16 @@ function ownersAway(ops) {
 async function worldBatch(req) {
   // K14: a named place inside a building is not under it, so it moves and goes with the building in the same batch.
   // The places count toward the world's 256 operations an edit, so a batch they push past it is refused here, by name.
-  const ridden = (w) => {
-    if (!Array.isArray(w?.ops) || !w.ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return w;
+  const ridden = async (made) => {
+    if (!Array.isArray(made?.ops) || !made.ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return made;
+    const w = req.going || req[STOOD] ? made : await withStood(made);
     const ops = withRiders(viewOf(copy).nodes, w.ops);
     // each edit takes along what rides with its own
     if (ops.length > OPS_MOST && !w.whole && splits(w.ops)) {
       const { nodes } = viewOf(copy), along = (some) => withRiders(nodes, some), its = withoutThoseAlong(w.ops, along, new Map(nodes.map((n) => [n.id, n.kind])));
       return { ...w, ops: its, most: mostOf(its, along) };
     }
-    return ops.length > 256 && ops.length > w.ops.length ? { ok: false, code: 'edit.too-many-operations', detail: `${w.ops.length} operations and ${ops.length - w.ops.length} named places that go with them: at most 256` } : { ...w, ops };
+    return ops.length > 256 && ops.length > w.ops.length ? { ok: false, code: 'edit.too-many-operations', detail: `${w.ops.length} operations and ${ops.length - w.ops.length} things and named places that go with them: at most 256` } : { ...w, ops };
   };
   if (!req.world) {
     // of several to remove, one in another of them goes with it
