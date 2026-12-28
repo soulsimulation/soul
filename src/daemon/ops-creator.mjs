@@ -388,6 +388,9 @@ const FIRST = Symbol('first');
 const BARE = Symbol('bare houses'), PUT = Symbol('kinds put in');
 /** The most pieces of one furnishing that are left out because the world refused them: each is an edit asked again. And the refusals that are of no one piece; one for a Soul in the way (`IN_THE_WAY`) is of none either: it moves on. */
 const REFUSED_MOST = 8, WHOLE_REFUSED = /^edit\.(stale$|claim|outside-claim|not-)/;
+/** The piece of a furnishing (`ops`, their names `pieces`) that the world's refusal `a` is of: the op it numbers, or the one its words name by its number in the edit. */
+const NAMED_PIECE = /^(?:slot [^:]{1,60}? of the thing this edit places as|the edit's place) (\d+)\b/;
+const pieceRefused = (a, { ops, pieces }) => { const n = NAMED_PIECE.exec(String(a.detail ?? ''))?.[1]; return pieces?.[a.op ?? (n === undefined ? -1 : ops.findIndex((o) => Number(o.name) === Number(n)))]; };
 /** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
 const EXPORTS_MOST = 8;
 let exportedAt = new Map();
@@ -612,7 +615,7 @@ async function editOn(req, held) {
   if (req.world?.verb === 'furnish') {
     out[PUT] = w.ops.map((o) => o.kind);
     // the world refuses one piece (a chair whose seat is got into from a doorway): that one stays out, with the reason, and the rest is asked for again
-    const refused = !out.ok && !WHOLE_REFUSED.test(out.code) && !IN_THE_WAY.has(out.code) ? w.pieces?.[a.op] : undefined, without = req.world.without ?? [];
+    const refused = !out.ok && !WHOLE_REFUSED.test(out.code) && !IN_THE_WAY.has(out.code) ? pieceRefused(a, w) : undefined, without = req.world.without ?? [];
     if (refused !== undefined && without.length < REFUSED_MOST) return editOnce({ ...req, world: { ...req.world, without: [...without, [refused, out.code]] } });
   }
   out[SENT_MS] = ms;
