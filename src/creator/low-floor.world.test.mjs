@@ -201,6 +201,7 @@ test('a deck that is moved takes along what stands on it, one removed sets it do
   assert.deepEqual(await Promise.all([deck.id, chair, table].map(at)), [[40, 0, 40], [41.5, 0.15, 38.5], [42.4, 0.15, 40]], 'one undo takes all of it back');
   // a list: the deck goes, a chair is placed where it goes to, clear of what rides there; a list's answer has no ids, so it is the new one
   const known = new Set(god('describe').nodes.map((n) => n.id)), listed = ok(god('batch', `place eden:chair --at 41.3,56.3\nmove ${deck.id} --at 40,55`));
+  assert.match(listed.did, /3 things on it went along: /);
   await later();
   const [both, more] = god('describe').nodes.filter((n) => !known.has(n.id) && /:chair(@|$)/.test(n.kind)).map((n) => n.id);
   assert.deepEqual([typeof both, more, listed.stands_in.map((s) => s.on)], ['string', undefined, [deck.id]]);

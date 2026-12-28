@@ -251,6 +251,15 @@ test('a line whose state is unknown is named and the rest is made; what is made 
   assert.deepEqual([b.ok, b.code, b.made, Object.keys(b.ids), b.detail], [false, 'daemon-not-answering', 2, ['t'], 'the program does not answer; 1 lines not made']);
 });
 
+test('what an edit did beside its lines is told, of every edit of the list, as a command alone tells it (soulsimulation/soulsimulation#11699)', async () => {
+  const w = worldOf(), told = { ...w, asks: async (req) => { const a = await w.asks(req), says = req.world ? 'laid 1 path' : '3 things on it went along: a, b, c'; return a.ok ? { ...a, [req.op === 'check' ? 'would' : 'did']: says } : a; } };
+  const list = 'move g-7 --at 20,20\nplace eden:chair --at 1,1';
+  assert.equal((await run(list, told)).did, '3 things on it went along: a, b, c');
+  assert.equal((await run(list, told, { verb: 'check' })).would, '3 things on it went along: a, b, c');
+  assert.equal((await run(`${list}\nplace eden:pier --path '[[0,0],[0,9]]' --width 4`, told)).did, '3 things on it went along: a, b, c; laid 1 path');
+  assert.equal('did' in await run(list), false, 'nothing said where nothing was');
+});
+
 test('a house nobody can walk into is told of whichever edit of the lines placed it (soulsimulation/soulsimulation#11591)', async () => {
   const w = worldOf(), asks = w.asks, shut = (id) => ({ id, kind: 'eden:cottage', at: [0, 0, 0] });
   const a = await run("place eden:cottage --at 40,2\nplace eden:road --path '[[0,0],[9,0]]' --width 3\nplace eden:cottage --at 80,2", { ...w, asks: async (req) => {
