@@ -1,15 +1,14 @@
 # god help grow
 When: the ground, weather, sky, hours, owners, arrival, welcome.
 
-- `node ~/.souls/soul.mjs god expand <m>` grows the ground to a square `m` metres a side, round the middle;
+- `node ~/.souls/soul.mjs god expand <m>` makes the ground a square of `m` metres, round the middle;
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1`. New ground
-  is flat, level with the old edge. The world only grows. One grow adds
-  about 390 tiles of 64 m at most (`expand.too-large`: grow in steps).
+  is flat, level with the old edge; it only grows, about 390 tiles of 64 m at a time (`expand.too-large`).
 - `land <hill|knoll|raise|lower|flatten|fill|smooth|plateau|terrace|valley|ditch|cliff|ramp> --at x,z`, `--near <id>` or
   `--in <place>`: one edit, its size optional; what stands on it moves with it; a Soul standing there refuses it. Near a
-  house it is made smaller or beside, and says so first; `--exact` refuses instead, with both commands.
+  house: smaller or beside it, said first; `--exact` refuses.
 - Water is dug; Souls go round it: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
-  '[[x,z],...]' --width m`, `--area`, `--circle`. Its banks differ by 1.5 m at most. Refused where a thing stands, with
+  '[[x,z],...]' --width m`, `--area`, `--circle`. Banks differ by 1.5 m at most. Refused where a thing stands, with
   free ground named; `--flood` lets it sink. `undo` gives the ground back.
 - `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
   walk it; bent only if the world can.
@@ -17,7 +16,7 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   `sky --palette <name>` (light: `help sky`); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...); an area keeps its own:
   `--area <place>` changes that one.
-- `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule at once.
+- `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule.
 - `set <id> <field> <value>`: one field by its kind's name (`lit`) or number: an integer, `true`, `false` or a name.
   `place ... --state lit=true` sets one at placing; `stock <id> [n]`, `place ... --stocked [n]`: its stock (a
   postbox's letters) full, or n.

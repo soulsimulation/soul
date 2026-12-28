@@ -9,8 +9,9 @@
 import { allFields, childrenOf, idText, plainKind } from '../../brief/copy.mjs';
 
 const SURFACES = 14, ONE_UM = 1e6;
-/** How much of the radius asked for a smaller one must keep: less is another thing than what was asked. */
-export const KEEPS = 0.6;
+/** How much of the radius asked for a smaller one must keep to be made at once, and how much when free ground is only further off than
+ *  it is wide: less is another thing than what was asked. */
+export const KEEPS = 0.6, LEAST = 0.25;
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 
 /** A point of a frame that stands at `pose` (a record's field 7), in the frame that pose is in. */
@@ -21,19 +22,21 @@ function out([x, y, z], pose) {
 }
 
 /** The buildings among the records `hashes` (the open ground's children): `[{ id, kind, box: [x0, z0, x1, z1] m }]`, the box round
- *  the tops of the floors that hold a room, as the world draws it. */
+ *  the tops of the floors that hold a room, however deep they are in it (a courtyard's houses), as the world draws it. */
 export function buildingsAmong(copy, hashes, read) {
   const found = [];
   for (const hash of new Set(hashes)) {
     const m = read(hash);
     if (!m || plainKind(m.get(2)) === 'eden:place') continue;
     const box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const h of childrenOf(copy, m, read)) {
-      const f = read(h);
-      if (!f || plainKind(f.get(2)) !== 'eden:floor' || !childrenOf(copy, f, read).some((r) => plainKind(read(r)?.get(2) ?? '') === 'eden:room')) continue;
+    // each with its poses, its own first; what is in a room is not looked through
+    for (const todo = [[m, [m.get(7)]]]; todo.length;) {
+      const [f, poses] = todo.pop(), kids = childrenOf(copy, f, read).map(read).filter(Boolean), rooms = kids.filter((c) => plainKind(c.get(2)) === 'eden:room');
+      for (const c of kids) if (!rooms.includes(c)) todo.push([c, [c.get(7), ...poses]]);
+      if (!rooms.length || plainKind(f.get(2)) !== 'eden:floor') continue;
       for (const [y, ring] of allFields(copy, f).get(SURFACES) ?? []) {
         for (const [x, z] of ring) {
-          const p = out(out([num(x) * 1000, num(y) * 1000, num(z) * 1000], f.get(7)), m.get(7)), [u, v] = [p[0] / ONE_UM, p[2] / ONE_UM];
+          const p = poses.reduce(out, [x, y, z].map((v) => num(v) * 1000)), [u, v] = [p[0] / ONE_UM, p[2] / ONE_UM];
           box[0] = Math.min(box[0], u); box[1] = Math.min(box[1], v); box[2] = Math.max(box[2], u); box[3] = Math.max(box[3], v);
         }
       }
@@ -88,7 +91,7 @@ export function sizeIn(a, outline) {
 /**
  * What to make instead of the landform `a`, which stands on the ground of the buildings `hit`: `{ smaller, beside }`, each
  * `{ words, said, differs, made }` or null, `said()` the command for it.
- * `judge(words)`: the landform those words make, `{ hit, ... }`, or null when they make none; `further(words, dx, dz)`: `[words, () =>
+ * `judge(words)`: the landform those words make, `{ hit, souls, ... }` (`souls`: how many stand where it changes the ground), or null when they make none; `further(words, dx, dz)`: `[words, () =>
  * the command]` for the same so many metres further on; `free(words)`: whether nothing but a building could keep it from lying there.
  */
 export function clearOf(a, hit, { outline, judge, further, free = () => true, least = 4, most = 80 }) {
@@ -111,14 +114,15 @@ export function clearOf(a, hit, { outline, judge, further, free = () => true, le
       const [dx, dz] = [Math.cos, Math.sin].map((f) => Math.round(far * f((k * Math.PI) / 8))), [words, said] = further(a, dx, dz);
       if (!free(words)) continue;
       const made = judge(words);
-      if (!made || made.hit.length) continue;
-      beside = { words, said, made, differs: `${cm(Math.hypot(dx, dz))} m further on (${[dx && `${Math.abs(dx)} m ${dx > 0 ? 'east' : 'west'}`, dz && `${Math.abs(dz)} m ${dz > 0 ? 'south' : 'north'}`].filter(Boolean).join(', ')}): ${names} ${stands} where the ground would change` };
+      if (!made || made.hit.length || made.souls) continue;
+      beside = { words, said, made, near: !size || Math.hypot(dx, dz) <= 2 * size.reach, differs: `${cm(Math.hypot(dx, dz))} m further on (${[dx && `${Math.abs(dx)} m ${dx > 0 ? 'east' : 'west'}`, dz && `${Math.abs(dz)} m ${dz > 0 ? 'south' : 'north'}`].filter(Boolean).join(', ')}): ${names} ${stands} where the ground would change` };
       break search;
     }
   }
   return { smaller, beside };
 }
-/** Of the two that `clearOf` found, the one to make: one that keeps most of its size, else the one beside, else what there is. */
-export const chosen = ({ smaller, beside }) => (smaller?.keeps >= KEEPS ? smaller : beside ?? smaller);
+/** Of the two that `clearOf` found, the one to make: one that keeps most of its size, else the one beside when that is no further off than
+ *  the landform is wide, else a smaller one that is still what was asked for, else the one beside. */
+export const chosen = ({ smaller, beside }) => (smaller?.keeps >= KEEPS ? smaller : beside?.near ? beside : smaller?.keeps >= LEAST ? smaller : beside);
 /** `clearOf`'s two as finished commands, for whoever asked for it --exact; a lake of 28 m made 3 m wide is none beside a whole one. */
-export const waysOut = ({ smaller, beside }) => [smaller && (smaller.keeps >= 0.25 || !beside) && `smaller: \`${smaller.said()}\``, beside && `beside it: \`${beside.said()}\``].filter(Boolean).join('; or ');
+export const waysOut = ({ smaller, beside }) => [smaller && (smaller.keeps >= LEAST || !beside) && `smaller: \`${smaller.said()}\``, beside && `beside it: \`${beside.said()}\``].filter(Boolean).join('; or ');

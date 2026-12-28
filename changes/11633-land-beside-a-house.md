@@ -1,4 +1,4 @@
 ---
 for: creators
 ---
-A hill, a lake or any other landform whose edge reaches a house is no longer refused: it is made as large as keeps clear of the house, or, when that would leave too little of it, as large as asked at the nearest free ground. The answer says first what differs. `--exact` keeps to what was asked, and its refusal gives both as commands ready to send. (soulsimulation/soulsimulation#11633)
+A hill, a lake or any other landform whose edge reaches a house is made so that it keeps clear of the house: a little smaller, or as large as asked on free ground close by. The answer says first what differs. It is refused only when neither can be had, or less than a quarter of it would be left; that refusal, and the one with `--exact`, gives what can be made as commands ready to send. (soulsimulation/soulsimulation#11633)

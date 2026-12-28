@@ -669,7 +669,7 @@ function keepingClear(copy, g, a, { land, made, make, metres, plans, buildings, 
     try { out = m && make(m); } catch { return null; }
     if (!out?.patched) return null;
     const changed = changedCells(g.tiles, out.tiles, g.tileMm);
-    return { made: m, out, changed, hit: [...onChanged(changed, buildings), ...(dry ? inWay(all, m.outline) : [])] };
+    return { made: m, out, changed, souls: bodiesUnder(changed, g.bodies, BODY_REACH_UM).length, hit: [...onChanged(changed, buildings), ...(dry ? inWay(all, m.outline) : [])] };
   };
   const clear = (things) => (words) => {
     const ring = shape(words)?.outline;

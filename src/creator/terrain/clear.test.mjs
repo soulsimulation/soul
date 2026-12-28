@@ -28,11 +28,12 @@ test('a building is a thing with a room on a floor of its own; a deck, a cup and
       put(node(20, 'eden:house', at(0, 50, quarter), { children: [floor(put, 21, [room(22)])] })),
       put(node(30, 'eden:deck', at(0, 0), { children: [floor(put, 31, [put(node(32, 'eden:cup', at(0, 0)))])] })),
       put(node(40, 'eden:cup', at(0, 0))),
+      put(node(60, 'eden:courtyard', at(40, 0), { children: [put(node(61, 'eden:house', at(0, 20, quarter), { children: [floor(put, 62, [room(63)])] }))] })),
       put(node(50, 'eden:place', at(0, 0), { children: [floor(put, 51, [room(52)])] })),
     ];
   });
   const found = buildingsAmong(copy, tops, read), id = (n) => `${'4d'.repeat(16)}-${n}`;
-  assert.deepEqual(found.map((b) => [b.id, b.kind, b.box.map((v) => Math.round(v * 100) / 100)]), [[id(10), 'eden:house', [14, -2, 26, 2]], [id(20), 'eden:house', [-2, 44, 2, 56]]]);
+  assert.deepEqual(found.map((b) => [b.id, b.kind, b.box.map((v) => Math.round(v * 100) / 100)]), [[id(10), 'eden:house', [14, -2, 26, 2]], [id(20), 'eden:house', [-2, 44, 2, 56]], [id(60), 'eden:courtyard', [38, 14, 42, 26]]], 'a house in a courtyard too, however deep');
   // one of them on a changed cell of 3 m, the other a cell away
   const ground = (...cells) => ({ cells: new Set(cells), cellUm: 3e6 });
   assert.deepEqual(onChanged(ground('4,-1'), found).map((b) => b.id), [id(10)], 'its box begins in cell 4');
@@ -76,6 +77,13 @@ test('where too little of it would be left, as large as asked at the nearest fre
   // a middle that something else keeps from it is not one of them, and one along a path is not looked for a size
   const other = clearOf(a, [house], { ...how, free: (w) => w.circle !== found.beside.words.circle });
   assert.notEqual(other.beside.words.circle, found.beside.words.circle);
+  // nor is one where a Soul stands on the ground that would change
+  const met = clearOf(a, [house], { ...how, judge: (w) => ({ ...how.judge(w), souls: w.circle === found.beside.words.circle ? 1 : 0 }) });
+  assert.notEqual(met.beside.words.circle, found.beside.words.circle);
+  // free ground only further off than it is wide: a smaller one there, unless next to nothing would be left of it
+  const far = clearOf(a, [house], { ...how, least: 44 }), little = clearOf({ circle: '15,0,20' }, [house], { ...how, least: 44 });
+  assert.deepEqual([far.smaller.keeps > 0.25, chosen(far), little.smaller.keeps < 0.25, chosen(little)], [true, far.smaller, true, little.beside]);
+  assert.equal(chosen({ smaller: little.smaller, beside: null }), null, 'and with none, it is said and nothing is made');
   // no way beside it is looked for where the shape is about its very ground
   assert.equal(clearOf(a, [house], { ...how, most: 0 }).beside, null);
 });
