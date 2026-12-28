@@ -564,18 +564,19 @@ test('soulsimulation/soulsimulation#11684: what a moved thing would belong to, b
   const ground = node(2, 'eden:ground', 1, { fields: [[24, 32_000], [25, [[0, 0, new Uint8Array(new Int32Array(25).fill(2000).buffer), new Uint8Array(16)]]]], kids: things });
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex'), editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
   bind({
-    ageAfter: async () => 0, closing: (a, more) => (more ? { ...a, ...more(rowsOf(copy)) } : a), copy, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    // every answer's `at` is the world's time, whatever the answer itself called so
+    ageAfter: async () => 0, closing: (a, more) => ({ ...a, ...(more ? more(rowsOf(copy)) : {}), at: 189 }), copy, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1 })),
     wire: { editCheck: () => '{"ok":true}', wireEdit: () => new Uint8Array(8), definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
   });
   const move = (n, x, z, more = {}) => ({ op: 'move', node: text(n), at: [x * 1000, 0, z * 1000], on_ground: true, ...more }), belongs = (of) => creatorOp({ op: 'belongs', of: { op: 'edit', ...of } });
-  const into = { ok: true, node: text(3), in: text(7), at: [-1000, 0, 2000] }, got = await belongs({ ops: [move(3, 22, 21)] });
+  const into = { ok: true, at: 189, node: text(3), in: text(7), spot: [-1000, 0, 2000] }, got = await belongs({ ops: [move(3, 22, 21)] });
   assert.match(got.where, /^in .+ of .+/);
   assert.deepEqual({ ...got, where: undefined }, { ...into, where: undefined }, 'it faces as it does: no turn is given');
-  assert.deepEqual((await belongs({ world: { verb: 'move', refs: [text(3)], by: '18,17' } })).at, [-1000, 0, 2000]);
+  assert.deepEqual((await belongs({ world: { verb: 'move', refs: [text(3)], by: '18,17' } })).spot, [-1000, 0, 2000]);
   assert.equal((await belongs({ ops: [move(3, 22, 21, { yaw: 90_000 })] })).yaw, 0, 'east, in a house that is turned to it');
-  assert.deepEqual([await belongs({ ops: [move(3, 5, 5)] }), await belongs({ ops: [move(3, 22, 21), move(4, 22, 19)] }), await belongs({ ops: [{ op: 'remove', node: text(3) }] })], [{ ok: true }, { ok: true }, { ok: true }]);
+  assert.deepEqual([await belongs({ ops: [move(3, 5, 5)] }), await belongs({ ops: [move(3, 22, 21), move(4, 22, 19)] }), await belongs({ ops: [{ op: 'remove', node: text(3) }] })], [{ ok: true, at: 189 }, { ok: true, at: 189 }, { ok: true, at: 189 }]);
   assert.equal((await belongs({ ops: [move(8, 6, 1)] })).in, text(9));
   assert.equal((await creatorOp({ op: 'edit', ops: [move(8, 6, 1), move(3, 5, 5)] })).off_floor, undefined, 'the next room of the same house: nobody walks through it there');
   const both = await creatorOp({ op: 'edit', ops: [move(3, 22, 21), move(4, 22, 19)] });

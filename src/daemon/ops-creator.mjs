@@ -1174,7 +1174,8 @@ async function offTopOf(batch) {
 }
 
 /** soulsimulation/soulsimulation#11684: what the one thing that the request `of` moves would belong to where it goes, as the move
- *  into it (`{ node, in, at, on_ground, yaw | orientation, where }`, mm); `{}` for one that stays with what it belongs to. */
+ *  into it (`{ node, in, spot, on_ground, yaw | orientation, where }`, mm; an answer's own `at` is the world's time); `{}` for
+ *  one that stays with what it belongs to. */
 async function belongsOf(of) {
   try {
     const w = await batchFor(of), [op] = w.ops ?? [];
@@ -1184,7 +1185,7 @@ async function belongsOf(of) {
     // a turn is given in the frame it stood in; with none it goes on facing as it did
     const was = rowsOf(copy).get(t.id).rot ?? [2 ** 30, 0, 0, 0], turned = o.yaw !== undefined || o.orientation?.some((c, k) => Number(c) !== Number(was[k]));
     const at = t.at.map((v) => Math.round(v * 1000));
-    return { node: t.id, in: t.in, at: at.length === 3 ? at : [at[0], 0, at[1]], ...(t.in === copied.ground && at.length === 2 ? { on_ground: true } : {}), ...(turned ? turnInto(nodes, copied.ground, t.of, t.in, o) : {}), where: t.where };
+    return { node: t.id, in: t.in, spot: at.length === 3 ? at : [at[0], 0, at[1]], ...(t.in === copied.ground && at.length === 2 ? { on_ground: true } : {}), ...(turned ? turnInto(nodes, copied.ground, t.of, t.in, o) : {}), where: t.where };
   } catch { return {}; }
 }
 

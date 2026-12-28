@@ -2646,7 +2646,7 @@ if (isMain(import.meta.url)) {
     const there = movesOne(req) ? await ask({ op: 'belongs', of: req }, 15_000).catch(() => null) : null;
     if (there?.in !== undefined) {
       const { world: _, ...rest } = given = req;
-      req = { ...rest, ops: [{ op: 'move', node: there.node, in: there.in, at: there.at, on_ground: there.on_ground, yaw: there.yaw, orientation: there.orientation }] };
+      req = { ...rest, ops: [{ op: 'move', node: there.node, in: there.in, at: there.spot, on_ground: there.on_ground, yaw: there.yaw, orientation: there.orientation }] };
     }
     if (req?.ops) {
       try {
