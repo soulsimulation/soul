@@ -36,6 +36,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, join, resolve } from 'node:path';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { commandWord } from '../cli/command-names.mjs';
 import { unreadWords } from '../cli/unread-file.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { cleanName, cleanText, nameSaid, otherNameWrong } from '../soul/clean.mjs';
@@ -373,7 +374,7 @@ async function listOnce(a, { mine, worlds = [] }) {
     const d = await ask({ op: 'describe' }).catch((e) => ({ ok: false, code: e.code ?? 'failed' }));
     if (d.ok === false) { here.push({ world, unread: d.code }); continue; }
     const made = await madeIn(ask, d).catch((e) => ({ unread: e.code ?? 'failed' })), kinds = [], stand = new Map();
-    if (made.unread) { here.push({ world, unread: made.unread, ...(made.unread === 'daemon.older' ? { fix: `run \`${commandPrefix()} god quit --world ${world}\`, then this command again: its daemon is older than this command` } : {}) }); continue; }
+    if (made.unread) { here.push({ world, unread: made.unread, ...(made.unread === 'daemon.older' ? { fix: `run \`${commandPrefix()} god quit --world ${commandWord(world)}\`, then this command again: its daemon is older than this command` } : {}) }); continue; }
     for (const n of d.nodes) stand.set(plainOf(n.kind), [...(stand.get(plainOf(n.kind)) ?? []), n.id]);
     for (const def of definitionsOf(made, [...made.keys()].reverse()).values()) {
       const r = JSON.parse(recordOf(def)), kind = plainOf(def.fields[1]);

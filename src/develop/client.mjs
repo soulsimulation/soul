@@ -9,13 +9,13 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { commandPath } from '../cli/command-names.mjs';
 import { Refused } from '../home/home.mjs';
 import { ALONE, fetchChecked, newer, readConfig, servedBy, siteOfHome, takeFrom, trustedWorld } from '../upgrade/served.mjs';
 
 const fail = (code, detail) => { throw new Refused(code, detail); };
 const LOCAL = /^http:\/\/(?:127\.\d+\.\d+\.\d+|localhost|\[::1\])(?::\d+)?\//;
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
-const quoted = (p) => (/^[\w./:@%+=,-]+$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`);
 
 const xyz = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? '') ? v : null);
 
@@ -51,7 +51,7 @@ export async function client(args = [], { home = null, help, ask = told, own = (
   if (home && real(home) === real(theirs)) fail('develop-own-client', 'this is that world\'s own client: run the same command with your owner\'s, `node ~/.souls/soul.mjs develop client <folder>`');
   const mine = home ? readConfig(home) : {}, from = home ? siteOfHome(mine) : null;
   if (!from || !trustedWorld(mine, from)) fail('develop-no-client', 'your owner\'s own home has no client yet, so there is none to give that world: pair a Soul first (help pair). Till then its guide is the one its own client prints: `<folder>/soul develop`');
-  const have = xyz(cfg.client), c = await served(from), command = `develop client ${quoted(folder)} --yes`;
+  const have = xyz(cfg.client), c = await served(from), command = `develop client ${commandPath(folder)} --yes`;
   if (!xyz(c?.version)) fail('upgrade.not-served', `${from} serves no client files`);
   const what = { folder, world_client: have, yours: xyz(mine.client), served: c.version, from };
   if (have && !newer(c.version, have)) return { ok: true, ...what, say: `That world has client ${have}, no older than the ${c.version} your own home's site serves: nothing to do.` };
@@ -62,7 +62,7 @@ export async function client(args = [], { home = null, help, ask = told, own = (
     const how = souls.some((m) => !m.ok) ? '; not every Soul of that world started with it: `status` there says why' : souls.some((m) => m.started) ? ', and its Souls started again with it'
       : done.upgraded ? '; no Soul of that world was running, so it was not tried yet: the next command there is its first' : '';
     return { ok: true, ...what, world_client: now, ...done,
-      say: `\`${quoted(soul)}\` has client ${now} now${how}. A command its engine is too old for is refused by name (\`engine-lacks\`). Back: \`${quoted(soul)} upgrade --rollback\`.` };
+      say: `\`${commandPath(soul)}\` has client ${now} now${how}. A command its engine is too old for is refused by name (\`engine-lacks\`). Back: \`${commandPath(soul)} upgrade --rollback\`.` };
   }
   // `soul god`, not the folder's `god`: that one pairs and starts the world's creator first
   const names = await own(), [s, g, v] = [await ask(soul, ['help']), await ask(soul, ['god', 'help']), await ask(soul, ['god', 'no-such-command'])];

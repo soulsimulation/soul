@@ -135,7 +135,7 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
 const REFUSED = { kind: 'answer', answer: 2, reason: 'edit.in-use', detail: 'Ada sits on it' }; // to the undo of the step `refuse`
 /** A world with one list of its creator's edits, as the engine keeps it: an undo takes the newest that stands, whoever
  *  made it, and the question tells the undone ones first. `page()` edits it as the creator's page does. */
-function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', record: () => null }, placed = () => ({}) } = {}) {
+function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', record: () => null }, placed = () => ({}), pins = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'souls-one-list-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const w = { done: [], undone: [], n: 0, undos: 0, answers: Infinity, mute: false, beforeUndo: null, later: 0 }, now = () => Date.now() * 1000 + w.later; // µs, as the world's
@@ -152,6 +152,7 @@ function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', r
       queueMicrotask(() => { if (said) editsWaiting.get(sequence)?.(...said); });
     },
     wire: {
+      ...pins,
       editCheck: () => '{"ok":true}',
       wireEdit: (...x) => { // a plain edit; `placed(ops)`: the ids of what it puts down
         const read = JSON.parse(x.at(-1)), ops = read.ops ?? read;
@@ -404,6 +405,16 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   assert.deepEqual([(await creatorOp({ op: 'undo', of: 1 })).ok, w.stands()], [true, ['shed', 'workbench']]);
   assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []]);
   assert.deepEqual([(await creatorOp({ op: 'redo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  // by its short name the same, and one asked for without furniture stays empty and says how to fill it
+  const pinned = { editKinds: () => JSON.stringify({ [`eden:shed@1220${'c'.repeat(64)}`]: {}, [`eden:workbench@1220${'d'.repeat(64)}`]: {}, [`eden:stool@1220${'e'.repeat(64)}`]: {} }), definedKinds: () => '{}' };
+  for (const kind of ['shed', 'eden:shed']) {
+    w = world({ pins: pinned }); writeFileSync(join(w.home, 'kinds', 'local.kinds'), 'x');
+    a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind }], furnish: true });
+    assert.deepEqual([a.ok, w.stands(), /^its rooms got 2 things/.test(a.furnished)], [true, ['shed', 'workbench'], true], `${kind}: ${JSON.stringify(a)}`);
+    assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []], kind);
+    a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind }] });
+    assert.deepEqual([w.stands(), a.furnished, a.furnish], [['shed'], undefined, `its rooms are empty: \`furnish ${text(3)}\` puts in what belongs there`], `${kind}, --bare`);
+  }
   // the page took the furniture back: an undo takes the house, a redo brings both, an undo takes both
   w = world(); await creatorOp({ op: 'edit', ops: [shed], furnish: true }); w.page.undo();
   assert.deepEqual([(await creatorOp({ op: 'undo' })).what, w.stands()], ['placed shed', []]);

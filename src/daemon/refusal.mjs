@@ -492,8 +492,8 @@ export function handTry(r, entry, { offers, nearest, hands, holds: held = () => 
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words} in hand: find one, take it, then send it again` };
 }
 
-/** A kind's own words, as an agent would say them: `eden:watering_can` → `watering can`. */
-export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).replace(/[_-]+/g, ' ').trim();
+/** A kind's own words, as an agent would say them, letters and digits alone: `eden:watering_can` → `watering can`. */
+export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 
 /**
  * soulsimulation#8451: the next step after a refused join (act `r` is the enter form of one of `entry`'s roles): only
