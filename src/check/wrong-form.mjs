@@ -204,7 +204,7 @@ function noneThere(form, words, { none, at }, ctx) {
  *  "prep-table bowl" is: there the word is the table's whole name. What nobody carries off is not gone: the mill-door is the door of the mill.
  *  And what is to be taken up is not the thing whose name only begins the name said: `stage-bass-bass_guitar` is no `stage-bass`. */
 function noneSo(verb, form, words, ctx) {
-  if (!ctx.findOne || saidId(words)) return null;
+  if (!ctx.findOne || saidId(words) || /\b(?:some|any)thing\b/i.test(String(words))) return null; // "something on the stall" names no thing that could be gone
   const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), on = ctx.rows.get(row?.parent);
   const name = tokensOf(row?.name), its = thingRow(row) ? wordsOf(row, a.found[0].why, thingRow(on) ? [on] : [], ctx).own : null;
   const longer = its && name.length && inOneWord(words).some((w) => w.length > name.length && name.every((t, k) => t === w[k]) && !/^\d+$/.test(w.at(-1)) && !(w.slice(name.length).every(its) && kindSaid(row).some((k) => k.at(-1) === w.at(-1))));

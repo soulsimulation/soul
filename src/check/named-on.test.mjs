@@ -282,3 +282,14 @@ test('words that name nothing here, before what the place gives: "another coffee
   for (const w of ['a hot cup on the long bar', 'long-coffee-2 on the long bar', 'a hot soup from the long bar', 'hot-coffee-spoon from the long bar']) assert.equal(does(w), null, w);
   assert.match(says('it from the long bar').message, /long bar" gives a "cup of coffee": take:/);
 });
+
+test('"something on the stall" names no thing, so it is answered as before: the act on what is there, never "nothing is called something"', () => {
+  const { does, says } = kitchen([thing(90, 'market rack', 'table', 3), thing(91, 'apple 1', 'apple', 90)]);
+  for (const w of ['something on the market rack', 'something at the market rack', 'anything on the market rack']) {
+    const { message } = says(w);
+    assert.match(message, /take:[0-9a-f]{32}-91 is another thing, apple 1/, w);
+    assert.doesNotMatch(message, /nothing here is called/, w);
+  }
+  for (const w of ['market rack', 'the pear on the market rack', 'some pear on the market rack']) assert.equal(does(w), null, w);
+  assert.match(says('some pear on the market rack').message, /nothing here is called "some pear"/);
+});
