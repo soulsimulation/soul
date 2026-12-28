@@ -246,6 +246,10 @@ function joined(e, other, at, yaw) {
 export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}) {
   if (like.owner === 'place') throw refused('make.place', `${plainOf(like.kind)} is a place, and the ground takes only the library's own places: place it as it is, or draw your own (help shapes)`);
   let e = asDrawn(placesFor(structuredClone(like)));
+  if (!shapesOf(e).length && /^upload:/.test(String(like.looks?.model ?? ''))) {
+    const was = like.geometry?.bounds_mm, by = was && [a.size.width, a.size.height, a.size.depth].map((v, k) => v && v / was[k]).find(Boolean);
+    throw refused('make.no-shape', `${plainOf(like.kind)} is drawn from a model of your own, and make changes shapes only. In another size: god adopt <its file> --name ${a.kind} --height ${by ? round(was[1] * by) / 1000 : '<metres>'}`);
+  }
   if (!shapesOf(e).length) throw refused('make.no-shape', `${plainOf(like.kind)} has no shapes of its own to change (it is drawn from a model, or not at all): find <words> names others`);
   // a colour a thing was given that its kind has no part for shows nowhere: left out
   const kept = Object.entries(tint).filter(([p]) => (p === '*' ? painted(e, tint[p]) : Object.keys(paletteOf(e)).some((k) => k.toLowerCase() === p))).map(([p, c]) => [p === '*' ? '' : p, c]);

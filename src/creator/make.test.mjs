@@ -80,6 +80,11 @@ test('what cannot be made is refused by name', () => {
   assert.throws(() => makeOf(['--name', 'mine:a', '--like', 'bench', '--instead', '5', '--place', '--at', '0,0']), (e) => e.code === 'usage');
   assert.throws(() => makeRecord(makeOf(['--name', 'mine:a', '--like', 'x', '--width', '9']), { ...bench, building: {} }), (e) => e.code === 'make.size-fixed');
   assert.throws(() => makeRecord(makeOf(['--name', 'mine:a', '--like', 'x']), { ...bench, looks: { model: 'upload:1' } }), (e) => e.code === 'make.no-shape');
+  // A model of one's own is adopted again in the size asked for: twice as wide is twice as high.
+  const own = { ...bench, kind: 'mine:hut', geometry: { bounds_mm: [4000, 3000, 5000] }, looks: { model: 'upload:1' } }, said = (...words) => { try { makeRecord(makeOf(['--name', 'mine:a', '--like', 'x', ...words]), own); } catch (e) { return `${e.code} ${e.message}`; } };
+  assert.match(said('--width', '8'), /^make\.no-shape .*god adopt <its file> --name mine:a --height 6$/);
+  assert.match(said('--height', '4.5'), /--height 4\.5$/);
+  assert.match(said(), /--height <metres>$/);
 });
 
 test('make defines, says what it started from, and puts it where the old one stood in one edit', async () => {
