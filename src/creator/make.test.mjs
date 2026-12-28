@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { boxOf, shapesOf } from './kind.mjs';
-import { asOwn, insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
+import { asOwn, gapOf, insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
 
 const slat = (z) => ({ kind: 'extrude', at: [0, 433, z], polygon: [[-785, -50], [785, -50], [785, 50], [-785, 50]], h: 15, tint: 'wood' });
 const leg = (x) => ({ kind: 'box', at: [x, 220, 0], size: [40, 420, 470], tint: 'iron' });
@@ -188,10 +188,34 @@ test('soulsimulation/soulsimulation#11169: a small cart for two: round wheels on
   assert.equal(backs(r), backs(car) / 2);
 });
 
+test('soulsimulation/soulsimulation#11169: in another size nothing of it comes apart: the hull rises with the deck, a rod joins the handlebar and the steering column', () => {
+  const apart = (e, one, rest) => Math.min(...shapesOf(e).filter(rest).map((s) => gapOf(shapesOf(e).find(one), s).mm));
+  const hull = (s) => s.kind === 'lathe', bar = (s) => s.tint === 'dark' && s.roll === 90000 && !s.role, column = (s) => s.tint === 'dark' && s.pitch === 116000;
+  const size = (e, k, by) => String((e.geometry.bounds_mm[k] * by) / 1000), all = (e, by) => ['--width', size(e, 0, by), '--height', size(e, 1, by), '--depth', size(e, 2, by)];
+  const [sailboat, bicycle, car] = ['sailboat', 'bicycle', 'open_car'].map(driven);
+  for (const by of [1, 1.2, 1.5]) assert.ok(apart(like(sailboat, '--height', size(sailboat, 1, by)), hull, (s) => s.tint === 'deck') <= 5, `the deck lies on the hull, ${by} times as high`);
+  for (const by of [1, 0.8, 1.2, 1.5]) assert.ok(apart(like(bicycle, '--depth', size(bicycle, 2, by)), bar, (s) => s.tint === 'frame') <= 5, `the handlebar is on the frame, ${by} times as long`);
+  for (const by of [1, 1.5]) assert.ok(apart(like(car, ...all(car, by)), column, (s) => s.tint === 'paint' || s.tint === 'glass') <= 5, `the column is on the car, ${by} times as large`);
+  assert.equal(shapesOf(like(bicycle, '--colour', 'frame=#aa3322')).length, shapesOf(bicycle).length, 'no rod where nothing came apart');
+});
+
+test('soulsimulation/soulsimulation#11169: a world that takes nothing driven of a creator\'s own gets it without, and the answer says so', async () => {
+  const boat = driven('rowing_boat'), home = mkdtempSync(join(tmpdir(), 'make-still-')), sent = [];
+  const ask = async (m) => {
+    if (m.op !== 'edit') return { ok: true, kinds: { [boat.kind]: {} } };
+    sent.push(JSON.parse(m.ops[0].entry));
+    return sent.at(-1).vehicle ? { ok: false, code: 'kind.refused', detail: 'nothing a creator makes can be driven or steered yet' } : { ok: true };
+  };
+  const got = await runMake(makeOf(['--name', 'mine:own', '--like', boat.kind, '--depth', '4']), { home, ask, library: async () => [boat], place: null, instead: null });
+  assert.equal(got.ok, true, JSON.stringify(got));
+  assert.deepEqual([sent.length, 'vehicle' in sent[1]], [2, false]);
+  assert.match(got.still, /older release.*stays where it is put/);
+});
+
 test('soulsimulation/soulsimulation#11169: a driven thing too small for its seats, or asked for more of them, is refused with what to ask', () => {
   const said = (name, ...words) => { try { return like(driven(name), ...words) && 'made'; } catch (e) { return `${e.code} ${e.message}`; } };
-  assert.match(said('open_car', '--width', '0.9', '--depth', '2'), /^make\.seats-too-close .*larger, or fewer seats, e\.g\. --seats 3$/);
-  assert.match(said('bicycle', '--seats', '2'), /^make\.seats-fixed eden:bicycle has 1 seat, .*fewer, not more: --like one with 2 or more/);
+  assert.match(said('open_car', '--width', '0.9', '--depth', '2'), /^make\.seats-too-close in this size two .*: larger, or fewer seats, e\.g\. --seats 3$/);
+  assert.match(said('bicycle', '--seats', '2'), /^make\.seats-fixed eden:bicycle has 1 seat, .*can't have more: --like one with 2 or more/);
   assert.equal(said('rowing_boat', '--seats', '1'), 'made');
   // Whatever of the library is driven, over land or water, comes in another size, and says as much of its driving.
   for (const name of ['bicycle', 'canoe', 'motorboat', 'narrowboat', 'open_car', 'rowing_boat', 'sailboat']) {

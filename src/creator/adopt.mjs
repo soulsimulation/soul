@@ -54,6 +54,14 @@ const NOT_OWN = new Set(['eden', 'souls']);
 /** What a kind's record says of being driven, for a thing `by` times as long: a longer one turns wider. */
 export const drivenAs = (vehicle, by) => ({ ...vehicle, ...(vehicle.turn_mm ? { turn_mm: Math.min(Math.max(round(vehicle.turn_mm * by), 1), 1_000_000) } : {}) });
 
+/** `define()` for `record`; a world that takes nothing driven of a creator's own yet gets it without, and `still` says so. */
+export async function drivenOrStill(record, define) {
+  const defined = await define();
+  if (!record.vehicle || !NOT_DRIVEN_YET.test(defined.detail ?? '')) return { defined };
+  delete record.vehicle;
+  return { defined: await define(), still: 'this world runs an older release, where nothing a creator makes can be driven: Souls get in and out of it, and it stays where it is put. When the world is newer, the same command under another --name makes one that goes' };
+}
+
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>] [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>]] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
 
@@ -428,12 +436,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
     return ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
   };
-  let defined = await define(), still;
-  if (NOT_DRIVEN_YET.test(defined.detail ?? '') && record.vehicle) {
-    delete record.vehicle;
-    still = `this world runs an older release, where nothing a creator makes can be driven: Souls get in and out of it, and it stays where it is put. When the world is newer, the same command under another --name makes one that goes`;
-    defined = await define();
-  }
+  const { defined, still } = await drivenOrStill(record, define);
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, ...floors,
     ...(off.length ? { gives_off: `kept from the record before (${off.length}): see that it still comes from the right spot` } : {}), ...lightsSaid(record.looks.lights, lights),

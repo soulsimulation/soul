@@ -14,8 +14,9 @@ When: a thing like one there is, other size or colour.
     middle, turned by degrees. It is only a look: that lantern does not light by itself.
   - `--card '<what it is>'`, `--alias '<other name>'`: how Souls find it. Give both.
   - `--place --at x,z` or `--place --near <id>`; or `--instead <id>`: where that thing stands, which goes, in one edit.
-- A boat, a cart, a car of your own: `--like` one that is driven (`find boat`, `find car`), in any size. Souls get in and
-  drive it, hands on its oars or wheel; a kit of shapes stands still.
+- A boat, a cart, a car of your own: `--like` one that is driven (`find boat`, `find car`), in the size you ask for. Souls
+  get in and drive it, hands on its oars or wheel, where the world drives what creators make (if not, `still` says so); a kit
+  of shapes stands still.
   `node ~/.souls/soul.mjs god make --name mine:buggy --like eden:open_car --width 1.4 --depth 2.4 --seats 2 --place --at 2,3`
   A boat goes on the water, a step or less from a bank: the answer tells how far off it lies.
 - The answer: `id` (the thing placed), `like` (what it began from), `size_m`, `parts`, `seats`, `left_out` (what only the first can do). Look at it once: `look <id>`.

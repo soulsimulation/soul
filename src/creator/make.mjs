@@ -25,7 +25,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanName, otherNameWrong } from '../soul/clean.mjs';
-import { drivenAs, ownRecord, withAliases } from './adopt.mjs';
+import { drivenAs, drivenOrStill, ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { boxOf, kindNamed, namesKind, painted, paletteOf, shapesOf, shownAtFirst, topOf } from './kind.mjs';
 import { asDrawn, drawable } from './kit.mjs';
@@ -158,19 +158,55 @@ function sittersPoints(e) {
 /** Those points with how far each moves, mm, when each seat moves by `shift(at)`: a body is no larger in a larger boat, so an oar's grip or a steering wheel stays as far from its seat as it was. */
 const heldBySitters = (e, shift) => Object.fromEntries(Object.entries(sittersPoints(e)).map(([k, p]) => [k, { at: p.at, by: shift(e.slots[p.seat].at_mm) }]));
 
+const turned = (s, back) => {
+  const [p, y, r] = [s.pitch, s.yaw, s.roll].map((v) => ((Number(v) || 0) * Math.PI) / 180_000), about = ([a, b], t) => [a * Math.cos(t) - b * Math.sin(t), a * Math.sin(t) + b * Math.cos(t)];
+  const roll = (v, t) => { const [x, z] = about([v[0], v[1]], t); return [x, z, v[2]]; }, pitch = (v, t) => [v[0], ...about([v[1], v[2]], t)], yaw = (v, t) => { const [z, x] = about([v[2], v[0]], t); return [x, v[1], z]; };
+  return back ? (v) => roll(pitch(yaw(v, -y), -p), -r) : (v) => yaw(pitch(roll(v, r), p), y);
+};
+/** How far shape `a` is from shape `b`, each as the box it fills along its own axes, mm, with the points there: `{ mm, a, b }`. */
+export function gapOf(a, b) {
+  const own = (s) => boxOf({ ...s, at: [0, 0, 0], pitch: 0, yaw: 0, roll: 0 }), [A, B] = [own(a), own(b)], out = turned(a), into = turned(b, true), back = turned(b), [ca, cb] = [a, b].map((s) => s.at ?? [0, 0, 0]);
+  const steps = A.lo.map((lo, k) => { const n = Math.max(1, Math.ceil((A.hi[k] - lo) / 25)); return Array.from({ length: n + 1 }, (_, i) => lo + ((A.hi[k] - lo) * i) / n); });
+  let best = { mm: Infinity };
+  for (const x of steps[0]) for (const y of steps[1]) for (const z of steps[2]) {
+    const p = out([x, y, z]).map((v, k) => v + ca[k]), l = into(p.map((v, k) => v - cb[k])), near = l.map((v, k) => Math.min(Math.max(v, B.lo[k]), B.hi[k])), mm = farOf(l, near);
+    if (mm < best.mm) best = { mm, a: p, b: back(near).map((v, k) => v + cb[k]) };
+  }
+  return best;
+}
+const TOUCH_MM = 5;
+/** The rods that join what stayed with its seat to what grew away from it: a handlebar to its fork, a steering wheel's column to the dashboard. `held` are the shapes that stayed, one list for each point. */
+function rods(was, now, held) {
+  const loose = was.map((s, k) => k).filter((k) => !was[k].role && !held.some((h) => h.includes(k)) && !Array.isArray(was[k].from)), out = [];
+  for (const h of held) {
+    const pairs = h.flatMap((i) => loose.filter((j) => gapOf(was[i], was[j]).mm <= TOUCH_MM).map((j) => ({ i, j, ...gapOf(now[i], now[j]) })));
+    const g = pairs.sort((x, y) => x.mm - y.mm)[0];
+    if (!g || g.mm <= TOUCH_MM) continue;
+    const b = boxOf({ ...now[g.i], at: [0, 0, 0], pitch: 0, yaw: 0, roll: 0 }), r = round(Math.min(Math.max(Math.min(...b.lo.map((v, k) => b.hi[k] - v)) / 2, 8), 20)), d = g.a.map((v, k) => v - g.b[k]);
+    out.push({ kind: 'cyl', at: g.a.map((v, k) => round((v + g.b[k]) / 2)), r, h: round(g.mm + 2 * r), segments: 5, ...(now[g.j].tint ? { tint: now[g.j].tint } : {}), pitch: round((Math.acos(d[1] / g.mm) * 180_000) / Math.PI), yaw: round((Math.atan2(d[0], d[2]) * 180_000) / Math.PI) });
+  }
+  return out;
+}
+
 /** The shapes of a thing one drives, `by` times as large: what a sitter holds keeps its size and goes with its seat, a wheel stays round and on the ground, the rest grows. */
 function sizedWhole(shapes, by, whole, held) {
-  const near = (s) => { const b = boxOf(s); return oneBodys(b) ? Object.values(held).find((h) => farOf(middleOf(b), h.at) <= HELD_MM) : undefined; };
+  // where a point is on a piece that moves (a pedal), that piece alone is held, not the frame beside it
+  const at = Object.values(held), moves = new Set();
+  const near = (s) => { const b = boxOf(s); return oneBodys(b) ? at.find((h) => farOf(middleOf(b), h.at) <= HELD_MM && (pieceOf(s) || !moves.has(h))) : undefined; };
   const pieces = new Map(); // a piece that moves is held as a whole: an oar with its blade
-  for (const s of shapes) { const p = pieceOf(s), h = p && near(s); if (h) pieces.set(p, h); }
+  for (const s of shapes) { const p = pieceOf(s), h = p && near(s); if (h) { pieces.set(p, h); for (const o of at) if (farOf(middleOf(boxOf(s)), o.at) <= HELD_MM) moves.add(o); } }
   const moved = (s, f) => ({ ...s, ...Object.fromEntries(['at', 'from', 'to', 'pivot'].filter((k) => Array.isArray(s[k])).map((k) => [k, f(s[k]).map(round)])) });
-  return shapes.map((s) => {
+  const loose = new Map();
+  const now = shapes.map((s, i) => {
     const h = pieces.get(pieceOf(s)) ?? near(s);
+    if (h && !s.role) loose.set(h, [...(loose.get(h) ?? []), i]);
     if (h) return moved(s, (p) => p.map((v, k) => v + h.by[k]));
-    if (s.role !== 'wheel' || !Array.isArray(s.pivot)) return sized(s, by, whole);
+    // a hull drawn as one turned body grows whole, low as it is, with what stands on it
+    if (s.role !== 'wheel' || !Array.isArray(s.pivot)) return sized(s, by, s.kind === 'lathe' ? [0, 0, 0] : whole);
     const even = sized(s, [by[1], by[1], by[1]], whole), hub = s.pivot.map((v, k) => v * by[k]);
     return moved(even, (p) => p.map((v, k) => hub[k] + v - s.pivot[k] * by[1]));
   });
+  return [...now, ...rods(shapes, now, [...loose.values()])];
 }
 /** The record `e` in the size `want` mm [w, h, d]. */
 function resized(e, want) {
@@ -204,21 +240,26 @@ function resized(e, want) {
   };
 }
 
+/** The seats of `e`, a thing one drives, in the order they are kept: the one it is driven from, those its acts name, then the nearest to that one; and how many it can't do without. */
+function keptFirst(e) {
+  const forms = JSON.stringify([e.forms ?? {}, e.links ?? {}, e.crew ?? {}, e.roles ?? {}]), drive = e.slots[e.vehicle.drive];
+  const first = ([k, s]) => (k === e.vehicle.drive ? -2 : forms.includes(JSON.stringify(k)) ? -1 : farOf(s.at_mm, drive.at_mm));
+  const order = [...seatsOf(e)].sort((a, b) => first(a) - first(b));
+  return { forms, order, needed: order.filter((s) => first(s) < 0).length };
+}
 /** Two seats of a thing one drives too close to sit in both, once it is smaller: refused with what to ask instead. */
 function roomy(e) {
-  const seats = seatsOf(e);
+  const { order: seats, needed } = keptFirst(e);
   for (const [i, [, a]] of seats.entries()) for (const [, b] of seats.slice(i + 1)) {
     const off = Math.hypot(a.at_mm[0] - b.at_mm[0], a.at_mm[2] - b.at_mm[2]);
-    if (off < SEAT_ROOM) throw refused('make.seats-too-close', `so small, two of its ${seats.length} seats are ${round(off) / 1000} m apart, under ${SEAT_ROOM / 1000}: larger, or fewer seats, e.g. --seats ${seats.length - 1}`);
+    if (off < SEAT_ROOM) throw refused('make.seats-too-close', `in this size two of its seats are ${round(off) / 1000} m apart, and Souls need ${SEAT_ROOM / 1000}: larger${seats.length > needed ? `, or fewer seats, e.g. --seats ${seats.length - 1}` : ''}`);
   }
 }
-/** `e`, a thing one drives, with only `n` of its seats: the one it is driven from, those its acts name, then the nearest to that one; what is drawn for one body at a seat goes with it. */
+/** `e`, a thing one drives, with only `n` of its seats: the first of [`keptFirst`]; what is drawn for one body at a seat goes with it. */
 function fewer(e, n) {
-  const seats = seatsOf(e), name = plainOf(e.kind), forms = JSON.stringify([e.forms ?? {}, e.links ?? {}, e.crew ?? {}, e.roles ?? {}]), drive = e.slots[e.vehicle.drive];
+  const { forms, order, needed } = keptFirst(e), name = plainOf(e.kind), seats = order;
   if (n === seats.length) return e;
-  if (n > seats.length) throw refused('make.seats-fixed', `${name} has ${seats.length} seat${seats.length > 1 ? 's' : ''}, and what is made like it can have fewer, not more: --like one with ${n} or more (find <words> --has slot:sit)`);
-  const first = ([k, s]) => (k === e.vehicle.drive ? -2 : forms.includes(JSON.stringify(k)) ? -1 : farOf(s.at_mm, drive.at_mm));
-  const order = [...seats].sort((a, b) => first(a) - first(b)), needed = order.filter((s) => first(s) < 0).length;
+  if (n > seats.length) throw refused('make.seats-fixed', `${name} has ${seats.length} seat${seats.length > 1 ? 's' : ''}, and what is made like it can't have more: --like one with ${n} or more (find <words> --has slot:sit)`);
   if (n < needed) throw refused('make.seats-fixed', `${name} needs ${needed} of its seats: at least --seats ${needed}`);
   const kept = order.slice(0, n), gone = order.slice(n), out = new Set(gone.map(([k]) => k)), stands = new Set(kept.map(([, s]) => s.stand)), nearest = (m, list) => Math.min(...list.map(([, s]) => farOf(m, s.at_mm)));
   const feet = Object.entries(sittersPoints(e)).filter(([k, p]) => out.has(p.seat) && !forms.includes(JSON.stringify(k))).map(([k]) => k);
@@ -331,7 +372,7 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   if (a.seats !== undefined && e.vehicle) e = fewer(e, a.seats);
   if (given.some(Boolean)) e = resized(e, given.map((v, k) => v ?? was?.[k]));
   if (a.seats !== undefined && !e.vehicle) e = seated(e, a.seats, given);
-  if (e.vehicle) roomy(e);
+  if (e.vehicle && (given.some(Boolean) || a.seats !== undefined)) roomy(e);
   e = coloured(e, [...kept, ...a.colours]);
   for (const w of a.added) {
     const o = other(w.kind);
@@ -432,8 +473,11 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
   const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(left_out.length ? { left_out } : {}) };
   if (a.dry) return { ok: true, sent: false, ...said, note: 'nothing was made: the same without check makes it' };
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
-  writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');
-  const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  const { defined, still } = await drivenOrStill(record, () => {
+    writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');
+    return ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  });
+  if (still) said.still = still;
   // the very same is there already: it is placed, as asked
   if (defined.ok === false && !(defined.code === 'kind.collision' && (a.place || a.instead))) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', saved };
   const put = a.instead ? await instead(a.instead, a.kind, record) : a.place ? await place(a.kind, record, a.place) : null;
