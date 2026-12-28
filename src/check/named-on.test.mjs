@@ -369,3 +369,16 @@ test('"at", "near" and "by" a counter or a table, several known: never what stan
     }
   }
 });
+
+test('a thing by its whole name is that thing, though the stand it is on can be taken too and begins its name', () => {
+  const guitar = (more = {}) => kitchen([thing(290, 'stage-bass', 'bass_stand', 3), ...(more.gone ? [] : [thing(291, 'stage-bass-bass_guitar', 'heavy_guitar', 290)])]);
+  kinds['my:bass_stand'] = { motion: { how: 'two_hands' }, forms: { take: {} }, card: { text: 'card' }, text: { card: 'A stand that holds a bass guitar on the stage.' } };
+  kinds['my:heavy_guitar'] = { motion: { how: 'two_hands' }, forms: { play: {} } }; // it has no `take` of its own: the hands take it
+  for (const w of ['stage-bass-bass_guitar', 'the stage-bass-bass_guitar', 'stage-bass-bass_guitar on stage-bass']) {
+    const { does, says } = guitar();
+    if (does(w) === null) assert.doesNotMatch(says(w).message, /nothing here is called/, w);
+    assert.equal(does(w), `take:${id(291)}`, w);
+  }
+  assert.equal(guitar().does('stage-bass'), `take:${id(290)}`);
+  assert.equal(guitar({ gone: true }).does('stage-bass-bass_guitar'), null, 'gone, the stand is not taken for it');
+});

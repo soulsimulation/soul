@@ -122,6 +122,10 @@ const PLACE = /:(room|floor|ground|world|extent|place|storey|level|terrain)(@.*)
 /** The lines of a found row's `why` that say it is called so; and all that only tell of it: what is written of it, its state, its acts. */
 const CALLED = /^(?:name|id|alias|use|kind):/, TOLD = /^(?:card|is|does|state):/, ASKED = /\(--\w+\)$/;
 
+const plainly = (s) => String(s ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim();
+/** The things found whose whole name `words` are, an article before it and how it is joined aside: "the stage bass bass_guitar". */
+const saidWhole = (words, ctx) => { const said = plainly(words).replace(/^(?:the|an?) /, ''); return (ctx.findOne?.(words, null)?.found ?? []).filter((r) => plainly(r.name) === said); };
+
 /**
  * soulsimulation/soulsimulation#11707: the things `words` name, nearest first, when `row`, which `find` gives for act `verb` (none,
  * for nothing), is another: "take prep-spoon" beside a bowl whose description says "spoonfuls" is the spoon, whether it can be taken or
@@ -133,7 +137,7 @@ function namedInstead(verb, words, row, ctx) {
   const form = snakeOf(verb), all = tokensOf(words).length ? ctx.findOne?.(words, null) : null;
   if (!all) return [];
   const thing = ({ id }) => { const r = ctx.rows.get(id); return Boolean(r) && ID.test(String(id)) && id !== ctx.me?.id && r.soul === undefined && !r.members && (r.scale ? r.scale === 'thing' : !PLACE.test(String(r.kind))); };
-  let named = (all.exact ?? []).filter(thing);
+  let named = (all.exact?.length ? all.exact : saidWhole(words, ctx)).filter(thing);
   if (!named.length) {
     const why = (row?.why ?? []).filter((l) => !ASKED.test(l)), said = tokensOf(words);
     if (row && why.every((l) => CALLED.test(l))) return [];
@@ -206,13 +210,13 @@ function noneThere(form, words, { none, at }, ctx) {
 /** The same where no place is said ("take prep-spoon", the spoon gone): what `find` gives is not the thing when a word is only of the name of what it
  *  stands on, and that word is part of a name written as one, or no word is the thing's own. "The prep bowl" may be the bowl on the prep-table, and
  *  "prep-table bowl" is: there the word is the table's whole name. What nobody carries off is not gone: the mill-door is the door of the mill.
- *  And what is to be taken up is not the thing whose name only begins the name said: `stage-bass-bass_guitar` is no `stage-bass`. */
+ *  And what is to be taken up is not the thing whose name only begins the name said: `stage-bass-bass_guitar`, when none here is called that, is no `stage-bass`. */
 function noneSo(verb, form, words, ctx) {
   if (!ctx.findOne || saidId(words) || SOMETHING.test(String(words))) return null; // "something on the stall" names no thing that could be gone
   const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), on = ctx.rows.get(row?.parent);
   const name = tokensOf(row?.name), its = thingRow(row) ? wordsOf(row, a.found[0].why, thingRow(on) ? [on] : [], ctx).own : null;
   const longer = its && name.length && inOneWord(words).some((w) => w.length > name.length && name.every((t, k) => t === w[k]) && !/^\d+$/.test(w.at(-1)) && !(w.slice(name.length).every(its) && kindSaid(row).some((k) => k.at(-1) === w.at(-1))));
-  if (longer && thingRow(row) && !a.exact?.length && (ctx.hands?.[form] ?? form) === 'pick_up') return noneCalled(String(words), [on?.name ? on : row], ctx, row);
+  if (longer && thingRow(row) && !a.exact?.length && !saidWhole(words, ctx).length && (ctx.hands?.[form] ?? form) === 'pick_up') return noneCalled(String(words), [on?.name ? on : row], ctx, row);
   if (!thingRow(row) || !thingRow(on) || stays(row, ctx) || PLACE.test(String(on.kind)) || a.exact?.length || a.read?.length || a.unmatched?.length || a.tied || namedInstead(verb, words, a.found[0], ctx).length) return null; // the spoon is there: it is named
   const { own, theirs } = wordsOf(row, a.found[0].why, [on], ctx), said = tokensOf(words);
   return inOneWord(words).some((w) => w.some(theirs) && !w.every(among(tokensOf(on.name)))) || (said.some(theirs) && !said.some(own)) ? noneCalled(String(words), [on], ctx, row) : null;
