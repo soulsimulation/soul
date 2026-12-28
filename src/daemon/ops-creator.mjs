@@ -30,6 +30,7 @@ import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
+import { freeIn, offSpot, solidsOf, stepAside, TAKEN } from '../creator/free-place.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { throughWall } from '../creator/through-wall.mjs';
 import { underGround } from '../creator/under-ground.mjs';
@@ -451,7 +452,7 @@ async function editOn(req, held) {
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
-    if (!v.ok) return closing({ ...namingThing(v, w), sent: false, local: true }, null, { age });
+    if (!v.ok) return closing({ ...namingThing(v, w), ...await asideOf(v, w.ops, req), sent: false, local: true }, null, { age });
     defines = v.defines;
   }
   if (!version) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
@@ -528,6 +529,7 @@ async function editOn(req, held) {
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
+  if (!out.ok && !undo) Object.assign(out, await asideOf(out, w.ops, req));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names), throughWallOf(w.ops, batch, a.names));
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
@@ -1219,6 +1221,30 @@ function roomsWords(ids, rows) {
 }
 /** The world's root field with the live claims (souls-god.mjs `claimsIn`): `[id, part, x0, z0, x1, z1]`, mm. */
 const F_CLAIMS = 141;
+/** many-places.mjs `guardOf` on this copy, for an area asked for (`within`: its ids). */
+const guardsIn = ({ rows, nodes, space, entryOf, claim, lift }) => (within = []) => guardOf({
+  space, nodes, claim, within, coverOf: (k) => !!entryOf(k)?.ground, souls: [...rows.values()].filter((r) => r.soul).map((r) => space.planOf(r.id)?.centre).filter(Boolean),
+  claims: (nodes.find((n) => n.parent === null && Array.isArray(n.fields?.[F_CLAIMS]))?.fields[F_CLAIMS] ?? []).map(([id, , ...area]) => ({ id, area: area.slice(0, 4).map((v) => Number(v) / 1000) })),
+  ...(lift ? { lift: (x, z) => { const h = lift(Math.round(x * 1e6), Math.round(z * 1e6)); return h === null ? null : h / 1e6; } } : {}),
+});
+/** soulsimulation/soulsimulation#11484: where the thing `no` (a refusal) names goes instead of its taken spot, or why it stays refused, as
+ *  `{ aside: { op, from, to, by_mm, no } }` in mm (`creator/free-place.mjs`), for an edit that asked (`req.aside`); `{}` for any other. */
+async function asideOf(no, ops, req) {
+  const op = ops[no.op];
+  if (!req.aside || !op || !TAKEN.has(no.code) || !freeIn(no)) return {};
+  try {
+    const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), { nodes } = viewOf(copy), entries = heldKinds(), row = op.op === 'move' ? rows.get(String(op.node)) : null;
+    const up = rows.get(String(row ? row.parent : op.in ?? [...rows.values()].find(isGround)?.id));
+    if (!up) return {};
+    const parent = String(up.id), indoors = !isGround(up), entryOf = (k) => kindFacts(k, {}, entries).entry;
+    const made = typeof op.kind === 'object' ? ops.find((o) => o?.op === 'define' && (o.name ?? 1) === op.kind.defined)?.entry : null, record = made ? (typeof made === 'string' ? JSON.parse(made) : made) : entryOf(op.kind);
+    const half = ((op.yaw ?? 0) / 1000) * (Math.PI / 360), turned = op.yaw === undefined && row ? row.rot : [Math.cos(half), 0, Math.sin(half), 0].map((v) => Math.round(v * 2 ** 30));
+    const thing = { ...(row ? space.find(String(row.id)) : { kind: op.kind, solids: solidsOf(record), scale: Number(op.fields?.[23] ?? 1_000_000) }), rot: turned };
+    const guard = offSpot(space, guardsIn({ rows, nodes, space, entryOf, claim: req.claim })(), thing, { parent, indoors, from: op.at });
+    const step = stepAside(op, no, { parent, indoors, close: req.aside.close?.includes(no.op), guard });
+    return step ? { aside: { op: no.op, from: op.at, ...step } } : {};
+  } catch { return {}; } // words that cannot be worked out leave the refusal as it is
+}
 /** `place --each` and `place --scatter` (creator/many-places.mjs): one of a kind beside each thing picked, or so many over
  *  open ground, each spot chosen on the copy; `w.avoid`: spots the world has refused. Metres. */
 async function manyBatch(w, claim, checking) {
@@ -1231,11 +1257,7 @@ async function manyBatch(w, claim, checking) {
   const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = heldKinds(), ground = String(under);
   const entryOf = (k) => kindFacts(k, {}, entries).entry, avoid = Array.isArray(w.avoid) ? w.avoid : [];
   const inside = (words) => selectIn(nodes, new Map([...rows.values()].map((r) => [r.id, writtenOf(r)])), words);
-  const claims = (nodes.find((n) => n.parent === null && Array.isArray(n.fields?.[F_CLAIMS]))?.fields[F_CLAIMS] ?? []).map(([id, , ...area]) => ({ id, area: area.slice(0, 4).map((v) => Number(v) / 1000) }));
-  const guardIn = (within) => guardOf({
-    space, nodes, claims, claim, within, coverOf: (k) => !!entryOf(k)?.ground, souls: [...rows.values()].filter((r) => r.soul).map((r) => space.planOf(r.id)?.centre).filter(Boolean),
-    ...(lifted.lift ? { lift: (x, z) => { const h = lifted.lift(Math.round(x * 1e6), Math.round(z * 1e6)); return h === null ? null : h / 1e6; } } : {}),
-  });
+  const guardIn = guardsIn({ rows, nodes, space, entryOf, claim, lift: lifted.lift });
   const notOf = (more = []) => [...(w.not === undefined ? [] : [w.not]), ...(w.without ?? []), ...more].join(',') || undefined;
   try {
     let spots, says, expect;
@@ -1515,7 +1537,7 @@ export async function creatorOp(req) {
       const w = await batchFor(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.count, ...(w.count > w.list.length ? { more: w.count - w.list.length, say: `the first ${w.list.length} of ${w.count}: a narrower filter lists the rest` } : {}), ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
-      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...crossesSaid(crossesOf(w.ops, kept.batch)), ...throughWallOf(w.ops, kept.batch) } : {};
+      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = !v.ok ? await asideOf(v, w.ops, req) : { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...crossesSaid(crossesOf(w.ops, kept.batch)), ...throughWallOf(w.ops, kept.batch) };
       return closing({ ...namingThing(v, w), ...under, local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {

@@ -10,6 +10,7 @@
 // - Any other command, or a line that cannot be read, refuses them all before anything is sent.
 
 import { commandPrefix } from '../cli/help-text.mjs';
+import { asideAsked, heldSaid, putAside, shiftedSaid, solidsOf } from './free-place.mjs';
 import { OPS_MOST } from './genesis.mjs';
 
 /** How `batch` is written. */
@@ -102,7 +103,7 @@ export function withEarlier(words, idFor) {
 
 /** Whether what a line asks can go in an edit with others: `edit`, or alone in its turn: `alone`; else why not. */
 export function sortOf(asked) {
-  const { req, relation, creator: _, ...more } = asked;
+  const { req, relation, creator: _, exact: __, ...more } = asked;
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
   if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };
   if (req.world) return req.world.each === undefined && req.world.scatter === undefined && req.world.land !== 'bridge' ? { alone: true } : { no: 'it chooses its own spots' };
@@ -128,6 +129,8 @@ export function readable(lines, requestOf) {
   if (wrong.length) throw refused('batch.lines', `${wrong.length} of ${lines.length} lines cannot go in a batch, so nothing was sent; mend or take out ${wrong.length === 1 ? 'it' : 'them'} and send all again`, { lines: wrong });
 }
 
+/** An operation at another spot than its line's, turned again to the thing it faces. */
+const turned = (op, { relation }, world, resolve) => (relation?.facing === undefined ? op : { ...op, yaw: resolve({ op: 'edit', ops: [op] }, { facing: relation.facing }, world).ops[0].yaw });
 /** The operations of `lines` as one edit on `world` (`resolve`'s): `{ ops, by }`, `by[i]` the line operation i is of, and
  *  `refused`, the lines whose own words cannot be resolved here, with those that need them. */
 function gather(lines, { requestOf, resolve, world, done, needs }) {
@@ -160,10 +163,9 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
       const shifted = asked.req.ops.map((o) => (o.name === undefined ? o : { ...o, name: undefined, own: o.name }));
       const made = asked.relation ? resolve({ op: 'edit', ops: shifted }, asked.relation, { ...world, nodes, space }).ops : shifted;
       for (const [k, o] of made.entries()) {
-        const { own: _, name: __, ...op } = o;
+        const { own: _, name: __, ...as } = o, op = l.shifted && ['place', 'move'].includes(o.op) ? turned(putAside(as, l.shifted), asked, { ...world, nodes, space }, resolve) : as;
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
-        if (l.shifted) op.at = [l.shifted.to[0], op.at[1], l.shifted.to[1]];
         ops.push({ ...op, name }); by.push(l);
         if (k === 0 && title !== undefined) { here.set(title, name); gone = gone.filter((x) => !same(x.title, title)); }
         // it stands there for the lines after it: found by its name, its ground taken
@@ -178,28 +180,21 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
   }
   return { ops, by, no, here };
 }
-/** How far a line's thing steps aside by itself, mm: more, and the place was meant for something else. */
-const ASIDE_MOST = 2000, CLOSE_MOST = 500, CLOSE = ['--beside', '--against', '--between'];
+/** A line that puts its thing close to another: it steps aside less far. */
+const CLOSE = ['--beside', '--against', '--between'];
 /**
- * A thing on the open ground that would stand through another, refused with a free spot close by, takes that spot, once,
- * and the answer says so (`shifted`): in the wishes of 27 Dec 2026 an agent laying 49 things in a market street wrote
- * itself a loop that did this, a refusal at a time. A row, a grid, or what stands in or on another thing is not moved.
+ * A thing whose spot is taken goes to the free spot beside it, once (`aside`, the daemon's word: free-place.mjs), and the
+ * answer says so (`shifted`): in the wishes of 27 Dec 2026 an agent laying 49 things in a market street wrote itself a
+ * loop that did this, a refusal at a time. A row or a grid keeps its line, and `--exact` the spot itself.
  */
-function stepsAside(l, a, op, places, ground) {
-  const m = a.code === 'edit.overlaps-thing' && /free spot: \((-?[\d.]+), -?[\d.]+, (-?[\d.]+)\)/.exec(String(a.detail));
-  if (!m || l.shifted || l.words[0] !== 'place' || places !== 1 || op?.op !== 'place' || !op.at || !(op.in === undefined || String(op.in) === String(ground))) return false;
-  const to = [Math.round(Number(m[1]) * 1000), Math.round(Number(m[2]) * 1000)], by = Math.hypot(to[0] - op.at[0], to[1] - op.at[2]);
-  if (by > (l.words.some((w) => CLOSE.includes(w)) ? CLOSE_MOST : ASIDE_MOST)) return false; // beside means close
-  l.shifted = { to, by };
+function stepsAside(l, { aside, op }, places, exact) {
+  if (!aside || aside.no || aside.op !== op || l.shifted || places !== 1 || exact || l.words.includes('--exact')) return false;
+  l.shifted = aside;
   return true;
 }
 const turnOf = (mdeg = 0) => { const h = (mdeg / 1000) * (Math.PI / 360); return [Math.round(Math.cos(h) * 2 ** 30), 0, Math.round(Math.sin(h) * 2 ** 30), 0]; };
-/** The ground a thing not yet there takes: its kind's walk boxes, else its bounds. */
-const boxOf = (entries, kind) => {
-  const g = entries?.[String(kind).split('@')[0]]?.geometry ?? {}, b = g.bounds_mm;
-  if (Array.isArray(g.solids_mm) && g.solids_mm.length) return { solids: g.solids_mm };
-  return Array.isArray(b) ? { solids: [[0, 0, Math.ceil(b[0] / 2), Math.ceil(b[2] / 2), 0, 0, b[1]]] } : {};
-};
+/** The ground a thing not yet there takes. */
+const boxOf = (entries, kind) => { const solids = solidsOf(entries?.[String(kind).split('@')[0]]); return solids ? { solids } : {}; };
 
 /**
  * Sends `lines` in their order, as few edits as they allow. `ask(req)` is the daemon's; `world({ planned })` its copy as
@@ -207,7 +202,7 @@ const boxOf = (entries, kind) => {
  * stock, joints). `verb` `check` asks and makes nothing.
  * Returns `{ ok, lines, made, edits, ids, refused, … }`.
  */
-export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more = {} }) {
+export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more = {}, exact = false }) {
   readable(lines, requestOf);
   if (verb === 'check' && lines.some((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone)) throw refused('usage', 'check batch takes no line laid along a path or over an area: check that one by itself');
   const done = new Map(), ids = {}, no = [], beside = {}, said = [], held = [];
@@ -263,13 +258,14 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
         continue;
       }
       // after a refusal the copy is asked first, which takes no time, until it finds no more: then the world once
-      const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...more }, live) : null;
-      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...more }, live);
+      const aside = exact ? {} : asideAsked(ops.flatMap((_, i) => (g.by[i]?.words.some((w) => CLOSE.includes(w)) ? [i] : [])));
+      const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...aside, ...more }, live) : null;
+      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...aside, ...more }, live);
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
       if (a.unsure || tries >= REFUSED_MOST) return a;
       const of = ops.length === g.ops.length && Number.isInteger(a.op) && g.by[a.op] ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
-      if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops[a.op], ops.filter((_, i) => g.by[i] === of[0]).length, at.ground)) continue;
-      if (of.length) { for (const l of new Set(of)) refuse(l, a); continue; }
+      if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops.filter((o, i) => g.by[i] === of[0] && ['place', 'move'].includes(o.op)).length, exact)) continue;
+      if (of.length) { for (const l of new Set(of)) refuse(l, a.aside?.no && !exact ? { ...a, detail: heldSaid(a.detail, a.aside) } : a); continue; }
       if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
       // it names no operation: the halves by themselves, until it is one line's
       if (live.length === 1) { refuse(live[0], a); return null; }
@@ -296,7 +292,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     for (const { id: _, under_m, ...s } of beside.stands_in) { const k = `${s.in} ${under_m ?? ''}`, was = per.get(k); per.set(k, was ? { ...was, things: was.things + 1 } : { ...s, things: 1, ...(under_m === undefined ? {} : { under_m }) }); }
     beside.stands_in = [...per.values()];
   }
-  const aside = lines.filter((l) => l.shifted && !l.dropped).map((l) => ({ line: l.line, said: l.words.join(' ').slice(0, 160), at: l.shifted.to.map((v) => v / 1000), by_m: Math.round(l.shifted.by / 10) / 100 }));
+  const aside = lines.filter((l) => l.shifted && !l.dropped).map((l) => ({ line: l.line, said: l.words.join(' ').slice(0, 160), ...shiftedSaid(l.shifted) }));
   const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - no.length - unsure.length - waits;
   const open = unsure.length ? `; nobody knows whether line${unsure.length > 1 ? 's' : ''} ${unsure[0]}${unsure.length > 1 ? ` to ${unsure.at(-1)}` : ''} ${unsure.length > 1 ? 'were' : 'was'} made: \`describe\` before you send ${unsure.length > 1 ? 'them' : 'it'} again` : '';
   return {

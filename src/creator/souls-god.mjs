@@ -31,6 +31,9 @@
 //                                                a new thing; metres in the parent; --title is the name Souls see it by
 //                                                ("rack frame 1"), --what a line about it; --yaw r turns it (radians); --state a state field by its kind's name for it (lit)
 //                                                or number (--field too); --stocked its stock counts full, or n (souls#6464)
+//                                                where that spot is taken it stands at the free one beside it, up to
+//                                                2 m off, 0.5 m in a room, and the answer says both; --exact refuses
+//                                                instead (move and batch too: free-place.mjs)
 //   souls-god.mjs place <part> --in <bay> --slot n [--joins a,b]   a part into a bay's slot makes the joints a Soul's
 //                                                put there makes, or those named (ids, or earlier names in a batch)
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
@@ -404,6 +407,7 @@ import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { withOffTop } from './off-top.mjs';
 import { withCrosses } from './crosses.mjs';
+import { askAside } from './free-place.mjs';
 import { withThroughWall } from './through-wall.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
@@ -1643,11 +1647,11 @@ export function requestOf(argv) {
   const build = takeOpt(rest, '--build'), step = takeOpt(rest, '--step');
   if ((build === undefined) !== (step === undefined)) throw usage('a build\'s step names both: --build <name> --step <name>');
   const named = build !== undefined ? { build, step } : {};
-  const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
+  const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest], exact = exactOf(v, words);
   // the commands themselves, a line each, as few edits as they allow (lines.mjs): from the input, a file or the words given
   if (v === 'batch' && !/^\s*\[/.test(words[0] ?? '')) {
     if (words.length !== 1) throw usage(MANY_FORMS);
-    return { lines: { from: words[0], verb: verb === 'check' ? 'check' : 'edit', more: { ...named, ...under, ...clear } }, creator };
+    return { lines: { from: words[0], verb: verb === 'check' ? 'check' : 'edit', more: { ...named, ...under, ...clear }, ...exact }, creator };
   }
   // souls#6475: a notice at the placed thing, made in the same edit once the world's time is read
   const announce = v === 'place' || v === 'batch' ? announceOf(words) : null;
@@ -1671,7 +1675,7 @@ export function requestOf(argv) {
   const taking = v === 'remove' ? { taking: { owned: theirs, waits: clear.whenClear !== undefined } } : {};
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...taking, ...under } : { op: 'edit', ops, ...taking, ...named, ...under, ...clear };
-  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
+  return { req, creator, ...exact, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
@@ -1697,6 +1701,8 @@ export function heldOf(rest) {
   throw usage('held | held cancel <n> | held --done');
 }
 
+/** The relations that put a thing close to another: it steps aside less far. */
+const CLOSE_BY = ['beside', 'against', 'between'];
 const RELATIONS = ['--beside', '--dir', '--dist', '--facing', '--on', '--near', '--inside', '--against', '--count'];
 /** `--along <path or id>` (souls#6463), not a row's `--along x|z`: where it stands in `args`, or undefined. */
 const alongOf = (args) => { const k = args.findIndex((w, i) => w === '--along' && !['x', 'z'].includes(args[i + 1])); return k < 0 ? undefined : k; };
@@ -1720,6 +1726,15 @@ export function relationOf(words, spacing) {
 }
 /** Whether a relation turns the thing to another, whose place may be in another parent's frame. */
 export const facesThing = (r) => r?.facing !== undefined && !COMPASS[r.facing];
+/** `op` at the spot it has now, turned to the thing it faces. */
+const faced = (op, relation, world) => ({ ...op, yaw: resolve({ op: 'edit', ops: [op] }, { facing: relation.facing }, world).ops[0].yaw });
+/** #11484: `--exact`, taken from a place's, a move's or a batch's words: a spot that is taken is refused (free-place.mjs). */
+function exactOf(verb, words) {
+  const k = ['place', 'move', 'batch'].includes(verb) ? words.indexOf('--exact') : -1;
+  if (k < 0) return {};
+  words.splice(k, 1);
+  return { exact: true };
+}
 const withoutRelation = (words) => {
   const args = [...words];
   for (const k of ['--beside', '--dir', '--dist', '--facing', '--near', '--inside', '--against', '--count']) takeOpt(args, k);
@@ -2137,8 +2152,8 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
   } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
-  const answer = await ask(req);
-  return { ...withCrosses(withThroughWall(withOffTop(withUnderGround(answer, creator), creator), creator), creator), ...(chose ? { chose } : {}) };
+  const answer = await askAside(ask, req, { exact: where.exact, hint: where.exact !== undefined, turned: facesThing(p.relation) ? (op) => faced(op, p.relation, d) : undefined });
+  return { ...withCrosses(withThroughWall(withOffTop(withUnderGround(answer, creator), creator), creator), creator), ...(chose ? { chose: { ...chose, ...(answer.shifted ? { at: answer.shifted.at } : {}) } } : {}) };
 }
 
 /**
@@ -2519,10 +2534,10 @@ if (isMain(import.meta.url)) {
      *  when the program starts, so a kind made a minute ago is not among them: soulsimulation/soulsimulation#11484). */
     const entriesFor = async (ops, kindOf) => (withoutEntry(ops, kindsHere(), kindOf) ? { ...kindsHere(), ...Object.fromEntries((await ownKinds()).reverse().map((e) => [String(e.kind), e])) } : kindsHere());
     if (asked.lines) {
-      const { text, verb, more } = asked.lines, scoped = helperClaim(home, creator);
+      const { text, verb, more, exact } = asked.lines, scoped = helperClaim(home, creator);
       const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
       const said = await runLines(linesOf(text), {
-        requestOf, resolve, verb, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },
+        requestOf, resolve, verb, exact, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },
         ask: (r) => ask(r, undefined, { main: true }),
         world: async ({ planned }) => {
           const d = sure(await ask({ op: 'describe' }, 15_000)), s = planned ? sure(await ask({ op: 'space' }, 15_000)) : null;
@@ -2544,7 +2559,7 @@ if (isMain(import.meta.url)) {
       if (BATCHED.includes(line[0])) asked.req = { ...asked.req, line: lineFrom(line) };
     }
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
-    let req = asked.req;
+    let req = asked.req, seen = null;
     if (asked.relation) {
       // souls#6463: near, inside, against, along and between choose a spot on the copy's plan (`space`) too
       // a check resolves it on the copy as it is: nothing goes to the world (souls#7503 made `check place --in` one)
@@ -2553,6 +2568,7 @@ if (isMain(import.meta.url)) {
       const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) || facesThing(asked.relation) ? await ask({ op: 'space', now: true }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
+      seen = { ...d, ...(s ? { space: s.nodes ?? [] } : {}) };
       const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined ? { entries: kindsHere() } : {}) });
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
@@ -2714,9 +2730,9 @@ if (isMain(import.meta.url)) {
     // #11484: a finer one where the rough one stands: the kind and the things in one edit
     const inPlaceOf = asked.put?.where.instead;
     let answer = inPlaceOf !== undefined ? await definedInstead(inPlaceOf, req.ops[0].entry, { ask: (r) => ask(r, undefined, { main: true }), world: () => exported(ask), entries: kindsHere(), under: { ...asked.put.under, ...(req.claim !== undefined ? { claim: req.claim } : {}) } })
-      : asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+      : asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await askAside((r) => ask(r, undefined, { main: true }), req, { exact: asked.exact, close: CLOSE_BY.some((k) => asked.relation?.[k] !== undefined), turned: facesThing(asked.relation) ? (op) => faced(op, asked.relation, seen) : undefined });
     // #11484: the thing itself, once the world has its kind
-    if (asked.put?.kind && inPlaceOf === undefined) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, where, ask, home, creator, asked.put.under));
+    if (asked.put?.kind && inPlaceOf === undefined) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, { exact: false, ...where }, ask, home, creator, asked.put.under));
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
@@ -2732,7 +2748,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: `placed again in its new parent, so its id changed: use now${left ? `. Not carried along: ${left.join(', ')}` : ''}` } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withCrosses(withThroughWall(withOffTop(withUnderGround(answer, asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withCrosses(withThroughWall(withOffTop(withUnderGround(answer, asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.shifted && asked.say?.chose ? { chose: { ...asked.say.chose, at: answer.shifted.at } } : {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

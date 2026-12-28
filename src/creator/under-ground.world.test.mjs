@@ -363,3 +363,30 @@ test('a cup in one\'s own stand stands on the finer one\'s top, which is higher'
   assert.deepEqual([now.in[0].id, now.at], [again.now, [0.1, 0.9, 0]]);
   assert.ok(!god('describe').nodes.some((n) => [first, cup].includes(n.id)), 'the cup is there once');
 });
+
+// soulsimulation/soulsimulation#11484: a spot that is taken was a refusal, a look for another and a second command.
+test('a bench at a spot that is taken stands beside it, both spots said; --exact refuses, and it never steps onto a path', async () => {
+  const first = placed(god('place', 'eden:bench', '--at', '-60,30'));
+  await waitFor(() => god('describe').nodes.some((n) => n.id === first), 10_000);
+  const count = () => god('describe').nodes.filter((n) => String(n.kind).startsWith('eden:bench')).length, was = count();
+  const no = god('place', 'eden:bench', '--at', '-60,30', '--exact');
+  assert.deepEqual([no.ok, no.code, no.shifted], [false, 'edit.overlaps-thing', undefined], JSON.stringify(no));
+  const would = god('check', 'place', 'eden:bench', '--at', '-60,30');
+  if (would.shifted) assert.match(would.says, /^it would stand at /);
+  assert.equal(count(), was, 'neither made one');
+  const a = god('place', 'eden:bench', '--at', '-60,30');
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual([a.shifted.from, a.shifted.by_m > 0 && a.shifted.by_m <= 2], [[-60, 30], true]);
+  assert.ok(a.says.startsWith(`it stands at ${a.shifted.at.join(',')}, `), a.says);
+  const there = await waitFor(() => { const n = god('describe', placed(a)); return n.at ? n : null; }, 10_000);
+  assert.ok(Math.hypot(there.at[0] - a.shifted.at[0], there.at[2] - a.shifted.at[1]) < 0.02, `${there.at}`);
+  const batch = god('batch', 'place eden:bench --at -50,40\nplace eden:bench --at -50,40\nplace eden:cup --at -50,30');
+  assert.deepEqual([batch.made, batch.shifted?.map((s) => [s.line, s.from])], [3, [[2, [-50, 40]]]], JSON.stringify(batch));
+  // paths close by on both sides leave no ground beside this one that is not walked on
+  for (const z of ['11', '13.4']) god('place', 'eden:footpath', '--path', `[[-80,${z}],[-40,${z}]]`, '--width', '1.4');
+  await waitFor(() => god('describe').nodes.filter((n) => String(n.kind).startsWith('eden:footpath')).length >= 3, 10_000);
+  const lamp = placed(god('place', 'eden:bench', '--at', '-60,12.2')); // it stands across the gap
+  await waitFor(() => god('describe').nodes.some((n) => n.id === lamp), 10_000);
+  const held = god('place', 'eden:bench', '--at', '-60,12.2');
+  assert.deepEqual([held.ok, /Not taken by itself: it is /.test(held.detail)], [false, true], JSON.stringify(held));
+});

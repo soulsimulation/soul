@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { stepAside } from './free-place.mjs';
 import { lineFrom, singles, linesOf, readable, runLines, wordsOf } from './lines.mjs';
 import { requestOf, resolve } from './souls-god.mjs';
 
@@ -17,7 +18,11 @@ function worldOf(not = () => null) {
       sent.push(req);
       if (req.world) return { ok: true, names: { 1: `g-${++n}` }, walked: [{ id: `g-${n}` }] };
       const at = req.ops.findIndex((o) => not(o));
-      if (at >= 0) return { ok: false, code: 'edit.overlaps-thing', op: at, detail: not(req.ops[at]) };
+      if (at >= 0) {
+        const op = req.ops[at], no = { ok: false, code: 'edit.overlaps-thing', op: at, detail: not(op) }, parent = String(op.in ?? op.node?.parent ?? 'g-1');
+        const step = req.aside && stepAside(op, no, { parent, indoors: parent !== 'g-1', close: req.aside.close.includes(at) }); // as the daemon answers
+        return { ...no, ...(step ? { aside: { op: at, from: op.at, ...step } } : {}) };
+      }
       return { ok: true, names: Object.fromEntries(req.ops.filter((o) => o.name !== undefined).map((o) => [o.name, `g-${++n}`])) };
     },
   };
@@ -120,11 +125,18 @@ test('a thing on the ground in another\'s way takes the free spot beside it, onc
   const w = worldOf((o) => (says[`${o.at?.[0]},${o.at?.[2]}`] ? `it would stand through the table (g-7) at (5.0, 0.0, 5.0) m; free spot: ${says[`${o.at[0]},${o.at[2]}`]} m` : null));
   const a = await run('place eden:barrel --at 5,5 --title barrel\nplace eden:barrel --at 9,9\nplace eden:crate --at 20,20\nplace eden:cup --in barrel --at 0,1,0\nplace eden:lamp --at 1,1', w);
   assert.deepEqual([a.made, a.edits], [3, 1]);
-  assert.deepEqual(a.shifted, [{ line: 1, said: 'place eden:barrel --at 5,5 --title barrel', at: [6, 5.5], by_m: 1.12 }]);
+  assert.deepEqual(a.shifted, [{ line: 1, said: 'place eden:barrel --at 5,5 --title barrel', from: [5, 5], at: [6, 5.5], by_m: 1.12 }]);
   assert.deepEqual(a.refused.map((r) => r.line), [2, 3], 'four metres off is another place; a spot refused again is not tried on and on');
   assert.deepEqual(w.sent.at(-1).ops[0].at, [6000, 0, 5500]);
   const row = await run('place eden:barrel --in g-1 --at 5,0,5 --row 2 --gap 2\nplace eden:cup --in g-7 --at 5,0,5', worldOf(() => 'through the table; free spot: (4.50, 0.00, 5.00) m'));
   assert.equal(row.shifted, undefined, 'nor a row, nor what stands in another thing');
+  const near = '(5.00, 0.00, 6.00)', taken = () => worldOf((o) => (o.at?.[2] === 5000 ? `through the table; free spot: ${near} m` : null));
+  const move = await run('move g-7 --at 5,5', taken());
+  assert.deepEqual([move.made, move.shifted?.[0].at], [1, [5, 6]], 'a move too');
+  for (const text of ['place eden:barrel --at 5,5 --exact', 'place eden:barrel --beside g-7 --dir s --dist 0']) assert.deepEqual([(await run(text, taken())).shifted, (await run(text, taken())).made], [undefined, 0], text);
+  assert.equal((await run('place eden:barrel --at 5,5', taken(), { exact: true })).made, 0, 'nor any line of a batch --exact');
+  const faces = await run('place eden:chair --at 5,5 --facing g-7', taken());
+  assert.deepEqual([faces.made, faces.shifted.length], [1, 1]);
 });
 
 test('a line finds a thing where an earlier line puts it, and not where an earlier line takes it away', async () => {
