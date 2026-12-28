@@ -29,7 +29,7 @@
 //   or `--near`, souls#6463).
 
 import { cleanEntry, otherNameWrong } from '../soul/clean.mjs';
-import { quotedWords } from '../cli/command-names.mjs';
+import { commandPath, quotedWords } from '../cli/command-names.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { COMPASS } from './space.mjs';
@@ -346,7 +346,7 @@ function fits(buf) {
 /** The same command for the light file that was made and shown: the owner's answers are already in it. */
 function withLight(a, file) {
   const word = (w) => (/^[\w@+=:,./-]+$/.test(w) ? w : quotedWords(w)), at = a.place?.at, near = a.place?.near, facing = a.place?.facing;
-  return [`${commandPrefix()} god adopt`, word(file), '--name', a.kind, ...(a.aliases ?? []).flatMap((n) => ['--alias', word(n)]), ...(a.about ? ['--about', word(a.about)] : []), ...(a.like ? ['--like', word(a.like)] : []),
+  return [`${commandPrefix()} god adopt`, commandPath(file), '--name', a.kind, ...(a.aliases ?? []).flatMap((n) => ['--alias', word(n)]), ...(a.about ? ['--about', word(a.about)] : []), ...(a.like ? ['--like', word(a.like)] : []),
     ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : []), ...(facing !== undefined ? ['--facing', word(facing)] : [])].join(' ');
 }
 

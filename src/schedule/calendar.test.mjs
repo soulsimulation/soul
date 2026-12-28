@@ -692,5 +692,7 @@ test('#9535: a notice that does not come up is handed by `next`, with why and th
 
 test('the command that posts a notice again has its title quoted', async (t) => {
   const { notes } = await posts(t, () => 'other', { title: 'Tea for $5' });
-  assert.equal(notes[0].again, `calendar add "Tea for \\$5" --place ${text(3)} --in 5 --for 30 "bring a cup"`);
+  // no quotes hold a `$` in every shell of Windows: there the title is the reader's to write
+  const title = process.platform === 'win32' ? '"<it, as it is written>"' : '"Tea for \\$5"';
+  assert.equal(notes[0].again, `calendar add ${title} --place ${text(3)} --in 5 --for 30 "bring a cup"`);
 });

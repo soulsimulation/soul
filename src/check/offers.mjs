@@ -20,6 +20,7 @@
 
 import { askable, find } from '../find/find.mjs';
 import { rolesOf } from '../together/join.mjs';
+import { placeNumber } from '../soul/clean.mjs';
 
 /** Verbs that are the world's own moves when sent with no form arguments (`daemon.mjs` `MOVES`). */
 const MOVE_NAMES = new Set(['walk', 'sit', 'lie', 'rise']);
@@ -44,7 +45,7 @@ function partNames(entry, f, n) {
   const steps = [f, ...(Array.isArray(f?.stages) ? f.stages : [])].flatMap((x) => (Array.isArray(x?.steps) ? x.steps : []));
   if (!steps.some((s) => isArg(s?.point, n) || isArg(s?.at, n))) return [];
   const placed = (section) => Object.entries(entry?.[section] ?? {}).filter(([, x]) => Array.isArray(x?.at_mm) || (section === 'slots' && entry?.points?.[x?.stand])).map(([k]) => k);
-  let names = [...new Set([...placed('areas'), ...placed('points'), ...placed('slots')])];
+  let names = [...new Set([...placed('areas'), ...placed('points'), ...placed('slots')])].filter((x) => placeNumber(entry, x) === undefined); // the world takes these by name alone
   for (const e of Array.isArray(f?.effects) ? f.effects : []) {
     const values = e?.change === 'set' && isArg(e.to, n) ? entry?.state?.[e.field]?.values : null;
     if (Array.isArray(values)) names = names.filter((x) => values.includes(x));
@@ -65,7 +66,7 @@ export function argDefault(entry, f, n) {
   if (sets.length !== 1 || argUses(f, n) !== 1) return undefined;
   const d = entry?.state?.[sets[0].field]?.default, of = f?.takes?.[n]?.of;
   if (Array.isArray(of) && !of.includes(d)) return undefined;
-  return typeof d === 'number' || (typeof d === 'string' && d) ? d : undefined;
+  return typeof d === 'number' || (typeof d === 'string' && /^[\w.:@/#,+-]+$/.test(d)) ? d : undefined; // one a command can hold as it is
 }
 /** How many times form `f` reads argument `n` (`{"arg": n}` anywhere in it). */
 const argUses = (f, n) => JSON.stringify(f ?? {}).split(JSON.stringify({ arg: n })).length - 1;
