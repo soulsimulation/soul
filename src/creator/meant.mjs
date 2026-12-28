@@ -6,6 +6,7 @@
 // Only a plain word for it (`delete`) takes a thing away, and by `remove` itself, which asks first as it does under its own name.
 // A word that may mean something else (`clean`, `reset`) takes nothing away.
 
+import { MANY_MOST } from './many-places.mjs';
 import { colourSaid, sideOf, turnOf } from './said.mjs';
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
@@ -78,14 +79,15 @@ function turnWords(verb, rest) {
   throw usage('move <id> --turn 90deg turns it by that much, move <id> --yaw 90deg to that, move <id> --facing <n|e|s|w|id> toward it');
 }
 
-/** `add ...`: the command that makes what its words name. */
-function addWords(rest, verbs) {
+/** `add ...`: the command that makes what its words name. An id is a thing that stands: only `put` moves it. */
+function addWords(verb, rest, verbs) {
   const [one] = rest, has = (f) => rest.includes(f);
   if (one === undefined) throw usage('place <kind> --at x,z puts a thing there; `find <words>` names the kinds');
   if (['event', 'zone', 'scene', 'pack'].includes(one) && verbs.includes(one)) return rest;
   if (['place', 'area'].includes(one) && ['--rect', '--circle', '--area', '--around', '--room', '--here'].some(has)) return ['name-place', ...rest.slice(1)];
   if (/\.(glb|gltf|obj|fbx|blend)$/i.test(one)) return ['adopt', ...rest];
   if (has('--like')) { const named = one === 'kind' ? rest.slice(1) : rest; return ['make', ...(isFlag(named[0]) ? [] : ['--name']), ...named]; }
+  if (isId(one) && verb !== 'put') throw usage(`${one} stands there already: \`${['clone', ...rest].join(' ')}\` puts one more of it, \`move ${one} --at x,z\` moves this one. Nothing was sent`);
   return [isId(one) ? 'move' : 'place', ...rest];
 }
 
@@ -120,7 +122,7 @@ function commandOf(verb, rest, verbs) {
   if (verbs.includes(verb)) return [verb, ...rest];
   if (Object.hasOwn(SAME, verb)) return [SAME[verb], ...rest];
   if (TURNS.includes(verb)) return turnWords(verb, rest);
-  if (ADDS.includes(verb)) return addWords(rest, verbs);
+  if (ADDS.includes(verb)) return addWords(verb, rest, verbs);
   if (LISTS.includes(verb)) return listWords(rest);
   if (SHOWS.includes(verb)) return showWords(rest);
   if (NAMES.includes(verb)) {
@@ -129,8 +131,10 @@ function commandOf(verb, rest, verbs) {
     return ['about', rest[0], '--title', name.join(' ')];
   }
   if (SIZES.includes(verb)) {
-    if (rest.length === 1 && /^\d+(?:\.\d+)?\s*m?$/.test(rest[0])) return ['expand', rest[0].replace(/\s*m$/, '')];
-    throw unknown(NO_SIZE);
+    // a number alone is the world's size, by a word that can only mean more; a world never gets smaller
+    const alone = rest.length === 1 && /^\d+(?:\.\d+)?\s*m?$/.test(rest[0]);
+    if (alone && ['grow', 'enlarge'].includes(verb)) return ['expand', rest[0].replace(/\s*m$/, '')];
+    throw unknown(alone ? `there is no command ${verb}: \`expand <metres>\` makes the world wider, and nothing makes it smaller; ${NO_SIZE}. Nothing was sent` : NO_SIZE);
   }
   throw Object.hasOwn(INSTEAD, verb) ? unknown(`there is no command ${verb}: ${INSTEAD[verb]}`) : noSuch(verb, verbs);
 }
@@ -176,8 +180,6 @@ export function asMeant(given, verbs) {
   return { words: [...lead, ...(check ? ['check'] : []), ...words], said: said.length ? said.join('; ') : null };
 }
 
-/** The most that `--count` puts round one spot. */
-const ROUND_MOST = 256;
 /**
  * `place <kind> --count n` that names no path to stand along: so many spread round the spot, or over the area, as `--scatter` does
  * it, each clear of the others: `{ words, said }`. The words are plain already (said.mjs).
@@ -191,10 +193,11 @@ export function countMeant(given) {
   const n = rest[k + 1];
   if (!/^\d+$/.test(String(n)) || Number(n) < 1) throw usage(`--count is how many, a whole number, not ${n}`);
   rest = rest.filter((_, i) => i !== k && i !== k + 1);
+  if (Number(n) > MANY_MOST) throw usage(`--count ${n}: ${MANY_MOST} is the most in one edit; the same again puts more. Nothing was sent`);
   if (Number(n) === 1) return { words: [...lead, ...rest], said: null };
   if (['--in', '--inside', '--area', '--rect', '--circle'].some(has) && !has('--at') && !has('--near') && !has('--beside')) return { words: [...lead, ...rest.map((w) => (w === '--inside' ? '--in' : w)), '--scatter', n], said: `--count ${n} as --scatter ${n}` };
   const flag = ['--at', '--near', '--beside'].find(has);
-  if (!flag || has('--in') || Number(n) > ROUND_MOST) return none;
+  if (!flag || has('--in')) return none;
   const far = rest.indexOf('--dist'), radius = far >= 0 ? rest[far + 1] : String(Math.ceil(2 * Math.sqrt(Number(n))) + 1), where = String(rest[rest.indexOf(flag) + 1]).split(',');
   // x,y,z: they stand on the ground
   const to = where.length === 3 ? `${where[0]},${where[2]}` : where.join(',');

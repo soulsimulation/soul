@@ -3,6 +3,7 @@
 //   node --test src/creator/meant.test.mjs
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { MANY_MOST } from './many-places.mjs';
 import { asMeant, countMeant } from './meant.mjs';
 import { painting } from './painted.mjs';
 import { colourOf, colourSaid } from './said.mjs';
@@ -19,7 +20,7 @@ test('another word for a command is that command, and the answer names it', () =
     ['rotate a-1 90', 'move a-1 --turn 90deg'], ['rotate a-1 a-2 90 degrees', 'move a-1 a-2 --turn 90deg'], ['rotate a-1 5', 'move a-1 --turn 5deg'], ['turn a-1 left', 'move a-1 --turn 90deg'], ['rotate a-1 90 clockwise', 'move a-1 --turn -90deg'],
     ['turn a-1 North', 'move a-1 --facing north'], ['rotate a-1 --yaw 1', 'move a-1 --yaw 1'], ['rotate a-1 --to 90', 'move a-1 --yaw 90'], ['turn a-1 on', 'set a-1 on true'], ['turn off a-1', 'set a-1 on false'], ['switch a-1 off', 'set a-1 on false'],
     ['rename a-1 The Old Oak', 'about a-1 --title The Old Oak'], ['about a-1 --name x', 'about a-1 --title x'], ['paint a-1 red', 'recolor a-1 #c0392b'], ['paint a-1 a-2 dark green', 'select --ids a-1,a-2 --recolor #294f29'], ['recolor a-1 seat=blue', 'recolor a-1 #2f6fb5 --part seat'],
-    ['list', 'map'], ['list kinds', 'catalog'], ['list bench', 'select --kind bench'], ['show a-1', 'describe a-1'], ['info Kitchen', 'where Kitchen'], ['show eden:garden_bench', 'find garden bench'], ['screenshot a-1', 'look a-1'], ['grow 500m', 'expand 500'],
+    ['list', 'map'], ['list kinds', 'catalog'], ['list bench', 'select --kind bench'], ['show a-1', 'describe a-1'], ['info Kitchen', 'where Kitchen'], ['show eden:garden_bench', 'find garden bench'], ['screenshot a-1', 'look a-1'], ['grow 500m', 'expand 500'], ['enlarge 500', 'expand 500'],
     ['place k --at 1,2 --rotation 90 --color red', 'place k --at 1,2 --yaw 90 --colour red'], ['place k --at 1,2 --dry', 'check place k --at 1,2'], ['--creator c rotate a-1 90', '--creator c move a-1 --turn 90deg'],
     ['remove a-1 --force', 'remove a-1'], ['remove --kind bench', 'select --kind bench --remove'], ['select bench', 'select --kind bench'], ['set a-1 on=true', 'set a-1 on true'], ['set a-1 --state on=true', 'set a-1 on true'], ['set a-1 --on true', 'set a-1 on true'],
     ['select --kind k --move 1,2', 'select --kind k --by 1,2'],
@@ -40,6 +41,10 @@ test('what is no command names one, not all; an unclear word takes nothing away'
   no('place eden:bench --at 1,2 --scale 2', 'usage', /a size is the kind's/);
   no('select bench --remove', 'usage', /--name 'bench' --remove those of that name\. Nothing changed/);
   no('rotate a-1', 'usage', /move <id> --turn 90deg/);
+  // what stands is not made again by moving it, and a world is not made wider by a word for smaller
+  for (const verb of ['add', 'create', 'new', 'spawn', 'insert']) no(`${verb} a-1 --at 1,2`, 'usage', /^a-1 stands there already: `clone a-1 --at 1,2` puts one more of it, `move a-1 --at x,z` moves this one\. Nothing was sent$/);
+  for (const verb of ['shrink', 'scale', 'resize']) no(`${verb} 300`, 'unknown-command', /`expand <metres>` makes the world wider, and nothing makes it smaller/);
+  no('place k --at 1,2 --count 300', 'usage', new RegExp(`^--count 300: ${MANY_MOST} is the most in one edit`));
   no('constructor a-1', 'unknown-command', /there is no command constructor/);
 });
 
