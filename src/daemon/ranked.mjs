@@ -70,3 +70,11 @@ export function receivedParams(targets, gait, args) {
 
 // A form's words go as `{23: words}` (#3712), a slot of another thing as `{node, slot}`; each is said back as it was given.
 const shown = (v) => (!v || typeof v !== 'object' || Array.isArray(v) ? v : 23 in v ? v[23] : typeof v.node === 'string' ? `${v.node}/${v.slot}` : v);
+
+/** What an act was given, as words to send it again with (` seat=<id>/left`), or null when a value is no one plain
+ *  word: a letter's text, or signs a command line reads for itself (`$(`, `;`, a quote), since the step is run as it is
+ *  offered. A step offered without them would ask for something else: another seat than the one named. */
+export function argWords(args) {
+  const all = Object.entries(args ?? {}).map(([k, v]) => [k, shown(v)]);
+  return all.every(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) && /^[\w@+=:,./-]+$/.test(String(v))) ? all.map(([k, v]) => ` ${k}=${v}`).join('') : null;
+}
