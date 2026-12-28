@@ -131,7 +131,7 @@ function notDrawn(s, ends = true) {
 
 /** Refuses shapes a page would draw as one plain box, whole-kit.mjs's reasons (a hole that touches the edge, a loft of unequal outlines). */
 function allDrawn(shapes, code, where, round) {
-  const no = wholeWrong(shapes, round);
+  const no = wholeWrong(shapes, round, PAGE.faces_most);
   if (no) throw refuse(code, `${where}${no.i === null ? '' : `[${no.i}]`}: ${no.why}. A page draws all of the thing or one plain box`);
   const edge = wordsOnEdge(shapes);
   if (edge) throw refuse(code, `${where}[${edge.i}]: ${edge.why}`);

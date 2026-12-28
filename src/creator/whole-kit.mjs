@@ -171,22 +171,13 @@ function wrong(s, round) {
 }
 
 /** Why the newer pages would draw the thing as one plain box: `{ i, why }` (`i` null: all of it together), or null. Of shapes with nothing
- *  newer among them nothing is said: those are drawn as ever. `round`: the kind's, mm. */
-export function wholeWrong(shapes, round = ROUND) {
+ *  newer among them nothing is said: those are drawn as ever. `round`: the kind's, mm; `facesMost`: on one thing (shapes.json). */
+export function wholeWrong(shapes, round = ROUND, facesMost = 32) {
   if (shapes.length <= PLAIN_MOST && !shapes.some((s) => laterOf(s).length)) return null;
-  const pivots = new Map();
-  for (const [i, s] of shapes.entries()) {
-    const why = wrong(s, round);
-    if (why) return { i, why };
-    if (s.role && s.pivot && !['gondola', 'wheel', 'lever', 'hang'].includes(s.role)) {
-      const had = pivots.get(s.role);
-      if (had && had.some((v, k) => v !== s.pivot[k])) return { i, why: `pivot: ${cleanName(s.role)} turns about one point: give all its shapes the same pivot` };
-      pivots.set(s.role, had ?? s.pivot);
-    }
-  }
+  for (const [i, s] of shapes.entries()) { const why = wrong(s, round); if (why) return { i, why }; }
   const n = shapes.reduce((sum, s) => sum + trianglesOf(s, round), 0), faces = shapes.reduce((sum, s) => sum + (s.faces?.length ?? 0), 0);
   if (n > TRIANGLES_MOST) return { i: null, why: `about ${n} triangles, and a page draws ${TRIANGLES_MOST} of one thing at most: fewer segments (an rbox takes most: leave its segments out) or fewer corners` };
-  if (faces > 32) return { i: null, why: `${faces} faces, and a page draws 32 on one thing at most` };
+  if (faces > facesMost) return { i: null, why: `${faces} faces, and a page draws ${facesMost} on one thing at most` };
   return null;
 }
 

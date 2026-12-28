@@ -1144,6 +1144,12 @@ test('#3697: a creator defines a kind and a kit of its own, places one and is re
   const bell = await god('define', record);
   assert.equal(bell.ok, true, JSON.stringify(bell));
   assert.match(bell.defines[0], /^garden:bell@/);
+  // soulsimulation/soulsimulation#11577: the boat of `help kinds` is taken as it is written there: a loft, a hole, planks, a name
+  const boat = join(dir, 'boat.kit.json');
+  writeFileSync(boat, /```json\n([\s\S]*?)```/.exec(readFileSync(new URL('../../skills/creator/kinds.md', import.meta.url), 'utf8'))[1]);
+  const hull = await god('define-kit', boat, '--ns', 'garden');
+  assert.equal(hull.ok, true, JSON.stringify(hull));
+  assert.match(hull.defines[0], /^garden:boat@/);
   // Each refusal by name: the copy refuses what it can see, before anything is sent.
   const again = await god('define-kit', kit, '--ns', 'garden');
   assert.equal(again.code, 'kind.collision');
