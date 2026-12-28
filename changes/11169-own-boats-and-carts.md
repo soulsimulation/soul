@@ -1,1 +1,1 @@
-`god adopt --like` a boat or a car now makes one that is rowed or driven, where the world takes it; a world of an older release gets it without, and the answer says so. A Soul that sits in a chair, or in a boat, and asks to drive is told what it sits in and what to do.
+A Soul that sits in a chair, or in a boat, and asks to drive is told what it sits in and what to do.

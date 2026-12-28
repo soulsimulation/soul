@@ -126,3 +126,21 @@ test('a turned thing put in a house or on a higher floor by a point goes there, 
     }
   }
 });
+
+test('a low floor that is moved stays on the ground, however often; on another low floor it stands on that one', () => {
+  /** The heights, mm, of `id` moved to each x, m, in turn, its place read anew each time. */
+  const moved = (nodes, id, xs, on_ground, lift = () => 0) => xs.map((x) => {
+    const n = nodes.find((o) => o.id === id), low = lowFloors(nodes, 'g', lift), rowOf = () => ({ parent: 'g', pos: n.pose.at, rot: n.pose.orientation });
+    const [o] = groundedOps([{ op: 'move', node: id, at: [x * 1000, 0, 0], on_ground }], { ground: 'g', lift: walkedLift(lift, low) }, rowOf).ops;
+    n.pose = { ...n.pose, at: o.atUm };
+    return o.atUm[1] / 1000;
+  });
+  for (const on_ground of [true, 'kept']) {
+    for (const mm of [50, 150, 220, 221]) {
+      for (const xs of [[0, 0, 0, 0], [0.1, 0.2, 0.3, 0.4], [7, 7, 7, 7]]) assert.deepEqual(moved(slab(mm), 'slab', xs, on_ground), [0, 0, 0, 0], `${mm} mm, ${on_ground}, to ${xs}`);
+    }
+    assert.deepEqual(moved(slab(150, { y: 1 }), 'slab', [0, 4, 4], on_ground, (x) => 1e6 + x / 40), [1000, 1100, 1100], 'on a slope by the ground under it');
+    const two = world({ id: 'slab', tops: [[150, square]] }, { id: 'mat', x: 10, tops: [[50, square]] });
+    assert.deepEqual(moved(two, 'mat', [0, 0.5, 0.5, 10], on_ground), [150, 150, 150, 0], 'on the other one, over it, and off it again');
+  }
+});

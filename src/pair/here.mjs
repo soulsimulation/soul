@@ -31,7 +31,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, join } from 'node:path';
-import { pairAddress } from './address.mjs';
+import { addressOf, pairAddress } from './address.mjs';
 import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { heldNote, isHeld, moveHeld, readHeld, removeHeld, whileGoing, whileHeld } from '../home/held.mjs';
 import { CREDENTIALS, Refused, readJson, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
@@ -39,6 +39,7 @@ import { keyAt, keyHeld } from '../home/world-key.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { commandName, commandWord } from '../cli/command-names.mjs';
 import { sawPaired } from '../home/first-day.mjs';
 
 /** How long `start` waits for the answer by default: under the two minutes a harness gives a command by default. */
@@ -144,8 +145,7 @@ export const SOUL_WORDS = {
 /** souls#6778: the one command that asks again for the request `held`, and waits for its answer: its world as it was
  *  first named (`<world>` for a request kept before the address was), and its Soul's name. */
 function askAgain(held) {
-  const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
-  return `${commandPrefix()} pair ${held.url ? word(held.url) : '<world>'} --name ${JSON.stringify(held.name || '<Name>')} --wait`;
+  return `${commandPrefix()} pair ${held.url ? commandWord(addressOf(held.url)) : '<world>'} --name ${held.name ? commandName(held.name) : '"<Name>"'} --wait`;
 }
 /** souls#6416: what `pair --wait` says: it waits itself, so the agent is never told to end its turn; `again` is the
  *  same command, which waits for the same request. */

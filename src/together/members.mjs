@@ -100,7 +100,7 @@ export function memberNotes(entry, mine) {
       // #8522: field 5 the timed thing whose end it was (a calendar item), so the notice can name it and its end.
       ...((what === 'ended' && local(f[2] ?? '') === 'entry-ended') || what === 'not-released' ? { over: true, ...(ID.test(String(f[5] ?? '')) ? { event: f[5] } : {}) } : {}),
       ...(what === 'hold-out-of-reach' ? { ...(stand ? { stand_at: stand } : {}),
-        next: `you do not hold it yet: stand${stand ? ` at ${stand.join(',')}` : ' at its end'} with your hands free (\`carry grip ${f[2]} <left|right>\`): your hands go on when you arrive` } : {}),
+        next: `you do not hold it yet: stand${stand ? ` at ${stand.join(',')}` : ' at its end'} with your hands free (\`carry grip ${ID.test(String(f[2] ?? '')) ? f[2] : '<load>'} <left|right>\`): your hands go on when you arrive` } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });
