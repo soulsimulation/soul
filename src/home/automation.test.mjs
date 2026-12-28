@@ -76,7 +76,7 @@ test('pause and resume stop and start it all at once; budget; an unattended turn
   assert.equal(p.paused, true); assert.match(p.lines[0], /paused/); assert.equal(readAutomation(h).paused, true);
   // what is held, each kind by its rule, and what is not
   assert.deepEqual(p.held, [{ soul: SOUL, what: [`s1: ${p.held[0].what[0].slice(4, 15)}, wake: meet Ada at the cafe`, 'r1: eden:wave on souls:said', 'w1: wake: someone spoke to you'] }]);
-  assert.match(p.say, /already begun or joined goes on to its ordinary end\. A timed act whose moment passes meanwhile is not done late/);
+  assert.match(p.say, /already begun or joined goes on to its ordinary end; a plan waits at its step\. A timed act whose moment passes meanwhile is not done late/);
   // paused twice is one pause: what it missed is still told on resume, and only then
   const file = runtimeOf(h, SOUL).state, saved = JSON.parse(readFileSync(file, 'utf8')), since = readAutomation(h).pausedAt;
   await automationCommand(['pause'], { ...opts, now: NOW + MIN });

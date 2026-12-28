@@ -200,7 +200,7 @@ function habitRequest({ when, does, every, within, yes }, env) {
   if (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION) return refused('habit-owner-only', 'An unattended turn cannot add a habit; ask your owner in chat.');
   if (!yes) {
     return { ...refused('habit-needs-owner-yes', 'Ask your owner first, in these words; on their yes run the same command with --yes.'),
-      ask: `May your Soul do this by itself, with no turn of mine: ${h.act.replace(':them', ' to them').replace(':', ' to ')}, ${habitWhen(h)}, at most once in ${lengthSaid(h.every)}${does[0].endsWith(':them') || h.within ? ' for the same Soul' : ''}? It leaves it out while it is busy. \`rule\` shows what it did, and you can end it any time.` };
+      ask: `May your Soul do this by itself, with no turn of mine: ${h.act.replace(':them', ' to them').replace(':', ' to ')}, ${habitWhen(h)}, at most once in ${lengthSaid(h.every)}${does[0].endsWith(':them') || h.within ? ' for the same Soul' : ''}? It leaves it out while it is busy. It stays until you end it. \`rule\` shows what it did, and you can end it any time.` };
   }
   return { req: { op: 'habit', do: 'add', rule } };
 }

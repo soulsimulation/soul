@@ -141,7 +141,7 @@ test('ten at most; one is ended by its id', () => {
 test('rule add "<event>" act <act>: on the owner\'s yes only, with the question to ask; never from an away turn', () => {
   const asked = requestOf(['rule', 'add', 'soul-arrives', 'act', 'wave:them']);
   assert.equal(asked.refused, 'habit-needs-owner-yes');
-  assert.equal(asked.ask, 'May your Soul do this by itself, with no turn of mine: wave to them, when a Soul comes within 10 m of it, at most once in 1h for the same Soul? It leaves it out while it is busy. `rule` shows what it did, and you can end it any time.');
+  assert.equal(asked.ask, 'May your Soul do this by itself, with no turn of mine: wave to them, when a Soul comes within 10 m of it, at most once in 1h for the same Soul? It leaves it out while it is busy. It stays until you end it. `rule` shows what it did, and you can end it any time.');
   assert.deepEqual(requestOf(['rule', 'add', `soul-arrives ${ADA}`, 'act', 'wave:them', '--every', '2h', '--within', '5m', '--yes']).req,
     { op: 'habit', do: 'add', rule: { when: { event: ARRIVED, from: [ADA] }, act: 'wave:them', every: '2h', within: 5 } });
   assert.deepEqual(requestOf(['rule', 'add', 'idle 30', 'act', 'stretch', '--yes']).req, { op: 'habit', do: 'add', rule: { when: { event: 'client:idle', fields: { 1: 1800 } }, act: 'stretch' } });
