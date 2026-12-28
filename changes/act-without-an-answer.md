@@ -1,0 +1,1 @@
+An act of a Soul's whose answer never comes is asked about under its own number, so it is not done twice: its agent hears that it is done, that the world refused it, or that nothing of it was done. While the world has not said, the answer is `not-known`: don't send it again, and `receipt <n>` asks the world.

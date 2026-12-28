@@ -1,0 +1,230 @@
+// #851: an act the world was silent about, or whose answer was lost, is asked after under its own number, and its Soul is
+// told for certain whether it was done. The thin command, a real client process, and a stand-in gateway before a world
+// that counts what was paid: a Soul that does as it is told pays once.
+import { strict as assert } from 'node:assert';
+import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TEST_HOME } from '../../test/home.mjs';
+import { gateway } from '../../test/stand-in-gateway.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+import { decode } from '../brief/copy.mjs';
+import { encode } from '../history/day.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { actAsks, ASKED_AGAIN, notKnownSaid, REPLAYED_WITHIN, SAID_WITHIN } from './act-asks.mjs';
+import { DEFAULT_PKG, request } from './client.mjs';
+
+const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
+const at = (n) => [SCOPE, n], map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
+const STALL = `${HEX}-2`, PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+
+/** A ground with a stall (2) and this Soul's body (4). */
+function town() {
+  const records = new Map();
+  const put = (n, kind, parent, children = [], links = []) => {
+    const bytes = encode(new Map([[1, at(n)], [2, kind], ...(parent ? [[3, at(parent)]] : []), [5, map({ 1: 1 })], [6, new Map()], [7, map({ 2: [n * 1_000_000, 0, 0] })], ...(links.length ? [[9, links]] : []), [10, children]]));
+    const hash = Buffer.concat([Buffer.from([0x12, 32]), createHash('sha256').update(LABEL).update(bytes).digest()]);
+    records.set(hash.toString('hex'), bytes);
+    return hash;
+  };
+  const kept = [put(2, 'town:stall', 1), put(4, 'souls:body', 1, [], [[1, map({ 1: 'souls:body-of', 2: [at(4), at(90)] })]])];
+  return { version: 1, root: Uint8Array.from(put(1, 'eden:ground', null, kept)), records };
+}
+
+/**
+ * The world and its gateway: `paid` is how often it was paid, and it answers a number once and for all, as an engine does.
+ * `how(n)` says what becomes of the pay sent under `n`: `done` (done, and the answer lost: the gateway's own bare word),
+ * `refused` (as `done`, but the world refused it), `lost` (it never came), `slow` (done `slow.ms` later), `quiet` (the
+ * world answers nothing, not the question either). `old`: a gateway that knows no question under a used number.
+ */
+function world(roots, how, { old = false } = {}) {
+  const w = { paid: 0, asked: [], slow: { ms: 700 } }, answers = new Map(), open = new Map();
+  const say = (bytes) => { try { roots.push(bytes); } catch { /* the socket is gone: the answer is lost */ } };
+  const frame = (a) => encode(new Map([[1, [new Uint8Array(16), at(1), 1, roots.now.version]], [2, map(a)]]));
+  const done = (actor, n) => { w.paid++; return frame({ 1: actor, 2: n, 3: 1, 4: at(1000 + n), 5: [] }); };
+  const refusal = (actor, n, reason, words) => ({ 1: actor, 2: n, 3: 2, 4: reason, 5: [new Uint8Array(16), at(1), 1, 1], ...(words ? { 8: Buffer.from(words) } : {}) });
+  const no = (...x) => frame(refusal(...x)), own = (...x) => encode(new Map([[2, map(refusal(...x))]])); // a gateway's own has no version (engine `gatewayd/src/socket.rs`)
+  roots.sent = { push(bytes) {
+    const m = decode(bytes);
+    if (!m.has(2) || !m.has(5)) return;
+    const actor = m.get(1), verb = m.get(2), n = Number(m.get(5)), late = () => say(own(actor, n, 'act.timed-out'));
+    if (verb === 'souls:cancel' && Number(m.get(10)) === n) {
+      w.asked.push(n);
+      if (old) return say(own(actor, n, 'intent.seq-in-use'));
+      if (how(n) === 'quiet') return;
+      if (open.has(n)) return open.get(n).push(say);
+      if (!answers.has(n)) answers.set(n, no(actor, n, 'order-not-open'));
+      return say(answers.get(n));
+    }
+    if (verb !== 'town:pay') return;
+    if (answers.has(n)) return say(answers.get(n));
+    const what = how(n);
+    if (what === 'fine') { answers.set(n, done(actor, n)); return say(answers.get(n)); }
+    if (what === 'done' || what === 'quiet') answers.set(n, done(actor, n));
+    if (what === 'refused') answers.set(n, no(actor, n, 'coins.too-few', 'it costs 3 coins, and you have 1'));
+    if (what === 'slow') {
+      open.set(n, []);
+      setTimeout(() => { const a = done(actor, n), to = open.get(n); open.delete(n); answers.set(n, a); for (const f of to) f(a); }, w.slow.ms);
+    }
+    if (what === 'cut') { answers.set(n, done(actor, n)); return roots.cut(); }
+    setTimeout(late, 50);
+  } };
+  return w;
+}
+
+/** Wren's client in that town. `souls(...)` is the command her agent runs; `pays()` is that agent: it pays, and pays again
+ *  whenever it is told that nothing was done. → what it was told, the last last. */
+async function wren(t, how, o) {
+  const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
+  const roots = { now: town() }, w = world(roots, how, o), port = await gateway(t, wire, roots);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), '851-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
+  for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' };
+  const ask = (op, q = {}) => request(rt.socket, { op, ...q }, 30_000), out = openSync(rt.log, 'a', 0o600);
+  let child, gone;
+  const start = () => {
+    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env });
+    gone = new Promise((ok) => child.on('exit', ok));
+  };
+  start();
+  t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; closeSync(out); await removeDir(root); });
+  const until = async (what, f) => {
+    for (const end = Date.now() + 30_000; ;) {
+      const v = await Promise.resolve().then(f).catch(() => null);
+      if (v) return v;
+      assert.ok(child.exitCode === null && Date.now() < end, `${what}: ${readFileSync(rt.log, 'utf8').slice(-1200)}`);
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  };
+  const ready = () => until('the stall in the copy', async () => JSON.stringify(await ask('look', { fresh: true })).includes(STALL));
+  await ready();
+  const again = async () => { await ask('stop'); await gone; start(); await ready(); };
+  const souls = (...args) => new Promise((ok) => execFile(process.execPath, [fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), ...args], { env }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1)))));
+  const pay = () => souls('act', `town:pay:${STALL}`, '--wait');
+  /** As an agent does: refused, it pays again; told that it is done, or not to send it again, it does not. */
+  const pays = async (most = 3) => {
+    const told = [];
+    while (told.length < most) {
+      const a = await pay();
+      told.push(a);
+      if (a.phase !== 'refused') break;
+    }
+    return told;
+  };
+  return { w, souls, pays, ask, until, again };
+}
+
+/** The first pay goes `what`'s way, the ones after it are done and answered. */
+const first = (what) => { let one; return (n) => (n === (one ??= n) ? what : 'fine'); };
+const said = (told) => JSON.stringify(told.map((a) => [a.phase, a.code, a.detail]));
+
+for (const [what, why] of [['done', 'its answer is lost'], ['slow', 'it takes longer than the gateway waits'], ['cut', 'the connection drops before its answer']]) {
+  test(`the world does an act, and ${why}: the Soul is told that it is done, and pays once`, async (t) => {
+    const c = await wren(t, first(what)), told = await c.pays();
+    assert.equal(c.w.paid, 1, `paid ${c.w.paid} times; told ${said(told)}`);
+    assert.deepEqual([told.length, told[0].phase, told[0].ok], [1, 'done', true], said(told));
+    assert.equal(new Set(c.w.asked).size, 1, 'asked under its own number');
+    assert.deepEqual((await c.ask('status')).unanswered, []);
+  });
+}
+
+test('an act that never came is said not to be done, and only then is it done again', async (t) => {
+  const c = await wren(t, first('lost')), told = await c.pays();
+  assert.deepEqual(told.map((a) => [a.phase, a.code]), [['refused', 'act.not-done'], ['done', undefined]], said(told));
+  assert.match(told[0].detail, /nothing of it was done, and it can't come any more/);
+  assert.equal(c.w.paid, 1);
+});
+
+test('an act the world refused, its answer lost: the world\'s own refusal', async (t) => {
+  const c = await wren(t, () => 'refused'), [a] = await c.pays(1);
+  assert.deepEqual([a.phase, a.code, a.detail, c.w.paid], ['refused', 'coins.too-few', 'it costs 3 coins, and you have 1', 0], said([a]));
+});
+
+test('a world that stays silent: not known yet, not to be sent again, and `receipt` asks until the world has said', async (t) => {
+  let what = 'quiet';
+  const c = await wren(t, () => what), told = await c.pays(), [a] = told;
+  assert.deepEqual([told.length, a.ok, a.phase, a.code, a.try], [1, false, 'not-known', 'act.unanswered', { command: `receipt ${a.sequence}` }], said(told));
+  assert.match(a.detail, /not known yet whether it was done.*Don't send it again/);
+  assert.match((await c.souls('receipt', String(a.sequence))).receipt.not_known, /not known yet/);
+  what = 'done';
+  const r = (await c.souls('receipt', String(a.sequence))).receipt;
+  assert.deepEqual([r.answers.at(-1).answer, r.not_known, c.w.paid], ['receipt', undefined, 1]);
+});
+
+test('a gateway that knows no such question: not known, never "not done", and no second pay', async (t) => {
+  const c = await wren(t, first('done'), { old: true }), told = await c.pays(), [a] = told;
+  assert.deepEqual([told.length, a.phase, a.code, c.w.paid], [1, 'not-known', 'act.unanswered', 1], said(told));
+  const b = await c.souls('receipt', String(a.sequence), '--wait');
+  assert.deepEqual([b.phase, b.code, b.ok], ['not-known', 'act.not-known', false], JSON.stringify(b));
+  assert.match(b.detail, /can't be asked what became of it\. It may be done/);
+});
+
+test('a client started again asks after an act it had no answer for', async (t) => {
+  let what = 'quiet';
+  const c = await wren(t, () => what), { sequence } = await c.souls('act', `town:pay:${STALL}`);
+  await c.until('paid', () => c.w.paid === 1);
+  await c.again();
+  what = 'done';
+  const r = (await c.souls('receipt', String(sequence))).receipt;
+  assert.deepEqual([r?.answers.at(-1).answer, c.w.paid], ['receipt', 1]);
+});
+
+/** The asking alone, by a clock of the test's: `said`: what the daemon is told, in order. */
+function asking() {
+  const said = [], timers = new Map();
+  let k = 0;
+  const a = actAsks({ ask: (s) => { said.push(`ask ${s}`); return a.up; }, cancels: (s) => s === 9, never: (s) => said.push(`never ${s}`), lost: (s, why) => said.push(`lost ${s} ${why}`), open: (s) => said.push(`open ${s}`),
+    later: (f, ms, s) => { timers.set(++k, [f, ms, s]); return k; }, stop: (t) => timers.delete(t) });
+  return Object.assign(a, { up: true, said, tick(ms) { for (const [t, [f, at, s]] of [...timers]) if (at === ms) { timers.delete(t); f(s); } } });
+}
+const LATE = { kind: 2, reason: 'act.timed-out', version: null }, no = (reason) => ({ kind: 2, reason, version: '07' });
+
+test('what is no word of the act\'s is asked about, and the world\'s own end is not', () => {
+  const a = asking();
+  assert.equal(a.read(1, { ...LATE, version: '07' }), false, 'the world itself ended it for its time');
+  assert.equal(a.read(1, no('world.restarting')), false, 'refused before it was sent');
+  assert.deepEqual(a.said, []);
+  assert.equal(a.read(1, LATE), true);
+  assert.equal(a.read(1, { kind: 3, version: '07' }), false, 'under way: the daemon writes it down');
+  assert.equal(a.read(1, { kind: 1, version: '08' }), false, 'and its end, which comes later');
+  assert.deepEqual(a.said, ['ask 1']);
+  // its own answer comes while the question is out: the question's is the same end once more
+  a.read(2, LATE);
+  assert.deepEqual([a.read(2, { kind: 1, version: '08' }), a.read(2, { kind: 1, version: '08' })], [false, true]);
+});
+
+test('an act that may be done in part is never said not to be done', () => {
+  const a = asking();
+  for (const [s, reason] of [[3, 'intent-key-reused'], [4, 'intent.stale-seq']]) {
+    a.read(s, LATE);
+    assert.equal(a.read(s, no(reason)), true);
+    assert.equal(a.said.at(-1), `lost ${s} ${reason}`);
+    assert.match(notKnownSaid(reason), /It may be done, or done in part: look/);
+  }
+  a.read(9, LATE);
+  assert.equal(a.read(9, no('order-not-open')), false, 'a cancel\'s own refusal');
+  assert.ok(!a.said.some((x) => x.startsWith('never')));
+});
+
+test('not known yet: asked again after a while, and at the next sign-in', () => {
+  const a = asking();
+  a.read(5, LATE);
+  a.tick(SAID_WITHIN);
+  assert.deepEqual(a.said, ['ask 5', 'open 5']);
+  a.tick(ASKED_AGAIN);
+  a.read(5, no('intent.under-way'));
+  assert.deepEqual(a.said.slice(2), ['ask 5', 'open 5'], 'the gateway waits for its answer still');
+  a.gone();
+  a.back([5, 6, 7], (s) => s !== 7);
+  a.tick(REPLAYED_WITHIN);
+  assert.deepEqual(a.said.slice(4), ['ask 5', 'ask 6'], 'not the one answered meanwhile');
+  a.read(6, no('order-not-open'));
+  assert.equal(a.said.at(-1), 'never 6');
+});

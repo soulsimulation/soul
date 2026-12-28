@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
+import { NOT_KNOWN } from './act-asks.mjs';
 import { buildLine } from './build-waits.mjs';
 import { isMemberWait } from '../carry/leave-waits.mjs';
 import { isHoldWord } from '../together/members.mjs';
@@ -106,7 +107,7 @@ export function lineOf(e, ctx = {}) {
       if (e.answer === 3 || e.sequence == null) return null;
       const id = ctx.forOf?.(e.sequence);
       if (id === undefined) return null;
-      const phase = PHASES[e.answer] ?? String(e.answer);
+      const phase = e.reason === NOT_KNOWN ? 'not-known' : PHASES[e.answer] ?? String(e.answer);
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
       const plan = ctx.planAt?.(e.sequence) ?? null; // soulsimulation#10194: the paused plan it leaves to decide on
