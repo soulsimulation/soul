@@ -326,7 +326,8 @@ test('a wish begins as the guide says: rough masses on the free spot, then a fin
   const finer = JSON.parse(kit);
   finer.shapes.push({ kind: 'sweep', path: [[0, 9.5, 1.2], [0, 12.5, 3.2]], r: 0.1 });
   const second = placed(god('place', 'mine:radio_dish', '--at', god('free', size, '--near', spot.join(',')).at.join(',')));
-  const those = (kind) => god('describe').nodes.filter((n) => n.kind === kind).map((n) => n.id).sort();
+  // `describe` gives a thing's kind by its plain name, and its revision short: `mine:radio_dish@d4072203`
+  const those = (kind) => god('describe').nodes.filter((n) => n.revision && kind.startsWith(n.revision.replace('@', '@1220'))).map((n) => n.id).sort();
   await waitFor(() => those(rough.defines[0]).length === 2, 10_000);
   const again = god('define-kit', JSON.stringify(finer), '--ns', 'mine', '--instead', first);
   assert.equal(again.ok, true, JSON.stringify(again));
