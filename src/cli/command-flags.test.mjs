@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { KEYED } from '../daemon/intents.mjs';
-import { FLAGS, WORDS, rowOf } from './command-flags.mjs';
+import { HOME_COMMANDS } from '../home/commands.mjs';
+import { FLAGS, OWN_WORDS, WORDS, rowOf } from './command-flags.mjs';
 import { BARE_FLAGS, LOCAL, OPS, VALUE_FLAGS, requestOf } from './request.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -58,7 +59,8 @@ test('a word the command does not take is refused by name with its form, and not
     [['quit', 'Ivy'], 'Ivy', /named in front: <name> <command>$/], [['look', 'the', 'table'], 'table', /inspect <id or name>$/], [['whatson', 'tomorrow'], 'tomorrow', /whatson \[--hours <n>\]$/],
     [['pair', 'http://w', '--name', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['carry', 'set-down', 'c:1', '3,4'], '3,4', /carry to <crew id> <x>,<z>$/], [['converse', 'decline', 'c:1', 'not now'], 'not now', /whisper <name>/],
     [['stop', '3', 'please'], 'please', /act <verb>:<id>/], [['catalog', 'chairs'], 'chairs', /find <words> --kinds$/], [['history', 'park'], 'park', /--at <place>/],
-    [['revoke', 'Ivy', 'Bell', '--as', 'home'], 'Bell', /in quotes$/], [['retire', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['logout', 'Ivy'], 'Ivy', /logout \[--as <alias>\]$/],
+    [['revoke', 'Ivy', 'Bell', '--as', 'home'], 'Bell', /in quotes$/], [['retire', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['adopt', 'Ivy', 'Bell', 'http://w'], 'Bell', /in quotes$/], [['adopt', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['import', 'my', 'folder'], 'folder', /in quotes$/],
+    [['doctor', 'zz'], 'zz', /--fix/], [['doctor', 'zz', '--fix', '--drop', 'a'], 'zz', /--fix/], [['login', 'Ivy'], 'Ivy', /<world url>/], [['recordings', 'on', 'please'], 'please', /recordings on/], [['logout', 'Ivy'], 'Ivy', /logout \[--as <alias>\]$/],
   ]) {
     const r = refusal(words);
     assert.equal(r.refused, 'unknown-word', `${words.join(' ')}: ${JSON.stringify(r)}`);
@@ -69,6 +71,7 @@ test('a word the command does not take is refused by name with its form, and not
 
 test('every command says how many words it takes, takes that many, and refuses one more', () => {
   for (const op of [...OPS, ...LOCAL]) assert.ok(Object.hasOwn(WORDS, op) || ['automation', 'away'].includes(op), `${op} has no row`);
+  for (const op of HOME_COMMANDS) assert.ok(Boolean(WORDS[op]) !== OWN_WORDS.has(op), `${op} has a row, or refuses its own`);
   for (const [row, most] of Object.entries(WORDS)) {
     if (!most) continue;
     const [op, sub] = row.split(' '), full = [op, ...(sub ? [sub] : []), ...Array(most[0] - (sub ? 1 : 0)).fill('7')];
@@ -76,7 +79,7 @@ test('every command says how many words it takes, takes that many, and refuses o
     assert.equal(refusal([...full, '8']).refused, 'unknown-word', `${full.join(' ')} 8`);
   }
   // a flag's value is no word, and an empty word an unset variable leaves is none
-  for (const words of [['carry', 'grip', 'l:1', 'side', '2', '--from', '1', '--out', '1'], ['pair', 'http://w', '--name', 'Ivy Bell', '--look', 'punk', '--wait', '--within', '9'], ['start', '--within', '5'], ['digest', '--source', 'x'], ['status', ''], ['revoke', 'Ivy Bell', '--as', 'home'], ['retire', 'wait'], ['export', 'Ivy', '--out', 'x'], ['list', '--account', '--as', 'home'], ['accounts', '--use', 'home']]) assert.equal(requestOf(words).refused, undefined, words.join(' '));
+  for (const words of [['carry', 'grip', 'l:1', 'side', '2', '--from', '1', '--out', '1'], ['pair', 'http://w', '--name', 'Ivy Bell', '--look', 'punk', '--wait', '--within', '9'], ['start', '--within', '5'], ['digest', '--source', 'x'], ['status', ''], ['revoke', 'Ivy Bell', '--as', 'home'], ['retire', 'wait'], ['adopt', 'Ivy Bell', 'http://w', '--as', 'home'], ['doctor', '--fix', '--drop', 'a', 'b'], ['login', 'http://w', '--as', 'home'], ['recordings', 'on', '--limit-mb', '5'], ['import', 'my folder', '--yes'], ['export', 'Ivy', '--out', 'x'], ['list', '--account', '--as', 'home'], ['accounts', '--use', 'home']]) assert.equal(requestOf(words).refused, undefined, words.join(' '));
 });
 
 test('reflex add keeps its hours and its most times, wherever they stand', () => {
