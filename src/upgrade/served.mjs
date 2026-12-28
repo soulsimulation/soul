@@ -22,8 +22,8 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, sep } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { HOME_NAME, Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
@@ -434,11 +434,25 @@ export async function libFor(home, version) {
  * (`call` in ../daemon/client.mjs: its `ready`, or that it ended, with the patience every start has on a loaded
  * machine), never cut at a fixed time. Cut at 10 s, a start that took 15 s on a loaded machine left its Soul with no
  * process, and the installer put a good install back.
+ * `command`: the program that runs this home's client (`<folder>/soul` of a world somebody runs on this computer). It
+ * starts the next process then, with the environment it gives (its own library and folders), none of this process's.
  */
+/** Tells the `soul` of a world on this computer to run the command alone: a newer engine's starts its test Soul at the first use. */
+export const ALONE = { SOULS_COPY_ALONE: '1' };
+
+/** What a Soul's next process is started with: the library this client's loader chose is its own, so the next client's loader
+ *  chooses again; one that was given (a world on this computer names its engine's) stays. */
+export function startEnv(home, given = process.env) {
+  const env = { ...given, SOULS_HOME: home }, real = (p) => { try { return realpathSync(p); } catch { return p; } }, lib = env.SOULS_REPLICA_PKG;
+  // also one that is gone since, or that another home's loader chose: it lies in `bin/lib` beside a home's client
+  if (lib && (real(lib).startsWith(join(real(home), 'bin', 'lib') + sep) || (basename(dirname(lib)) === 'lib' && existsSync(join(dirname(dirname(lib)), 'eden.mjs'))))) delete env.SOULS_REPLICA_PKG;
+  return env;
+}
+
 /** The process a daemon's lock names, or null (gone, or not written yet). */
 const lockHolder = (lock) => { try { return JSON.parse(readFileSync(lock, 'utf8')).pid ?? null; } catch { return null; } };
 
-export async function handOver(home, { within = 10_000, still = null, souls = null } = {}) {
+export async function handOver(home, { within = 10_000, still = null, souls = null, command = null } = {}) {
   const moved = [], start = isServedClient(join(home, 'bin', 'eden.mjs'));
   for (const soul of soulsWithTokens(home)) {
     if (souls && !souls.includes(soul)) continue;
@@ -453,20 +467,20 @@ export async function handOver(home, { within = 10_000, still = null, souls = nu
     const ending = () => existsSync(rt.lock) && (holder === null || [holder, null].includes(lockHolder(rt.lock)));
     for (const until = Date.now() + within; ending() && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
     if (!start) { moved.push({ soul, started: false, ok: true, ...(unsaved ? { unsaved } : {}) }); continue; }
-    const env = { ...process.env, SOULS_HOME: home };
-    delete env.SOULS_REPLICA_PKG;
+    const env = startEnv(home);
     // Waited for without blocking this process: an `upgrade` run in a command (or a test serving the site from this
     // process) goes on answering while the next process starts.
     const said = await new Promise((ok) => {
       let out = '';
-      const c = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), 'status', '--soul', soul], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+      const words = ['status', '--soul', soul], stdio = ['ignore', 'pipe', 'ignore'];
+      const c = command ? spawn(command, words, { env: { PATH: process.env.PATH ?? '', ...ALONE }, stdio }) : spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), ...words], { env, stdio });
       c.stdout.on('data', (d) => { out += d; });
       c.on('close', () => ok(out));
       c.on('error', () => ok(out));
     });
     let status = null;
     try { status = JSON.parse(said.trim().split('\n').at(-1)); } catch { /* said nothing */ }
-    moved.push({ soul, started: status?.started === true, ok: status?.ok !== false, ...(unsaved ? { unsaved } : {}) });
+    moved.push({ soul, started: status?.started === true, ok: command && !status ? false : status?.ok !== false, ...(unsaved ? { unsaved } : {}) });
   }
   return moved;
 }
@@ -597,7 +611,7 @@ const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedCli
  * `install` changed: never a crossing from today's client (upgrade.json, a Soul's folder, credentials.json), and no
  * `skippedClient`: the version is tried again when `upgrade` is run.
  */
-export async function revertServed(home, { from, to, still = null }) {
+export async function revertServed(home, { from, to, still = null, command = null }) {
   const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
   if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
   const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
@@ -616,7 +630,7 @@ export async function revertServed(home, { from, to, still = null }) {
       x.clientLib = { ...was.clientLib, ...cfg.clientLib };
     });
   });
-  return { revertedTo: from, handedOver: await handOver(home, { still }) };
+  return { revertedTo: from, handedOver: await handOver(home, { still, command }) };
 }
 
 /**
@@ -744,6 +758,29 @@ export async function installFrom({ home, dir }) {
   }
   const now = install(home, site, c, got);
   return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), handedOver: await handOver(home) };
+}
+
+/**
+ * `develop client <folder> --yes`: the client that `from` serves, installed into `home`, the home of a world somebody runs on
+ * this computer, whose own address serves only the client its sources name. `from` is the site the person's own home has its
+ * client from (../develop/client.mjs asks nothing else); each file is checked by length, hash and version as in any
+ * `upgrade`. The home keeps its world's address as its site, so it never asks `from` again by itself. A client that does
+ * not start there (`command`, as in `handOver`) is put back at once, and the answer says so.
+ */
+export async function takeFrom({ home, from, command, served = servedBy, files = fetchChecked, hand = handOver, revert = revertServed, lockWait = INSTALL_LOCK_WAIT_MS }) {
+  const site = installSite(home);
+  await waitInstallLock(home, lockWait, 'develop client');
+  try {
+    const have = readConfig(home).client ?? null, c = await served(from);
+    if (!X_Y_Z.test(c?.version ?? '') || !Array.isArray(c.files) || !c.skill) throw new Refused('upgrade.not-served', `${from} serves no client files`);
+    if (have && !newer(c.version, have)) return { current: true, version: have, served: c.version };
+    const now = install(home, site, c, await files(from, c)), handedOver = await hand(home, { command });
+    if (have && handedOver.some((m) => !m.ok)) {
+      const back = await revert(home, { from: have, to: now.client, command });
+      throw new Refused('upgrade.did-not-start', `client ${now.client} did not start in that world, so ${back.revertedTo} is back there${back.handedOver?.some((m) => !m.ok) ? ', but its Souls did not start with it either: `status` there says why' : '; the world is as it was'}`);
+    }
+    return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), handedOver };
+  } finally { dropInstallLock(home); }
 }
 
 /**

@@ -63,6 +63,7 @@ import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shor
 import { isOperator } from '../account/operator-id.mjs';
 import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 import { calledOf as writtenOf, cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
+import { engineLacks } from './engine-lacks.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -555,7 +556,7 @@ async function editOn(req, held) {
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
-    if (!v.ok) return closing({ ...namingThing(v, w), ...await asideOf(v, w.asked ?? w.ops, req), sent: false, local: true }, null, { age });
+    if (!v.ok) return closing({ ...(engineLacks({ message: v.detail }, { ops: w.ops }) ?? { ...namingThing(v, w), ...await asideOf(v, w.asked ?? w.ops, req) }), sent: false, local: true }, null, { age });
     defines = v.defines;
   }
   if (!version) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });

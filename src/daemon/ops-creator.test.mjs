@@ -37,6 +37,20 @@ test('souls#8001: the world\'s own words for a refused edit reach the creator, a
   assert.equal('detail' in await creatorOp({ op: 'edit', ops }), false);
 });
 
+test('an edit that an older engine\'s library does not know is refused by the engine\'s age, before anything is sent; a slip of the hand is not', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-older-engine-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: null, creatorTrace: { add() {} }, editsWaiting: new Map(), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(), send: () => assert.fail('nothing goes'),
+    wire: { editCheck: () => JSON.stringify({ ok: false, code: 'edit.batch', op: null, detail: 'op is place, move, set, remove, doorway or link' }) },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const a = await creatorOp({ op: 'edit', ops: [{ op: 'rows', node: 'a-1' }] });
+  assert.deepEqual([a.ok, a.code, a.sent], [false, 'engine-lacks', false], JSON.stringify(a));
+  assert.equal((await creatorOp({ op: 'edit', ops: [{ op: 'tint', node: 'a-1' }] })).code, 'edit.batch');
+});
+
 test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own intent, answered as the world answers it, and kept out of the edits undone', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-check-edit-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

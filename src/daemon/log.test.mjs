@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 import { LOG_CAP, makeLog, olderOf, writeLogLines } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { TRACE_MOST, openTrace, writeTraceLines } from '../stats/trace.mjs';
-import { lastLine } from './client.mjs';
+import { whyEnded } from './why-ended.mjs';
 import { reconnectWait } from './reconnect.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-log-'));
@@ -90,8 +90,8 @@ test('A4: a failed start\'s last line is read from the log\'s tail', () => {
   const file = fresh();
   writeFileSync(file, `${'2026-12-06T00:00:00.000Z an old line\n'.repeat(11_000)}2026-12-06T00:00:01.000Z not started: no-seat\n`);
   assert.ok(statSync(file).size > 400_000);
-  assert.equal(lastLine(file), 'not started: no-seat');
-  assert.equal(lastLine(join(dir, 'none.log')), 'no log');
+  assert.deepEqual(whyEnded(file), { line: 'not started: no-seat', broke: false });
+  assert.equal(whyEnded(join(dir, 'none.log')).line, 'no log');
 });
 
 // soulsimulation/soulsimulation#8723: the daemon hands its lines to a thread that appends them (`appender.mjs`).

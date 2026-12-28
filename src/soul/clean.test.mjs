@@ -156,6 +156,7 @@ const KNOWN_JSON = Object.fromEntries([
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 3, shoot/keeper 2'],
   ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],
+  ['only held against this client\'s own names, and never printed', 'develop/client 1'],
   ['cleaned on a line after it',
     'check/state 5, daemon/allow-ask 1, find/page-names 1, home/news 2'],
   ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',

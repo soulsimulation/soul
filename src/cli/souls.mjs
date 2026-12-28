@@ -742,7 +742,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
  *  again. Kept back by the app's sandbox (`ask`), another try ends the same: the owner is asked first. */
 export const notUp = (e, name, again) => (e.ask
   ? askFirst(`${name || 'the Soul'}'s client`, `${name || 'the Soul'} may not be in the world`, again, / pair /.test(again) && !again.endsWith(' --no-listener'))
-  : `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.`);
+  : `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 320)}.${typeof e.say === 'string' ? ` ${e.say}` : ''} \`${again}\` tries again.`);
 
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
 async function startSoul(home, { soul, name }, req) {
@@ -1160,7 +1160,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   if (process.argv[2] === 'develop') {
     try {
       const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed });
-      const answer = await (await import('../develop/develop.mjs')).developCommand(process.argv.slice(3), { home: existsSync(home) ? home : null });
+      const answer = await (await import('../develop/develop.mjs')).developCommand(process.argv.slice(3), { home: existsSync(home) ? home : null, help: () => help(null, null, undefined) });
       if (typeof answer.text === 'string' && answer.ok === undefined) printWhole(answer.text); else out(answer);
       if (answer.ok === false) process.exit(1); // `develop outgoing`: something was found, or something was not read
     } catch (e) { out({ ok: false, code: e.code ?? 'develop-failed', detail: e.code ? e.message.replace(`${e.code}: `, '') : String(e.message).slice(0, 200) }); process.exit(1); }

@@ -523,11 +523,11 @@ test('the command line: one JSON answer, and a refusal with its code', async () 
   const ok = await cli(['work']);
   assert.equal(ok.status, 0, ok.stderr + ok.stdout);
   assert.equal(JSON.parse(ok.stdout).marked, 4);
-  const no = await cli(['known', 'mail pat@example.org']);
+  const no = await cli(['known', 'mail someone.else@example.org']);
   assert.equal(no.status, 1);
   const refused = JSON.parse(no.stdout || no.stderr);
   assert.equal(refused.code, 'develop-private');
-  assert.ok(!JSON.stringify(refused).includes('pat@example.org'));
+  assert.ok(!JSON.stringify(refused).includes('someone.else@example.org'));
   const away = await cli(['work'], { SOULS_AWAY_TURN_ID: 't1' });
   assert.equal(away.status, 1);
   assert.match(JSON.parse(away.stdout || away.stderr).code, /owner-only$/);

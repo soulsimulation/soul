@@ -448,6 +448,7 @@ import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { DESCRIBE_MOST, describeSeveral, onlyChecks, runSeveral, TRIED, UNDO_MOST, wouldUndo } from './several.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
+import { unreadWords } from '../cli/unread-file.mjs';
 import { printWhole } from '../cli/whole.mjs';
 import { withOffFloor } from './off-floor.mjs';
 import { withOffTop } from './off-top.mjs';
@@ -1046,7 +1047,7 @@ export function definitionOf(verb, words) {
   if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : `${verb} <${verb === 'define-kit' ? 'kit' : 'activity'}.json> [--ns <namespace>]`);
   let text;
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
-  else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+  else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(unreadWords(args[0], e)), { code: 'file-unreadable' }); }
   let json;
   text = withoutNotes(text); // #11484: its `//` lines
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
@@ -1263,7 +1264,7 @@ export function eventOf(words) {
     const into = takeOpt(args, '--into');
     if (args.length || !programme) throw usage('event --programme <file.json> [--into <room or ground id>]');
     let json;
-    try { json = JSON.parse(readFileSync(programme, 'utf8')); } catch (e) { throw Object.assign(new Error(`${programme}: ${e.code ?? 'not JSON'}`), { code: 'file-unreadable' }); }
+    try { json = JSON.parse(readFileSync(programme, 'utf8')); } catch (e) { throw Object.assign(new Error(e.code ? unreadWords(programme, e) : `${programme}: not JSON`), { code: 'file-unreadable' }); }
     return { programme: programmeOf(json), ...(into ? { into } : {}) };
   }
   const named = args.includes('--place');
@@ -2616,7 +2617,7 @@ if (isMain(import.meta.url)) {
     if (asked.lines) {
       const { from } = asked.lines;
       let text;
-      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(unreadWords(from, e)), { code: 'file-unreadable' }); }
       if (/^\s*\[/.test(text)) asked = requestOf(words.map((w) => (w === from ? text : w)));
       else asked.lines.text = text;
     }

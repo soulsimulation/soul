@@ -37,6 +37,7 @@ import { basename, join, resolve } from 'node:path';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { commandWord } from '../cli/command-names.mjs';
+import { unreadWords } from '../cli/unread-file.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { cleanName, cleanText, nameSaid, otherNameWrong } from '../soul/clean.mjs';
 import { glbFacts, overLimit } from './adopt.mjs';
@@ -190,7 +191,7 @@ export function readPack(asked, mine) {
 function readFile(asked, mine) {
   const byName = mine && NAME.test(String(asked ?? '')) ? join(mine, `${asked}.pack.json`) : null;
   const file = byName && existsSync(byName) ? byName : /\.json$/.test(String(asked ?? '')) && existsSync(String(asked)) ? resolve(String(asked)) : null;
-  if (!file) throw refused('pack.unknown', `no pack ${cleanName(asked)} here`);
+  if (!file) throw refused('pack.unknown', /\.json$/.test(String(asked ?? '')) ? unreadWords(cleanName(asked), { code: 'ENOENT' }) : `no pack ${cleanName(asked)} here`);
   if (statSync(file).size > FILE_MOST) throw refused('pack.too-large', `the file is over ${FILE_MOST / 1e6} MB`);
   const bytes = readFileSync(file);
   let p;

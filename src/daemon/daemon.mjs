@@ -202,6 +202,7 @@ import { MailTime, OPEN_MOST_S } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
+import { engineLacks } from './engine-lacks.mjs';
 import { Errand } from './errand.mjs';
 import { recordTurn, unchargedWhy, readAutomation } from '../wake/turns.mjs';
 import { dropUnnamed, receivedParams, unlikeFallbacks } from './ranked.mjs';
@@ -227,6 +228,7 @@ import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leav
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { askOver, askedAsideKeeper, askedAsideOf, asideEndOf } from '../together/asked-aside.mjs';
+import { TowardMe } from './toward-me.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { wornOf } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
@@ -2585,7 +2587,7 @@ async function takeLine(n, sequence) {
     ...(took ? {} : { code: out?.code ?? 'refused', detail: out?.detail ?? out?.note, ...(typeof out?.try === 'string' ? { next: out.try } : {}) }), sequence });
 }
 /** 0.133: the receipts waiting for an entry (the newest entry seen is `keeper.entrySeq`). */
-const entryWaiters = [];
+const entryWaiters = [], towardMe = new TowardMe();
 /** A view item's entry, decoded (an addressed notification carries it as bytes), or null. */
 /**
  * APPLY: an entry addressed to this Soul (an activity's news to its members, an utterance) comes on its own queue, and
@@ -2627,6 +2629,11 @@ function onEntry(e, raw = null) {
     if (words) { afarEnded.push({ sequence: Number(e.sequence), words }); if (afarEnded.length > 20) afarEnded.shift(); }
     const sat = ev.fields?.[8] != null ? satInOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
     if (sat) { satEnded.push({ sequence: Number(e.sequence), words: sat }); if (satEnded.length > 20) satEnded.shift(); }
+  }
+  // a gesture made toward this Soul, told in the next answer
+  if (e.actor !== ME && events.some((ev) => ev.name === ACT_ENDED_ENTRY)) {
+    const rows = rowsOf(copy), me = myBody(rows);
+    for (const ev of events) towardMe.heard(ev, { rows, kinds: heldKinds(), me }, Date.now());
   }
   for (const w of entryWaiters.splice(0)) w();
   // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
@@ -4781,7 +4788,7 @@ const server = createServer((c) => {
         return operatorOut() && !['status', 'stop', 'log', 'wait'].includes(req.op) ? operatorIn().then(run) : run();
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: refusalSaid(e), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => e.answer?.() ?? engineLacks(e, asked) ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: refusalSaid(e), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -4798,6 +4805,8 @@ const server = createServer((c) => {
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
           const did = takes ? habits.changed() : [];
           if (did.length) out.changed = { ...(out.changed ?? {}), habits: did };
+          const made = takes ? towardMe.changed() : [];
+          if (made.length) out.changed = { ...(out.changed ?? {}), toward_you: made };
           if (asked?.planPaused) out.plan = asked.planPaused;
           // R15: what the schedule missed while the daemon was off, once, in the next answer; given once it is written
           // (soulsimulation#9975), as `schedule list` reads what became of an entry from daemon.json.
