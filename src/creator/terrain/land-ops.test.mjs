@@ -337,7 +337,7 @@ test('#11609: every shape takes every way of saying where, and another word for 
   assert.match(says('terrace', '--at', '20,20', '--width', '12', '--height', '3'), /^a terrace level at [-\d.]+ m, 12 by 12 m, /);
   // a hole is filled whole, level with the ground at its edge: not less and less from its middle
   const hole = landformOf('fill', { at: '20,20', radius: '6' }, (x, z) => (Math.hypot(x - 20, z - 20) < 5.9 ? -3 : 0), 'l').landform;
-  assert.deepEqual([hole.kind, hole.level, hole.edge, hole.area.length], ['terrace', 0, 3, 24]);
+  assert.deepEqual([hole.kind, hole.level, hole.edge, hole.area.length, Math.round(Math.max(...hole.area.map(([x]) => x)))], ['terrace', 0, 2, 24, 28], 'and its slope lies outside of it');
   // what is no shape names the command that makes it
   for (const [w, how] of [['wall', /`place <kind> --at x,z`/], ['island', /`land lake /], ['beach', /`ground <palette> --area <place>`/], ['move', /`undo`/]]) assert.throws(() => requestOf(['land', w, '--at', '1,2']), how);
   assert.throws(() => requestOf(['land', 'swamp', '--at', '1,2']), /land raise, lower, .*, not swamp$/);
@@ -360,11 +360,13 @@ test('#11609: a landform is named, goes beside a thing or over a place, and grou
   const water = `${S}-93`, tri = [[50, 50], [60, 50], [55, 60]];
   for (const [land, ...more] of [['fill', '--level', '1'], ['flatten', '--level', '1'], ['raise', '--amount', '2'], ['lower']]) {
     const it = god(copy, 'land', land, '--near', water, ...more);
-    assert.deepEqual([outline(it), it.says.startsWith(`over ${water} itself: `)], [tri, true], land);
+    // what is filled is filled to its own edge: the slope lies round it
+    assert.deepEqual([outline(it), it.says.startsWith(`over ${water} itself: `)], [land === 'fill' ? [[48.21, 50.89], [48.3, 48.95], [50, 48], [60, 48], [61.7, 48.95], [61.79, 50.89], [56.79, 60.89], [55, 62], [53.21, 60.89]] : tri, true], land);
   }
   assert.match(god(copy, 'land', 'smooth', '--near', water).says, new RegExp(`^over ${water} itself: the ground is evened out by 50% at 55,55, `));
-  assert.match(god(copy, 'land', 'fill', '--near', water, '--radius', '9', '--level', '1').says, new RegExp(`^round the middle of ${water}: the ground is levelled to 1 m over 18 by 18 m`));
-  assert.deepEqual(outline(god(copy, 'fill', water, '--level', '1')), tri, '`fill <id>` is over that place');
+  assert.match(god(copy, 'land', 'fill', '--near', water, '--radius', '9', '--level', '1').says, new RegExp(`^round the middle of ${water}: the ground is levelled to 1 m over 22 by 22 m`));
+  assert.deepEqual(outline(god(copy, 'fill', water, '--level', '1')), outline(god(copy, 'land', 'fill', '--near', water, '--level', '1')), '`fill <id>` is over that place');
+  assert.deepEqual(outline(god(copy, 'land', 'fill', '--near', water, '--level', '1', '--edge', '0.5')).length, 9, 'as steep as said');
   assert.match(god(copy, 'land', 'flatten', '--near', cup.id, '--radius', '3').says, /^beside /);
   assert.match(god(copy, 'land', 'knoll', '--near', water, '--radius', '5', '--height', '2').says, /^beside /);
   // a water stays where the ground goes over it: said, with what takes it away

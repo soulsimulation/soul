@@ -62,6 +62,16 @@ const rectOf = (x, z, w, d) => [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], 
 const roundRing = ([x, z], a, b) => Array.from({ length: 24 }, (_, i) => [r2(x + a * Math.cos((2 * Math.PI * i) / 24)), r2(z + b * Math.sin((2 * Math.PI * i) / 24))]);
 /** The box round `ring`: its middle and its two sides. */
 const boxed = (ring) => { const [xs, zs] = [0, 1].map((i) => ring.map((p) => p[i])), [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]; return { c: [r2((x0 + x1) / 2), r2((z0 + z1) / 2)], w: x1 - x0, d: z1 - z0 }; };
+/** `ring` moved outward by `by` metres all round, a sharp corner of it rounded. */
+const wider = (ring, by) => {
+  const side = Math.sign(ring.reduce((sum, [x, z], i) => { const [u, w] = ring[(i + 1) % ring.length]; return sum + x * w - u * z; }, 0)) || 1;
+  const out = ([x, z], [u, w]) => { const l = Math.hypot(u - x, w - z) || 1; return [(side * (w - z)) / l, (side * (x - u)) / l]; };
+  return ring.flatMap(([x, z], i) => {
+    const a = out(ring.at(i - 1), [x, z]), b = out([x, z], ring[(i + 1) % ring.length]), sum = [a[0] + b[0], a[1] + b[1]], like = a[0] * b[0] + a[1] * b[1], to = ([u, w], far) => [r2(x + u * far), r2(z + w * far)];
+    if (like > -0.01 || side * (a[0] * b[1] - a[1] * b[0]) < 0) return [to(sum, by / Math.max(0.5, 1 + like))];
+    return [to(a, by), to(sum, by / (Math.hypot(...sum) || 1)), to(b, by)];
+  });
+};
 /** A line of `long` metres through `c`: west to east, or north to south. */
 const lineAt = ([x, z], long, across = true) => (across ? [[r2(x - long / 2), z], [r2(x + long / 2), z]] : [[x, r2(z - long / 2)], [x, r2(z + long / 2)]]);
 
@@ -119,8 +129,11 @@ export function landSaid(a, rim) {
     // over an area, all of it: not less and less from its middle. A hole is filled whole, level with the ground at its edge
     if (name === 'fill' && !box) { const [c, r] = at.round ?? [at.at, half() ?? 12]; at.ring = roundRing(c, r, r); }
     if (at.ring && name !== 'smooth') {
-      set({ area: json(at.ring) });
-      if (name === 'fill') words.level ??= r2(rim(at.ring));
+      // Filled to its own edge, and sloping from there: the sides of a pond lie within its outline. Level with the ground a
+      // little further out, for the ground is measured every metre or two and the sample at the edge is on its way down.
+      const slope = name !== 'fill' ? 0 : a.edge === undefined ? 2 : Number(a.edge);
+      if (name === 'fill') { words.level ??= r2(rim(wider(at.ring, 3))); words.edge = a.edge ?? slope; }
+      set({ area: json(slope > 0 ? wider(at.ring, slope) : at.ring) });
       return shape({ raise: 'raise-over', lower: 'lower-over' }[name] ?? 'level-over');
     }
     const [c, r] = at.round ?? (box ? [box.c, r2((box.w + box.d) / 4)] : [at.at, half()]);
