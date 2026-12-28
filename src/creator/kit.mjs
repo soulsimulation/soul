@@ -157,8 +157,8 @@ export function drawable(record, from = {}) {
       const why = notDrawn(s, where === 'geometry.parts');
       if (why) throw refuse('kind.not-drawn', `${at}.${why}`);
     }
-    const news = where === 'geometry.parts' || record.looks.shape.v !== 1 ? [] : later(record);
-    if (news.length) throw refuse('kind.not-drawn', `looks.shape.v: 1 is the older way to draw, which does not draw ${news.join(', ')}: leave v out`);
+    const { looks, geometry } = record, [older, v, only] = where === 'geometry.parts' ? ['geometry.v', geometry.v, { geometry }] : ['looks.shape.v', looks.shape.v, { looks }], news = v === 1 ? later(only) : [];
+    if (news.length) throw refuse('kind.not-drawn', `${older}: 1 is the older way to draw, which does not draw ${news.join(', ')}: leave v out`);
     allDrawn(shapes, 'kind.not-drawn', where, where === 'geometry.parts' ? undefined : record.looks.shape.round, from[where]);
   }
   return record;

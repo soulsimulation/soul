@@ -98,6 +98,10 @@ test('soulsimulation/soulsimulation#11577: a part of a round and a pattern are d
   const look = (v, s) => said(() => drawable({ looks: { shape: { v, shapes: [{ at: [0, 0, 0], ...s }] } } }));
   assert.match(look(1, loft), /looks\.shape\.v: 1 is the older way to draw, which does not draw a loft: leave v out/);
   assert.deepEqual([look(1, sign), look(2, loft), look(undefined, loft)], ['', '', '']);
+  // a page reads the same word on geometry (soulsimulation/soulsimulation#11577)
+  const built = (v, s, more) => said(() => drawable({ geometry: { v, parts: [{ at: [0, 0, 0], ...s }] }, ...more }));
+  assert.match(built(1, loft), /geometry\.v: 1 is the older way to draw, which does not draw a loft: leave v out/);
+  assert.deepEqual([built(1, sign), built(undefined, loft), built(1, sign, { looks: { shape: { shapes: [{ at: [0, 0, 0], ...loft }] } } })], ['', '', '']);
   assert.match(one({ ...loft, tint: '' }), /tint is the name/);
   assert.match(one({ ...sign, collide: 'yes' }), /collide is true or false/);
   for (const faces of [{}, null]) assert.match(one({ ...sign, faces }), /faces is a list/);
