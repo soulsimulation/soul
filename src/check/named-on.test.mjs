@@ -11,6 +11,9 @@ const kinds = {
   'my:body': { forms: { pick_up: { takes: { thing: { type: 'thing' } }, needs: [{ need: 'moves', by: 'carry' }] } } },
   'my:spoon': { motion: { how: 'one_hand' } }, 'my:post': { motion: { how: 'fixed' } }, 'my:table': { motion: { how: 'fixed' } },
   'my:chair': { motion: { how: 'fixed' }, slots: { seat: { posture: 'sit', admits: 'body' } }, forms: { sit: {} } },
+  'my:picnic_table': { motion: { how: 'fixed' } }, 'my:basket': { motion: { how: 'one_hand' }, forms: { take: {} } }, 'my:tray': { motion: { how: 'two_hands' } },
+  'my:book_stack': { motion: { how: 'two_hands' }, forms: { take: {} } }, 'my:stand': { motion: { how: 'two_hands' }, forms: { take: {} } }, 'my:guitar': { motion: { how: 'two_hands' }, forms: { take: {} } },
+  'my:two_by_four': { motion: { how: 'two_hands' }, forms: { take: {} } }, 'my:calendar_entry': { motion: { how: 'one_hand' }, forms: { take: {} } },
   'my:lamp': { motion: { how: 'one_hand' }, forms: { take: {} } },
   'my:hook': { motion: { how: 'fixed' }, forms: { hang: { takes: { thing: { type: 'thing' } } } } },
   'my:bowl': { motion: { how: 'one_hand' }, forms: { take: {} }, card: { text: 'card' }, text: { card: 'A bowl with four spoonfuls of stew.' } },
@@ -152,4 +155,47 @@ test('plain words may say what the place is, "the table lamp on the table"; a na
   assert.equal(one.does('table-lamp on the table'), null, 'one word is a name');
   for (const w of ['prep-bowl on prep-table', 'the prep bowl on the prep table', 'kitchen-bowl on prep-table', 'stew-bowl on prep-table', 'the big prep-bowl on prep-table']) for (const { does } of [one, bare]) assert.equal(does(w), null, w);
   assert.equal(one.does('the kitchen bowl on the table'), `take:${id(20)}`, 'the bowl of the kitchen');
+});
+
+test('the picnic basket gone from the picnic table, a bread-basket there is not it; a basket with no name of its own is', () => {
+  const at = (name) => kitchen([thing(50, 'picnic table', 'picnic_table', 3), thing(51, name, 'basket', 50)]);
+  for (const verb of ['take', 'grab']) for (const w of ['the picnic basket on the picnic table', `the picnic basket on the picnic table (${id(50)})`]) {
+    const { does, says } = at('bread-basket');
+    assert.equal(does(w, verb), null, w);
+    assert.match(says(w, verb).message, /^nothing was sent: nothing here is called "the picnic basket"; "picnic table" holds bread-basket \(/);
+    assert.equal(at('basket 1').does(w, verb), `${verb}:${id(51)}`, w);
+  }
+  assert.equal(at('bread-basket').does('the table basket on the picnic table'), `take:${id(51)}`);
+});
+
+test('what is named after "on", "in" or "from" is where the thing is, never what is taken, though it can be carried: a book stack, a stage\'s stand, a tray', () => {
+  // [the place, its kind, the thing on it, its kind, that thing said with a word of the place]
+  for (const [place, kind, name, its, said] of [['book stack', 'book_stack', 'calendar entry 1', 'calendar_entry', 'the stack calendar entry'], ['stage-bass', 'stand', 'stage-bass-bass_guitar', 'guitar', 'the stage guitar'], ['serving-tray', 'tray', 'spoon 5', 'spoon', 'the tray spoon']]) {
+    const more = [thing(50, place, kind, 10), thing(51, name, its, 50)];
+    for (const rows of [more, [...more].reverse()]) for (const verb of ['take', 'grab']) {
+      const { does } = kitchen(rows), P = `(${id(50)})`, is = `${verb}:${id(51)}`, itself = `${verb}:${id(50)}`;
+      for (const w of [`${name} on ${place}`, `${name} on ${place} ${P}`, `${name} from ${id(50)}`, `${name} (${id(51)}) on ${place}`, `${name} (${id(51)}) on ${place} ${P}`, `${id(51)} on ${place}`, `${said} on the ${place}`, `${said} from the ${place} ${P}`]) assert.equal(does(w, verb), is, w);
+      for (const w of [place, `the ${place} from the prep-table`, `${place} on prep-table (${id(10)})`, `${place} ${P} on prep-table`]) assert.equal(does(w, verb), itself, w);
+      const gone = kitchen([more[0]]);
+      for (const w of [`${name} on ${place}`, `${name} on ${place} ${P}`, `${said} on the ${place}`, `${name} (${id(51)}) on ${place}`, `it from the ${place}`]) {
+        assert.equal(gone.does(w, verb), null, `gone: ${w}`);
+        assert.doesNotMatch(JSON.stringify([gone.says(w, verb).try, gone.says(w, verb).choices]), new RegExp(`${verb}:${id(50)}`), w);
+      }
+    }
+  }
+  const { does } = kitchen([thing(50, 'serving-tray', 'tray', 10), thing(51, 'cup', 'spoon', 50), thing(52, 'cup', 'spoon', 50)]);
+  assert.equal(does('the tray cup on the serving-tray'), null, 'two there: which one is asked');
+  assert.equal(kitchen([thing(53, 'two by four 1', 'two_by_four', 10)]).does('the kitchen two by four on the prep-table'), `take:${id(53)}`, 'a name with such a word in it');
+});
+
+test('a thing that is gone, named alone: the bowl on the prep-table is no prep-spoon; words that may tell of the bowl still find it', () => {
+  const { ctx, does, says } = kitchen(), there = kitchen();
+  assert.equal(there.does('prep-spoon'), `take:${id(30)}`);
+  assert.equal(there.does('the prep spoon', 'grab'), `grab:${id(30)}`);
+  ctx.rows.delete(id(30));
+  for (const verb of ['take', 'grab']) for (const w of ['prep-spoon', 'the prep-spoon', 'the prep spoon', 'prep-bowl']) {
+    assert.equal(does(w, verb), null, `${verb}: ${w}`);
+    assert.match(says(w, verb).message, /^nothing was sent: nothing here is called "[^"]+"; prep-table holds greens-bowl \(/);
+  }
+  for (const w of ['greens-bowl', 'greens', 'the prep bowl', 'prep-table bowl', 'the bowl of stew']) assert.equal(does(w), `take:${id(20)}`, w);
 });

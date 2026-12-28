@@ -18,6 +18,9 @@ const plainKind = (r) => String(r.kind ?? '').replace(/^.*:|@.*$/g, '').replace(
 const PLACES_MOST = 4;
 const placeWords = (s) => { WHERE.lastIndex = 0; let n = 0; for (let m; n <= PLACES_MOST && (m = WHERE.exec(s)); WHERE.lastIndex = m.index + 1) n++; return n; };
 
+/** Whether what `r` is called has such a word in it ("two by four"): said whole, it says no place. */
+export const calledWithPlace = (r) => [r.name, plainKind(r), r.entry ? plainKind({ kind: r.entry }) : ''].some((n) => n && placeWords(String(n)) > 0);
+
 /** The ways `words` are a thing and a place, `{ what, where, place }`, the most words for the thing first; cut at the first `PLACES_MOST` place words. */
 function splits(words) {
   const s = String(words ?? '').trim(), out = [];

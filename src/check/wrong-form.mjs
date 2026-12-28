@@ -13,7 +13,7 @@ import { oneOfName } from '../find/exact.mjs';
 import { saidId } from '../find/said-id.mjs';
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
-import { namedOn } from './named-on.mjs';
+import { calledWithPlace, namedOn } from './named-on.mjs';
 import { buildOf, rolesOf } from '../together/join.mjs';
 import { metresText } from '../view/where.mjs';
 import { NAME_SHOWN, nameSaid, whyShown } from '../soul/clean.mjs';
@@ -148,27 +148,63 @@ function namedInstead(verb, words, row, ctx) {
 
 /** The lines of a found row's `why` that do not say a word is its own: where it stands, and its description, whose words `find` takes by their beginning. */
 const NOT_ITS = /^(?:in|on|card):/;
+/** The words of what `r` is, its kind and its entry, each a list: `eden:picnic_table` is picnic, table. */
+const kindSaid = (r) => [r.kind, r.entry ?? ''].map((k) => tokensOf(String(k).replace(/^.*:|@.*$/g, '').replace(/_/g, ' ')));
+const among = (words) => (w) => hit(w, words, false);
+/** Which words are said of `row`, which stands at one of the places `at` and which `find` gave for the reasons `why`: `told`, what it is called and
+ *  is; `own`, those or its description's, whole; `theirs`, only of the place's name; `fits`, its own, or of the room it is in, or of what the
+ *  place is ("the table lamp on the table"). The last word of the place's kind says what it is ("table"). The others ("picnic") are as well the
+ *  name of a thing that is gone, so they count only where the thing there has no name of its own: "the picnic basket" is basket 1, never the bread-basket. */
+function wordsOf(row, why, at, ctx) {
+  const told = (why ?? []).filter((l) => !ASKED.test(l) && !NOT_ITS.test(l)).flatMap((l) => tokensOf(l.replace(/^\w+:/, ''))), over = [], name = tokensOf(row.name);
+  const unnamed = name.every((w) => /^\d+$/.test(w) || kindSaid(row).flat().includes(w)), own = among([...told, ...cardWordsOf(ctx.kinds[row.entry ?? row.kind])]);
+  for (let r = ctx.rows.get(row.parent), n = 0; r && n < 64; r = ctx.rows.get(r.parent), n++) if (!at.includes(r)) over.push(...tokensOf(r.name));
+  const is = among([...over, ...at.flatMap(kindSaid).flatMap((k) => (unnamed ? k : k.slice(-1)))]), fits = (w) => own(w) || is(w), place = among(at.flatMap((p) => tokensOf(p.name)));
+  return { told, name, own, fits, theirs: (w) => !fits(w) && place(w) };
+}
+const inOneWord = (words) => String(words).split(/\s+/).map(tokensOf).filter((w) => w.length > 1);
+/** Words that point and name nothing: a description that has one ("it holds four spoonfuls") does not make its thing the one meant. */
+const POINTS = /^(?:it|its|this|that|these|those|them|one|ones|thing|things|something|anything|everything|all)$/;
+const thingRow = (row) => row && row.soul === undefined && !row.members;
+/** The sentence of a refusal: nothing is called so, and what is at that place, `first` before all. */
+function noneCalled(none, at, ctx, first = null) {
+  const on = new Set(at.map((p) => p.id)), there = [...ctx.rows.values()].filter((r) => on.has(r.parent) && r.soul === undefined && r.name).sort((a, b) => (b === first) - (a === first)).slice(0, CHOICES_MOST).map((r) => `${nameSaid(r.name)} (${r.id})`);
+  return { wrong: `nothing here is called ${JSON.stringify(none)}${there.length ? `; ${nameSaid(at[0].name)} holds ${there.join(', ')}` : ''}` };
+}
+
 /** soulsimulation/soulsimulation#11707: a place is named and nothing here is called what was said to be there ("the prep-spoon on the prep-table", the
- *  spoon gone): why nothing is sent, or null where what `find` gives for the act has each of those words itself, whole ("the porridge on
- *  the table" of a bowl described so). A bowl on that table, of "four spoonfuls", has neither. */
+ *  spoon gone): `{ wrong }`, why nothing is sent, or null where what `find` gives for the act has each of those words itself, whole ("the porridge on
+ *  the table" of a bowl described so). A bowl on that table, of "four spoonfuls", has neither. The place is never what is taken up, though it can be
+ *  carried and has a word of what was said ("the stack calendar entry on the book stack"): then `{ things }`, what is there and has the words. */
 function noneThere(form, words, { none, at }, ctx) {
   const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), itself = at.some((p) => p.id === row?.id);
-  if (!row || a.read?.length || row.soul !== undefined || row.members || (itself && by)) return null; // "sit down on the bench": the bench
-  const told = (a.found[0].why ?? []).filter((l) => !ASKED.test(l) && !NOT_ITS.test(l)).flatMap((l) => tokensOf(l.replace(/^\w+:/, '')));
-  if (a.unmatched?.length && told.length && !itself) return null; // "the big mug" beside a mug: refused already, with the mug to try
-  // A name written as one word (`prep-bowl`) is all the thing's own, by what it is called: a bowl on the prep-table is not the prep-bowl
-  const whole = none.split(/\s+/).map(tokensOf).filter((w) => w.length > 1), has = (words) => (w) => hit(w, words, false), said = tokensOf(none), name = tokensOf(row.name);
-  if (whole.every((w) => w.every(has(told)))) {
-    // Of plain words one is the thing's own, and another may be of the room it is in, or of what the place said is ("the table lamp on the table"),
-    // never only of that place's name: "the prep bowl on the prep table" is no other bowl there.
-    const over = [], own = has([...told, ...cardWordsOf(ctx.kinds[row.entry ?? row.kind])]), is = has(at.flatMap((p) => [p.kind, p.entry ?? '']).flatMap((k) => tokensOf(String(k).replace(/^.*:|@.*$/g, '').replace(/_/g, ' '))));
-    for (let r = ctx.rows.get(row.parent), n = 0; r && n < 64; r = ctx.rows.get(r.parent), n++) if (!at.includes(r)) over.push(...tokensOf(r.name));
-    const fits = (w) => own(w) || is(w) || has(over)(w), theirs = has(at.flatMap((p) => tokensOf(p.name)));
-    if (said.some(own) && said.every(fits)) return null;
-    if (name.length && name.every(has(said)) && !said.some((w) => !fits(w) && theirs(w))) return null; // "the big greens-bowl" is the greens-bowl
+  const whole = inOneWord(none), said = tokensOf(none);
+  // A name written as one word (`prep-bowl`) is all the thing's own, by what it is called: a bowl on the prep-table is not the prep-bowl.
+  // Of plain words one is the thing's own, and none is only of that place's name: "the prep bowl on the prep table" is no other bowl there.
+  const isIt = (row, why) => {
+    const { told, name, own, fits, theirs } = wordsOf(row, why, at, ctx);
+    return whole.every((w) => w.every(among(told))) && ((said.some(own) && said.every(fits)) || (name.length > 0 && name.every(among(said)) && !said.some(theirs))); // "the big greens-bowl" is the greens-bowl
+  };
+  if (itself && (ctx.hands?.[form] ?? form) === 'pick_up' && !calledWithPlace(row)) {
+    const on = (r) => { for (let p = r?.parent, n = 0; p && n < 64; p = ctx.rows.get(p)?.parent, n++) if (at.some((x) => x.id === p)) return true; return false; };
+    const b = said.every((w) => POINTS.test(w)) ? null : ctx.findOne(none, by), fit = (b?.found ?? []).slice(0, b?.tied || 1 + at.length).filter((f) => { const r = ctx.rows.get(f.id); return thingRow(r) && on(r) && isIt(r, f.why); }).map((f) => ctx.rows.get(f.id));
+    return fit.length ? { things: b.tied ? fit : fit.slice(0, 1) } : noneCalled(none, at, ctx);
   }
-  const on = new Set(at.map((p) => p.id)), there = [...ctx.rows.values()].filter((r) => on.has(r.parent) && r.soul === undefined && r.name).slice(0, CHOICES_MOST).map((r) => `${nameSaid(r.name)} (${r.id})`);
-  return `nothing here is called ${JSON.stringify(none)}${there.length ? `; ${nameSaid(at[0].name)} holds ${there.join(', ')}` : ''}`;
+  if (!thingRow(row) || a.read?.length || (itself && by)) return null; // "sit down on the bench": the bench
+  const why = a.found[0].why;
+  if (a.unmatched?.length && !itself && wordsOf(row, why, at, ctx).told.length) return null; // "the big mug" beside a mug: refused already, with the mug to try
+  return isIt(row, why) ? null : noneCalled(none, at, ctx);
+}
+
+/** The same where no place is said ("take prep-spoon", the spoon gone): what `find` gives is not the thing when a word is only of the name of what it
+ *  stands on, and that word is part of a name written as one, or no word is the thing's own. "The prep bowl" may be the bowl on the prep-table, and
+ *  "prep-table bowl" is: there the word is the table's whole name. */
+function noneSo(verb, form, words, ctx) {
+  if (!ctx.findOne || saidId(words)) return null;
+  const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), on = ctx.rows.get(row?.parent);
+  if (!thingRow(row) || !thingRow(on) || PLACE.test(String(on.kind)) || a.exact?.length || a.read?.length || a.unmatched?.length || a.tied || namedInstead(verb, words, a.found[0], ctx).length) return null; // the spoon is there: it is named
+  const { own, theirs } = wordsOf(row, a.found[0].why, [on], ctx), said = tokensOf(words);
+  return inOneWord(words).some((w) => w.some(theirs) && !w.every(among(tokensOf(on.name)))) || (said.some(theirs) && !said.some(own)) ? noneCalled(String(words), [on], ctx, row) : null;
 }
 
 /**
@@ -178,15 +214,17 @@ function noneThere(form, words, { none, at }, ctx) {
  */
 function namedThere(verb, words, ctx) {
   const form = snakeOf(verb), at = form === 'walk' ? null : namedOn(words, ctx);
-  if (!at || at.wrong) return at && { rows: [], wrong: at.wrong };
-  if (at.none) { const wrong = noneThere(form, words, at, ctx); return wrong ? { rows: [], wrong } : null; }
+  if (at?.wrong) return { rows: [], wrong: at.wrong };
+  const not = form === 'walk' ? null : !at ? noneSo(verb, form, words, ctx) : at.none ? noneThere(form, words, at, ctx) : null;
+  if (not?.wrong) return { rows: [], wrong: not.wrong };
+  if (!at || (at.none && !not)) return null;
   // near a thing or in a room, which the rows' holders do not tell: what the search takes, when it is one so named
   if (at.away && at.loose && at.also.has(ctx.findOne(words, onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form)?.found?.[0]?.id)) return null;
   const can = (r) => {
     const shut = unreachedForms(ctx.unreached, r.id), hand = ctx.hands?.[form] ?? form;
     return (verbsOf(ctx.kinds[r.entry ?? r.kind]).includes(form) && !shut.has(form)) || (onAnyThing(form, ctx) && !shut.has(hand) && canBeDone(form, r, ctx));
   };
-  const some = at.things ?? at.away;
+  const some = not?.things ?? at.things ?? at.away;
   // "hang the coat on the hook": the act is the place's, and the thing is what it takes: the words are read as a whole
   const takes = (r) => { const f = ctx.kinds[r.entry ?? r.kind]?.forms?.[form]; return Boolean(f?.takes && Object.keys(f.takes).length); };
   if (at.at?.some(takes) && !onAnyThing(form, ctx) && !some.some(can)) return null;
