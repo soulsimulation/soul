@@ -398,6 +398,7 @@ import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { withOffTop } from './off-top.mjs';
+import { withInWater } from './in-water.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
@@ -2114,7 +2115,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}) };
+  return { ...withOffTop(withInWater(withUnderGround(answer, creator), creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2505,7 +2506,7 @@ if (isMain(import.meta.url)) {
           return withJoins(needsEntries(ops) ? stateOps(ops, kindsHere(), kindOf) : ops, kindsHere);
         },
       });
-      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withOffTop(withInWater(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2611,7 +2612,7 @@ if (isMain(import.meta.url)) {
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
       const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsOf(home, creator), mine: homeScenes(home) });
-      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withOffTop(withInWater(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2703,7 +2704,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withOffTop(withInWater(withUnderGround(answer, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

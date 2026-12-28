@@ -494,7 +494,9 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   const tiles = [[0, 0, new Uint8Array(new Int32Array(25).fill(2000).buffer), new Uint8Array(16)]];
   // the tiles a record of their own, as every ground past 64 KiB has them (soulsimulation/soulsimulation#10197: the rows leave it closed)
   const apart = put(new Map([[1, id(2)], [5, new Map([[1, 1]])], [6, new Map([[25, tiles]])]]));
-  const ground = put(new Map([[0, [[25, apart]]], [1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 32_000]])], [10, [bench]]]));
+  // and a water 0.4 m over the ground
+  const pond = put(new Map([[1, id(5)], [2, 'eden:place@1220ee'], [3, id(2)], [6, new Map([[11, [[20_000, 20_000], [28_000, 20_000], [28_000, 28_000], [20_000, 28_000]]], [18, 2_400]])]]));
+  const ground = put(new Map([[0, [[25, apart]]], [1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 32_000]])], [10, [bench, pond]]]));
   const room = put(new Map([[1, id(4)], [2, 'eden:room@1220cc'], [3, id(1)]]));
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, room]]]))).toString('hex');
   const editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
@@ -517,6 +519,11 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   reads = 0;
   assert.equal((await creatorOp({ op: 'check', ops: [place(2, [14_000, 0, 14_000], { kind: 'eden:bench' })] })).under_ground.length, 1);
   assert.equal(reads, 1);
+  // soulsimulation/soulsimulation#11652: with no height it stands on a water's bed, and the answer says so; one with a height does not
+  const wet = [{ at: [24, 24], deep_m: 0.4, water_m: 2.4, bank_m: 2, shows_m: 0.47 }], pondside = place(2, [24_000, 0, 24_000], { on_ground: true });
+  assert.deepEqual((await creatorOp({ op: 'edit', ops: [pondside] })).in_water, [{ name: 1, ...wet[0], id: text(9) }]);
+  assert.deepEqual((await creatorOp({ op: 'check', ops: [pondside] })).in_water, [{ name: 1, ...wet[0] }]);
+  assert.equal((await creatorOp({ op: 'edit', ops: [place(2, [24_000, 2_000, 24_000])] })).in_water, undefined);
   const move = { op: 'move', node: text(3) };
   said = { answer: 1 };
   assert.deepEqual(await edit({ ...move, at: [4_000, -1_000, 4_000] }), [{ id: text(3), metres: 3, at: [4, 4] }]);

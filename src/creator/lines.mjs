@@ -208,7 +208,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     return a.ok === false && req.op === 'edit' && (a.code === 'edit.unanswered' || a.sent === true) ? { ...a, unsure: ls.map((l) => l.line) } : a;
   };
   const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}), ...(a.choices?.length ? { choices: a.choices.slice(0, 6) } : {}) }); };
-  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.warning) said.push(a.warning); };
+  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'in_water', 'off_top', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.warning) said.push(a.warning); };
   const took = (ls, a, here) => {
     // held until a Soul has moved (--when-clear): nothing is made yet
     if (a.sent === false && a.held !== undefined) { held.push({ held: a.held, lines: [...new Set(ls)].map((l) => l.line), ...(a.say ? { say: a.say } : {}) }); return; }
