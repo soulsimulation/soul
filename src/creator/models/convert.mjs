@@ -9,7 +9,7 @@ import { average, filed, hasHoles, rasterOf, smaller } from './raster.mjs';
 import { answersOf, inspected } from './inspect.mjs';
 import { modelOf } from './read-gltf.mjs';
 import { readModel } from './read.mjs';
-import { fitted, joined, reduced } from './reduce.mjs';
+import { fitted, joined, reduced, shared } from './reduce.mjs';
 import { sheeted } from './sheet.mjs';
 import { fewer, suited } from './surfaces.mjs';
 import { glbOf } from './write-glb.mjs';
@@ -206,7 +206,7 @@ function written(bytes) {
 }
 
 async function made(whole, wasShape, model, source, target, name) {
-  let { mesh, off } = await fitted(whole, target, model.size, { wasShape });
+  let { mesh, by } = await fitted(whole, target, model.size, { wasShape });
   for (let round = 0;; round++) {
     const used = new Set(mesh.skin),
       bare = glbOf({
@@ -221,7 +221,7 @@ async function made(whole, wasShape, model, source, target, name) {
     if (dress && (dress.share >= 0.75 || bare < target.bytes * 0.65 || round > 12)) {
       const bytes = glbOf({ mesh, materials: dress.materials, pictures: dress.pictures, name });
       if (bytes.length <= target.bytes) {
-        off = apart(whole, written(bytes), { wasShape });
+        const off = apart(whole, written(bytes), { wasShape });
         if (off.most > model.size * 0.9) throw problem('file.failed', 'the finished file does not look like the original');
         return {
           bytes,
@@ -245,8 +245,9 @@ async function made(whole, wasShape, model, source, target, name) {
       }
     }
     if (round > 20) throw problem('needs.parts', 'no single file of the allowed size holds this model');
-    mesh = await reduced(whole, mesh.index.length / 3 * 0.82, model.size);
-    off = apart(whole, mesh, { wasShape });
+    const want = mesh.index.length / 3 * 0.82;
+    if (by === null || round % 4 === 3) ({ mesh, by } = await shared(whole, want, model.size, target));
+    else mesh = await reduced(whole, want, model.size, { by });
   }
 }
 

@@ -140,7 +140,7 @@ test('souls#7216: refused skip|stop|wake is a routine\'s option, written only wh
   assert.throws(() => parseLine(`${b.line.replace('refused stop', 'refused later')}`), { code: 'entry-refused' });
   assert.throws(() => addEntry(file, { when: 'every 5m', does: 'act wave', refused: 'wake' }, T0), { code: 'entry-option' });
   const r = requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s', '--name', 'c', '--refused', 'wake']);
-  assert.deepEqual([r.steps, r.name, r.refused], [['act wave', 'wait 2s'], 'c', 'wake']);
+  assert.deepEqual([r.steps, r.name, r.onRefused, r.refused], [['act wave', 'wait 2s'], 'c', 'wake', undefined]);
   assert.equal(requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s', '--refused', 'often']).refused, 'rule-usage');
   assert.equal(requestOf(['rule', 'add', 'every 5m', 'act', 'wave', '--refused', 'stop']).refused, 'rule-usage', 'for steps only');
   assert.equal(requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s']).refused, undefined);

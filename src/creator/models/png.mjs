@@ -3,8 +3,8 @@ import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { problem } from './problem.mjs';
 
 const COLOURS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
-/** `{ width, height, data }` (r g b a), averaged over squares of `shrink` points as it is read. */
-export function readPng(b, shrink = 1) {
+/** `{ width, height, data }` (r g b a), averaged over squares of `shrink` points as it is read; at most `points` points. */
+export function readPng(b, shrink = 1, points = 2 ** 28) {
   const bad = (why) => {
     throw problem('picture.unreadable', `a PNG that does not read: ${why}`);
   };
@@ -24,7 +24,7 @@ export function readPng(b, shrink = 1) {
   if (!head || !packed.length) bad('it has no picture');
   const width = head.readUInt32BE(0), height = head.readUInt32BE(4), depth = head[8], type = head[9], woven = head[12], n = COLOURS[type];
   if (!n || !width || !height || ![1, 2, 4, 8, 16].includes(depth) || (type === 3 && !palette)) bad('its description is wrong');
-  if (width * height > 2 ** 28) throw problem('picture.too-large', 'more than 268 million points');
+  if (width * height > points) throw problem('picture.too-large', `more than ${points === 2 ** 28 ? '268 million' : points} points`);
   const passes = woven ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] : [[0, 0, 1, 1]],
     wideOf = (w) => Math.ceil(w * n * depth / 8),
     step = Math.max(n * depth / 8, 1);
@@ -119,7 +119,8 @@ export function readPng(b, shrink = 1) {
   return { width: W, height: H, data };
 }
 
-export function writePng({ width, height, data }) {
+/** `made`: who made it, written into the file (`tEXt`, Software). */
+export function writePng({ width, height, data }, { made } = {}) {
   let grey = true, solid = true;
   for (let i = 0; i < data.length && (grey || solid); i += 4) {
     if (data[i] !== data[i + 1] || data[i] !== data[i + 2]) grey = false;
@@ -177,6 +178,7 @@ export function writePng({ width, height, data }) {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
     part('IHDR', head),
+    ...(made ? [part('tEXt', Buffer.from(`Software\0${made}`, 'latin1'))] : []),
     part('IDAT', deflateSync(raw, { level: 9 })),
     part('IEND', Buffer.alloc(0)),
   ]);

@@ -167,7 +167,7 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
     return { local: 'rule', do: 'add', when: at, does: `act ${does.join(' ')}`, until, missed };
   }
   const steps = [verb, ...does];
-  return { local: 'rule', do: 'add', when: at, steps, ...(name !== undefined ? { name } : {}), ...(tellEnd ? { tellEnd } : {}), ...(onRefused !== undefined ? { refused: onRefused } : {}), until, missed };
+  return { local: 'rule', do: 'add', when: at, steps, ...(name !== undefined ? { name } : {}), ...(tellEnd ? { tellEnd } : {}), ...(onRefused !== undefined ? { onRefused } : {}), until, missed };
 }
 
 /** A schedule entry as `rule` lists it. */
@@ -209,7 +209,7 @@ export function ruleLocal(asked, { home, soulDir, stateFile, now = Date.now(), e
   if (asked.steps) newPlan(asked.steps, now); // each step read now, so a wrong one is refused here by name, not when due
   else actsAsSet(parseDo(asked.does ?? '').acts ?? []); // soulsimulation#9535: refused now, not when due
   const e = addEntry(file, { when: asked.when, does: asked.steps ? `plan ${JSON.stringify(asked.steps)}` : asked.does,
-    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.refused, by: addingAs(env) }, now, { home });
+    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.onRefused, by: addingAs(env) }, now, { home });
   const added = fromSchedule(shown(e));
   const each = e.interval || e.every ? 'each time' : 'when it is due';
   const onRefused = { skip: 'a refused step skips that run and the next runs (rule lists it)', stop: 'you are woken if a step is refused, and its next runs wait for you', wake: 'you are woken if a step is refused' }[e.refused ?? REFUSED[0]];

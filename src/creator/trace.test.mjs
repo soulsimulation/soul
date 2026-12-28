@@ -12,7 +12,8 @@ import { SENT_MS, TRACE_MOST, openCreatorTrace, rowOf, verbOf } from './trace.mj
 test('trace [n] asks the daemon for the last n, 20 by default, 1 to 200', () => {
   assert.deepEqual(requestOf(['trace']).req, { op: 'trace', n: 20 });
   assert.deepEqual(requestOf(['trace', '5']).req, { op: 'trace', n: 5 });
-  for (const bad of [['trace', '0'], ['trace', '201'], ['trace', 'x'], ['trace', '2', '3']]) assert.throws(() => requestOf(bad), /trace \[n\]/, bad.join(' '));
+  assert.deepEqual(requestOf(['trace', '--edit', '1766900000000000']).req, { op: 'outcome', sequence: 1766900000000000 });
+  for (const bad of [['trace', '0'], ['trace', '--edit'], ['trace', '--edit', '0'], ['trace', '--edit', '5', '6'], ['trace', '201'], ['trace', 'x'], ['trace', '2', '3']]) assert.throws(() => requestOf(bad), /trace \[n\]/, bad.join(' '));
 });
 
 test('a row names the verb as the creator typed it, its result and a refusal\'s code, op and reason', () => {

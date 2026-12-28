@@ -25,16 +25,15 @@ const isRoom = (n) => /:room$/.test(String(n.kind).split('@')[0]);
  * world laid counts. `may(id)`: whether that parent takes the thing.
  */
 export function standsIn(nodes, ground, [x, y, z], { laid = false, may = () => true } = {}) {
-  const point = [x * 1000, z * 1000], h = y === undefined ? undefined : y * 1000, byId = new Map(nodes.map((n) => [n.id, n]));
-  const floors = nodes.filter((n) => Array.isArray(n.fields?.[F.SURFACES]) && (!laid || n.fields[F.LAID] !== undefined));
-  const under = floorsOn(nodes, ground, floors)
-    .filter((f) => inside(point, f.ring) && (h === undefined || (h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
+  const point = [x * 1000, z * 1000], h = y === undefined ? undefined : y * 1000, { byId, floors, open } = readOf(nodes, ground);
+  const under = floors
+    .filter((f) => (!laid || byId.get(f.id).fields[F.LAID] !== undefined) && inside(point, f.ring) && (h === undefined || (h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
     .sort((a, b) => (h === undefined ? a.y - b.y : b.y - a.y));
   for (const f of under) {
-    const room = laid ? undefined : nodes.find((n) => n.parent === f.id && isRoom(n) && may(n.id) && Array.isArray(n.fields?.[F.OUTLINE]) && inside(local(byId, ground, n.id, point, f.y).slice(0, 2), n.fields[F.OUTLINE].map(([a, b]) => [Number(a) * 1000, Number(b) * 1000])));
+    const room = laid ? undefined : nodes.find((n) => n.parent === f.id && isRoom(n) && may(n.id) && Array.isArray(n.fields?.[F.OUTLINE]) && inside(local(open, n.id, point, f.y).slice(0, 2), n.fields[F.OUTLINE].map(([a, b]) => [Number(a) * 1000, Number(b) * 1000])));
     const into = room ?? byId.get(f.id);
     if (!room && !may(f.id)) continue;
-    const [lx, lz, floor] = local(byId, ground, into.id, point, f.y);
+    const [lx, lz, floor] = local(open, into.id, point, f.y);
     // on the surface itself, which is not the floor's zero (a pier's planks lie over it); a lamp hung over it stays so high
     const over = h === undefined || h - f.y <= ON_UM ? 0 : h - f.y;
     return { in: into.id, at: [lx, floor + over, lz].map((v) => Math.round(v / 1000) + 0), on: f.of };
@@ -42,9 +41,22 @@ export function standsIn(nodes, ground, [x, y, z], { laid = false, may = () => t
   return null;
 }
 
-/** The point `[x, z]` at height `y`, µm in the frame of `ground`, in `id`'s own frame: `[x, z, y]`. */
-function local(byId, ground, id, [x, z], y) {
-  const f = worldPose({ byId: turnless(byId, ground) }, id), [w, a, b, c] = f.q, p = turn([w, -a, -b, -c], [x - f.at[0], y - f.at[1], z - f.at[2]]);
+/** What every thing of one edit asks of the same `nodes`, read once: a batch is up to 256 things in a world of thousands. */
+const read = new WeakMap();
+function readOf(nodes, ground) {
+  const had = read.get(nodes);
+  if (had?.ground === ground) return had;
+  const byId = new Map(nodes.map((n) => [n.id, n])), open = new Map(byId);
+  open.delete(ground);
+  const now = { ground, byId, open, floors: floorsOn(nodes, ground, nodes.filter((n) => Array.isArray(n.fields?.[F.SURFACES]))) };
+  read.set(nodes, now);
+  return now;
+}
+
+/** The point `[x, z]` at height `y`, µm in the frame of the ground, in `id`'s own frame: `[x, z, y]`. `open`: the nodes by id
+ *  without the ground, whose own turn is thereby left out. */
+function local(open, id, [x, z], y) {
+  const f = worldPose({ byId: open }, id), [w, a, b, c] = f.q, p = turn([w, -a, -b, -c], [x - f.at[0], y - f.at[1], z - f.at[2]]);
   return [p[0], p[2], p[1]];
 }
 
@@ -74,11 +86,11 @@ export function withParents(ops, { ground, nodes, may = () => true, laid }) {
   return { ops: out, stands };
 }
 
-const Q = 2 ** 30, turnless = (byId, ground) => { const m = new Map(byId); m.delete(ground); return m; };
+const Q = 2 ** 30;
 /** `o`'s turn, given in the ground's frame, in `id`'s: its `yaw` (millidegrees) or `orientation`, whichever it has. */
 function turnIn(nodes, ground, id, o) {
   if (o.yaw === undefined && o.orientation === undefined) return {};
-  const { q } = worldPose({ byId: turnless(nodes.map((n) => [n.id, n]), ground) }, id);
+  const { q } = worldPose({ byId: readOf(nodes, ground).open }, id);
   if (o.orientation !== undefined) return { orientation: signed(qmul(conj(q), unit(o.orientation.map(Number))).map((c) => Math.round(c * Q) || 0)) };
   const own = (2 * Math.atan2(q[2], q[0]) * 180_000) / Math.PI;
   return { yaw: ((Math.round(Number(o.yaw) - own) % 360_000) + 360_000) % 360_000 };

@@ -3,13 +3,14 @@ import { readJpeg, writeJpeg } from './jpeg.mjs';
 import { readPng, writePng } from './png.mjs';
 import { problem } from './problem.mjs';
 
-/** r g b a points of a picture, not much larger than `side`. */
+/** r g b a points of a picture, not much larger than `side`. A file can say one size first and another later: what was counted (`width`, `height`) is the most that is opened. */
 export function rasterOf(picture, side = Infinity) {
   let shrink = 1;
+  const points = Math.min(picture.width * picture.height, 2 ** 28);
   const most = Math.max(picture.width, picture.height);
   while (shrink < 8 && most / (shrink * 2) >= side) shrink *= 2;
-  if (picture.kind === 'jpeg') return readJpeg(picture.bytes, shrink);
-  if (picture.kind === 'png') return readPng(picture.bytes, shrink);
+  if (picture.kind === 'jpeg') return readJpeg(picture.bytes, shrink, points);
+  if (picture.kind === 'png') return readPng(picture.bytes, shrink, points);
   throw problem('picture.kind', `a ${picture.kind} picture: PNG and JPEG are read`);
 }
 const LIGHT = Float32Array.from({ length: 256 }, (_, i) => {

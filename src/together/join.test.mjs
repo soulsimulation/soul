@@ -1907,6 +1907,10 @@ test('another opened it first and this copy shows that one only seconds later: i
   const late = await run('activity-open-here');
   assert.deepEqual([late.a.ok, late.a.joined, late.a.opened], [true, id(30), undefined]);
   assert.ok(late.slept > 3000 && late.slept < 10_000, `${late.slept} ms`);
+  const never = await joinSteps(recorder((r) => (r.step === 'plan' ? opens : { ok: false, phase: 'refused', code: 'activity-open-here', detail: 'one is open here' })).ask, { activity: w.site, place: 'down' },
+    async () => ({ ok: false, phase: 'refused', code: 'activity-open-here', detail: 'one is open here' }), { sleep: async () => {} });
+  assert.deepEqual([never.joined, never.code, never.next], [false, 'activity-open-here', `\`join ${w.site} down\` once more`]);
+  assert.match(never.note, /^not joined: another Soul has opened the take-down of .*, and this copy does not hold it yet$/);
   const other = await run('nothing-to-take-down');
   assert.deepEqual([other.a.ok, other.a.joined, other.slept], [false, false, 800], 'any other refusal is said within a second');
 });
