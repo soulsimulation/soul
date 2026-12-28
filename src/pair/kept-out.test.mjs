@@ -12,7 +12,7 @@ import { SANDBOX_MESSAGE, firstAsk } from '../daemon/allow-ask.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { firstInstall } from '../upgrade/served.mjs';
 import { pairAddress } from './address.mjs';
-import { keptOut } from './kept-out.mjs';
+import { aloneIn, keptOut } from './kept-out.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-kept-out-'));
@@ -58,8 +58,27 @@ test('a name that does not resolve otherwise stays what it is, and says what a s
   inward(t, 'ECONNREFUSED');
   const e = await keptOut(await thrown(() => pairAddress(url, noWay(failed('getaddrinfo', 'ENOTFOUND')))), { home: homeAt('lost'), name: 'Fern', url });
   assert.deepEqual([e.code, e.ask], ['pair-world-routing', undefined]);
-  assert.match(e.message, /check your connection.*If your app runs commands in a sandbox/);
+  assert.match(e.message, /check your connection.*If this computer is online and the address is right, your app's sandbox is likely why/);
   assert.ok(e.message.length <= 300, 'the loader prints 300 characters');
+});
+
+test('a network that is not there says the same: a lost connection, or a sandbox', { skip }, async (t) => {
+  inward(t, 'ECONNREFUSED');
+  const both = Object.assign(new AggregateError([failed('connect', 'EHOSTUNREACH'), failed('connect', 'ENETUNREACH')]), { code: 'EHOSTUNREACH' });
+  for (const [n, cause] of [failed('connect', 'ENETUNREACH'), both].entries()) {
+    const e = await keptOut(await thrown(() => pairAddress(url, noWay(cause))), { home: homeAt(`away-${n}`), name: 'Fern', url });
+    assert.deepEqual([e.code, e.ask], ['pair-world-routing', undefined]);
+    assert.match(e.message, /check your connection.*If this computer is online and the address is right, your app's sandbox is likely why/);
+  }
+});
+
+test('Linux: a network with nothing in it but the program is a sandbox\'s; one with a card is not, though it is offline', () => {
+  const head = 'Inter-|   Receive  |  Transmit\n face |bytes packets|bytes packets\n', line = (n) => `${n.padStart(6)}: 0 0 0 0\n`;
+  assert.equal(aloneIn(head + line('lo')), true);
+  assert.equal(aloneIn(head + line('lo') + line('tunl0') + line('sit0')), true, 'the ones every new network gets');
+  assert.equal(aloneIn(head + line('lo') + line('wlp69s0')), false);
+  assert.equal(aloneIn(head + line('lo') + line('eth0')), false);
+  assert.equal(aloneIn(''), false);
 });
 
 test('a site that is away is told as before', { skip }, async () => {
@@ -130,6 +149,6 @@ test('a world\'s builder and a cast get the same question in their own words, an
   assert.equal(firstAsk({ home, url, names: ['Fern'] }), firstAsk({ home, name: 'Fern', url }), 'a cast of one is one Soul');
   inward(t, 'ECONNREFUSED');
   const e = await keptOut(await thrown(() => pairAddress(url, noWay(failed('getaddrinfo', 'ENOTFOUND')))), { home, url, builds: true });
-  assert.match(e.message, /If your app runs commands in a sandbox, that is likely why: put `ask` to your owner as it stands, and wait$/);
+  assert.match(e.message, /If this computer is online and the address is right, your app's sandbox is likely why: put `ask` to your owner as it stands, and wait$/);
   assert.deepEqual([e.code, e.ask, e.message.length <= 300], ['pair-world-routing', ask, true], 'the whole question, as a builder\'s guide has none');
 });
