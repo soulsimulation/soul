@@ -42,7 +42,7 @@ import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
-import { metresFrom, placeOf } from './reads.mjs';
+import { metresFrom, placeOf, spotOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
@@ -385,6 +385,8 @@ const FIRST = Symbol('first');
 /** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
 const EXPORTS_MOST = 8;
 let exportedAt = new Map();
+/** What this creator's last edit touched, `{ ids, spots, ms }`: the things it named and those it made, and where the first were then (µm). */
+export let lastTouched = null;
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). With `at`, which one of the
  *  last exports said (soulsimulation/soulsimulation#10541), it is an edit of the world as that has it: what it touches or takes away
@@ -520,6 +522,10 @@ async function editOn(req, held) {
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
   // the gateway says these by itself while the world is away or silent, so they tell nothing of an edit that went out
   if (!a || (asked && ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) || (!check && a.answer !== 1 && LATE.includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
+  if (a.answer === 1 && req.op === 'edit' && !check) {
+    const ids = [...Object.values(a.names ?? {}), ...(w.ops ?? []).map((o) => o.node).filter((n) => typeof n === 'string')].slice(0, 8);
+    if (ids.length) { const rows = rowsOf(copy); lastTouched = { ids, spots: ids.map((id) => spotOf(rows, id)), ms: Date.now() }; }
+  }
   if (a.answer === 1 && !check) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).

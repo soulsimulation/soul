@@ -278,7 +278,7 @@ import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchi
 import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, lastTouched, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
@@ -601,6 +601,8 @@ const replacedBy = new Map(); // #5670: a serving act → the agent's newer move
 const endedOf = new Map(); // #5920: the latest own acts' ends, {kind, reason}: a replacer's end may come before the one it replaced
 const mailGot = new Map(); // #5670: a message → when this daemon was given it (ms, this machine's clock)
 const replyOf = new Map(); // C15: a message's reply, sent with its close
+let saidAt = 0; // when the last of these came here, ms
+const metresOf = (p) => [Number(p[0]) / 1e6, Number(p[2]) / 1e6];
 const saidOf = new Map(); // what a creator's last messages were about (id → `said`), kept past their close for `look --message`
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
@@ -1526,7 +1528,7 @@ function onText(text, sock) {
     return;
   }
   if (seat.grant.actor === 'creator') Object.assign(m, splitAbout(m.text)); // what the page had selected, beside the words
-  if (m.said) { saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
+  if (m.said) { saidAt = Date.now(); saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
   mail.set(m.id, m);
   if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
     closedMail.delete(m.id);
@@ -3506,6 +3508,7 @@ const OPS = new Set([
   'import-look',
   'inspect',
   'kept',
+  'last-place',
   'lie',
   'listen',
   'look',
@@ -3671,6 +3674,15 @@ async function answer(req, conn = null) {
       if (!mail.has(id) && closedMail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} is answered, and what it was about is no longer kept, or it said nothing of it` };
       if (mail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
       return { ok: false, code: 'look.message-unknown', detail: `no message ${id} here: pending lists those still open` };
+    }
+    // soulsimulation/soulsimulation#11580: the spot this creator was last at, [x, z] m: where its owner's newest message points
+    // (what they had selected, the point they clicked, what they looked at), or what its own last edit touched, the later.
+    case 'last-place': {
+      const said = [...saidOf.values()].at(-1), rows = rowsOf(copy), told = said ? saidAt : 0;
+      const spots = { message: () => { const s = said?.selected?.find((x) => x.at ?? spotOf(rows, x.id)); if (s) return s.at?.split(',').map(Number) ?? metresOf(spotOf(rows, s.id)); if (said?.box) return [(said.box[0] + said.box[2]) / 2, (said.box[1] + said.box[3]) / 2]; const p = said?.point ?? said?.view?.to; return p ? [p[0], p[2]] : null; },
+        edit: () => { for (const [i, one] of (lastTouched?.ids ?? []).entries()) { const p = spotOf(rows, one) ?? lastTouched.spots[i]; if (p) return metresOf(p); } return null; } };
+      for (const by of told > (lastTouched?.ms ?? 0) ? ['message', 'edit'] : ['edit', 'message']) { const at = spots[by](); if (at) return { ok: true, by, at }; }
+      return { ok: true };
     }
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It
