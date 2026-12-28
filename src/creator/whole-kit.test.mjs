@@ -117,3 +117,10 @@ test('a world is asked once; a page of this computer that says nothing draws wha
   for (const page of ['https://a.example/w/x', 'https://localhost.example/w/x', '']) await assert.rejects(worldSays(page, no)(), /no answer/);
   assert.equal(drawsWhole(await worldSays('https://a.example/w/x', async () => ({}))()), true, 'one that names no release');
 });
+
+test('words that would stand on the edge of a turned box are refused with the side that is its broad one', () => {
+  const sign = (yaw, side, size = [0.5, 0.1, 0.02]) => said(() => kept([{ kind: 'box', at: [0, 1, 0], size, yaw, round: 0, faces: [{ ...(side ? { side } : {}), text: 'IVY' }] }]));
+  assert.match(sign(0.96), /^kit\.invalid shapes\[0\]: faces\[0\]: as this box is turned, its 20 x 100 mm edge is what looks to the front most, and the words would stand there: "side": "right" is its broad side$/);
+  assert.match(sign(-0.96), /"side": "left" is its broad side$/);
+  for (const fine of [sign(0.96, 'right'), sign(-0.96, 'left'), sign(0.6), sign(0, 'left', [0.2, 0.3, 0.02]), sign(0.96, 'front', [0.5, 0.1, 0.4])]) assert.equal(fine, null);
+});

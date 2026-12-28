@@ -106,10 +106,26 @@ function facesWrong(s, round) {
       if (how < 0.5) return `${at}.side ${f.side ?? 'front'}: an extrude lies flat, and has words on its top and bottom; pitch -90 degrees stands it up, with a front and a back`;
       continue;
     }
-    const [w, h, d] = s.size ?? [1000, 1000, 1000], [W, H] = side === 'left' || side === 'right' ? [d, h] : side === 'top' || side === 'bottom' ? [w, d] : [w, h], [x, y] = f.at ?? [0, 0];
+    const [w, h, d] = s.size ?? [1000, 1000, 1000], [W, H] = across(s, side), [x, y] = f.at ?? [0, 0];
     const edge = Math.max(0, Math.min(s.round ?? (s.kind === 'rbox' ? Math.max(round, 60) : round), Math.min(w, h, d) / 2 - 0.1));
     if (f.w === undefined && f.h === undefined && f.at === undefined && Math.min(W, H) <= 2 * edge + 10) return `${at}: that side is ${W} x ${H} mm and all rounded edge: give the shape "round": 0`;
     if (Math.abs(x) + (f.w ?? 0) / 2 > W / 2 + 10 || Math.abs(y) + (f.h ?? 0) / 2 > H / 2 + 10) return `${at} does not fit on its side, ${W} x ${H} mm: make w and h smaller, or move at`;
+  }
+  return null;
+}
+
+const across = (s, side) => { const [w, h, d] = s.size ?? [1000, 1000, 1000]; return side === 'left' || side === 'right' ? [d, h] : side === 'top' || side === 'bottom' ? [w, d] : [w, h]; };
+/** Words of a turned box that land on its thin edge, though its broad side looks that way too: a page draws them, and nobody reads them. A box turned
+ *  more than 45 degrees has its end nearest to `front`. `{ i, why }`, or null. */
+export function wordsOnEdge(shapes) {
+  for (const [i, s] of shapes.entries()) {
+    if (!['box', 'rbox'].includes(s?.kind)) continue;
+    for (const [n, f] of (s.faces ?? []).entries()) {
+      const [side] = sideOf(s, f.side), has = across(s, side), want = SIDES[f.side ?? 'front'];
+      if (Math.min(...has) > 30) continue;
+      const broad = Object.keys(SIDES).find((k) => turned(SIDES[k], s).reduce((sum, v, j) => sum + v * want[j], 0) > 0.25 && Math.min(...across(s, k)) >= 3 * Math.min(...has)), name = broad && Object.keys(SIDES).find((k) => sideOf(s, k)[0] === broad);
+      if (name) return { i, why: `faces[${n}]: as this box is turned, its ${has.join(' x ')} mm edge is what looks to the ${f.side ?? 'front'} most, and the words would stand there: "side": "${name}" is its broad side` };
+    }
   }
   return null;
 }

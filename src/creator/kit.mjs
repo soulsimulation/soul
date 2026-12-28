@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { cleanName } from '../soul/clean.mjs';
 import { heightOf, writtenBox } from './kind.mjs';
-import { wholeWrong } from './whole-kit.mjs';
+import { wholeWrong, wordsOnEdge } from './whole-kit.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
  *  its rule, as JSON Schema}, not_drawn}`. Written in the engine's repository from those rules and carried here byte for
@@ -133,6 +133,8 @@ function notDrawn(s, ends = true) {
 function allDrawn(shapes, code, where, round) {
   const no = wholeWrong(shapes, round);
   if (no) throw refuse(code, `${where}${no.i === null ? '' : `[${no.i}]`}: ${no.why}. A page draws all of the thing or one plain box`);
+  const edge = wordsOnEdge(shapes);
+  if (edge) throw refuse(code, `${where}[${edge.i}]: ${edge.why}`);
 }
 
 /**
