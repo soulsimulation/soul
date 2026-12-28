@@ -12,6 +12,7 @@
 import { commandPrefix } from '../cli/help-text.mjs';
 import { asideAsked, heldSaid, putAside, shiftedSaid, solidsOf } from './free-place.mjs';
 import { OPS_MOST } from './genesis.mjs';
+import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn } from './in-own-thing.mjs';
 
 /** How `batch` is written. */
 export const MANY_FORMS = "batch '<a command on each line, as place eden:bench --at 3,4>' | batch <file of such lines> | batch - (from the input) | batch '<json list of operations>'";
@@ -163,7 +164,16 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
       const shifted = asked.req.ops.map((o) => (o.name === undefined ? o : { ...o, name: undefined, own: o.name }));
       const made = asked.relation ? resolve({ op: 'edit', ops: shifted }, asked.relation, { ...world, nodes, space }).ops : shifted;
       for (const [k, o] of made.entries()) {
-        const { own: _, name: __, ...as } = o, op = l.shifted && ['place', 'move'].includes(o.op) ? turned(putAside(as, l.shifted), asked, { ...world, nodes, space }, resolve) : as;
+        const { own: _, name: __, ...given } = o;
+        let as = given;
+        // what takes nothing into itself: it stands at that spot in what the holder stands in
+        for (let n = 0; n < (l.out ?? 0) && o.op === 'place'; n++) {
+          const holder = space.find((x) => String(x.id) === String(as.in)), to = outOf(as, holder);
+          if (!to) { l.stays = true; break; }
+          as = to;
+          l.stands = { ...standsIn(to, holder), not_in: n ? l.stands.not_in : String(holder.id) };
+        }
+        const op = l.shifted && ['place', 'move'].includes(o.op) ? turned(putAside(as, l.shifted), asked, { ...world, nodes, space }, resolve) : as;
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
         ops.push({ ...op, name }); by.push(l);
@@ -258,12 +268,19 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
         continue;
       }
       // after a refusal the copy is asked first, which takes no time, until it finds no more: then the world once
-      const aside = exact ? {} : asideAsked(ops.flatMap((_, i) => (g.by[i]?.words.some((w) => CLOSE.includes(w)) ? [i] : [])));
+      const aside = exact ? {} : asideAsked(ops.flatMap((_, i) => (g.by[i]?.out || g.by[i]?.words.some((w) => CLOSE.includes(w)) ? [i] : [])));
       const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...aside, ...more }, live) : null;
       const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...aside, ...more }, live);
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
       if (a.unsure || tries >= REFUSED_MOST) return a;
       const of = ops.length === g.ops.length && Number.isInteger(a.op) && g.by[a.op] ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
+      if (of.length === 1 && a.code === NOT_TAKEN_IN && ops[a.op]?.op === 'place' && ops[a.op].slot === undefined && !of[0].stays && (of[0].out ?? 0) < HOLDERS_MOST) {
+        of[0].out = (of[0].out ?? 0) + 1;
+        try { if (!at.whole) at = { ...await world({ planned: true }), whole: true }; } catch (e) { return { ok: false, code: e.code ?? 'failed', detail: e.message }; }
+        const again = gather(part, { requestOf, resolve, world: at, done, needs });
+        if (!of[0].stays && !again.no.length) continue;
+        of[0].out--; delete of[0].stands;
+      }
       if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops.filter((o, i) => g.by[i] === of[0] && ['place', 'move'].includes(o.op)).length, exact)) continue;
       if (of.length) { for (const l of new Set(of)) refuse(l, a.aside?.no && !exact ? { ...a, detail: heldSaid(a.detail, a.aside) } : a); continue; }
       if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
@@ -293,12 +310,13 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     beside.stands_in = [...per.values()];
   }
   const aside = lines.filter((l) => l.shifted && !l.dropped).map((l) => ({ line: l.line, said: l.words.join(' ').slice(0, 160), ...shiftedSaid(l.shifted) }));
+  const stood = lines.filter((l) => l.out && l.stands && !l.dropped).map((l) => ({ line: l.line, ...l.stands, ...(l.shifted ? { at: [l.shifted.to[0], l.stands.at[1] * 1000, l.shifted.to[2]].map((v) => Math.round(v / 10) / 100) } : {}) }));
   const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - no.length - unsure.length - waits;
   const open = unsure.length ? `; nobody knows whether line${unsure.length > 1 ? 's' : ''} ${unsure[0]}${unsure.length > 1 ? ` to ${unsure.at(-1)}` : ''} ${unsure.length > 1 ? 'were' : 'was'} made: \`describe\` before you send ${unsure.length > 1 ? 'them' : 'it'} again` : '';
   return {
     ok: made + waits > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
     ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${open}${left ? `; ${left} lines not made` : ''}`, ...(unsure.length ? { unsure } : {}) } : made + waits ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
-    ...(aside.length ? { shifted: aside } : {}),
+    ...(aside.length ? { shifted: aside } : {}), ...(stood.length ? { stands: stood, note: 'what `stands` names was put in a thing that takes none into itself: it stands at that spot, no part of it, and what moves that leaves it behind' } : {}),
     ...(no.length ? { refused: no } : {}),
     ...(verb === 'check' || !Object.keys(ids).length ? {} : { ids }),
     ...beside, ...(held.length ? { held } : {}), ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),

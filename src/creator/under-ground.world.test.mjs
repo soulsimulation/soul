@@ -390,3 +390,19 @@ test('a bench at a spot that is taken stands beside it, both spots said; --exact
   const held = god('place', 'eden:bench', '--at', '-60,12.2');
   assert.deepEqual([held.ok, /Not taken by itself: it is /.test(held.detail)], [false, true], JSON.stringify(held));
 });
+
+// soulsimulation/soulsimulation#11484: a kit's kind takes nothing into itself, so what one put on one's own shelf was refused.
+test('a cup put into a shelf of one\'s own stands on it, at that height, no part of it; a batch does the same', async () => {
+  const kit = { name: 'plank_shelf', shapes: [{ kind: 'box', at: [0, 0.98, 0], size: [2, 0.04, 0.5] }, { kind: 'box', at: [-0.95, 0.48, 0], size: [0.1, 0.96, 0.5] }, { kind: 'box', at: [0.95, 0.48, 0], size: [0.1, 0.96, 0.5] }] };
+  const made = quiet(god('define-kit', JSON.stringify(kit), '--ns', 'mine', '--place', '--at', '-20,60', '--facing', 'e'));
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const shelf = placed(made.placed), self = await waitFor(() => { const n = god('describe', shelf); return n.at ? n : null; }, 10_000);
+  const a = god('place', 'eden:cup', '--in', shelf, '--at', '0.5,1,0');
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual([a.stands.not_in, a.says.startsWith(`it stands at ${a.stands.at.join(',')} in ${a.stands.in}, `)], [shelf, true], JSON.stringify(a));
+  const cup = await waitFor(() => { const n = god('describe', placed(a)); return n.at ? n : null; }, 10_000);
+  assert.ok(Math.abs(cup.at[1] - self.at[1] - 1) < 0.02, `on the shelf: ${cup.at}, the shelf at ${self.at}`);
+  assert.ok(Math.abs(cup.at[0] - self.at[0]) < 0.02 && Math.abs(Math.abs(cup.at[2] - self.at[2]) - 0.5) < 0.02, `turned with it: ${cup.at}`);
+  const batch = god('batch', `place eden:cup --in ${shelf} --at -0.5,1,0`);
+  assert.deepEqual([batch.made, batch.stands?.[0].not_in], [1, shelf], JSON.stringify(batch));
+});

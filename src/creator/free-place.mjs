@@ -6,13 +6,14 @@
 // - into another parent (out of its room), nor to another height there (another shelf);
 // - onto a path, a road or water, before a door, or where a Soul stands to use something.
 
+import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn, standsWords } from './in-own-thing.mjs';
 import { inside, overlap, reachAlong } from './space.mjs';
 
 /** The refusals that say a spot is taken. A spot in somebody else's claim or off the ground is another matter. */
 export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 'edit.place-in-passage', 'edit.would-bury', 'edit.would-cut-off']);
 /** How far a thing steps aside, mm: on the open ground, in a room, and by a thing it was put close to; and how much its
- *  height in a room may differ (a rug's). */
-export const OUTSIDE_MM = 2000, INSIDE_MM = 500, LEVEL_MM = 50;
+ *  height may differ in a room or close by (a rug's), and on the open ground (a slope's). */
+export const OUTSIDE_MM = 2000, INSIDE_MM = 500, LEVEL_MM = 50, SLOPE_MM = 1000;
 /** The ground a kind's record takes: its walk boxes, else its bounds (`space.mjs`' `solids`). */
 export const solidsOf = (entry) => {
   const g = entry?.geometry ?? {}, b = g.bounds_mm;
@@ -44,7 +45,7 @@ export function stepAside(op, answer, { parent, indoors = false, close = false, 
   const by_mm = Math.round(Math.hypot(free.at[0] - op.at[0], free.at[2] - op.at[2])), most = indoors || close ? INSIDE_MM : OUTSIDE_MM, said = { to: free.at, by_mm };
   if (free.parent === null ? indoors : free.parent !== undefined && free.parent !== String(parent)) return { no: 'the free spot is not in the same place' };
   if (by_mm > most) return { ...said, no: `it is ${(by_mm / 1000).toFixed(1)} m away` };
-  if (indoors && Math.abs(free.at[1] - op.at[1]) > LEVEL_MM) return { ...said, no: 'it is at another height' };
+  if (Math.abs(free.at[1] - op.at[1]) > (indoors || close ? LEVEL_MM : SLOPE_MM)) return { ...said, no: 'it is at another height' };
   const why = guard(free.at);
   return why ? { ...said, no: `it is ${WAY[why] ?? 'not clear'}` } : said;
 }
@@ -81,21 +82,45 @@ export const asideAsked = (close = []) => ({ aside: { close } });
 /** `op` put at `aside`'s spot: on the open ground its height stays the ground's there. */
 export const putAside = (op, { to }) => ({ ...op, at: op.on_ground === undefined ? to : [to[0], op.at?.[1] ?? 0, to[2]] });
 
-/**
- * Sends `req`, an edit or a check that puts one thing at one spot; where that is taken, the thing goes to the free spot beside it, once.
- * `exact`: it does not. `close`: it was put beside or against something. `turned(op)`: the operation again at its new spot,
- * for one that faces a thing. `hint`: whether its command has `--exact`.
- */
-export async function askAside(ask, req, { exact = false, close = false, hint = true, turned = (op) => op } = {}) {
-  const puts = (req.ops ?? []).flatMap((o, k) => (['place', 'move'].includes(o.op) ? [k] : []));
-  if (exact || puts.length !== 1 || !['edit', 'check'].includes(req.op)) return ask(req);
-  const { aside, ...a } = await ask({ ...req, ...asideAsked(close ? puts : []) });
-  if (a.ok !== false || !aside || aside.op !== puts[0]) return a;
+/** `askAside` for a thing whose parent takes it. */
+async function askOnce(ask, req, put, { exact, close, hint, turned }) {
+  if (exact) return ask(req);
+  const { aside, ...a } = await ask({ ...req, ...asideAsked(close ? [put] : []) });
+  if (a.ok !== false || !aside || aside.op !== put) return a;
   if (aside.no) return { ...a, detail: heldSaid(a.detail, aside) };
   let ops;
-  try { ops = req.ops.map((o, k) => (k === aside.op ? turned(putAside(o, aside)) : o)); } catch { return a; }
+  try { ops = req.ops.map((o, k) => (k === put ? turned(putAside(o, aside)) : o)); } catch { return a; }
   const b = await ask({ ...req, ops });
   if (b.ok !== false) return { ok: true, says: asideSaid(aside.from, aside, { would: req.op === 'check', hint }), ...b, shifted: shiftedSaid(aside) };
-  // nobody knows whether that one was made: its own answer stands
-  return b.code === 'edit.unanswered' || b.sent === true ? b : { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused that too: ${b.detail ?? b.code}` }) };
+  return unsure(b) ? b : { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused that too: ${b.detail ?? b.code}` }) };
 }
+/** Nobody knows whether that edit was made: its own answer stands. */
+const unsure = (a) => a.code === 'edit.unanswered' || a.sent === true;
+
+/**
+ * Sends `req`, an edit or a check that puts one thing at one spot; where that is taken, the thing goes to the free spot beside
+ * it, once, and where it was put in a thing that takes none, it stands at that spot beside the holder (in-own-thing.mjs).
+ * `exact`: it does not step aside. `close`: it was put beside or against something. `turned(op)`: the operation again at
+ * its new spot, for one that faces a thing. `hint`: whether its command has `--exact`. `plan()`: the copy's plan (`space`).
+ */
+export async function askAside(ask, req, { exact = false, close = false, hint = true, turned = (op) => op, plan = async () => (await ask({ op: 'space', now: true })).nodes } = {}) {
+  const puts = (req.ops ?? []).flatMap((o, k) => (['place', 'move'].includes(o.op) ? [k] : []));
+  if (puts.length !== 1 || !['edit', 'check'].includes(req.op)) return ask(req);
+  const [put] = puts, a = await askOnce(ask, req, put, { exact, close, hint, turned }), said = [];
+  let ops = req.ops, b = a, nodes;
+  while (b.ok === false && b.code === NOT_TAKEN_IN && b.op === put && said.length < HOLDERS_MOST) {
+    nodes ??= await plan();
+    const holder = nodes?.find((n) => String(n.id) === String(ops[put].in)), op = outOf(ops[put], holder);
+    if (!op) break;
+    ops = ops.map((o, k) => (k === put ? op : o));
+    said.push([op, holder]);
+    b = await askOnce(ask, { ...req, ops }, put, { exact, close: true, hint, turned });
+  }
+  if (!said.length || unsure(b)) return b;
+  if (b.ok === false) return { ...a, detail: `${a.detail ?? a.code}; and at that spot in ${ops[put].in}, where that stands: ${b.detail ?? b.code}` };
+  const [op] = said.at(-1), holder = said[0][1];
+  return { ok: true, says: '', ...b, says: standsWords(op, holder, req.op === 'check', b.shifted), stands: standsIn(op, holder, b.shifted) };
+}
+
+/** What a command says it chose (`chose`), with the spot and the parent the thing has now. */
+export const choseNow = (chose, { shifted, stands }) => (!chose ? {} : { chose: { ...chose, ...(shifted ? { at: shifted.at } : {}), ...(stands ? { in: stands.in, at: stands.at } : {}) } });

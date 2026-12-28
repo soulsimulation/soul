@@ -139,6 +139,25 @@ test('a thing on the ground in another\'s way takes the free spot beside it, onc
   assert.deepEqual([faces.made, faces.shifted.length], [1, 1]);
 });
 
+test('a thing put into one that takes none stands at that spot in what that stands in, also one an earlier line makes', async () => {
+  const none = (o) => (o.op === 'place' && ['1', 'g-7'].includes(String(o.in)) ? 'eden:table does not admit eden:cup (slot None)' : null);
+  const w = worldOf(), asks = w.asks;
+  w.asks = async (req) => {
+    const at = (req.ops ?? []).findIndex(none);
+    return at < 0 ? asks(req) : { ok: false, code: 'edit.child-not-admitted', op: at, detail: none(req.ops[at]) };
+  };
+  const a = await run('place eden:shelf --at 1,2 --title shelf\nplace eden:cup --in shelf --at 0.5,1.2,0\nplace eden:cup --in g-7 --at 0,0.8,0', w);
+  assert.deepEqual([a.made, a.edits, a.refused], [3, 1, undefined], JSON.stringify(a));
+  assert.deepEqual(a.stands, [{ line: 2, in: 'g-1', at: [1.5, 1.2, 2], not_in: '1' }, { line: 3, in: 'g-1', at: [5, 0.8, 5], not_in: 'g-7' }]);
+  assert.match(a.note, /no part of it/);
+  const room = worldOf();
+  room.nodes.push({ id: 'g-8', kind: 'eden:room@1', parent: 'g-1', at: [0, 0, 0] });
+  const asked = room.asks;
+  room.asks = async (req) => (req.ops?.[0]?.in === 'g-8' ? { ok: false, code: 'edit.child-not-admitted', op: 0, detail: 'no' } : asked(req));
+  const no = await run('place eden:tree --in g-8 --at 0,0,0\nplace eden:cup --at 1,1', room);
+  assert.deepEqual([no.made, no.refused.map((r) => [r.line, r.code]), no.stands], [1, [[1, 'edit.child-not-admitted']], undefined]);
+});
+
 test('a line finds a thing where an earlier line puts it, and not where an earlier line takes it away', async () => {
   const w = worldOf();
   const a = await run('move g-7 --at 20,20\nplace eden:chair --beside g-7 --dir w\nremove g-7\nplace eden:cup --beside g-7 --dir w', w);

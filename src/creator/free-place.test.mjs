@@ -36,6 +36,7 @@ test('never into another parent, to another height in a room, or where the guard
   assert.match(stepAside(op(), inRoom(3.2, 4, 0.8), room).no, /another height/);
   assert.equal(stepAside(op(), inRoom(3.2, 4, 0.03), room).by_mm, 200, 'a rug');
   assert.equal(stepAside(op(), no(3.2, 4, { detail: 'free spot: (3.2, 0.8, 4)' }), ground).by_mm, 200, 'the ground rises');
+  assert.match(stepAside(op({ at: [3000, 2500, 4000] }), no(3.2, 4), ground).no, /another height/, 'a lamp on a wall is not set on the ground');
   for (const [why, words] of [['road', /on a way/], ['door', /before a door/], ['water', /in water/], ['room', /out of its room/]]) {
     const asked = [], step = stepAside(op(), no(4, 4), { ...ground, guard: (to) => { asked.push(to); return why; } });
     assert.match(step.no, words);
