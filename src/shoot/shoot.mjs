@@ -28,6 +28,7 @@ export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings
 export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",
   aimed: 'a camera put on the named Soul, place or thing from outside it',
+  person: 'the eyes of a person who stands there, 1.6 m over the floor, facing it',
   message: "where your owner's camera stood as they wrote the message, drawn as the world is now",
   spot: 'a camera put over the spot of x,z you gave, as wide as asked (else 24 m), from the side with the least in between',
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",

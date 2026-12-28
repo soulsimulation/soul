@@ -22,6 +22,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { atKeeper, findPlaywright, globalNodeModules, inWords, keeperAt, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
 import { lookKept } from '../shoot/keeper.mjs';
+import { EYES_OWN } from '../shoot/made.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
@@ -920,27 +921,32 @@ async function messageAbout(id, ask) {
   throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : spot ? `: where ${spot} says what is at the point they clicked` : a.about?.box ? `; it has the box they drew, ${a.about.box}` : ' and names nothing: ask your owner which thing they mean'}`);
 }
 
-/** How much ground a look at a spot shows unless it says, m; and the least and most. */
-const SPOT_WIDE_M = 24, SPOT_LEAST_M = 4, SPOT_MOST_M = 400;
+/** How much ground a look at a spot shows unless it says, m, from outside and by a person's eyes; and the least and most. */
+const SPOT_WIDE_M = 24, SPOT_EYES_M = 8, SPOT_LEAST_M = 4, SPOT_MOST_M = 400;
 /** The sides a look can stand on, degrees round from east (x) to south (z), as `viewsOf` turns. */
 const SIDES = { east: 0, southeast: 45, south: 90, southwest: 135, west: 180, northwest: 225, north: 270, northeast: 315 };
 /** `look`'s words as `parseShoot` takes them; or a spot, `x,z[,wide]` in metres, a minus and all (`around`); or no name, for what
- *  was last made (`last`). `--from <side>`: where to stand. */
+ *  was last made (`last`). `--from <side>`: where to stand. `--eyes` of what is no Soul: from the eyes of a person who stands
+ *  near it, on that side, or right at `--from x,z` (`stand`), which says `--eyes` by itself. */
 export function parseLook(args) {
   const rest = [...args], i = rest.indexOf('--hour'), hour = i < 0 ? null : rest.splice(i, 2)[1], now = rest.includes('--now');
   if (hour !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour ?? '')) throw fail('usage', '--hour is a time of day, 00:00 to 23:59, as --hour 21:00');
   if (now && hour !== null) throw fail('usage', '--now is the hour as it is in the world, --hour another one: one of them');
-  const k = rest.indexOf('--from'), side = k < 0 ? null : rest.splice(k, 2)[1], from = side === null ? null : SIDES[String(side).toLowerCase().replace(/[^a-z]/g, '')];
-  if (from === undefined) throw fail('usage', `--from is the side to stand on: ${Object.keys(SIDES).join(', ')}`);
+  const k = rest.indexOf('--from'), side = k < 0 ? null : rest.splice(k, 2)[1], there = SPOT.exec(side ?? ''), from = side === null || there ? null : SIDES[String(side).toLowerCase().replace(/[^a-z]/g, '')];
+  if (from === undefined) throw fail('usage', `--from is the side to stand on (${Object.keys(SIDES).join(', ')}), or the spot, x,z in metres, where a person stands who looks`);
   const plain = rest.filter((a) => a !== '--now'), last = !plain.length || plain[0].startsWith('--');
-  const o = { ...parseShoot(last ? ['what-you-made', ...plain] : plain), ...(from === null ? {} : { from }), ...(last ? { last } : {}) };
-  const spot = last ? null : /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?$/.exec(o.name ?? '');
+  const o = { ...parseShoot(last ? ['what-you-made', ...plain] : plain), ...(from === null ? {} : { from }), ...(last ? { last } : {}), ...(there ? { stand: [Number(there[1]), Number(there[2])] } : {}) };
+  const spot = last ? null : SPOT_WIDE.exec(o.name ?? '');
+  if (o.stand && !o.face) o.eyes = true;
   // by daylight, so that what was built can be judged at night too; not what a Soul sees, nor a page of its own hour or moment
-  o.hour = hour ?? (now || o.eyes || OWN_HOUR.test(o.page ?? '') ? null : NOON);
+  o.hour = hour ?? (now || (o.eyes && !spot && !last && from === null && !o.stand) || OWN_HOUR.test(o.page ?? '') ? null : NOON);
   o.noon = hour === null && o.hour === NOON;
-  if ((spot || last || from !== null) && (o.eyes || o.face)) throw fail('usage', `--eyes and --face take a Soul by its name${from === null ? ', not a spot' : ', and no --from'}`);
-  return spot ? { ...o, around: [Number(spot[1]), Number(spot[2]), Math.max(SPOT_LEAST_M, Math.min(SPOT_MOST_M, Number(spot[3] ?? SPOT_WIDE_M)))] } : o;
+  o.free = hour === null && !now && !OWN_HOUR.test(o.page ?? '');
+  if ((spot || last || from !== null || o.stand) && o.face) throw fail('usage', `--face takes a Soul by its name${from === null && !o.stand ? ', not a spot' : ', and no --from'}`);
+  return spot ? { ...o, around: [Number(spot[1]), Number(spot[2]), Math.max(SPOT_LEAST_M, Math.min(SPOT_MOST_M, Number(spot[3] ?? (o.eyes ? SPOT_EYES_M : SPOT_WIDE_M))))] } : o;
 }
+/** A spot, `x,z` in metres; and one with how wide. */
+const SPOT = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/, SPOT_WIDE = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?$/;
 /** The hour a creator's look is drawn at unless another is asked for. */
 const NOON = '12:00';
 /** A page address with an hour or a past moment of its own. */
@@ -989,8 +995,11 @@ async function canBeSeen(o, ask) {
     throw fail('nothing-by-that-name', `no Soul, place or thing called ${nameSaid(o.name)} in the world${like.length ? `; most like it: ${like.map((s) => nameSaid(s)).join(', ')}` : ''}. A spot is x,z in metres`, like.length ? { choices: like } : {});
   }
   // only what the name says exactly: part of a name may be a Soul's on the page and a thing's here
-  if (!o.eyes && !o.face || copy.space.planOf(n.id).soul || !(answersTo(n, low) || [n.id, String(n.id).replace(/-(\d+)$/, '.$1')].includes(o.name.trim()))) return;
-  throw fail(o.eyes ? 'eyes-are-a-souls' : 'face-is-a-souls', `${nameSaid(n.name ?? n.id)} is no Soul: ${o.eyes ? '--eyes' : '--face'} takes a Soul; without it the look shows the thing`);
+  if (!o.eyes && !o.face || !(answersTo(n, low) || [n.id, String(n.id).replace(/-(\d+)$/, '.$1')].includes(o.name.trim()))) return;
+  if (copy.space.planOf(n.id).soul) { if (o.eyes && (o.stand || o.from !== undefined)) throw fail('usage', EYES_OWN(nameSaid(n.name ?? n.id))); return; }
+  if (o.face) throw fail('face-is-a-souls', `${nameSaid(n.name ?? n.id)} is no Soul: --face takes a Soul; without it the look shows the thing, and with --eyes as a person near it sees it`);
+  // a person's view of a thing is by daylight, as every look at a thing; a Soul sees its own hour
+  if (o.free) { o.hour = NOON; o.noon = true; }
 }
 
 /** An edit this young may not be on the page yet, ms. */
@@ -1036,7 +1045,7 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     o.name = about.selected?.find((s) => !s.gone)?.id ?? about.point ?? `${about.view.to[0]},${about.view.to[2]}`; // for the words, when no picture is drawn
   }
   try {
-    const page = pageOf(o, home, env), profile = join(home, 'cache', 'shoot-browser'), roots = playwrightRoots(home, env, cwd), out = resolve(cwd, o.out), asked = { ...o, whole: message === null && !o.eyes && !o.face };
+    const page = pageOf(o, home, env), profile = join(home, 'cache', 'shoot-browser'), roots = playwrightRoots(home, env, cwd), out = resolve(cwd, o.out), asked = { ...o, whole: message === null && !o.face };
     // through the page kept open between looks; where there can be none, and for a view of a message, a browser of its own
     const kept = pw === undefined && message === null && env.SOULS_LOOK_KEPT !== '0' ? await lookKept(profile, { o: asked, address: page, out, roots: roots.filter(Boolean), beside }) : null;
     const drawn = kept ?? await shoot(asked, { page, out, profile, roots, ...(pw !== undefined ? { pw } : {}) });
