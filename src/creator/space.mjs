@@ -222,7 +222,7 @@ export function copySpace(nodes) {
       return {
         id: String(n.id), name: n.name, kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
         centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
-        half, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
+        half, scale: (n.scale ?? 1_000_000) / 1_000_000, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
       };
     },
     /** A point in `id`'s own frame (mm, scaled as its solids are) on the world's plan: [x, z] m. */

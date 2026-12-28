@@ -180,7 +180,7 @@ const roomsOf = (nodes) => {
   return nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
 };
 
-test('A3: a table moved --in another room is one table there, with its title, aliases, description and state, under a new id', async () => {
+test('A3: a table moved --in another room is one table there, with its title, aliases, description, state, hours, size and colours, under a new id', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
   const building = nodes.find((n) => /:building/.test(n.kind));
   const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
@@ -194,6 +194,10 @@ test('A3: a table moved --in another room is one table there, with its title, al
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
+  // soulsimulation/soulsimulation#11583: its hours, its size (field 23, millionths) and its colours go with it too
+  const LOOKS = ['23', '81', '145'];
+  for (const words of [['hours', table, '--open', '09:00-17:00'], ['set', table, '23', '900000'], ['recolor', table, '#cc2211']]) assert.equal(cli(GOD, godHome, words).ok, true, words.join(' '));
+  const had = await fieldsOf(table, (f) => LOOKS.every((k) => f[k] !== undefined));
   const faced = posed(table).q;
 
   // Into another room, at its middle: refused whole (nothing changes) or done whole
@@ -213,6 +217,8 @@ test('A3: a table moved --in another room is one table there, with its title, al
   same(posed(now).q, faced);
   for (const f of ['4', '101', '106']) assert.ok(there.fields[f], `its words field ${f} carried`);
   assert.ok(no(there.fields.clean), 'its state kept');
+  for (const f of LOOKS) assert.deepEqual(there.fields[f], had[f], `field ${f} carried as it was`);
+  assert.equal(moved.not_carried, undefined, JSON.stringify(moved.not_carried));
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');
   assert.equal(cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).length, 1, 'one table');
   // A Soul finds it by its title, its alias and its description, at its new id, named as before

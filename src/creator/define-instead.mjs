@@ -13,22 +13,19 @@
 //   it stays as it is; what is then on no top of the new one, over it or sunk in it, the answer names (`off_top`).
 // - It is an edit of the world as the export says it: a cup somebody took off the table since is not placed there twice.
 import { cleanName } from '../soul/clean.mjs';
-import { batchValue } from './genesis.mjs';
 import { into, on } from './off-top.mjs';
 import { paletteOf } from './kind.mjs';
 import { F_TINT, WHOLE } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 import { boxesOf, ON_UM } from './under-ground.mjs';
 
-const F_IN = 107, F_SCALE = 23, F_HOURS = 81, SHAPED = [11, 16], STATE = [28, 79];
-/** What a thing does by itself, by the field that says it (as left-out.mjs): it goes with the old one, and is said. */
-const DOES = { 80: 'the way it moves by itself', 114: 'its stops' };
+const F_IN = 107, F_SCALE = 23, F_STOPS = 114, SHAPED = [11, 16], STATE = [28, 79];
 /** The most operations one pass sends (the world takes 256, the named places that go with a removed thing among them),
  *  how often it asks again without a thing the world refused, or on a newer export, and how many things an answer lists. */
 const OPS_MOST = 240, ASKED_MOST = 9, READ_MOST = 3, SAID_MOST = 12;
 /** What stands in a thing and cannot be placed again by a batch: it is made of links and points, not of a kind alone. */
 const BUILT = /:(ground|floor|room|window|place|door|doorway|body|kind)$/;
-const plainOf = (kind) => String(kind ?? '').split('@')[0], same = { get: (id) => id };
+const plainOf = (kind) => String(kind ?? '').split('@')[0];
 const kindSaid = (kind) => cleanName(plainOf(kind)); // as an answer prints it: whoever made it chose its name
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
 const some = (list) => `${list.slice(0, 3).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`;
@@ -76,16 +73,14 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
   let taken = new Set(); // what goes out in this edit
   /** The operation that puts `n` again, as `kind`, in `parent` (a name of the batch, or its own parent by id). */
   const again = (n, name, kind, parent, own) => {
-    const view = { ...world, nodes: nodes.filter((x) => x.parent !== n.id) };
-    const { ops: [, place], not_carried } = reparentOps({ node: n.id, into: n.parent, as: kind }, view, { ...entries, ...(entryOf(n.kind) ? { [plainOf(n.kind)]: entryOf(n.kind) } : {}) });
-    const fields = { ...place.fields }, lost = not_carried.map((f) => `field ${f}`);
-    const hours = n.fields?.[F_HOURS] === undefined ? undefined : batchValue(n.fields[F_HOURS], same, world.words ?? {});
-    if (hours === null) lost.push('hours'); else if (hours !== undefined) fields[F_HOURS] = hours;
+    const view = { ...world, nodes: nodes.filter((x) => x.parent !== n.id).map(({ links: _, ...x }) => x) }; // its links: `untied` names them
+    const { ops: [, place], lost: left = [] } = reparentOps({ node: n.id, into: n.parent, as: kind }, view, { ...entries, ...(entryOf(n.kind) ? { [plainOf(n.kind)]: entryOf(n.kind) } : {}) });
+    const fields = { ...place.fields }, lost = [...left];
     // the number alone would leave the boxes and seats of the new one at its kind's size (painted.mjs `NO_SIZE`)
-    if (sizeOf(n) !== 1) lost.push('size');
-    for (const [f, what] of Object.entries(DOES)) if (n.fields?.[f] !== undefined && n.fields[f] !== null && n.fields[f].length !== 0) lost.push(what);
+    if (sizeOf(n) !== 1) lost.push('its size');
+    if (n.fields?.[F_STOPS] !== undefined && n.fields[F_STOPS]?.length !== 0 && n.fields[F_STOPS] !== null) lost.push('its stops');
     // a finer one of its kind keeps its colours, one of another kind has its own
-    if (n.fields?.[F_TINT]?.length && !own && !finer) lost.push('colours');
+    if (n.fields?.[F_TINT]?.length && !own && !finer) lost.push('its colours');
     else if (n.fields?.[F_TINT]?.length) {
       const rows = n.fields[F_TINT].filter((r) => own || r[0] === WHOLE || parts.has(String(r[0]).slice(5)));
       if (rows.length) fields[F_TINT] = rows.map((r) => [r[0], Number(r[1]?.int ?? r[1])]);

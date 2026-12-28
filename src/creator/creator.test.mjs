@@ -198,7 +198,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
     [[-500, 0, -1500], [500, 0, -1500], [-500, 0, 1500], [500, 0, 1500]]);
   for (const bad of [['--row', '3'], ['--row', '3', '--gap', '0', '--at', '0,0,0'], ['--grid', '9x9', '--gap', '1', '--at', '0,0,0'], ['--row', '3', '--grid', '2x2', '--gap', '0.001', '--at', '0,0,0'], ['--grid', '2x2', '--gap', '1', '--along', 'z', '--at', '0,0,0']])
     assert.throws(() => opsOf('place', ['lamp', '--in', 'aa-0', ...bad]), (e) => e.code === 'usage', bad.join(' '));
-  assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }] });
+  assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }], taking: { owned: false, waits: false } });
   assert.throws(() => opsOf('move', ['aa-3']), /move <id> --at/);
   assert.deepEqual(opsOf('hours', ['aa-3', '--open', '09:00-13:00@sat,sun']), [{ op: 'set', node: 'aa-3', field: 81, value: [[2, 96, 9 * 3_600_000_000, 13 * 3_600_000_000]] }]);
   assert.deepEqual(opsOf('hours', ['aa-3', '--closed']), [{ op: 'set', node: 'aa-3', field: 81, value: [] }]);

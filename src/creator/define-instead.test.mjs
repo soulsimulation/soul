@@ -35,7 +35,7 @@ test('one edit: the kind, the old out, the new at its spot as it stood, with its
   assert.deepEqual([place.name, place.kind, place.in, place.atUm, place.support], [2, { defined: 1 }, '1-1', [3e6, 5e5, -4e6], { which: 1, node: '1-1', height: 500000 }]);
   assert.ok(place.orientation.every((v, k) => Math.abs(v - pose.orientation[k]) < 8), 'as it faced');
   assert.deepEqual(place.fields, { 4: 'The dish', 143: 5, 145: [['tint:whole', 255], ['part:base', 1]] });
-  assert.deepEqual([said.ok, said.now, said.replaced, said.not_kept], [true, '9-2', { '1-7': '9-2' }, ['size', 'a colour of a part the new one has not']]);
+  assert.deepEqual([said.ok, said.now, said.replaced, said.not_kept], [true, '9-2', { '1-7': '9-2' }, ['its size', 'a colour of a part the new one has not']]);
   assert.match(said.says, /^mine:dish stands where 1-7 stood, as 9-2; one undo/);
   assert.equal(said.stayed, undefined);
 });
@@ -56,7 +56,7 @@ test('what is in it goes into the new one at its spot, however deep, under a new
   assert.deepEqual(short(sent[0].ops), [['define', 1], ['remove', '1-7'], ['place', '2:new in 1-1'], ['place', '3:eden:tray in 2'], ['place', '4:eden:cup in 3']]);
   const tray = sent[0].ops[3];
   assert.deepEqual([tray.atUm, tray.support, tray.fields], [[2e5, 1e6, 0], undefined, { 4: 'Tray' }], 'what it stood on is gone');
-  assert.deepEqual(said.not_kept, ['size']);
+  assert.deepEqual(said.not_kept, ['its size']);
   assert.deepEqual(said.contents, { '1-20': '9-3', '1-21': '9-4' });
   assert.equal(said.off_top, undefined, 'the new one is 1 m high too');
 });

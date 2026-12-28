@@ -5,12 +5,15 @@
 // the change (soul main at cc3e4c1dc). No world, no library.
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { encode } from '../../history/day.mjs';
 import { footprints, groundOf, heightsOn, landOps } from './land.mjs';
 import { waterOf } from './water.mjs';
+import { requestOf } from '../souls-god.mjs';
+import { reading } from '../unread.mjs';
 
-const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d));
+const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), S = '4d'.repeat(16);
 const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const N = 8, TILE_MM = 24_000;
 
@@ -57,8 +60,8 @@ function world({ dug = true, defs = [] } = {}) {
 const text = (v) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? `${x}n` : ArrayBuffer.isView(x) ? Buffer.from(x.buffer, x.byteOffset, x.byteLength).toString('hex') : x instanceof Map ? [...x] : x));
 const digest = (v) => createHash('sha256').update(text(v)).digest('hex').slice(0, 16);
 
-/** An answer without the words #11054 added after the ones it had (what stands under water now). */
-const asBefore = (r) => (r.says ? { ...r, says: r.says.replace(/; under water now, .*$/, '') } : r);
+/** An answer without its words, which say more than they did (#11054, #11583). */
+const asBefore = ({ says: _, ...r }) => r;
 
 const CASES = [
   { land: 'hill', at: '10,-20', height: '8', radius: '30' },
@@ -76,23 +79,23 @@ const CASES = [
   { land: 'extend', toward: 'e', metres: '48' },
   { verb: 'expand', extent: '260' },
 ];
-/** Each case's digest from the client before #8466, and the ground's. */
+/** Each case's digest from the client before #8466, and the ground's; the valley's since its outline has its whole width (#11583). */
 const BEFORE = {
   ground: 'd009b3eb1f2f170e',
-  'hill 10,-20': '7afb6dc4ee26aad7',
-  'hill -40,35': '9517f17766c6284d',
-  'mountain 0,0': 'cd5551443c966887',
-  'knoll 70,70': '70817abd85324754',
-  'pond 20,30,6': '069050bae844ad24',
-  'lake -30,-30,25': '3ee61235bd4b0fe1',
-  'raise 5,5': '9b0de5ab1dd8ca5f',
-  'flatten -60,10': '11ab109477c00aae',
-  'valley [[-50,-50],[40,30]]': '56fb8f670fcceb61',
-  'plateau 30,-40,20,16': '1db8fb3ce538bd29',
+  'hill 10,-20': 'bc5fd36425c8044d',
+  'hill -40,35': '7aa35b7879772dd8',
+  'mountain 0,0': 'bb9f73b1c455e7f6',
+  'knoll 70,70': 'a785174a7a8ff56f',
+  'pond 20,30,6': 'faf61020c1ec3274',
+  'lake -30,-30,25': '6fffa27390941a5c',
+  'raise 5,5': 'fde8f16803e66a55',
+  'flatten -60,10': 'bd8de209cf0c1c1e',
+  'valley [[-50,-50],[40,30]]': '8664bc8456429c53',
+  'plateau 30,-40,20,16': '9ff4fa039cac5b2d',
   'hill -80,-80': '5a1261e612cef3d7',
-  'water 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93': '6ddc8b5d1a97d484',
-  'extend e': '82bbe569c1d8ab47',
-  'expand 260': 'a2388f47104e83d4',
+  'water 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93': '7ba10dc078c2040a',
+  'extend e': '4a9de634b1ec368e',
+  'expand 260': '3ea43ce4665dbcf1',
 };
 
 test('#8466: the ground and every land verb\'s ops are the ones the client made before, byte for byte', () => {
@@ -219,4 +222,83 @@ test('#11069: on ground without heights a bridge is one edit and one bridge, and
   assert.equal(landOps(flat, { ...a, only: 'kind' }, plans()).code, 'bridge.kind-here');
   assert.match(landOps(flat, { ...a, only: 'bridge' }, plans()).says, /a picture that carries nobody/);
   assert.match(landOps(flat, { ...a, only: 'bridge' }, plans(true)).says, /Souls walk it along its line/);
+});
+
+/** `god <words>`' answer on `copy`, as the daemon asks for it: its flags read by the verb, or refused. */
+const god = (copy, ...words) => {
+  const asked = reading(requestOf(words).req.world), out = landOps(copy, asked.words);
+  return out.ok === false ? out : asked.unread() ?? out;
+};
+
+test('#11583: a flag the shape does not go by is refused by name, with those it has, and nothing is made', () => {
+  const copy = world(), says = (...w) => { const a = god(copy, 'land', ...w); return a.code ? [a.code, a.flags, /goes by (.*) here/.exec(a.detail)?.[1]] : a.says; };
+  assert.deepEqual(says('raise', '--at', '20,20', '--height', '5'), ['flag.does-nothing', ['--height'], '--at, --radius, --amount']);
+  assert.deepEqual(says('plateau', '--rect', '30,-40,20,16', '--level', '4').slice(0, 2), ['flag.does-nothing', ['--level']]);
+  assert.deepEqual(says('terrace', '--rect', '30,-40,20,16', '--step', '1', '--level', '2').slice(0, 2), ['flag.does-nothing', ['--level']], 'steps have no level');
+  assert.deepEqual(says('hill', '--at', '0,0', '--path', '[[0,0],[9,9]]').slice(0, 2), ['flag.does-nothing', ['--at']]);
+  assert.deepEqual(says('water', `${S}-93`, '--level', '-0.3', '--by', '2').slice(0, 2), ['flag.does-nothing', ['--by']]);
+  assert.deepEqual(says('extend', '--toward', 'e', '--metres', '48', '--bounds', '0,0,900,900').slice(0, 2), ['flag.does-nothing', ['--toward', '--metres']]);
+  const pond = god(copy, 'place', 'eden:pond', '--at', '-20,-60', '--width', '8');
+  assert.match(pond.detail, /^--width does nothing in this command, so nothing was sent\. `place eden:pond` goes by --at, --size, /, 'in the words it was asked in');
+  // what each one does take goes as it did
+  for (const w of [['raise', '--at', '20,20', '--amount', '5'], ['cliff', '--path', '[[-50,0],[50,0]]', '--steps', '3', '--side', '-1', '--face', '2', '--width', '9'], ['pond', '--circle', '-20,-60,8', '--depth', '2', '--edge', '1', '--title', 'Pond', '--flood'],
+    ['extend', '--bounds', '0,0,900,900']]) assert.equal(typeof says(...w), 'string', w.join(' '));
+  assert.ok(god(copy, 'place', 'eden:river', '--at', '-20,-60', '--size', '20x4', '--title', 'Brook', '--flood').ops);
+  assert.deepEqual([says('cliff', '--path', '[[0,0],[9,0]]', '--side', '0.3')[0], says('cliff', '--path', '[[0,0],[9,0]]', '--steps', '2.6')[0]], ['land.flag', 'land.flag'], 'no value is rounded to another');
+});
+
+test('#11583: the answer says what the ground does, measured, and a shape\'s size as it is', () => {
+  const copy = world(), says = (...w) => { const a = god(copy, 'land', ...w); return a.says ?? a.detail; };
+  assert.match(says('hill', '--at', '10,-20', '--height', '8', '--radius', '30'), /^a hill 8 m high and 60 m across, its middle at 10,-20; the ground itself rises 7\.\d+ m at most: /);
+  // ten metres of slope from each side of a 16 m wide plateau: its middle is not at its height
+  assert.match(says('plateau', '--rect', '30,-40,20,16'), /^a plateau 4 m high, 20 by 16 m, its outer 10 m a slope; the ground itself rises 3\.1\d* m at most: /);
+  assert.match(says('cliff', '--path', '[[-50,0],[50,0]]'), /^a cliff 10 m high and 100 m long, its south side up, /);
+  assert.match(says('cliff', '--path', '[[0,-50],[0,50]]', '--side', '-1'), /, its east side up, /);
+  assert.match(says('raise', '--at', '95,95', '--radius', '60'), /; part of it lies past the edge of the ground, where nothing changed: land extend makes more$/);
+  assert.match(says('water', `${S}-93`, '--level', '30'), /^the water's level is 30 m, 30\.\d+ m over its lowest bank, so it stands higher than the ground beside it; at -\d\.\d+ m it lies within its banks$/);
+  assert.match(says('water', `${S}-93`, '--level', '-30'), /under its bed, .*: no water is seen$/);
+});
+
+test('#11583: a cliff\'s high side is where the answer says, a floor is as wide as asked, and a long ditch goes to its end', () => {
+  const copy = world(), before = groundOf(copy), rowsOf = (a) => new Map(a.ops.find((o) => o.op === 'rows').rows.map(([tx, tz, h]) => [`${tx},${tz}`, Buffer.from(h.hex, 'hex')]));
+  const changeAt = (a, x, z) => { // how much the nearest point of the ground went up, mm
+    const rows = rowsOf(a), size = before.tileMm / 1000, tx = Math.floor(x / size), tz = Math.floor(z / size), t = before.tiles.find((q) => q.tx === tx && q.tz === tz), n = Math.sqrt(t.heights.length) - 1;
+    const k = Math.round(((z - tz * size) / size) * n) * (n + 1) + Math.round(((x - tx * size) / size) * n), to = rows.get(`${tx},${tz}`);
+    return to ? to.readInt32LE(k * 4) - t.heights[k] : 0;
+  };
+  const cliff = god(copy, 'land', 'cliff', '--path', '[[-50,0],[50,0]]');
+  assert.ok(changeAt(cliff, 0, 12) > 9000 && changeAt(cliff, 0, -12) === 0, 'south is +z');
+  const ditch = god(copy, 'land', 'ditch', '--path', '[[-60,0],[60,0]]', '--width', '12', '--depth', '5', '--edge', '1'), form = JSON.parse(Buffer.from(ditch.ops[0].fields[Object.keys(ditch.ops[0].fields).find((k) => ditch.ops[0].fields[k]?.hex)].hex, 'hex'));
+  assert.equal(form.w, 6, 'the landform counts it to either side');
+  assert.ok(changeAt(ditch, 0, 0) < -4000 && changeAt(ditch, 0, 9) === 0, 'and 9 m from its middle nothing is dug');
+  const long = god(copy, 'land', 'ditch', '--path', '[[-90,0],[2000,0]]'), path = JSON.parse(Buffer.from(Object.values(long.ops[0].fields).find((v) => v?.hex).hex, 'hex')).path;
+  assert.ok(path.length <= 512); assert.deepEqual(path.at(-1), [2000, 0]);
+  assert.match(long.says, /2090 m long/);
+});
+
+test('#11583: the points a landform\'s path may hold are no limit for the banks of a water', () => {
+  const copy = world(), round = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => [Math.round((-20 + 8 * Math.cos((i * 2 * Math.PI) / n)) * 1000) / 1000, Math.round((-60 + 8 * Math.sin((i * 2 * Math.PI) / n)) * 1000) / 1000]));
+  const pond = god(copy, 'land', 'pond', '--area', round(512), '--flood');
+  assert.ok(pond.ops, JSON.stringify(pond)); assert.match(pond.says, /; the ground itself /);
+  assert.equal(god(copy, 'land', 'ditch', '--path', JSON.stringify(Array.from({ length: 513 }, (_, i) => [i / 10, 0]))).code, 'land.flag', 'a path has one');
+});
+
+test('#11583: a hill is in the way by its round foot, not by the corners of its square; what has boxes, an outline or no round foot stays as it was', () => {
+  const plan = (o) => ({ centre: [0, 0], half: [0.25, 0.25], yaw: 0, solid: false, outline: null, line: null, off: 0, ...o }), reach = (rings) => Math.round(Math.max(...rings.flat().map(([x, z]) => Math.hypot(x, z))));
+  const inside = (ring, x, z) => ring.every((p, i) => { const q = ring[(i + 1) % ring.length]; return (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]) >= 0; });
+  for (const [kind, r] of [['hill', 80], ['mountain', 200]]) {
+    const e = JSON.parse(readFileSync(new URL(`../../../kit/share/content/kinds/places/${kind}.json`, import.meta.url), 'utf8')), [ring] = footprints(plan(), e);
+    assert.equal(ring.length, 24, kind); assert.ok(inside(ring, r - 0.1, 0) && inside(ring, 0, -(r - 0.1)), 'its foot is in the way');
+    assert.ok(!inside(ring, r * 0.8, r * 0.8), 'the corner of its square is free');
+    assert.ok(Math.abs(reach(footprints(plan({ scale: 0.5 }), e)) - r / 2) <= 1, 'half as large, half the foot');
+    assert.equal(footprints(plan({ outline: [[0, 0], [9, 0], [9, 9]] }), e).length, 0);
+    assert.deepEqual(footprints(plan({ solid: true, half: [3, 1] }), e)[0].length, 4, 'one with boxes, by them');
+  }
+  const made = (shapes) => footprints(plan(), { geometry: { bounds_mm: [8000, 3000, 6000], parts: shapes } })[0], cyl = { kind: 'cyl', at: [0, 1000, 0], r: 1000, h: 2000 };
+  assert.equal(made([cyl]).length, 24);
+  for (const other of [[{ kind: 'box', at: [0, 500, 0], size: [1000, 1000, 1000] }], [cyl, { ...cyl, at: [3000, 1000, 0] }], [{ ...cyl, roll: 90_000 }], [{ ...cyl, scale: [1000, 1000, 2000] }]]) assert.equal(reach([made(other)]), 5, 'its whole size, as before');
+  // a crown over a trunk: room for a pond beside the trunk, not for a bridge through the crown
+  const tree = { geometry: { bounds_mm: [6000, 7000, 6000], parts: [{ ...cyl, r: 300, h: 3000, at: [0, 1500, 0] }, { kind: 'sphere', at: [0, 5500, 0], r: 3000 }] } };
+  assert.deepEqual([reach(footprints(plan(), tree)), reach(footprints(plan(), tree, 4000))], [0, 4]);
+  assert.equal(reach(footprints(plan({ scale: 0.5 }), tree)), 2, 'half as large, its crown comes under a body\'s height and is in the way');
 });

@@ -251,3 +251,30 @@ test('names are printed clean in the words on what a change takes in: one of sev
   assert.equal(roomsSaid(['a', 'b', 'c'], room), ` in 2 rooms and outside: "${name}" 1, Hall 1, outside 1`);
   assert.equal(calledOf({ id: 'x-1', kind: 'eden:sign' }, null, 'the old gate"; then wave'), `"the old gate'; then wave" (x-1)`);
 });
+
+test('#11583: a path or a lawn turns round its own middle, where only its place was changed; a copy too', () => {
+  const lawn = { id: 'l', kind: 'eden:lawn@1', parent: 'g', fields: { 11: [[0, 0], [4000, 0], [4000, 2000], [0, 2000]] }, pose: pose([0, 0, 0]) }, all = [...nodes, lawn];
+  const out = moveByOps(all, ['l'], [0, 0], { yaw: Math.PI / 2, ground: 'g', lift });
+  assert.deepEqual(out.ops, [{ op: 'set', node: 'l', field: 11, value: [[1000, 3000], [1000, -1000], [3000, -1000], [3000, 3000]] }], 'as a thing turns: its +x points to -z');
+  assert.equal(out.says, 'turned 1 round its own middle');
+  assert.equal(moveByOps(all, ['l', 'b'], [1, 0], { yaw: 1, ground: 'g', lift }).says, 'moved 2 by (1, 0) m, and turned, 1 of them round its own middle');
+  const copy = cloneFile(all, 'l', { at: [12, 1], yaw: Math.PI / 2, ground: 'g', lift });
+  assert.deepEqual(copy.file.nodes.find((n) => n.id === 'clone-0-l').fields[11], [[11000, 3000], [11000, -1000], [13000, -1000], [13000, 3000]]);
+  assert.match(copy.says, /, turned round its own middle$/);
+});
+
+test('#11583: moved in a turned house, it goes along that house\'s sides, and the answer says which way that is on the map', () => {
+  const q = (yaw) => [Math.round(Math.cos(yaw / 2) * (1 << 30)), 0, Math.round(Math.sin(yaw / 2) * (1 << 30)), 0];
+  const inside = [...nodes, { id: 'h2', kind: 'eden:house@1', parent: 'g', fields: {}, pose: { ...pose([0, 0, 0]), orientation: q(Math.PI / 2) } }, { id: 'c2', kind: 'eden:chair@1', parent: 'h2', fields: {}, pose: pose([0, 0, 0]) }];
+  assert.equal(moveByOps(inside, ['c2'], [2, 0], { ground: 'g', lift }).says, 'moved 1 by (2, 0) m, along the sides of what it is in: on the map that is (0, -2) m');
+  assert.equal(moveByOps(inside, ['c2', 'b'], [2, 0], { ground: 'g', lift }).says, 'moved 2 by (2, 0) m, each along the sides of what it is in: on the map (0, -2), (2, 0)');
+  assert.equal(moveByOps(inside, ['c'], [2, 0], { ground: 'g', lift }).says, 'moved 1 by (2, 0) m', 'in a house that is not turned it is the same');
+});
+
+test('#11583: select --name finds a thing by its title and its other names; its list says how it is called', async () => {
+  const { selectOf } = await import('./things.mjs');
+  const names = new Map([['h', ['The Old Mill', 'mill']], ['b', []]]);
+  assert.deepEqual(selectOf(nodes, { name: 'old mill', names }).map((r) => [r.id, r.called]), [['h', 'The Old Mill']]);
+  assert.deepEqual(selectOf(nodes, { name: 'bb', names }).map((r) => r.id), ['b'], 'by the name it came with, as before');
+  assert.deepEqual(selectOf(nodes, { name: 'old mill' }), []);
+});

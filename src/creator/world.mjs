@@ -143,24 +143,17 @@ export function hourOps(world, a) {
   const us = (Number(h.slice(0, 2)) * 60 + Number(h.slice(3))) * MINUTE_US;
   // soulsimulation/soulsimulation#11318: a world may still have an hour's name for a palette, by which a page lights its lamps
   const old = /^souls:(night|midnight|dusk|dawn|twilight|sunset)$/.exec(String(world.fields?.get(SKY.PALETTE) ?? ''))?.[1];
-  return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: us }], says: `the sky is shown at ${h}; the world's clock is unchanged${old ? `. Its sky palette is still ${old}, which keeps its lamps lit by day: sky --palette clear-day puts them out` : ''}` };
+  return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: us }], says: `the sky is shown at ${h}, and stays there until time live; the world's clock is unchanged${old ? `. Its sky palette is still ${old}, which keeps its lamps lit by day: sky --palette clear-day puts them out` : ''}` };
 }
 
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 
-/** Where `at` names, in mm on the open ground: `x,z` metres, or a node's outline middle or spot. */
-function pointOf(at, nodes) {
+/** Where `at` names, in mm on the open ground: `x,z` metres, or a node's middle there, as `spotOf(id)` gives it in metres. */
+function pointOf(at, nodes, spotOf) {
   const xz = /^(-?\d+(\.\d+)?),(-?\d+(\.\d+)?)$/.exec(String(at ?? '').trim());
   if (xz) return [Math.round(Number(xz[1]) * 1000), Math.round(Number(xz[3]) * 1000)];
-  const m = nodes.get(String(at ?? ''));
-  if (!m) return null;
-  const ring = fieldsOf(m).get(OUTLINE);
-  if (Array.isArray(ring) && ring.length) {
-    const sum = ring.reduce((s, p) => [s[0] + num(p[0]), s[1] + num(p[1])], [0, 0]);
-    return [Math.round(sum[0] / ring.length), Math.round(sum[1] / ring.length)];
-  }
-  const pos = m.get(7) instanceof Map ? m.get(7).get(2) : null; // the pose's position, µm
-  return Array.isArray(pos) ? [Math.round(num(pos[0]) / 1000), Math.round(num(pos[2]) / 1000)] : null;
+  const p = nodes.has(String(at ?? '')) ? spotOf?.(String(at)) : null;
+  return p ? p.map((v) => Math.round(v * 1000)) : null;
 }
 
 /** Whether (x, z) mm is on one of the open ground's tiles. */
@@ -173,10 +166,10 @@ function onGround(ground, [x, z]) {
 }
 
 /** The set a lightning strike at `at` makes at world time `now`; or a refusal. */
-export function strikeOps({ world, ground, nodes }, a, now) {
+export function strikeOps({ world, ground, nodes }, a, now, spotOf) {
   if (!world) return no('strike.no-sky', 'this world\'s node has no sky');
   if (now === null || now === undefined) return no('strike.no-clock', 'the copy has no clock yet: run status until connected is true');
-  const p = pointOf(a.at, nodes);
+  const p = pointOf(a.at, nodes, spotOf);
   if (!p) return no('strike.where', `strike <x,z in metres | an id describe lists>, not ${a.at ?? 'nothing'}`);
   if (!onGround(ground, p)) return no('strike.off-the-ground', `${p[0] / 1000}, ${p[1] / 1000} is off the world's ground`);
   return { ops: [{ op: 'set', node: world.id, field: SKY.STRIKE, value: [p[0], p[1], now] }], says: `lightning strikes ${p[0] / 1000}, ${p[1] / 1000}` };
@@ -225,13 +218,13 @@ export function arrivalOps(found, a) {
   return { ops: set([{ hex: scope }, Number(counter)]), says: `new Souls arrive at ${p.origin ?? p.id} (${where}), from the next one born` };
 }
 
-/** The batch a world verb (`{ verb, ...args }`) makes on `copy` at world time `now`; or a refusal. */
-export function worldOps(copy, w, now) {
+/** The batch a world verb (`{ verb, ...args }`) makes on `copy` at world time `now`; or a refusal. `spotOf`: as `pointOf` takes it. */
+export function worldOps(copy, w, now, spotOf) {
   const found = worldOf(copy);
   if (w.verb === 'weather') return weatherOps(found.world, w, now);
   if (w.verb === 'sky') return skyOps(found.world, w);
   if (w.verb === 'ground') return groundOps(found.ground, w);
-  if (w.verb === 'strike') return strikeOps(found, w, now);
+  if (w.verb === 'strike') return strikeOps(found, w, now, spotOf);
   if (w.verb === 'time') return hourOps(found.world, w);
   if (w.verb === 'arrival') return arrivalOps(found, w);
   return no('edit.batch', `weather, sky, ground, strike, time or arrival, not ${w.verb}`);
