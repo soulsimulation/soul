@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -22,6 +22,7 @@ import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
 import { askOf } from '../soul/clean.mjs';
 import { allowAsk } from './allow-ask.mjs';
+import { sayWhy, whyEnded } from './why-ended.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PKG = resolve(here, '../../kit/lib');
@@ -190,17 +191,6 @@ function startHomes(home, soul, within) {
   });
 }
 
-/** The last line of the daemon's log, from its last 4 KB: why it ended (it never holds the token). */
-export function lastLine(log) {
-  let fd;
-  try {
-    fd = openSync(log, 'r');
-    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.min(size, 4096));
-    readSync(fd, buf, 0, buf.length, size - buf.length);
-    return buf.toString('utf8').trim().split('\n').at(-1).replace(/^\S+ /, '').slice(0, 160);
-  } catch { return 'no log'; } finally { if (fd !== undefined) closeSync(fd); }
-}
-
 /** souls#6437: how many of a home's processes start at once. Ten loading the same world at once starved each other
  *  (K58: 4 of 20 starts unanswered); the gate is in the home, `<home>/locks/start-<k>.lock`, so commands share it. */
 export const START_SLOTS = 3;
@@ -293,9 +283,9 @@ async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ??
   }
   // One that listens and only answers late runs: said as not answering, never as down.
   if (why.code === 'daemon-not-answering') throw why;
-  const name = soulName(home, soul);
-  throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
-    { code: 'daemon-not-started', soul });
+  const name = soulName(home, soul), ended = whyEnded(rt.log), say = sayWhy(ended, { name: name ?? soul, log: rt.log, silent: why.code === 'start-silent' });
+  throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${ended.line}`),
+    { code: 'daemon-not-started', soul, ...(say ? { say } : {}) });
 }
 
 /** The home's other Souls that have work of their own and no process: `automation startup run` starts them. One its owner
