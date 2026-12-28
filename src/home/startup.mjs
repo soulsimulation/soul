@@ -58,11 +58,12 @@ export function startupSouls(home, souls = soulsWithTokens(home), now = Date.now
   });
 }
 
-/** `automation startup run`, what the entry runs: each such Soul's process asked `status`, which starts it. */
+/** `automation startup run`, what the entry runs: each such Soul's process asked `status`, which starts it. `peek`: nobody
+ *  reads these answers, so what is told once (what was missed meanwhile) waits for the next one that somebody does. */
 export async function startupRun(home, { call, souls = startupSouls(home) }) {
   const started = [], failed = [];
   for (const soul of souls) {
-    try { const r = await call(home, soul, { op: 'status' }); (r?.ok === false ? failed : started).push(r?.ok === false ? { soul, code: r.code ?? 'refused' } : soul); }
+    try { const r = await call(home, soul, { op: 'status', peek: true }); (r?.ok === false ? failed : started).push(r?.ok === false ? { soul, code: r.code ?? 'refused' } : soul); }
     catch (e) { failed.push({ soul, code: e.code ?? 'failed' }); }
   }
   return { ok: failed.length === 0, started, ...(failed.length ? { failed } : {}) };

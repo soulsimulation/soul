@@ -54,10 +54,13 @@ export function spending(rows, now, awayLog = []) {
   };
 }
 
+/** Whether a repeating entry of the schedule's comes again, whatever became of its last time. */
+const goesOn = (e, now) => Boolean(e.every) && !(e.until && Date.parse(e.until) <= now);
+
 /** One Soul's automation, from its running client when it answers, else from what it saved. */
 async function soulView(home, soul, { askSoul, now, away, turnsToday, pausedAt }) {
   let status = null, snap = null;
-  try { status = await askSoul(soul, { op: 'status' }); } catch { /* not running */ }
+  try { status = await askSoul(soul, { op: 'status', peek: true }); } catch { /* not running */ }
   if (status?.ok) try { snap = await askSoul(soul, { op: 'away', do: 'snapshot' }); } catch { /* answered once, not twice */ }
   const saved = savedState(home, soul), running = status?.ok === true;
   const answer = listeningOf(join(home, 'souls', soul))?.answer ?? null;
@@ -79,7 +82,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday, pausedAt }
     soul, client: running ? 'running' : 'not running',
     listening: { answer, attached: streams > 0, how, ...(answer === 'yes' && !streams ? { warning: 'your owner said yes to listening, but no listener is attached' } : {}) },
     wakeRules: rules, waiting: snap?.pending ? snap.pending.filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
-    schedule: schedule.entries.filter((e) => e.status === 'waiting'), plan: stateOf(readPlan(planFile(home, soul))),
+    schedule: schedule.entries.filter((e) => e.status === 'waiting' || goesOn(e, now)), plan: stateOf(readPlan(planFile(home, soul))),
     reflexes, habits, ...(pausedAt !== null && saved.schedule?.inPause?.since === pausedAt ? { missedInPause: missedSaid(saved.schedule.inPause.missed) } : {}), away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
     // Only a running client knows them; without its answer an empty list is no "none" (soulsimulation/soulsimulation#9920).
     openMessages: open, ...(snap?.pending ? {} : { openUnknown: running ? 'its client did not answer' : 'its client is not running' }), turnsToday,

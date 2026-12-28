@@ -109,8 +109,8 @@ test('the start starts each Soul with work of its own: a schedule entry, or list
   writeFileSync(runtimeOf(home, 's_quit').quit, '{}');
   assert.deepEqual(startupSouls(home), ['s_rule', 's_listen']);
   const asked = [];
-  const r = await startupRun(home, { call: async (h, soul, req) => { asked.push([soul, req.op]); return soul === 's_listen' ? { ok: false, code: 'no-route' } : { ok: true }; } });
-  assert.deepEqual(asked, [['s_rule', 'status'], ['s_listen', 'status']]);
+  const r = await startupRun(home, { call: async (h, soul, req) => { asked.push([soul, req.op, req.peek]); return soul === 's_listen' ? { ok: false, code: 'no-route' } : { ok: true }; } });
+  assert.deepEqual(asked, [['s_rule', 'status', true], ['s_listen', 'status', true]], 'and takes nothing told only once: nobody reads these answers');
   assert.deepEqual([r.ok, r.started, r.failed], [false, ['s_rule'], [{ soul: 's_listen', code: 'no-route' }]]);
 });
 

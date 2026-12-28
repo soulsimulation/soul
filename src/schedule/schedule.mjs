@@ -350,7 +350,8 @@ export function listed({ entries, bad }, marks = {}, now) {
       const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.refused ? 'refused' : m.rising ? 'rising' : m.stopped ? 'stopped' : m.over && !again ? m.over : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
       return {
         ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}), ...(m?.refused ? { refused: m.refused } : {}),
-        ...(m?.over && again ? { last: m.over } : {}), ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
+        ...(m?.over && again ? { last: m.over } : {}), ...(m?.plan ? { plan: m.plan, steps: e.plan } : {}),
+        ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
         ...(e.interval && (e.until === null || now <= e.until) ? { next: new Date(nextOccurrence(e, now)).toISOString() } : {}),
         ...(m?.stopped ? { stopped: m.stopped } : {}), ...(m?.at ? { firedAt: new Date(m.at).toISOString() } : {}),
       };
