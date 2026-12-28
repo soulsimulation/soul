@@ -1,0 +1,32 @@
+# Trial, never merged: things of creators, as they were made and with the way up the client writes out, used by a scripted Soul.
+name: trial-l14-ways
+on: { push: { branches: [trial/l14-ways] } }
+permissions: { contents: read }
+concurrency: { group: trial-l14-ways, cancel-in-progress: true }
+jobs:
+  ways:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The pinned world kit, by hash
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Placed, offered, used
+        run: |
+          b="$PWD/kit/bin/linux-x64"
+          SOULS_REPLICA_PKG="$PWD/kit/lib" ASSETS_CHECK="$b/assets-check" WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" TESTWORLD="$b/testworld" node .github/trial/six.mjs
+      - name: The two world tests of this change
+        if: always()
+        run: |
+          b="$PWD/kit/bin/linux-x64"
+          SOULS_REPLICA_PKG="$PWD/kit/lib" ASSETS_CHECK="$b/assets-check" WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" TESTWORLD="$b/testworld" node --test --test-reporter=spec src/creator/ways-up.world.test.mjs src/creator/tops.world.test.mjs
