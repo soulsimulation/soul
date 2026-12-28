@@ -82,6 +82,9 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       const make = model?.entities?.get?.(key) && model.resolvedDef?.(model.entities.get(key).def)?.make;
       if (!d) { if (n === id && make && make.kind !== 'none' && !/^(landform|lake|cliff|terrace|channel|brush)\//.test(make.gen ?? '')) late = true; continue; }
       if (now < d.t0 + d.dur * 1000) late = true;
+      // the page's own marks: `fills` until a model has landed; with a lighter version for far away, `lodAsset` once one of the two stands there
+      const kids = d.obj.children ?? [], marks = d.obj.userData ?? {}, two = kids.some((o) => /^lod[01]$/.test(o.name)) || (make?.lod1 && kids.some((o) => o.name === 'asset frame hook'));
+      if (marks.fills || (make?.kind === 'mesh' && two && !marks.lodAsset)) late = true;
       if (make?.kind === 'mesh' && ![make.asset, make.lod1].some((f) => f && (stages[f] ?? 'done') === 'done')) late = true;
       const b = boxOf(d); if (!b) continue;
       box = box ? { lo: b.lo.map((v, i) => Math.min(v, box.lo[i])), hi: b.hi.map((v, i) => Math.max(v, box.hi[i])) } : b;
