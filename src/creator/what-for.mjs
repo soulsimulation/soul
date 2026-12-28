@@ -8,8 +8,8 @@ import { offersOf } from '../check/offers.mjs';
 import { whoOf } from '../help/activity.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
 
-/** The release from which a shut gate keeps out whoever its record does not let open it (soulsimulation/soulsimulation#11541). */
-const GATES_SHUT = [0, 203];
+/** The newest release known to let everybody through a shut gate (soulsimulation/soulsimulation#11541). Of a later one this client promises nothing. */
+const GATES_OPEN = [0, 202];
 /** What is lower than this is stepped on, mm: the engine's `STEP`. */
 const STEP_MM = 220;
 /** What is narrower than this no body stands on, mm: the engine's `FOOTPRINT_MM`. */
@@ -24,10 +24,10 @@ const WATER = /(^|[:_])(lake|pond|river|channel|sea|stream)$/;
 const plain = (kind) => String(kind).split('@')[0];
 const list = (v) => (Array.isArray(v) ? v : []);
 const metres = (mm) => +(Number(mm) / 1000).toFixed(1);
-/** Whether `release` is one from which a shut gate stops anybody; null for one that cannot be read. */
-function gatesShut(release) {
+/** Whether `release` is known to let everybody through a shut gate; a later one, or one that cannot be read, is not. */
+function gatesOpen(release) {
   const m = /^(\d+)\.(\d+)/.exec(String(release ?? ''));
-  return m ? Number(m[1]) > GATES_SHUT[0] || (Number(m[1]) === GATES_SHUT[0] && Number(m[2]) >= GATES_SHUT[1]) : null;
+  return !!m && (Number(m[1]) < GATES_OPEN[0] || (Number(m[1]) === GATES_OPEN[0] && Number(m[2]) <= GATES_OPEN[1]));
 }
 
 /** Whom it stops, in words: by its boxes as they stand, `[[cx, cz, hx, hz, yaw, y0, y1], ...]` mm; null where nothing is known.
@@ -36,8 +36,7 @@ function stopsWho(e, boxes, release) {
   const g = e.geometry ?? {}, follows = list(g.while).length > 0;
   if (e.building) return 'its walls; Souls go in and out by its doors';
   if (typeof g.doorway === 'string') {
-    const shut = gatesShut(release);
-    return `its two posts. ${shut === null ? 'Whether it keeps anybody out while it is shut, this client does not know of this world' : shut ? 'Shut, it keeps out whoever may not open it' : 'A shut gate stops nobody in this world: who comes opens it and walks through'}`;
+    return `its two posts. ${gatesOpen(release) ? 'A shut gate stops nobody in this world: who comes opens it and walks through' : "Not every world's shut gate keeps out whoever may not open it: a Soul sent through this one, shut, shows whether it does"}`;
   }
   if (!Array.isArray(boxes) || e.roams) return null;
   if (!boxes.length) return e.owner === 'place' ? null : 'nobody: it is walked through';

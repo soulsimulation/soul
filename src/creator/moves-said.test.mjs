@@ -2,14 +2,16 @@
 // 27 and 28 Dec 2026: a windmill, a pocket watch, a music box on a rainy corner.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOVES_MOST, drawsByItself, movesOfDefines, movesSaid } from './moves-said.mjs';
+import { MOVES_MOST, staysStill, movesOfDefines, movesSaid } from './moves-said.mjs';
 
 const BIG = 9_000_000_000_000;
 const timed = (per_s, more) => ({ n: 28, type: 'timed', unit: 'count', default: { value: 0, per_s, set_us: 0 }, min: 0, max: BIG, ...more });
 const turn = (part, field, more) => ({ part, field, do: 'rotate', axis: 'z', range: [0, BIG], to: [0, BIG], ...more });
 const kind = (state, table, forms = {}, roles = [...new Set(table.map((r) => r.part))]) => ({ kind: 'mine:thing', state, forms, looks: { shape: { shapes: roles.map((role) => ({ kind: 'box', role })) }, table } });
 const act = (...effects) => ({ who: 'anyone', starts: 'act', effects: effects.map((e) => ({ change: 'set', ...e })) });
-const lines = (e, release = '0.203') => movesSaid(e, release).moves ?? [];
+const YET = /^not every world's page draws this yet: two pictures of it \(`god look <its id>`\), some seconds apart or before and after the act, show whether this one does$/;
+/** The lines, without the last one on what not every world's page draws. */
+const lines = (e, release = null) => (movesSaid(e, release).moves ?? []).filter((l) => !YET.test(l));
 
 test('a windmill: how fast, and which act stops and starts it', () => {
   const mill = kind({ on: { n: 29, type: 'bool', default: true }, turn: timed(9000) }, [turn('blade', 'turn')], { switch_off: act({ field: 'on', to: false }, { field: 'turn', rate: 0 }), switch_on: act({ field: 'on', to: true }, { field: 'turn', rate: 9000 }) });
@@ -75,12 +77,17 @@ test('what goes from one state to the next in its time, by which acts', () => {
 
 test('what the page of this world does not draw is said, by its release', () => {
   const mill = kind({ turn: timed(9000) }, [turn('blade', 'turn')]);
-  assert.deepEqual([drawsByItself('0.202'), drawsByItself('0.203'), drawsByItself('0.210.1'), drawsByItself('1.0'), drawsByItself(null), drawsByItself('dev')], [false, true, true, true, null, null]);
-  assert.match(lines(mill, '0.202')[0], /no act stops it\. The page of this world \(release 0\.202\) does not draw it: whoever looks sees it stand still\. From release 0\.203 on it moves$/);
-  assert.match(lines(mill, null)[1], /^whether the page of this world draws what moves by itself, this client does not know/);
+  assert.deepEqual(['0.142', '0.202', '0.203', '1.0', null, 'dev'].map(staysStill), [true, true, false, false, false, false]);
+  assert.match(lines(mill, '0.202')[0], /no act stops it\. The page of this world \(release 0\.202\) does not draw it: whoever looks sees it stand still$/);
   const hatch = kind({ open: { n: 29, type: 'bool', default: false } }, [{ part: 'top_hatch', field: 'open', do: 'slide', axis: 'x', range: [0, 1], to: [0, 400], over_us: 2_000_000 }]);
-  assert.match(lines(hatch, '0.202')[0], /`top_hatch` by 400 mm in 2 s; .*\. The page of this world \(release 0\.202\) moves no part named `top_hatch`; from release 0\.203 on it does$/);
+  assert.match(lines(hatch, '0.202')[0], /`top_hatch` by 400 mm in 2 s; .*\. The page of this world \(release 0\.202\) moves no part named `top_hatch`$/);
   assert.doesNotMatch(lines(hatch)[0], /page/);
+  // of a later release, or one not known, nothing is promised: how to find out, once, and no number of a release
+  const yet = (e, release) => (movesSaid(e, release).moves ?? []).filter((l) => YET.test(l)).length;
+  for (const release of ['0.203', '1.0', null]) assert.deepEqual([yet(mill, release), yet(hatch, release)], [1, 1], String(release));
+  assert.deepEqual([yet(mill, '0.202'), yet(hatch, '0.202')], [0, 0], 'it is known, and said in the line itself');
+  assert.equal(yet(kind({ t: timed(9000) }, [turn('blade', 't')], {}, ['body']), null), 0, 'nothing of it is seen anywhere');
+  assert.equal(yet(kind({ open: { n: 29, type: 'bool', default: false } }, [{ part: 'lid', field: 'open', do: 'slide', axis: 'x', range: [0, 1], to: [0, 400], over_us: 2_000_000 }]), null), 0, 'a part every page moves');
 });
 
 test('a row for a part that no shape is, is said', () => {
@@ -99,7 +106,9 @@ test('only of a kind drawn by its own shapes, and never by a mistake of the reco
 test('a batch that defines several says of which each is, and the release is asked only for a define', () => {
   const mill = kind({ turn: timed(9000) }, [turn('blade', 'turn')]), op = { op: 'define', name: 1, entry: JSON.stringify(mill) };
   assert.match(movesOfDefines([op], () => '0.203').moves[0], /^turning about z/);
-  assert.match(movesOfDefines([op, { ...op, entry: { ...mill, kind: 'mine:other' } }], () => '0.203').moves[1], /^mine:other: turning about z/);
+  const two = movesOfDefines([op, { ...op, entry: { ...mill, kind: 'mine:other' } }], () => '0.203').moves;
+  assert.match(two[1], /^mine:other: turning about z/);
+  assert.deepEqual([two.length, YET.test(two[2])], [3, true], 'what not every page draws is said once, last');
   assert.deepEqual(movesOfDefines([{ op: 'place', kind: 'mine:thing' }, null], () => assert.fail('not asked')), {});
   assert.deepEqual(movesOfDefines([{ op: 'define', entry: '{' }], () => null), {});
 });

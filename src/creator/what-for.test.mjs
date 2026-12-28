@@ -33,7 +33,7 @@ test('a gate whose bars only look shut: its boxes are the same in every state', 
 
 test('a gate that is a doorway: what it keeps out is the world\'s to say, by its release', () => {
   const gate = { state: { open: { n: 28, type: 'bool', default: false } }, geometry: { bounds_mm: [3000, 2500, 300], doorway: 'open' } };
-  for (const [release, words] of [['0.202', /A shut gate stops nobody in this world/], ['0.203', /Shut, it keeps out whoever may not open it/], ['1.0', /Shut, it keeps out/], [null, /this client does not know/], ['next', /does not know/]]) assert.match(use(gate, { release }).stops, words, String(release));
+  for (const [release, words] of [['0.202', /A shut gate stops nobody in this world/], ...['0.203', '1.0', null, 'next'].map((x) => [x, /Not every world's shut gate keeps out whoever may not open it: a Soul sent through this one, shut, shows whether it does/])]) assert.match(use(gate, { release }).stops, words, String(release));
   assert.deepEqual(use(gate).can, ['walk through']);
 });
 

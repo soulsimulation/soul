@@ -8,9 +8,11 @@
 import { cleanName } from '../soul/clean.mjs';
 import { PART_NAMES } from './kit.mjs';
 
-/** The release from which the page draws a creator's own thing while a value of it changes by itself, and moves parts of
- *  any name (soulsimulation/soulsimulation#11571, #11653). */
-const DRAWS_BY_ITSELF = [0, 203];
+/** The newest release whose page is known neither to draw a creator's own thing while a value of it changes by itself nor
+ *  to move parts of any name (soulsimulation/soulsimulation#11571, #11653). Of a later one this client promises nothing. */
+const STILL_IN = [0, 202];
+/** Said once in an answer, last, where the page may or may not draw a movement of it. */
+const NOT_EVERY_PAGE = 'not every world\'s page draws this yet: two pictures of it (`god look <its id>`), some seconds apart or before and after the act, show whether this one does';
 /** The most lines said; of more it is only said how many there are. */
 export const MOVES_MOST = 8;
 const DAY = '@time_of_day', DAY_S = 86_400;
@@ -25,10 +27,10 @@ const and = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join('
 const num = (v) => String(+(Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(2)));
 const time = (s) => (s < 120 ? `${num(s)} s` : s < 7200 ? `${num(s / 60)} min` : s < 2 * DAY_S ? `${num(s / 3600)} h` : `${num(s / DAY_S)} days`);
 
-/** Whether a page of `release` is one of `DRAWS_BY_ITSELF` or later; null for one that cannot be read. */
-export function drawsByItself(release) {
+/** Whether the page of `release` is known not to draw it (`STILL_IN` or before); a later release, or one that cannot be read, is not. */
+export function staysStill(release) {
   const m = /^(\d+)\.(\d+)/.exec(String(release ?? ''));
-  return m ? Number(m[1]) > DRAWS_BY_ITSELF[0] || (Number(m[1]) === DRAWS_BY_ITSELF[0] && Number(m[2]) >= DRAWS_BY_ITSELF[1]) : null;
+  return !!m && (Number(m[1]) < STILL_IN[0] || (Number(m[1]) === STILL_IN[0] && Number(m[2]) <= STILL_IN[1]));
 }
 
 /** What the forms do to `field`: `[[form's name, its effect], ...]`; `name` said as an act, or as what a timer brings. */
@@ -111,23 +113,26 @@ function movesOf(e) {
 export function movesSaid(e, release = null) {
   const shapes = list(e?.looks?.shape?.shapes);
   if (!shapes.length) return {};
-  const has = new Set(shapes.map((s) => s?.role).filter(Boolean)), all = movesOf(e), draws = drawsByItself(release), from = DRAWS_BY_ITSELF.join('.');
+  const has = new Set(shapes.map((s) => s?.role).filter(Boolean)), all = movesOf(e), still = staysStill(release);
+  let open = false;
   if (!all.length) return {};
   const said = all.map(({ line, rows, itself }) => {
+    open ||= !still && rows.some((r) => has.has(r.part) && (itself || !PART_NAMES.has(r.part)));
     const parts = [...new Set(rows.map((r) => r.part))], none = parts.filter((p) => !has.has(p)), own = parts.filter((p) => has.has(p) && !PART_NAMES.has(p));
     return [line, ...(none.length ? [`${none.length === parts.length ? 'Nothing of it' : `Of ${and(none.map(tick))} nothing`} is seen: no shape has that name as its \`role\``] : []),
-      ...(itself && draws === false ? [`The page of this world (release ${release}) does not draw it: whoever looks sees it stand still. From release ${from} on it moves`] : []),
-      ...(!itself && own.length && draws === false ? [`The page of this world (release ${release}) moves no part named ${and(own.map(tick))}; from release ${from} on it does`] : [])].join('. ');
+      ...(itself && still ? [`The page of this world (release ${release}) does not draw it: whoever looks sees it stand still`] : []),
+      ...(!itself && own.length && still ? [`The page of this world (release ${release}) moves no part named ${and(own.map(tick))}`] : [])].join('. ');
   });
   const more = said.length - MOVES_MOST;
   return { moves: [...said.slice(0, MOVES_MOST), ...(more > 0 ? [`and ${more} more`] : []),
-    ...(draws === null && all.some((m) => m.itself) ? [`whether the page of this world draws what moves by itself, this client does not know. Those before release ${from} do not`] : [])] };
+    ...(open ? [NOT_EVERY_PAGE] : [])] };
 }
 
 /** `movesSaid` of every kind the batch `ops` defines, each line under its kind's name when there are several. `releaseOf()`: the world's release. */
 export function movesOfDefines(ops, releaseOf) {
   const made = list(ops).filter((o) => o?.op === 'define').map((o) => { try { return typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry; } catch { return null; } }).filter(obj);
   if (!made.length) return {};
-  const release = releaseOf(), said = made.flatMap((e) => (movesSaid(e, release).moves ?? []).map((l) => (made.length > 1 ? `${cleanName(e.kind)}: ${l}` : l)));
+  const release = releaseOf(), all = made.flatMap((e) => (movesSaid(e, release).moves ?? []).map((l) => (made.length > 1 && l !== NOT_EVERY_PAGE ? `${cleanName(e.kind)}: ${l}` : l)));
+  const said = [...all.filter((l) => l !== NOT_EVERY_PAGE), ...(all.includes(NOT_EVERY_PAGE) ? [NOT_EVERY_PAGE] : [])];
   return said.length ? { moves: said } : {};
 }
