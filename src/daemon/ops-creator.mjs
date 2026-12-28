@@ -1823,7 +1823,7 @@ async function worldBatch(req) {
     // K15: a labelled part, where a Soul stands to use it (`creator/parts.mjs`)
     if (req.world.verb === 'label') return partOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], entries: kindsIn(kindsDir(home, seat.world)) });
     // K14: a named place, from things, a Soul or a shape (`creator/places.mjs`)
-    if (req.world.verb !== 'place') return placeOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], ground: found.ground?.id });
+    if (req.world.verb !== 'place') return placeOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], ground: found.ground?.id, entryOf: (k) => { const kinds = heldKinds(); return kinds[k] ?? kinds[String(k).split('@')[0]]; } });
     return shapeOps(kind, req.world, found.ground?.id);
   }
   if (req.world.verb === 'furnish') return furnishBatch(req.world, req.claim);

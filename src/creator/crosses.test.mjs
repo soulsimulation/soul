@@ -91,3 +91,30 @@ test('the answer has a fix for each, one warning beside another, and no more row
   assert.match(withCrosses({ ok: true, crosses: [{ ...row, name: 1 }] }).warning, /2 m away: --at 0,5$/, 'a check placed nothing');
   assert.deepEqual(withCrosses({ ok: true }), { ok: true });
 });
+
+test('a large thing among the trees of a wood is told so, with the way to take them away there and ground without any', () => {
+  // a pine wood 24 x 23 m, a plant each 3.6 m; grass on the same ground
+  const wood = { id: 't-1', name: 'pine wood', kind: 'eden:woodland@1', parent: 'g', pos: at(0, 0), outline: [[-60_000, -58_000], [-36_000, -58_000], [-36_000, -35_000], [-60_000, -35_000]], plants: { density: 0.05, apart: 3.6 } };
+  const grass = { ...wood, id: 'm-1', name: 'meadow', kind: 'eden:meadow@1', plants: { density: 0.05, apart: 1.1 } };
+  land.push(wood, grass);
+  try {
+    const [t] = run([place('eden:house', -45, -46)]).things;
+    assert.deepEqual(t.over.map((w) => [w.what, w.id]), [['trees', 't-1']], 'the grass is no matter');
+    assert.ok(t.over[0].about >= 5 && t.over[0].about <= 15, JSON.stringify(t));
+    const [x, z] = t.nearest.at;
+    assert.ok(!overlap([[x - 5, z - 3], [x + 5, z - 3], [x + 5, z + 3], [x - 5, z + 3]], [[-60, -58], [-36, -58], [-36, -35], [-60, -35]]), 'clear of the wood');
+    assert.deepEqual(over('eden:bench', -45, -46), [], 'a bench under trees is meant');
+    assert.deepEqual(over('eden:house', -20, -46), [], 'beside it nothing is said');
+    const said = withCrosses({ ok: true, crosses: [{ ...t, id: 'c-9' }] }, 'mars');
+    assert.match(said.crosses[0].over[0].fix, /god reshape t-1 --without c-9 --creator mars$/);
+    assert.match(said.warning, /^it stands among the trees of pine wood \(t-1\), which may reach into it: `[^`]*god reshape t-1 --without c-9 --creator mars` takes them away there; if it isn't meant to, clear ground is [\d.]+ m away: `/);
+    assert.doesNotMatch(said.warning, /which the world allows/);
+    // a path and trees: both are named
+    const both = withCrosses({ ok: true, crosses: [{ ...t, id: 'c-9', over: [{ id: 'p-1', name: 'mill path', what: 'path' }, ...t.over] }] });
+    assert.match(both.warning, /^it stands across the path mill path \(p-1\), which the world allows, and among the trees of pine wood/);
+    // checked alone it has no id yet: no command that names it
+    const asked = withCrosses({ ok: true, crosses: [t] });
+    assert.equal(asked.crosses[0].over[0].fix, undefined);
+    assert.match(asked.warning, /which may reach into it; if it isn't meant to/);
+  } finally { land.splice(land.indexOf(wood), 2); }
+});
