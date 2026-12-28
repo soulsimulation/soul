@@ -22,6 +22,7 @@ import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwri
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
+import { boundTo } from '../find/said-id.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
 import { distance } from './things.mjs';
 import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
@@ -186,6 +187,9 @@ export function copySpace(nodes) {
   const called = (asked) => {
     const want = String(asked).trim(), low = want.toLowerCase(), hit = byId.get(want) ?? byId.get(want.replace(/\.(\d+)$/, '-$1'));
     if (hit) return { list: [hit], exact: true };
+    const one = boundTo(want, byId); // soulsimulation/soulsimulation#11396: a name said with its id is that node or none
+    if (one?.wrong) throw fail('nothing-by-that-name', `nothing was sent: ${one.wrong}`);
+    if (one && !one.of) return { list: [one.row], exact: true };
     const exact = nodes.filter((n) => answersTo(n, low));
     return exact.length ? { list: exact, exact: true } : { list: low ? nodes.filter((n) => String(n.name ?? '').toLowerCase().includes(low)) : [], exact: false };
   };

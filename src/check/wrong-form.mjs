@@ -10,6 +10,7 @@
 
 import { askable, tokensOf } from '../find/find.mjs';
 import { oneOfName } from '../find/exact.mjs';
+import { saidId } from '../find/said-id.mjs';
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { buildOf, rolesOf } from '../together/join.mjs';
@@ -312,6 +313,14 @@ const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${nameSa
  * the act on its id, in one line; with none, the names nearest the words.
  */
 export function needsAnId(verb, words, ctx, ready = []) {
+  // soulsimulation/soulsimulation#11396: an id was said: it is that thing or none, and no other is named as the act to send
+  if (saidId(words)) {
+    const a = ctx.findOne?.(words, null), its = a?.found?.[0];
+    if (a?.wrong_id) return helped('act-needs-an-id', `nothing was sent: ${a.wrong_id}`, [], 'intent.not-a-form-on-a-node');
+    // a thing that has the act, but by more words than name it, is said below with the act on its id
+    const form = snakeOf(verb), can = its && (offeringIt(words, form, ctx).length || (onAnyThing(form, ctx) && canBeDone(form, its, ctx)));
+    if (its && !can && ctx.rows.get(its.id) && verb !== 'walk') { const e = notOffered(form, its.id, ctx); e.message = `nothing was sent: ${e.message}`; return e; }
+  }
   const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: r.act ?? `${verb}:${r.id}`, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) })) : actsOnFound(verb, words, ctx);
   const near = words && !acts.length ? nearNames(words, ctx) : [];
   const after = words ? `not the words "${words}"` : 'and none came after it';
@@ -332,6 +341,7 @@ function nearNames(words, { findOne }) {
  */
 export function noSuchAct(verb, words, ctx) {
   const a = ctx.findOne?.(words, null), row = nearestOf(a) ?? a?.found?.[0];
+  if (a?.wrong_id) return helped('act-needs-an-id', `nothing was sent: ${a.wrong_id}`, [], 'intent.not-a-form-on-a-node');
   // `act join:<name>` is run as the `join` command (`joinOfAct`): of two things that go by the name none is taken, each is named with its id
   if (/^(join|leave)$/.test(verb) && a?.tied > 1) {
     const acts = a.found.slice(0, Math.min(a.tied, CHOICES_MOST)).filter((r) => ID.test(String(r.id))).map((r) => ({ command: `${verb} ${r.id}`, name: r.name, ...(typeof r.metres === 'number' ? { metres: r.metres } : {}) }));
