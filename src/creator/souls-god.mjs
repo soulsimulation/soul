@@ -545,6 +545,8 @@ export const FIX = {
   'kind.collision':'that kind is defined already: place it by the full name describe lists',
   'kind.model': 'looks.model names an upload as "upload:1220<64 hex>", the hash upload answered',
   'kind.model-unknown': 'upload the model first (souls-god upload <file>) and name the hash it answers; a held upload cannot be used until it is released',
+  'kind.no-building': 'this world runs an older version, which knows no storeys, stairs or doors in a thing of yours. Until it is updated: a house of the library (god find house), or one room drawn as shapes, its doorway left open (god help shapes)',
+  'kind.building': 'the detail names the row of the building and what it has to be; a kit\'s `building` writes such a section for you: god help houses',
   'kind.in-use': 'remove the things of that kind first, and change or remove a kind whose form creates it, or do it in the same batch',
   'upload.size': 'a model is at most 3 MB and a picture 2 MB: make it smaller first',
   'upload.format': 'a GLB 2.0 model, a PNG or a JPEG',
@@ -573,6 +575,7 @@ export const FIX = {
   'on.out-of-reach': 'put it lower, or, only to look at, give its spot: --in <id> --at x,y,z',
   'on.no-room': 'take something off it, use a smaller thing, or give its spot: --in <id> --at x,y,z',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
+  'kit.building': 'the detail says what to change: help houses has every word of a building',
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
   'edit.child-not-admitted-slot': 'that slot (its number is in the detail) does not take this: describe <id of what it goes into> lists its slots by number, each with what it admits (of one not placed yet, describe <its kind> gives them by name), and place <kind> --in <id> with no --slot takes the first free one that does',
@@ -993,8 +996,8 @@ export function definitionOf(verb, words) {
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
-  const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
-  return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+  const { entry, not_carried, building } = kitEntry(json, ns ? { ns } : {});
+  return { entry: JSON.stringify(entry), ...(building ? { building } : {}), ...(not_carried.length ? { not_carried } : {}) };
 }
 
 /** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
@@ -1660,8 +1663,8 @@ export function requestOf(argv) {
   const put = ['define', 'define-kit'].includes(verb === 'check' ? rest[0] : verb) ? putOf(rest) : null;
   const putAs = (ops, more = under) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put, under: more } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
   if (verb === 'define-kit') {
-    const { not_carried } = definitionOf(verb, rest), ops = opsOf(verb, rest);
-    return { req: { op: 'edit', ops, ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}), ...putAs(ops) };
+    const { not_carried, building } = definitionOf(verb, rest), ops = opsOf(verb, rest);
+    return { req: { op: 'edit', ops, ...under }, creator, ...(not_carried || building ? { say: { ...(building ? { building } : {}), ...(not_carried ? { not_carried } : {}) } } : {}), ...putAs(ops) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
   // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
@@ -2058,6 +2061,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.not-done' && madeBefore(out) ? { ...out, fix: `what it made before that stands: ${out.undo ? '`undo` as said' : 'one `undo`'} takes it back, then send the same again; or send only what is not made` }
   : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.goes_on ? { ...out, fix: 'send the same command again: it takes back only what still stands' }
   : out?.ok === false && out.code === 'edit.unanswered' && !out.fix && out.sequence && out.sent !== false ? { ...out, fix: `ask what became of it: ${commandPrefix()} god trace --edit ${out.sequence}. Send it again only when that says nothing of it was done` }
+  : out?.ok === false && out.code === 'kind.invalid' && /no building section/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['kind.no-building'] }
   : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
@@ -2387,9 +2391,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'houses', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', house: 'houses', building: 'houses', tower: 'houses', storeys: 'houses', stairs: 'houses', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {

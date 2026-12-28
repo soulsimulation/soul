@@ -97,6 +97,7 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 - `make`: a thing like one there is, other size or colour.
 - `model`: any shape no kind has, written by code.
 - `kinds`: shapes of your own (a kit); the library's.
+- `houses`: a house or tower of your own, with storeys.
 - `shapes`: every shape and its fields.
 - `acts`: a whole thing to copy; what moves, glows, does something.
 - `activities`: from a short file.
