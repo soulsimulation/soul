@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { withoutNotes } from '../src/creator/define-place.mjs';
+import { definitionOf } from '../src/creator/souls-god.mjs';
 
 const CORE = readFileSync(new URL('./creator.md', import.meta.url), 'utf8');
 const PAGE_FILES = readdirSync(new URL('./creator/', import.meta.url)).filter((f) => f.endsWith('.md')).sort();
@@ -91,4 +92,15 @@ test('souls#6472: the core\'s index names each page once, by its When: line; god
   assert.equal(all.topics.length, CREATOR_PAGES.length);
   const unknown = spawnSync(process.execPath, [god, 'help', 'nope'], { encoding: 'utf8', env });
   assert.deepEqual([unknown.status, JSON.parse(unknown.stdout).code, JSON.parse(unknown.stdout).topics], [1, 'help-topics', creatorIndex()]);
+});
+
+// soulsimulation/soulsimulation#11484: the first command of a wish carries its kit in its own words, so an agent writes no
+// file before something stands. It is run in a world by src/creator/under-ground.world.test.mjs.
+test('the first command of a wish is a kit as it stands, a few shapes, true in size, on the ground', () => {
+  const [, kit] = /define-kit '([^']+)' --ns mine --place --at/.exec(CORE), { entry, not_carried } = definitionOf('define-kit', [kit, '--ns', 'mine']);
+  const { kind, geometry: { bounds_mm: [w, h, d], parts } } = JSON.parse(entry), [, fw, fd] = /god free (\d+)x(\d+) --near 0,0/.exec(CORE).map(Number);
+  assert.deepEqual([kind, not_carried, parts.length], ['mine:radio_dish', undefined, 2]);
+  assert.ok(w <= fw * 1000 && d <= fd * 1000 && h > 10_000, `${w} x ${h} x ${d} mm on ${fw} x ${fd} m`);
+  assert.ok(CORE.indexOf('## A wish') < CORE.indexOf("## The world's shape"), 'it comes before anything else about the work');
+  assert.ok(CORE.includes(`--replace ${kind}`), 'and the finer one takes the place of this one');
 });
