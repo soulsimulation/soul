@@ -886,7 +886,7 @@ export function parseLook(args) {
   if (now && hour !== null) throw fail('usage', '--now is the hour as it is in the world, --hour another one: one of them');
   const o = parseShoot(rest.filter((a) => a !== '--now')), spot = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(o.name ?? '');
   // by daylight, so that what was built can be judged at night too; not what a Soul sees, nor a page of its own hour or moment
-  o.hour = hour ?? (now || o.eyes || /[?&]hour=|#.*\bt=/.test(o.page ?? '') ? null : NOON);
+  o.hour = hour ?? (now || o.eyes || OWN_HOUR.test(o.page ?? '') ? null : NOON);
   o.noon = hour === null && o.hour === NOON;
   if (!spot) return o;
   if (o.eyes || o.face) throw fail('usage', '--eyes and --face take a Soul by its name, not a spot');
@@ -894,6 +894,8 @@ export function parseLook(args) {
 }
 /** The hour a creator's look is drawn at unless another is asked for. */
 const NOON = '12:00';
+/** A page address with an hour or a past moment of its own. */
+const OWN_HOUR = /[?&]hour=|#.*\bt=/;
 
 /** Whether a kind gives light: its look has a part that glows, or that a state of it makes glow. */
 export const givesLight = (record) => [...(record?.looks?.table ?? []).filter((r) => r?.do === 'glow'), ...(record?.looks?.shape?.shapes ?? []).filter((s) => s?.glow)].length > 0;
@@ -901,6 +903,7 @@ export const givesLight = (record) => [...(record?.looks?.table ?? []).filter((r
 /** What a look's answer says of its light: the hour drawn, and at noon whether what it shows, or a thing in it, gives light
  *  itself, which nobody can judge by day. `lit`: of these kinds, those that give light. */
 async function lightOf(o, id, ask, lit) {
+  if (!o.hour && OWN_HOUR.test(o.page ?? '')) return { hour: 'the page\'s', is: 'the hour or moment the page you gave has' };
   if (!o.hour) return { hour: 'now', is: 'the hour as it is in the world' };
   if (!o.noon) return { hour: o.hour, is: 'the light of the hour you asked for, not of the world\'s now' };
   const day = { hour: o.hour, is: 'by daylight; --now shows the hour as it is' };

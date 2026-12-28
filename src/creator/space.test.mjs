@@ -295,6 +295,7 @@ test('a look is drawn by daylight unless another hour is asked for, says which, 
     // what a Soul sees keeps its hour, and so does a page given with an hour or a moment of its own
     for (const args of [['Ada', '--eyes'], ['x', '--page', 'https://soul.example/w/local?hour=19:00'], ['x', '--page', 'https://soul.example/w/local/#w=1&t=9']]) assert.equal(parseLook(args).hour, null, args.join(' '));
     for (const args of [['x', '--hour', '24:00'], ['x', '--hour'], ['x', '--now', '--hour', '21:00']]) assert.throws(() => parseLook(args), { code: 'usage' });
+    assert.equal((await light('--page', 'https://soul.example/w/local?hour=19:00'))[1], 'the page\'s');
     shown = null; // the page has it, and cannot tell where it is
     await assert.rejects(runLook(['kitchen'], how), (e) => e.code === 'not-placed' && /the page cannot tell where: no picture of somewhere else/.test(e.message) && /look x,z/.test(e.message));
   } finally { globalThis.v2 = was; }
