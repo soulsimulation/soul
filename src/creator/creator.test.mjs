@@ -198,7 +198,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
     [[-500, 0, -1500], [500, 0, -1500], [-500, 0, 1500], [500, 0, 1500]]);
   for (const bad of [['--row', '3'], ['--row', '3', '--gap', '0', '--at', '0,0,0'], ['--grid', '9x9', '--gap', '1', '--at', '0,0,0'], ['--row', '3', '--grid', '2x2', '--gap', '0.001', '--at', '0,0,0'], ['--grid', '2x2', '--gap', '1', '--along', 'z', '--at', '0,0,0']])
     assert.throws(() => opsOf('place', ['lamp', '--in', 'aa-0', ...bad]), (e) => e.code === 'usage', bad.join(' '));
-  assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }] });
+  assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }], taking: { owned: false, waits: false } });
   assert.throws(() => opsOf('move', ['aa-3']), /move <id> --at/);
   assert.deepEqual(opsOf('hours', ['aa-3', '--open', '09:00-13:00@sat,sun']), [{ op: 'set', node: 'aa-3', field: 81, value: [[2, 96, 9 * 3_600_000_000, 13 * 3_600_000_000]] }]);
   assert.deepEqual(opsOf('hours', ['aa-3', '--closed']), [{ op: 'set', node: 'aa-3', field: 81, value: [] }]);
@@ -219,7 +219,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(eventOps({ into: 'aa-3', words: 'party', start: 5, minutes: 2, place: 'aa-9' }),
     [{ op: 'place', name: 1, kind: 'eden:calendar_entry', in: 'aa-3', fields: { 28: 5, 29: 120_000_005, 30: { words: 'party' } } },
       { op: 'link', name: 2, type: 'eden:place', ends: [1, 'aa-9'], owner: 0, bare: true }]);
-  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '9am'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
+  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '25:00'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
     assert.throws(() => requestOf(['event', ...bad]), (e) => e.code === 'usage', bad.join(' '));
   }
   // #3695: the world's verbs go to the daemon as words; it makes their sets on the world node from its copy.
@@ -261,15 +261,17 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   assert.match(softer.did, /storm: clouds 100%, rain 40%/, 'the kind in force is kept');
   const now = await god('weather'); // soulsimulation/soulsimulation#11526: alone it says what the weather is
   assert.deepEqual([now.ok, now.sent, /^storm \(rain 40%\)( until at least \d\d:\d\d|$)/.test(now.weather)], [true, false, true], JSON.stringify(now));
-  for (const [args, code] of [[['weather', '--clouds', '2'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
+  for (const [args, code] of [[['weather', '--clouds', '200'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
   }
   assert.equal((await god('check', 'sky', '--palette', 'eden-summer')).ok, true);
-  const dusk = await god('sky', '--palette', 'dusk'); // soulsimulation/soulsimulation#11318: an hour, no colour
-  assert.equal(dusk.code, 'sky.palette-hour', JSON.stringify(dusk));
-  assert.match(dusk.detail, /time 18:45/); assert.match(dusk.fix, /time <HH:MM>/);
+  // soulsimulation/soulsimulation#11318: dusk is an hour, no colour. Refused with `time 18:45` until #11607; now that is what it does, and says
+  const dusk = await god('sky', '--palette', 'dusk');
+  assert.equal(dusk.ok, true, JSON.stringify(dusk));
+  assert.match(dusk.did, /^dusk is an hour: the sky is shown at 18:45, and stays there until time live/);
+  assert.equal((await god('time', 'live')).ok, true);
   const sky = await god('sky', '--palette', 'mars-desert');
   assert.equal(sky.ok, true, JSON.stringify(sky));
   assert.equal((await god('sky', '--palette', 'purple')).code, 'sky.palette-unknown');
@@ -355,7 +357,9 @@ test('time stages the hour the page shows; the page source reads it; the world c
   assert.equal(staged.ok, true, JSON.stringify(staged));
   const shown = await settled((r) => r?.skyHour === 18.5 * 3_600_000_000);
   assert.equal(clockOf(shown.fields), clockOf(before.fields), 'the calendar and the world clock\'s mapping are unchanged');
-  for (const [args, code] of [[['time', '25:00'], 'time.form'], [['time'], 'time.form'], [['time', '--speed', '2'], 'time.never-stops'], [['time', '--pause'], 'time.never-stops']]) {
+  const alone = await god('time'); // soulsimulation/soulsimulation#11607: with nothing after it, the hour as it is
+  assert.deepEqual([alone.ok, alone.sent, alone.shown], [true, false, '18:30'], JSON.stringify(alone));
+  for (const [args, code] of [[['time', '25:00'], 'time.form'], [['time', '--speed', '2'], 'time.never-stops'], [['time', '--pause'], 'time.never-stops']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix, 'a refusal says what to do');
@@ -369,7 +373,7 @@ test('time stages the hour the page shows; the page source reads it; the world c
   assert.equal(t.ok, true, JSON.stringify(t));
   assert.deepEqual(t.rows.map((r) => [r.verb, r.ok, r.code ?? null]), [
     ['time', true, null], ['time', false, 'time.never-stops'], ['time', false, 'time.never-stops'], ['time', false, 'time.form'],
-    ['time', false, 'time.form'], ['time', true, null], ['check time', true, null],
+    ['time', true, null], ['time', true, null], ['check time', true, null],
   ]);
   assert.ok(t.rows.every((r) => !Number.isNaN(Date.parse(r.at))), 'each row has its time');
   assert.match(t.rows[3].detail, /time <HH:MM \| live>/, 'a refusal keeps its reason');

@@ -102,7 +102,7 @@ export function withEarlier(words, idFor) {
 
 /** Whether what a line asks can go in an edit with others: `edit`, or alone in its turn: `alone`; else why not. */
 export function sortOf(asked) {
-  const { req, relation, creator: _, ...more } = asked;
+  const { req, relation, creator: _, read_as: __, ...more } = asked;
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
   if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };
   if (req.world) return req.world.each === undefined && req.world.scatter === undefined && req.world.land !== 'bridge' ? { alone: true } : { no: 'it chooses its own spots' };
@@ -224,7 +224,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     return a.ok === false && req.op === 'edit' && (a.code === 'edit.unanswered' || a.sent === true) ? { ...a, unsure: ls.map((l) => l.line) } : a;
   };
   const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}), ...(a.choices?.length ? { choices: a.choices.slice(0, 6) } : {}) }); };
-  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'crosses', 'no_way_in', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.no_way_in_more) beside.no_way_in_more = (beside.no_way_in_more ?? 0) + a.no_way_in_more; if (a.warning) said.push(a.warning); };
+  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'crosses', 'through_wall', 'no_way_in', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.no_way_in_more) beside.no_way_in_more = (beside.no_way_in_more ?? 0) + a.no_way_in_more; if (a.warning) said.push(a.warning); };
   const took = (ls, a, here) => {
     // held until a Soul has moved (--when-clear): nothing is made yet
     if (a.sent === false && a.held !== undefined) { held.push({ held: a.held, lines: [...new Set(ls)].map((l) => l.line), ...(a.say ? { say: a.say } : {}) }); return; }
@@ -262,15 +262,17 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
         refuse(await wrongLine(g, live), a);
         continue;
       }
+      // what a line removes is asked about as `remove` alone asks: a Soul's own only with its --owned
+      const gone = live.filter((l) => l.words[0] === 'remove'), under = gone.length ? { ...more, taking: { owned: gone.every((l) => l.words.includes('--owned')), waits: more.whenClear !== undefined } } : more;
       // after a refusal the copy is asked first, which takes no time, until it finds no more: then the world once
-      const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...more }, live) : null;
-      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...more }, live);
+      const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...under }, live) : null;
+      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...under }, live);
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
       if (a.unsure || tries >= REFUSED_MOST) return a;
       const of = ops.length === g.ops.length && Number.isInteger(a.op) && g.by[a.op] ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
       if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops[a.op], ops.filter((_, i) => g.by[i] === of[0]).length, at.ground)) continue;
       if (of.length) { for (const l of new Set(of)) refuse(l, a); continue; }
-      if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
+      if (NOT_THE_LINES.has(a.code) || !/^(?:edit|place|recolor|remove|set)\./.test(a.code)) return a;
       // it names no operation: the halves by themselves, until it is one line's
       if (live.length === 1) { refuse(live[0], a); return null; }
       const half = Math.ceil(live.length / 2);

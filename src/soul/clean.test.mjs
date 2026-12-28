@@ -140,12 +140,12 @@ const KNOWN_JSON = Object.fromEntries([
     'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
-    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/models/shown 1, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 4, home/cast-up 2, schedule/plan 2, ' +
+    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/models/shown 1, creator/pack 5, creator/said 1, creator/scenes 4, creator/shapes 1, creator/terrain/land 4, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
     'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, clock/weather 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 19, daemon/ops-creator 16'],
+    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 19, daemon/ops-creator 18'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',

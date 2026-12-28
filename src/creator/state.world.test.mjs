@@ -180,7 +180,7 @@ const roomsOf = (nodes) => {
   return nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
 };
 
-test('A3: a table moved --in another room is one table there, with its title, aliases, description and state, under a new id', async () => {
+test('A3: a table moved --in another room is one table there, with its title, aliases, description, state, hours and colours, under a new id', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
   const building = nodes.find((n) => /:building/.test(n.kind));
   const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
@@ -194,6 +194,10 @@ test('A3: a table moved --in another room is one table there, with its title, al
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
+  // soulsimulation/soulsimulation#11583: its hours and its colours go with it too
+  const LOOKS = ['81', '145'];
+  for (const words of [['hours', table, '--open', '09:00-17:00'], ['recolor', table, '#cc2211']]) assert.equal(cli(GOD, godHome, words).ok, true, words.join(' '));
+  const had = await fieldsOf(table, (f) => LOOKS.every((k) => f[k] !== undefined));
   const faced = posed(table).q;
 
   // Into another room, at its middle: refused whole (nothing changes) or done whole
@@ -213,6 +217,8 @@ test('A3: a table moved --in another room is one table there, with its title, al
   same(posed(now).q, faced);
   for (const f of ['4', '101', '106']) assert.ok(there.fields[f], `its words field ${f} carried`);
   assert.ok(no(there.fields.clean), 'its state kept');
+  for (const f of LOOKS) assert.deepEqual(there.fields[f], had[f], `field ${f} carried as it was`);
+  assert.equal(moved.not_carried, undefined, JSON.stringify(moved.not_carried));
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');
   assert.equal(cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).length, 1, 'one table');
   // A Soul finds it by its title, its alias and its description, at its new id, named as before
@@ -220,6 +226,29 @@ test('A3: a table moved --in another room is one table there, with its title, al
     const row = await waitFor(() => (cli(SOULS, soulHome, ['find', words]).found ?? []).find((r) => r.id === now), 20_000);
     assert.equal(row.name, 'oak table');
   }
+});
+
+test('soulsimulation/soulsimulation#11583: the size a thing was placed with goes with it into a room', async () => {
+  const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
+  // field 23, millionths: no `set` gives a standing thing another one
+  const candle = placed(cli(GOD, godHome, ['batch', JSON.stringify([{ op: 'place', name: 1, kind: 'eden:candle', in: ground.id, at: [14, 0, 14], fields: { 23: 900_000 } }])]));
+  const had = await fieldsOf(candle, (f) => f['23'] !== undefined);
+  let moved;
+  for (const r of roomsOf(nodes)) { moved = cli(GOD, godHome, ['move', candle, '--in', r.id, '--at', '0,0,0']); if (moved.ok) break; }
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  assert.equal(moved.not_carried, undefined, JSON.stringify(moved.not_carried));
+  assert.deepEqual(cli(GOD, godHome, ['describe', moved.moved.now]).fields['23'], had['23']);
+  assert.equal(cli(GOD, godHome, ['remove', moved.moved.now]).ok, true);
+});
+
+test('soulsimulation/soulsimulation#11608: a count and a colour are one edit, and one undo takes all of it back', async () => {
+  const tables = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).map((n) => n.id), before = tables();
+  const said = cli(GOD, godHome, ['place', 'eden:table', '--at', '30,20', '--count', '3', '--colour', 'red']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  const made = await waitFor(() => { const more = tables().filter((id) => !before.includes(id)); return more.length === 3 ? more : null; }, 10_000);
+  for (const id of made) await fieldsOf(id, (f) => f['145'] !== undefined);
+  assert.equal(cli(GOD, godHome, ['undo']).ok, true);
+  await waitFor(() => tables().length === before.length, 10_000);
 });
 
 test('soulsimulation/soulsimulation#9791: a table moved --in a room with no --at faces as it did', () => {

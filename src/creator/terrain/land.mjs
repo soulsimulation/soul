@@ -29,6 +29,7 @@
 
 import { endianness } from 'node:os';
 import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
+import { boxOf as shapeBox, shapesOf } from '../kind.mjs';
 import { shapeOps } from '../shapes.mjs';
 import { overlap } from '../space.mjs';
 import { bentBridge, bentBy, bridgeOf } from './bridge.mjs';
@@ -169,7 +170,7 @@ export function groundOf(copy) {
     if (!c || c.parent !== ground.id) continue;
     if (c.place) {
       placeKind ??= c.place.kind;
-      if (c.place.water) waters.set(c.id, { level: c.place.water });
+      if (c.place.water !== undefined) waters.set(c.id, { level: c.place.water }); // one at 0 m is a water too
       if (c.place.extent) extent = { id: c.id, outline: c.place.extent.map((p) => [...p]) };
     } else if (c.body) bodies.push({ id: c.id, position: [...c.body] });
     else if (c.thing) things.push({ id: c.id, position: [...c.thing.position], orientation: [...c.thing.orientation], support: { ...c.thing.support } });
@@ -222,24 +223,36 @@ const areaOf = (a) => {
 };
 const inRing = (ring, x, z) => ring.reduce((c, [ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]; return (az > z) !== (bz > z) && x < ax + ((bx - ax) * (z - az)) / (bz - az) ? !c : c; }, false);
 const centre = (pts) => pts.reduce((s, p) => [s[0] + p[0] / pts.length, s[1] + p[1] / pts.length], [0, 0]);
-/** A path resampled every `step` metres (today's `resample`), so a channel's levels follow the ground. */
-const resample = (path, step) => {
+/** The most points a landform's path holds (`packages/ground`). */
+const PATH_MOST = 512;
+/** `path` with a point every `step` metres and at each of its corners. */
+const spaced = (path, step) => {
   const out = [path[0]];
   for (let i = 1; i < path.length; i++) {
     const [a, b] = [path[i - 1], path[i]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(len / step));
     for (let j = 1; j <= k; j++) out.push([r2(a[0] + ((b[0] - a[0]) * j) / k), r2(a[1] + ((b[1] - a[1]) * j) / k)]);
   }
-  return out.slice(0, 512);
+  return out;
+};
+/** A landform's path, a point every `step` metres (today's `resample`), so a channel's levels follow the ground; one longer than
+ *  the points a landform holds takes them further apart, and goes to its end (#11583: a 2 km ditch stopped after 1.5). */
+const resample = (path, step) => {
+  if (path.length > PATH_MOST) throw Object.assign(new Error(`--path has ${path.length} points; at most ${PATH_MOST}`), { code: 'land.flag' });
+  const out = spaced(path, step);
+  return out.length > PATH_MOST ? resample(path, step * 1.05 * (out.length / PATH_MOST)) : out;
 };
 
 /** The level of a water in `area` whose banks it may not stand over: 0.2 m under the lowest, or the level asked for. */
+const banksOf = (area, ground) => spaced([...area, area[0]], 3).map(([x, z]) => ground(x, z));
 const levelIn = (area, a, ground, verb) => {
-  const banks = resample([...area, area[0]], 3).map(([x, z]) => ground(x, z)), low = Math.min(...banks), high = Math.max(...banks);
+  const banks = banksOf(area, ground), low = Math.min(...banks), high = Math.max(...banks);
   const level = n(a.level, 'level', -100, 400, r2(low - 0.2));
   if (high - low > BANKS_RISE_M) throw Object.assign(new Error(`the ground round this ${verb} goes from ${r2(low)} to ${r2(high)} m; a ${verb} has one level, so its banks may differ by ${BANKS_RISE_M} m at most`), { code: 'land.steep' });
   if (level > low) throw Object.assign(new Error(`a level of ${level} m stands over the lowest bank, at ${r2(low)} m`), { code: 'land.over-bank' });
   return level;
 };
+/** The eight ways of the compass from due east (x), turning to the south (z). */
+const TOWARD = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
 /** How far an area reaches, `<x> by <z> m`. */
 const sizeSaid = (area) => [0, 1].map((k) => { const v = area.map((p) => p[k]); return Math.round((Math.max(...v) - Math.min(...v)) * 10) / 10; }).join(' by ') + ' m';
 const lengthOf = (path) => Math.round(path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0) * 10) / 10;
@@ -251,7 +264,8 @@ export function landformOf(verb, a, ground, id) {
       const c = pt(a.at, 'at'), r = n(a.radius, 'radius', 1, 400, 12);
       const amount = verb === 'flatten' ? n(a.amount, 'amount', 0, 1, 1) : n(a.amount, 'amount', 0, 60, 3);
       const level = verb === 'flatten' ? n(a.level, 'level', -200, 400, r2(ground(c[0], c[1]))) : undefined;
-      return { landform: { id, kind: 'brush', op: verb, c, r, amount, ...(level !== undefined ? { level } : {}) }, outline: circle(c, r), says: `${verb} ${r} m round ${c}` };
+      const does = verb === 'flatten' ? `levelled to ${level} m${amount < 1 ? `, by ${Math.round(amount * 100)}% of the way` : ''}` : `${verb === 'raise' ? 'raised' : 'lowered'} by ${amount} m`;
+      return { landform: { id, kind: 'brush', op: verb, c, r, amount, ...(level !== undefined ? { level } : {}) }, outline: circle(c, r), says: `the ground is ${does} at ${c}, less and less out to ${r} m from there` };
     }
     case 'knoll': case 'hill': case 'mountain': {
       const lim = { knoll: [0.5, 15, 4, 5, 60, 18], hill: [5, 60, 25, 20, 300, 80], mountain: [40, 400, 180, 60, 1200, 200] }[verb];
@@ -259,32 +273,38 @@ export function landformOf(verb, a, ground, id) {
       const peak = a.peak === undefined ? 1 : n(a.peak, 'peak', 0.25, 6);
       if (a.path !== undefined) {
         const path = list(a.path, 'path', 2);
-        return { landform: { id, kind: 'ridge', path, w: r, h, peak }, outline: box(path, r), says: `a ${verb} ridge ${h} m high` };
+        return { landform: { id, kind: 'ridge', path, w: r, h, peak }, outline: box(path, r), says: `a ${verb} ridge ${h} m high, ${lengthOf(path)} m long and ${2 * r} m across` };
       }
       const c = pt(a.at, 'at');
-      return { landform: { id, kind: 'bump', c, r, h, peak }, outline: circle(c, r), says: `a ${verb} ${h} m high, ${r} m across at ${c}` };
+      return { landform: { id, kind: 'bump', c, r, h, peak }, outline: circle(c, r), says: `a ${verb} ${h} m high and ${2 * r} m across, its middle at ${c}` };
     }
     case 'plateau': {
       const area = areaOf(a);
-      return { landform: { id, kind: 'plateau', area, h: n(a.height, 'height', 0.5, 60, 4), edge: n(a.edge, 'edge', 1, 100, 10) }, outline: area, says: 'a plateau' };
+      const h = n(a.height, 'height', 0.5, 60, 4), edge = n(a.edge, 'edge', 1, 100, 10);
+      return { landform: { id, kind: 'plateau', area, h, edge }, outline: area, says: `a plateau ${h} m high, ${sizeSaid(area)}, its outer ${edge} m a slope` };
     }
     case 'terrace': {
       const area = areaOf(a), c = centre(area);
       const t = a.step !== undefined ? { step: n(a.step, 'step', 0.3, 20) } : { level: n(a.level, 'level', -200, 400, r2(ground(c[0], c[1]))) };
-      return { landform: { id, kind: 'terrace', area, ...t, edge: n(a.edge, 'edge', 0.5, 60, 4) }, outline: area, says: 'a terrace' };
+      const edge = n(a.edge, 'edge', 0.5, 60, 4);
+      return { landform: { id, kind: 'terrace', area, ...t, edge }, outline: area, says: `${t.step === undefined ? `a terrace level at ${t.level} m` : `terraces, a step of ${t.step} m each`}, ${sizeSaid(area)}, its outer ${edge} m a slope` };
     }
     case 'valley': case 'ditch': {
       const ctrl = list(a.path, 'path', 2), path = resample(ctrl, verb === 'ditch' ? 3 : 6);
-      const depth = n(a.depth, 'depth', 0.2, 120, verb === 'ditch' ? 1 : 8), w = n(a.width, 'width', 0.5, 200, verb === 'ditch' ? 1.2 : 8);
+      // the landform's `w` is to either side of its middle line: a floor `--width` wide was dug twice as wide (#11583)
+      const depth = n(a.depth, 'depth', 0.2, 120, verb === 'ditch' ? 1 : 8), width = n(a.width, 'width', 0.5, 200, verb === 'ditch' ? 2.4 : 16), w = width / 2;
       const edge = n(a.edge, 'edge', 0.5, 60, verb === 'ditch' ? 0.8 : Math.min(60, Math.max(4, depth * 2.5)));
       const levels = path.map(([x, z]) => r2(ground(x, z) - depth));
-      return { landform: { id, kind: 'channel', path, levels, w, edge, mode: 'cut' }, outline: box(path, w / 2 + edge), says: `a ${verb} ${depth} m deep` };
+      return { landform: { id, kind: 'channel', path, levels, w, edge, mode: 'cut' }, outline: box(path, w + edge), says: `a ${verb} ${depth} m deep and ${lengthOf(ctrl)} m long, its floor ${width} m wide` };
     }
     case 'cliff': {
       const path = list(a.path, 'path', 2);
-      const h = n(a.height, 'height', -120, 200, 10), side = n(a.side, 'side', -1, 1, 1) < 0 ? -1 : 1;
-      const w = n(a.width, 'width', 0, 400, 30);
-      return { landform: { id, kind: 'cliff', path, h, side, face: n(a.face, 'face', 0.5, 60, 3), steps: Math.round(n(a.steps, 'steps', 1, 12, 1)), w }, outline: box(path, w + 12), says: `a cliff ${h} m high` };
+      const h = n(a.height, 'height', -120, 200, 10), side = n(a.side, 'side', -1, 1, 1), steps = n(a.steps, 'steps', 1, 12, 1);
+      if (Math.abs(side) !== 1) throw Object.assign(new Error(`--side is 1 or -1, not ${a.side}`), { code: 'land.flag' });
+      if (!Number.isInteger(steps)) throw Object.assign(new Error(`--steps is a whole number, 1 to 12, not ${a.steps}`), { code: 'land.flag' });
+      const w = n(a.width, 'width', 0, 400, 30), v = [path.at(-1)[0] - path[0][0], path.at(-1)[1] - path[0][1]];
+      const to = TOWARD[(Math.round(Math.atan2(side * v[0], -side * v[1]) / (Math.PI / 4)) + 8) % 8]; // the side that goes up, by the compass
+      return { landform: { id, kind: 'cliff', path, h, side, face: n(a.face, 'face', 0.5, 60, 3), steps, w }, outline: box(path, w + 12), says: `a cliff ${Math.abs(h)} m high and ${lengthOf(path)} m long, ${Math.hypot(...v) < 0.01 ? 'one' : `its ${to}`} side ${h < 0 ? 'down' : 'up'}, level for ${w} m behind the edge${steps > 1 ? `, in ${steps} steps` : ''}` };
     }
     case 'pond': case 'lake': {
       const area = areaOf(a), c = centre(area);
@@ -371,20 +391,40 @@ export function extentOps(g, a) {
 const boxAt = ([x, z], [hx, hz], yaw) => [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([u, k]) => [x + u * Math.cos(yaw) + k * Math.sin(yaw), z - u * Math.sin(yaw) + k * Math.cos(yaw)]);
 /** The pieces of `line`, as boxes `half` metres to either side of it. */
 const along = (line, half) => line.slice(1).map((b, i) => { const a = line[i], v = [b[0] - a[0], b[1] - a[1]]; return boxAt([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], [half, Math.hypot(...v) / 2], Math.atan2(v[0], v[1])); });
+/** How high over the ground what is drawn is looked at, mm: a body's height beside a water, more for a bridge, which Souls
+ *  walk with their heads that much higher (under a tree's crown there is room for a pond, not for a bridge). */
+const FOOT_MM = 2000, BRIDGE_MM = 4000;
+/** The round foot a kind is drawn with, `{ at: [x, z], r }` m, where the one shape of it that comes under `high` is round
+ *  and upright; null for any other. A hill 80 m to every side states a square of 200 m as its size, and a bridge beside it
+ *  was refused (soulsimulation/soulsimulation#11583). */
+function roundFoot(entry, high) {
+  const low = shapesOf(entry).filter((s) => shapeBox(s).lo[1] < high), [s] = low;
+  if (low.length !== 1 || s.pitch || s.roll || !Array.isArray(s.at)) return null;
+  const h = s.h ?? 1000, foot = s.r ?? 500;
+  const side = s.kind === 'lathe' ? s.profile : s.kind === 'cone' ? [[foot, -h / 2], [0, h / 2]] : s.kind === 'cyl' ? [[foot, -h / 2], [s.r2 ?? foot, h / 2]] : null;
+  const [sx, sy, sz] = Array.isArray(s.scale) ? s.scale.map((v) => Number(v) / 1000) : [1, 1, 1];
+  if (!side?.length || sx !== sz) return null;
+  // the widest it is up to that height, where a line of its outline crosses it too
+  const at = side.map(([r, y]) => [r * sx, s.at[1] + y * sy]), wide = at.filter(([, y]) => y <= high).map(([r]) => r);
+  for (let i = 1; i < at.length; i++) { const [[a, y], [b, z]] = [at[i - 1], at[i]]; if ((y <= high) !== (z <= high)) wide.push(a + ((b - a) * (high - y)) / (z - y)); }
+  return { at: [s.at[0] / 1000, s.at[2] / 1000], r: Math.max(...wide) / 1000 };
+}
 /** The ground a thing takes, as outlines ([[x, z], ...] m): its boxes as it is turned; along its line, for a hedge or a fence;
- *  by its kind's own size where it has no boxes; else half a metre about its middle. None for what is laid flat along a line
+ *  by the round foot its kind is drawn with, else its kind's own size, where it has no boxes; else half a metre about its middle. None for what is laid flat along a line
  *  or over an area (a road, a meadow). `plan`: `space.mjs`'s `planOf`. */
-export function footprints(plan, entry) {
+export function footprints(plan, entry, high = FOOT_MM) {
   if (plan.line) return plan.solid ? along(plan.line, Math.max(plan.off, 0.1)) : [];
   if (plan.solid) return [boxAt(plan.centre, plan.half, plan.yaw)];
   if (plan.outline) return [];
-  const size = entry?.geometry?.bounds_mm;
-  return [boxAt(plan.centre, Array.isArray(size) ? [size[0] / 2000, size[2] / 2000] : plan.half, plan.yaw)];
+  const size = entry?.geometry?.bounds_mm, by = plan.scale ?? 1, foot = roundFoot(entry, high / by);
+  // the circle's corners lie just outside it, so its sides are never inside the round
+  if (foot) return [circle(boxAt(plan.centre, foot.at.map((v) => v * by), plan.yaw)[2], (foot.r * by) / Math.cos(Math.PI / 24))];
+  return [boxAt(plan.centre, Array.isArray(size) ? [(size[0] * by) / 2000, (size[2] * by) / 2000] : plan.half, plan.yaw)];
 }
 /** What is on the open ground: `[{ id, kind, x, z, prints, laid }]`: `prints` as `footprints` gives them, `laid` the outlines
  *  of what is laid flat (a road, a court, a water that is a thing), but not of what grows as cover. `plans()` is the copy's
  *  plan and the kinds' entries; without it a thing is half a metre about its middle. */
-function standing(copy, g, plans) {
+function standing(copy, g, plans, high) {
   const { space, entries } = plans?.() ?? {}, entryOf = new Map(Object.values(entries ?? {}).map((e) => [plainKind(e?.kind), e])), read = (h) => heldRecord(copy, h), out = [];
   const at = new Map(g.things.map((t) => [t.id, t.position])), metres = (f, n) => { const p = f.get(n); return p?.length > 1 ? p.map(([x, z]) => [num(x) / 1000, num(z) / 1000]) : null; };
   for (const hash of new Set(childrenOf(copy, groundNode(copy, read).m, read))) {
@@ -393,7 +433,7 @@ function standing(copy, g, plans) {
     const m = read(hash), kind = plainKind(m.get(2)), entry = entryOf.get(kind), flat = holds(m, F.OUTLINE) || holds(m, LINE), f = flat ? allFields(copy, m) : null;
     const plan = space?.planOf(c.id) ?? { centre: [Number(p[0]) / 1e6, Number(p[2]) / 1e6], half: [0.25, 0.25], yaw: 0, solid: false, off: 0, outline: flat ? metres(f, F.OUTLINE) : null, line: flat ? metres(f, LINE) : null };
     const cover = entry?.ground && !(flat && f.has(F.WATER_LEVEL));
-    out.push({ id: c.id, kind, x: plan.centre[0], z: plan.centre[1], prints: footprints(plan, entry), laid: cover ? [] : [...(plan.outline ? [plan.outline] : []), ...(plan.line ? along(plan.line, 1) : [])] });
+    out.push({ id: c.id, kind, x: plan.centre[0], z: plan.centre[1], prints: footprints(plan, entry, high), laid: cover ? [] : [...(plan.outline ? [plan.outline] : []), ...(plan.line ? along(plan.line, 1) : [])] });
   }
   return out;
 }
@@ -488,7 +528,7 @@ function bridgeOps(copy, g, a, ground, plans) {
   } catch (e) { return no(e.code ?? 'land.flag', e.message); }
   // what stands on its way, with a metre to step on it at each end; what floats on the water stays under it
   const ways = bent ? along(longer(bent.path, 1), bent.width / 2) : [boxAt([b.at[0], b.at[2]], [b.width / 2, b.length / 2 + 1], b.yaw)];
-  const floats = (t) => t.prints.every((p) => waters.some((w) => p.every(([x, z]) => inRing(w.outline, x, z)))), all = standing(copy, g, plans);
+  const floats = (t) => t.prints.every((p) => waters.some((w) => p.every(([x, z]) => inRing(w.outline, x, z)))), all = standing(copy, g, plans, BRIDGE_MM);
   const on = [...new Set(ways.flatMap((way) => inWay(all, way)))].filter((t) => !floats(t));
   if (on.length) return no('bridge.things-there', `${on.length} thing(s) stand on its way: ${on.slice(0, 4).map((t) => `${t.kind} ${t.id}, at ${r2(t.x)},${r2(t.z)}`).join('; ')}${on.length > 4 ? '; ...' : ''}`);
   if (bent) {
@@ -504,6 +544,35 @@ function bridgeOps(copy, g, a, ground, plans) {
       { op: 'place', name: 1, kind: has ?? { defined: 2 }, in: g.id, atUm: b.at.map((v) => Math.round(v * 1e6)), orientation: quatOfYaw(b.yaw), fields: { [NAME]: { words: title } } }],
     says: b.says,
   };
+}
+
+/** What the ground does in words, from its heights: the most it rises and falls. What was asked for is not always reached: a
+ *  plateau whose slopes meet stays lower, a ditch narrower than the ground's own points is shallower. */
+function measured(before, after) {
+  const was = new Map(before.map((t) => [`${t.tx},${t.tz}`, t]));
+  let up = 0, down = 0;
+  for (const t of after) {
+    const b = was.get(`${t.tx},${t.tz}`);
+    if (!b || b === t) continue;
+    for (let i = 0; i < t.heights.length; i++) { const d = t.heights[i] - b.heights[i]; if (d > up) up = d; else if (-d > down) down = -d; }
+  }
+  const said = [[up, 'rises'], [down, 'falls']].filter(([mm]) => mm >= 5).map(([mm, how]) => `${how} ${r2(mm / 1000)} m`);
+  return said.length ? `${said.join(' and ')} at most` : 'changes by less than 1 cm';
+}
+/** A water's level against its own banks and bed, where one of them is not as a water has it; else ''. */
+function levelSaid(level, ring, ground) {
+  if (!(ring?.length > 2)) return '';
+  const low = Math.min(...banksOf(ring, ground)), [x0, z0, x1, z1] = boxOf(ring);
+  if (level > low + 0.01) return `, ${r2(level - low)} m over its lowest bank, so it stands higher than the ground beside it; at ${r2(low - 0.2)} m it lies within its banks`;
+  let bed = Infinity;
+  for (let i = 0; i <= 24; i++) for (let k = 0; k <= 24; k++) { const p = [x0 + ((x1 - x0) * i) / 24, z0 + ((z1 - z0) * k) / 24]; if (inRing(ring, ...p)) bed = Math.min(bed, ground(...p)); }
+  return level < bed ? `, under its bed, which lies at ${r2(bed)} m: no water is seen` : `, ${r2(level - bed)} m deep at most`;
+}
+/** The outline of water `id`, metres; null when the copy does not hold it. */
+function ringOf(copy, id) {
+  const read = (h) => heldRecord(copy, h);
+  for (const h of childrenOf(copy, groundNode(copy, read).m, read)) { const c = childOf(copy, h); if (c?.id === id) return c.place?.ring ?? null; }
+  return null;
 }
 
 /** The batch a land verb makes on `copy` (`a` its flags, `a.land` the verb and `a.ref`), or `expand`'s (`a.verb`,
@@ -525,7 +594,7 @@ export function landOps(copy, a, plans = null) {
     if (!w) return no('land.no-water', `water <id of a pond, lake or river under the open ground>, not ${a.ref ?? 'nothing'}`);
     let level;
     try { level = a.level !== undefined ? n(a.level, 'level', -100, 400) : w.level / 1000 + n(a.by, 'by', -60, 60); } catch (e) { return no(e.code, e.message); }
-    return { ops: [{ op: 'set', node: a.ref, field: F.WATER_LEVEL, value: Math.round(level * 1000) }], says: `the water's level is ${r2(level)} m` };
+    return { ops: [{ op: 'set', node: a.ref, field: F.WATER_LEVEL, value: Math.round(level * 1000) }], says: `the water's level is ${r2(level)} m${levelSaid(level, ringOf(copy, String(a.ref)), metres)}` };
   }
   if (a.in !== undefined && String(a.in) !== g.id) return no('land.in', `${a.land === 'bridge' ? 'a bridge' : 'water'} lies in the open ground itself, not in ${a.in}`);
   if (a.land === 'bridge') return bridgeOps(copy, g, a, metres, plans);
@@ -552,5 +621,8 @@ export function landOps(copy, a, plans = null) {
   if (out.ops.length > OPS_MOST) {
     return no('land.too-many-things', `this landform would move ${moved} things resting on the ground; one edit moves at most ${OPS_MOST - 2}: shape a smaller area`);
   }
-  return { ops: out.ops, says: `${made.says}: ${out.patched} tile(s) change${moved ? `, ${moved} resting thing(s) moved with the ground` : ''}${sunk.length ? `; under water now, or standing in it: ${sunk.slice(0, 6).map((t) => `${t.kind} ${t.id}`).join(', ')}${sunk.length > 6 ? ` and ${sunk.length - 6} more` : ''}` : ''}` };
+  const side = g.tileMm / 1000, held = new Set(g.tiles.map((t) => `${t.tx},${t.tz}`));
+  const past = (made.landform.path ?? made.outline).some(([x, z]) => !held.has(`${Math.floor(x / side)},${Math.floor(z / side)}`));
+  const over = made.water && made.water.level > Math.min(...banksOf(made.outline, metres)) + 0.01 ? levelSaid(made.water.level, made.outline, metres) : '';
+  return { ops: out.ops, says: `${made.says}${over}; the ground itself ${measured(g.tiles, out.tiles)}: ${out.patched} tile(s) change${moved ? `, ${moved} resting thing(s) moved with the ground` : ''}${sunk.length ? `; under water now, or standing in it: ${sunk.slice(0, 6).map((t) => `${t.kind} ${t.id}`).join(', ')}${sunk.length > 6 ? ` and ${sunk.length - 6} more` : ''}` : ''}${past ? '; part of it lies past the edge of the ground, where nothing changed: land extend makes more' : ''}` };
 }

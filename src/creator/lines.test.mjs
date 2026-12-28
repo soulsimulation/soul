@@ -53,6 +53,21 @@ test('many lines are one edit, each thing with a name of its own, a later one pl
   assert.ok(ops.every((o) => !('own' in o)));
 });
 
+test('a line is read as a command alone is: its words, its points, its colour; what a line removes is asked about first', async () => {
+  const w = worldOf(), a = await run("place eden:bench 3,4\nplace eden:lamp --at '(1, 2)' --yaw 90 --colour red", w);
+  assert.deepEqual([a.ok, a.made, a.refused], [true, 2, undefined], JSON.stringify(a));
+  assert.deepEqual(w.sent[0].ops.map((o) => [o.at, o.yaw, o.colour?.length]), [[[3000, 0, 4000], undefined, undefined], [[1000, 0, 2000], 90_000, 1]]);
+  assert.equal(w.sent[0].taking, undefined);
+  const gone = worldOf();
+  await run('remove g-7\nplace eden:bench --at 1,2', gone);
+  assert.deepEqual(gone.sent[0].taking, { owned: false, waits: false });
+  // a Soul's own things are in one of them: that line is left out and says so, the other goes on
+  const held = worldOf(), asks = held.asks;
+  held.asks = async (req) => (req.taking && !req.taking.owned && req.ops.some((o) => o.op === 'remove') ? (held.sent.push(req), { ok: false, code: 'remove.holds', detail: 'a table. A Soul\'s own: a cup' }) : asks(req));
+  const b = await run('remove g-7\nplace eden:bench --at 1,2', held);
+  assert.deepEqual([b.made, b.refused?.map((r) => [r.line, r.code])], [1, [[1, 'remove.holds']]], JSON.stringify(b));
+});
+
 test('what the world refuses is left out and named with its line, with the lines that need it; the rest is made', async () => {
   const w = worldOf((o) => (o.kind === 'eden:barrel' ? 'it would stand through the table; free spot: (6.00, 0.00, 5.00) m' : null));
   const a = await run("place eden:bench --at 1,2\nplace eden:barrel --at 5,5 --title barrel\nplace eden:cup --near barrel\nplace eden:barrel --at 6,6\nplace eden:lamp --at 9,9", w);
