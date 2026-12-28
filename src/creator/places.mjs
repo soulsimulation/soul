@@ -259,7 +259,7 @@ function areaWithout(w, { nodes, rows, entryOf }) {
   if (!(pad >= 0 && pad <= 50)) return no('place.point', `--pad is 0 to 50 m, not ${w.pad}`);
   const byId = new Map(nodes.map((n) => [n.id, n])), p = byId.get(String(w.ref)), ids = w.without.map(String), missing = ids.filter((id) => !byId.has(id));
   // a page draws the edge of a lawn or a square along its outline, so also along the line that joins a hole to it: only plants show none
-  if (!p || !isArea(p, nodes) || !plantsOf(p.fields[PARAMS])) return no('place.where', `${w.ref}${p ? `, of kind ${plain(p.kind)}, has no plants --without could cut` : ' is nothing in the world'}: it cuts a wood or a meadow, an area on the open ground whose plants a page strews over it${p && isArea(p, nodes) ? '; for this one give the new outline, with --area' : ''}`);
+  if (!p || !isArea(p, nodes) || !plantsOf(p.fields[PARAMS])) return no('place.where', `${w.ref}${p ? `, of kind ${plain(p.kind)}, has no plants --without could cut` : ' is nothing in the world'}: --without cuts a wood or a meadow, an area on the open ground whose plants a page strews over it${p && isArea(p, nodes) ? '; for this one give the new outline, with --area' : ''}`);
   if (missing.length) return no('place.where', `--without names things describe lists: no ${missing.join(', ')} here`);
   const frame = framesOf(nodes), own = frame(p), was = p.fields[F.OUTLINE].map(([x, z]) => { const q = put(own, Number(x) / 1000, Number(z) / 1000); return [q.x, q.z]; });
   let area = was;

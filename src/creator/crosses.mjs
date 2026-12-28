@@ -9,7 +9,7 @@
 import { commandPrefix } from '../cli/help-text.mjs';
 import { boxesOf, rows, yawQ } from './under-ground.mjs';
 import { shareOf, TREES_APART_M } from './open-ground.mjs';
-import { CROWN_M, inside } from './plan-geometry.mjs';
+import { CROWN_M, filled, freeAt, freeSpots, inside } from './plan-geometry.mjs';
 import { freeOf, GATHER_M, overlap, STAND_KEEP_M, standsOf } from './space.mjs';
 
 /** A thing under this size, m, is told nothing: a lamp or a bench at a path's edge is meant so. */
@@ -66,8 +66,10 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     const boxes = local.map((b) => b.map(([x, z]) => plan.pointOf(ground, [x, 0, z]))), hit = new Map();
     const mine = o.op === 'move' ? new Set([String(o.node), ...plan.within(String(o.node))]) : new Set(), others = over.filter((w) => !mine.has(w.id));
     for (const w of others) if (!hit.has(w.id) && boxes.some((b) => overlap(b, w.poly))) hit.set(w.id, { id: w.id, name: w.name, what: w.what });
-    const span = [0, 1].map((k) => spanOf(boxes, k)), round = span.map(([a, b]) => b - a + 2 * CROWN_M), mid = span.map(([a, b]) => (a + b) / 2);
-    const trees = woods.map((w) => ({ id: w.id, name: w.name, what: 'trees', about: shareOf(mid, round, (q) => inside(w.poly, q)) * round[0] * round[1] * w.plants.density })).filter((w) => w.about >= A_TREE);
+    // trees by the plan as it is turned, a crown's reach wider: the ground `reshape --without` cuts out, so that nothing is said after it
+    const own = plan.pointOf(ground, [at[0], 0, at[2]]), span = [0, 1].map((k) => spanOf(boxes.map((b) => b.map(([x, z]) => [(x - own[0]) * co - (z - own[1]) * si, (x - own[0]) * si + (z - own[1]) * co])), k));
+    const round = span.map(([a, b]) => b - a + 2 * CROWN_M), mid = span.map(([a, b]) => (a + b) / 2), there = ([x, z]) => [own[0] + x * co + z * si, own[1] + z * co - x * si];
+    const trees = woods.map((w) => ({ id: w.id, name: w.name, what: 'trees', about: shareOf(mid, round, (p) => inside(w.poly, there(p))) * round[0] * round[1] * w.plants.density })).filter((w) => w.about >= A_TREE);
     if (!hit.size && !trees.length && !refused) continue;
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     // the clear spot is one for the middle of its plan; the thing's own point may lie beside that
@@ -76,10 +78,10 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     // nor where a Soul stands to use what is there: the world refuses what would cover that
     const stands = here.things.filter((t) => !t.soul && !mine.has(String(t.id))).flatMap((t) => { const e = entryOf(plan.planOf(t.id)?.kind); return standsOf(e).map((st) => ({ id: t.id, name: t.name, at: plan.standAt(t.id, e, st) })); });
     const kept = stands.map(({ at: [x, z], ...st }) => ({ ...st, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [x + u * STAND_KEEP_M, z + k * STAND_KEEP_M]) }));
-    const free = (more) => freeOf({ ...here, fills: [...here.fills.filter((f) => !mine.has(String(f.id))), ...others, ...kept, ...more] }, wide), clear = free(woods);
-    // ground without trees, else any that is clear, where trees are not all there is to it
-    const spot = clear.at || (!hit.size && !refused) ? clear : free([]);
-    const own = plan.pointOf(ground, [at[0], 0, at[2]]);
+    const input = { ...here, fills: [...here.fills.filter((f) => !mine.has(String(f.id))), ...others, ...kept] }, grown = { fills: woods, rooms: [] }, reach = wide.map((v) => v + 2 * CROWN_M);
+    let best; // ground a crown's reach off every wood, else any that is clear, where trees are not all there is to it
+    for (const s of freeSpots({ ...input, fills: [...input.fills, ...woods] }, wide)) if (!filled(grown, s.p, reach)) { best = s; break; }
+    const spot = best || (!hit.size && !refused) ? freeAt(input, wide, undefined, best) : freeOf(input, wide);
     out.things.push({
       ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), over: [...hit.values(), ...trees.map((w) => ({ ...w, about: Math.max(1, Math.round(w.about)) }))],
       nearest: spot.at ? { at: spot.at.map((v, k) => Math.round((v + own[k] - middle[k]) * 100) / 100), distance: spot.distance } : null,
@@ -103,7 +105,7 @@ export function withCrosses(answer, creator) {
   const [first] = said, more = answer.crosses_more ?? 0, laid = first.over.filter((w) => w.what !== 'trees'), trees = first.over.filter((w) => w.what === 'trees');
   const across = [
     ...(laid.length ? [`across ${some(laid, (w) => `${w.what === 'doorway' ? 'the doorway of' : w.what === 'water' ? 'the water' : 'the path'} ${called(w)}`)}, which the world allows`] : []),
-    ...(trees.length ? [`among the trees of ${some(trees, called)}, which may reach into it${trees[0].fix ? `: \`${trees[0].fix}\` takes them away there` : ''}`] : []),
+    ...(trees.length ? [`among the trees of ${some(trees, called)}, which may reach into it${trees[0].fix ? `: \`${trees[0].fix}\` takes ${trees.length > 1 ? 'the first one\'s away there, and the `fix` of each other wood in `over` its own' : 'them away there'}, and the others there may stand elsewhere afterwards` : ''}`] : []),
   ].join(', and ');
   const clear = first.nearest ? `if it isn't meant to, clear ground is ${first.nearest.distance} m away: ${first.fix ? `\`${first.fix}\`` : `--at ${first.nearest.at.join(',')}`}` : 'no clear ground for it is near';
   const warning = `${said.length + more === 1 ? 'it stands' : `${said.length + more} large things stand across something, the first`} ${across}; ${clear}`;

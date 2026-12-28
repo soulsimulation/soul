@@ -2,6 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { crosses, NAMED_MOST, withClearGround, withCrosses } from './crosses.mjs';
+import { cutOut } from './plan-geometry.mjs';
 import { copySpace, overlap } from './space.mjs';
 
 const M = 1_000_000, Q = 2 ** 30, at = (x, z) => [x * M, 0, z * M];
@@ -107,11 +108,24 @@ test('a large thing among the trees of a wood is told so, with the way to take t
     assert.deepEqual(over('eden:house', -20, -46), [], 'beside it nothing is said');
     const said = withCrosses({ ok: true, crosses: [{ ...t, id: 'c-9' }] }, 'mars');
     assert.match(said.crosses[0].over[0].fix, /god reshape t-1 --without c-9 --creator mars$/);
-    assert.match(said.warning, /^it stands among the trees of pine wood \(t-1\), which may reach into it: `[^`]*god reshape t-1 --without c-9 --creator mars` takes them away there; if it isn't meant to, clear ground is [\d.]+ m away: `/);
+    assert.match(said.warning, /^it stands among the trees of pine wood \(t-1\), which may reach into it: `[^`]*god reshape t-1 --without c-9 --creator mars` takes them away there, and the others there may stand elsewhere afterwards; if it isn't meant to, clear ground is [\d.]+ m away: `/);
     assert.doesNotMatch(said.warning, /which the world allows/);
+    // its own two ways out are ways out: there nothing more is said, turned or not
+    for (const yaw of [0, 45_000, 100_000]) {
+      const [u] = run([place('eden:house', -45, -46, { yaw })]).things;
+      assert.deepEqual(over('eden:house', ...u.nearest.at, { yaw }), [], `moved, yaw ${yaw}`);
+      const c = Math.cos((yaw / 180_000) * Math.PI), s = Math.sin((yaw / 180_000) * Math.PI), full = wood.outline;
+      wood.outline = cutOut(full.map((p) => p.map((v) => v / 1000)), [[-7.5, -5.5], [7.5, -5.5], [7.5, 5.5], [-7.5, 5.5]].map(([x, z]) => [-45 + x * c + z * s, -46 + z * c - x * s])).map((p) => p.map((v) => Math.round(v * 1000)));
+      assert.deepEqual(over('eden:house', -45, -46, { yaw }), [], `cut out, yaw ${yaw}`);
+      wood.outline = full;
+    }
     // a path and trees: both are named
     const both = withCrosses({ ok: true, crosses: [{ ...t, id: 'c-9', over: [{ id: 'p-1', name: 'mill path', what: 'path' }, ...t.over] }] });
     assert.match(both.warning, /^it stands across the path mill path \(p-1\), which the world allows, and among the trees of pine wood/);
+    // two woods over each other: a command for each, and the words say so
+    const twice = withCrosses({ ok: true, crosses: [{ ...t, id: 'c-9', over: [...t.over, { id: 't-2', name: 'firs', what: 'trees', about: 3 }] }] });
+    assert.deepEqual(twice.crosses[0].over.map((w) => /reshape (\S+) --without c-9/.exec(w.fix)[1]), ['t-1', 't-2']);
+    assert.match(twice.warning, /pine wood \(t-1\), firs \(t-2\), which may reach into it: `[^`]* t-1 --without c-9` takes the first one's away there, and the `fix` of each other wood in `over` its own, and the others there may stand elsewhere afterwards; if/);
     // checked alone it has no id yet: no command that names it
     const asked = withCrosses({ ok: true, crosses: [t] });
     assert.equal(asked.crosses[0].over[0].fix, undefined);
