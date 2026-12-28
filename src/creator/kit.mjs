@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { cleanName } from '../soul/clean.mjs';
 import { heightOf, writtenBox } from './kind.mjs';
+import { wholeWrong } from './whole-kit.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
  *  its rule, as JSON Schema}, not_drawn}`. Written in the engine's repository from those rules and carried here byte for
@@ -20,7 +21,7 @@ const KINDS = new Set(Object.keys(PAGE.kinds));
 const LENGTH = ['at', 'size', 'r', 'r2', 'h', 'round', 'profile', 'polygon', 'holes', 'top', 'path', 'from', 'to', 'pivot'];
 const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
 /** Carried as written: the page's other fields. A new one that is a number or a list has a unit nobody here knows, and is refused. */
-const AS_IS = ['kind', 'pattern', 'faces', ...Object.entries(PAGE.fields).filter(([k, rule]) => ![...LENGTH, ...ANGLE, 'glow', 'scale'].includes(k) && !['number', 'array'].includes(rule.type)).map(([k]) => k)];
+const AS_IS = ['kind', ...Object.entries(PAGE.fields).filter(([k, rule]) => ![...LENGTH, ...ANGLE, 'glow', 'scale', 'faces'].includes(k) && !['number', 'array'].includes(rule.type)).map(([k]) => k)];
 const PROGRAM = ['repeat', 'radial', 'mirror', 'outline'];
 /** Top-level kit keys this translation reads; the rest are reported back, never dropped silently. */
 const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette'];
@@ -29,9 +30,10 @@ const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes
 export const SHAPES_MOST = PAGE.shapes_most;
 /** What gives each shape its size and form. Every shape takes `at`, the turns and the colours besides. */
 const FORM = {
-  box: 'size [w,h,d], round', wedge: 'size [w,h,d], round', rbox: 'size [w,h,d], round', cyl: 'r (foot), r2 (top), h, segments', cone: 'r, h, segments',
-  capsule: 'r, h (without its round ends), segments', sphere: 'r, segments', ring: 'r, r2 (its thickness), segments, arc', torus: 'r, r2 (its thickness), segments, arc',
-  arch: 'size [w,h,d], segments', lathe: 'profile [[radius, height], ...], segments', extrude: 'polygon [[x, z], ...], h (upwards), round', sweep: 'path [[x,y,z], ...], r',
+  box: 'size [w,h,d], round', wedge: 'size [w,h,d], round', rbox: 'size [w,h,d], round', cyl: 'r (foot), r2 (top), h, segments, arc', cone: 'r, h, segments, arc',
+  capsule: 'r, h (without its round ends), segments', sphere: 'r, segments, arc', ring: 'r, r2 (its thickness), segments, arc', torus: 'r, r2 (its thickness), segments, arc',
+  arch: 'size [w,h,d], segments, arc', lathe: 'profile [[radius, height], ...], segments, arc', extrude: 'polygon [[x, z], ...], holes [polygon, ...], h (upwards), round',
+  sweep: 'path [[x,y,z], ...], r and segments, profile (an outline, [across, up], in place of r)', loft: 'polygon [[x, z], ...] (the foot), top (the upper outline, as many corners), h',
 };
 /** Words people write for a field that mean only one thing, and what the others are. */
 const SAME = { radius: 'r', height: 'h', colour: 'color', position: 'at', pos: 'at' };
@@ -40,7 +42,7 @@ const TURN = 'a turn is yaw (about the upright), pitch and roll', MEANT = {
   width: 'that is the first of size', depth: 'that is the last of size, or an extrude\'s h', length: 'that is one of size, or h', taper: 'a cyl has r at its foot and r2 at its top', diameter: 'give r, half of it', texture: 'give a material or a color', opacity: 'give the material glass',
 };
 /** Why `field` is not one a `kind` shape has, and those it has, in `unit`. */
-const noField = (where, field, kind, unit) => `${where}.${field} is not a shape field${MEANT[field] ? `: ${MEANT[field]}` : ''}. A ${kind} has at, ${FORM[kind] ?? PAGE.kinds[kind].join(', ')}; yaw, pitch, roll (${unit}); scale, color (#rrggbb) or tint (a palette name), material, glow, role, when`;
+const noField = (where, field, kind, unit) => `${where}.${field} is not a shape field${MEANT[field] ? `: ${MEANT[field]}` : ''}. A ${kind} has at, ${FORM[kind] ?? PAGE.kinds[kind].join(', ')}; yaw, pitch, roll (${unit}); scale, color (#rrggbb) or tint (a palette name), material, pattern, glow, role, when${['box', 'rbox', 'extrude'].includes(kind) ? ', faces (words on a side)' : ''}`;
 
 const refuse = (code, detail) => Object.assign(new Error(detail), { code });
 const mm = (v, what) => {
@@ -53,6 +55,9 @@ const mdeg = (v, what) => {
   return Math.round((v * 180_000) / Math.PI);
 };
 
+/** A kit's words on a side as a record keeps them: `w`, `h`, `at` in mm, `glow` in thousandths. */
+const facesKept = (faces, what) => (Array.isArray(faces) ? faces.map((f, i) => (f && typeof f === 'object' && !Array.isArray(f) ? Object.fromEntries(Object.entries(f).map(([k, v]) => [k, ['w', 'h', 'at'].includes(k) ? mm(v, `${what}[${i}].${k}`) : k === 'glow' ? Math.round(Number(v) * 1000) : v])) : f)) : faces);
+
 /** One kit shape as a part. */
 export function part(s, i) {
   const where = `shapes[${i}]`;
@@ -60,7 +65,7 @@ export function part(s, i) {
   if (!KINDS.has(s.kind)) throw refuse('kit.invalid', `${where}.kind ${JSON.stringify(s.kind)} is not one of ${[...KINDS].join(', ')}`);
   for (const [k, field] of Object.entries(SAME)) if (s[k] !== undefined && s[field] === undefined) { const { [k]: v, ...rest } = s; s = { ...rest, [field]: v }; }
   const program = PROGRAM.filter((k) => s[k] !== undefined);
-  if (program.length || s.kind === 'arch.pointed' || JSON.stringify(s).includes('"$')) {
+  if (program.length || s.kind === 'arch.pointed' || JSON.stringify({ ...s, faces: undefined }).includes('"$')) {
     throw refuse('kit.program', `${where}: ${program.join(', ') || 'a $param'}: write each shape out (a program is not carried)`);
   }
   if (s.kind === 'sweep' && s.at === undefined && Array.isArray(s.path)) s = { ...s, at: [0, 0, 0] }; // its path says where it is
@@ -69,6 +74,7 @@ export function part(s, i) {
   for (const [k, v] of Object.entries(s)) {
     if (LENGTH.includes(k)) out[k] = mm(v, `${where}.${k}`);
     else if (ANGLE.includes(k)) out[k] = mdeg(v, `${where}.${k}`);
+    else if (k === 'faces') out.faces = facesKept(v, `${where}.faces`);
     else if (k === 'glow') out.glow = Math.round(Math.min(1, Math.max(0, Number(v))) * 1000);
     else if (k === 'scale') out.scale = (Array.isArray(v) ? v : [v, v, v]).map((x) => Math.round(Number(x) * 1000));
     else if (AS_IS.includes(k)) out[k] = v;
@@ -96,6 +102,7 @@ const numbers = (n) => (v) => Array.isArray(v) && v.length === n && v.every(Numb
 /** A list of points: as many as the page takes of `field`, `what` they are. */
 const points = (field, n, what) => { const { minItems: least, maxItems: most } = PAGE.fields[field], one = numbers(n); return [(v) => Array.isArray(v) && v.length >= least && v.length <= most && v.every(one), `is ${least} to ${most} ${what}`]; };
 const over0 = [(v) => Number.isFinite(v) && v > 0, 'is more than 0'], from0 = [(v) => Number.isFinite(v) && v >= 0, 'is 0 or more'], word = [(v) => typeof v === 'string', 'is a word'], turn = [Number.isFinite, 'is a number'];
+const outlines = (field, what) => { const { minItems: least, maxItems: most } = PAGE.fields[field], [ok] = points('polygon', 2, ''); return [(v) => Array.isArray(v) && v.length >= least && v.length <= most && v.every(ok), `is ${least} to ${most} ${what}`]; };
 /** A page's own rule for `when` (its kit's), and in a creator's kind each condition reads the thing's state: `@lit`. */
 const WHEN = /^!?\s*@[A-Za-z][\w-]*(?:\s*(?:!=|=|>=|<=|>|<)\s*[^&\s].*)?$/;
 /** What each field of a kept shape (mm, millidegrees, thousandths) has to be for a page to draw it. One that is not
@@ -107,22 +114,25 @@ const FIELD = {
   when: [(v) => typeof v === 'string' && v.length <= PAGE.fields.when.maxLength && v.split('&').every((t) => WHEN.test(t.trim())), `is what its state says, ${PAGE.fields.when.maxLength} letters at most: @lit, !@lit, @n>=2, @side=front, joined by &`],
   material: [(v) => MATERIALS.includes(v), `is one of ${MATERIALS.join(', ')} (a colour of the palette is named by tint)`],
   profile: points('profile', 2, 'points [radius, height]'), polygon: points('polygon', 2, 'corners [x, z]'), path: points('path', 3, 'points [x, y, z]'),
+  top: points('top', 2, 'corners [x, z]'), holes: outlines('holes', 'outlines, each a list of 3 to 64 corners [x, z]'), pattern: [(v) => PAGE.fields.pattern.enum.includes(v), `is one of ${PAGE.fields.pattern.enum.join(', ')}`],
 };
-/** Fields the page has no drawing for in a creator's kind, and what to do instead. */
-const UNDRAWN = { holes: 'a page draws no holes: put the pieces round the gap', top: 'a page draws no loft: use a cyl with r2, or an extrude for each step', pattern: 'a page draws no pattern on it: use the material, or thin shapes of another colour', faces: 'a page draws none on a single shape: words are a text field that `looks.shape.faces` shows' };
 /** Why a page does not draw the kept shape `s`, in words; null when it does. `ends`: it may stand from one point to
  *  another, as a kit's shapes and `geometry.parts` may; a look's (`looks.shape`) stand at a point. */
 function notDrawn(s, ends = true) {
   if (!ends && (s.from !== undefined || s.to !== undefined)) return 'from and to: a page draws none in a look. Give at, h and the turns, or a sweep with a path';
   if (s.at !== undefined && (s.from !== undefined || s.to !== undefined)) return 'at with from or to: give at, or from and to';
   if (!s.at && !(s.from && s.to)) return `at is [x, y, z]${ends ? ' (or from and to)' : ''}, and it has none`;
-  if (s.arc !== undefined && !PAGE.kinds[s.kind].includes('arc')) return `arc: ${/^a/.test(s.kind) ? 'an' : 'a'} ${s.kind} is always whole; a part of a round is a torus with arc`;
-  if (s.kind === 'sweep' && s.profile) return 'profile: a page draws a sweep round: give it r';
+  if (s.arc !== undefined && !PAGE.kinds[s.kind].includes('arc')) return `arc: ${/^a/.test(s.kind) ? 'an' : 'a'} ${s.kind} is always whole: leave it out`;
   for (const [k, v] of Object.entries(s)) {
-    if (UNDRAWN[k] && PAGE.not_drawn.fields.includes(k)) return `${k}: ${UNDRAWN[k]}`;
     if (FIELD[k] && !FIELD[k][0](v)) return `${k} ${FIELD[k][1]}, not ${String(JSON.stringify(v)).slice(0, 60)}`;
   }
   return null;
+}
+
+/** Refuses shapes a page would draw as one plain box, whole-kit.mjs's reasons (a hole that touches the edge, a loft of unequal outlines). */
+function allDrawn(shapes, code, where, round) {
+  const no = wholeWrong(shapes, round);
+  if (no) throw refuse(code, `${where}${no.i === null ? '' : `[${no.i}]`}: ${no.why}. A page draws all of the thing or one plain box`);
 }
 
 /**
@@ -136,10 +146,11 @@ export function drawable(record) {
     for (const [i, s] of shapes.entries()) {
       const at = `${where}[${i}]`;
       if (!s || !KINDS.has(s.kind)) throw refuse('kind.not-drawn', `${at}.kind ${JSON.stringify(s?.kind)} is not one of ${[...KINDS].join(', ')}`);
-      for (const k of Object.keys(s)) if (![...LENGTH, ...ANGLE, ...AS_IS, 'glow', 'scale'].includes(k)) throw refuse('kind.not-drawn', noField(at, k, s.kind, 'millidegrees; lengths in mm, scale and glow in thousandths'));
+      for (const k of Object.keys(s)) if (![...LENGTH, ...ANGLE, ...AS_IS, 'glow', 'scale', 'faces'].includes(k)) throw refuse('kind.not-drawn', noField(at, k, s.kind, 'millidegrees; lengths in mm, scale and glow in thousandths'));
       const why = notDrawn(s, where === 'geometry.parts');
       if (why) throw refuse('kind.not-drawn', `${at}.${why}`);
     }
+    allDrawn(shapes, 'kind.not-drawn', where, where === 'geometry.parts' ? undefined : record.looks.shape.round);
   }
   return record;
 }
@@ -161,10 +172,10 @@ export function idleRows(record) {
     shapes?.length ? `Write "role": "${idle[0]}" on the shape it means` : 'A page moves only shapes written there, no kit\'s parts and no part of a model'}, then define it again.`;
 }
 
-/** `record` without what a page takes and draws nothing of (`pattern`, `faces` on a single shape, most `arc`): what is made from
- *  a kind that has them looks as that kind does, and its maker cannot mend another's shapes (soulsimulation/soulsimulation#11032). */
+/** `record` without an `arc` its shape does not read (a box's): what is made from a kind that has one looks as that kind does, and its maker
+ *  cannot mend another's shapes (soulsimulation/soulsimulation#11032). */
 export function asDrawn(record) {
-  const bare = (s) => { if (!s || !KINDS.has(s.kind)) return s; const { pattern: _p, faces: _f, arc, ...rest } = s; return arc !== undefined && PAGE.kinds[s.kind].includes('arc') ? { ...rest, arc } : rest; };
+  const bare = (s) => { if (s?.arc === undefined || PAGE.kinds[s.kind]?.includes('arc')) return s; const { arc: _a, ...rest } = s; return rest; };
   const { looks, geometry } = record;
   return { ...record,
     ...(Array.isArray(looks?.shape?.shapes) ? { looks: { ...looks, shape: { ...looks.shape, shapes: looks.shape.shapes.map(bare) } } } : {}),
@@ -177,6 +188,7 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (!kit?.name || !Array.isArray(kit.shapes) || kit.shapes.length === 0) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}');
   if (kit.shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(kit.shapes.length));
   const parts = kit.shapes.map(part);
+  allDrawn(parts, 'kit.invalid', 'shapes');
   let bounds = kit.box ? mm(kit.box, 'box') : boundsOf(parts);
   if (bounds.length !== 3 || bounds.some((n) => n < 50 || n > 400_000)) throw refuse('kit.invalid', 'box is [w, h, d], 0.05 to 400 m');
   bounds = bounds.map((n) => Math.max(50, n));

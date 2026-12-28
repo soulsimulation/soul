@@ -36,11 +36,11 @@ test('a longer bench: its slats grow, its legs keep their thickness, four sit ev
   assert.equal(r.text.card, 'A thing.', 'the old card\'s "room for two" would be untrue');
 });
 
-test('soulsimulation/soulsimulation#11032: a kind from one with a pattern, faces or an arc no page draws is made without them, and one added too', () => {
-  const [first, ...more] = bench.looks.shape.shapes, odd = { ...bench, looks: { ...bench.looks, shape: { ...bench.looks.shape, shapes: [{ ...first, pattern: 'planks', faces: [] }, { kind: 'cyl', at: [0, 200, 0], r: 50, h: 400, arc: 90000 }, { kind: 'torus', at: [0, 200, 0], r: 50, r2: 10, arc: 90000 }, ...more] } } };
+test('soulsimulation/soulsimulation#11032: a kind from one with a pattern, words or an arc keeps them, and one added too; an arc its shape does not read is left out', () => {
+  const [first, ...more] = bench.looks.shape.shapes, odd = { ...bench, looks: { ...bench.looks, shape: { ...bench.looks.shape, shapes: [{ ...first, pattern: 'planks', faces: [{ side: 'top', text: 'IVY', w: 30, h: 100 }], round: 0, arc: 90000 }, { kind: 'cyl', at: [0, 200, 0], r: 50, h: 400, arc: 90000 }, { kind: 'torus', at: [0, 200, 0], r: 50, r2: 10, arc: 90000 }, ...more] } } };
   const { record } = makeRecord(makeOf(['--name', 'mine:thing', '--like', 'bench', '--with', 'bench@0,0.87,0']), odd, { other: () => odd });
-  for (const s of shapesOf(record)) assert.ok(!('pattern' in s) && !('faces' in s) && (s.arc === undefined || s.kind === 'torus'), JSON.stringify(s));
-  assert.deepEqual([shapesOf(record).length, shapesOf(record).filter((s) => s.arc === 90000).length], [14, 2]);
+  const has = (k, kind) => shapesOf(record).filter((s) => s[k] !== undefined && (!kind || s.kind === kind)).length;
+  assert.deepEqual([shapesOf(record).length, has('pattern'), has('faces'), has('arc', 'cyl'), has('arc', 'torus'), has('arc', first.kind)], [14, 2, 2, 2, 2, 0]);
 });
 
 test('seats alone make it longer; too many for a length are refused with the length they need', () => {
@@ -74,7 +74,7 @@ test('a round part that no longer is one is stretched, and an even size keeps ev
 });
 
 test('what cannot be made is refused by name', () => {
-  refused('kind.not-drawn', ...Array.from({ length: 92 }, () => ['--with', 'lantern@0,1,0']).flat());
+  refused('kind.not-drawn', ...Array.from({ length: 512 }, () => ['--with', 'lantern@0,1,0']).flat());
   assert.throws(() => makeOf(['--name', 'eden:bench', '--like', 'bench']), (e) => e.code === 'make.name');
   assert.throws(() => makeOf(['--like', 'bench']), (e) => e.code === 'usage');
   assert.throws(() => makeOf(['--name', 'mine:a', '--like', 'bench', '--instead', '5', '--place', '--at', '0,0']), (e) => e.code === 'usage');

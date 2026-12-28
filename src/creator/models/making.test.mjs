@@ -13,7 +13,7 @@ import { fileOf, finished } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
 import * as M from './making.mjs';
 import { readModel } from './read.mjs';
-import { show } from './shown.mjs';
+import { formOf, show } from './shown.mjs';
 import { startModel, wayTo } from './workshop.mjs';
 
 const dir = realpathSync(mkdtempSync(path(tmpdir(), 'souls-model-'))), CLIENT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -139,6 +139,27 @@ test('god model: a script in the home that works as it is, is never written over
   assert.match(spawnSync(process.execPath, [said.script], { encoding: 'utf8' }).stderr, /the Soul client moved: run `god model <name>` once more/);
   assert.throws(() => startModel('shapes', { home, command: 'x' }), { code: 'usage' });
   assert.throws(() => requestOf(['model', 'shapes']), { code: 'usage' });
+});
+
+test('soulsimulation/soulsimulation#11577: god look draws a hull, a hole, a swept outline, a part of a round and words where they stand', async () => {
+  const sq = (a) => [[-a, -a], [a, -a], [a, a], [-a, a]], one = (s) => whole(formOf({ name: 'x', shapes: [{ at: [0, 0, 0], ...s }] })), at = (s) => formOf({ name: 'x', shapes: [{ at: [0, 0, 0], ...s }] }).box;
+  for (const way of [sq, (a) => sq(a).reverse()]) near(one({ kind: 'loft', h: 1, polygon: way(1), top: way(0.5) }).volume, 7 / 3, 0.001);
+  for (const hole of [sq(0.3), sq(0.3).reverse()]) near(one({ kind: 'extrude', h: 0.5, round: 0, polygon: sq(1), holes: [hole] }).volume, 1.82, 0.001);
+  for (const profile of [sq(0.05), sq(0.05).reverse()]) near(one({ kind: 'sweep', path: [[0, 0, 0], [0, 0, 1], [0, 0, 2]], profile }).volume, 0.02, 0.01);
+  // a quarter goes from the front to the right, as a page lays it; a ball's from its left to the front
+  const box = (s) => at(s).map((p) => p.map((x) => Math.round(x * 100) / 100 + 0));
+  assert.deepEqual(box({ kind: 'cyl', r: 1, h: 1, arc: Math.PI / 2, segments: 16 }), [[0, -0.5, 0], [1, 0.5, 1]]);
+  assert.deepEqual(box({ kind: 'lathe', profile: [[1, 0], [0, 1]], arc: Math.PI / 2, segments: 16 }), [[0, 0, 0], [1, 1, 1]]);
+  assert.deepEqual(box({ kind: 'sphere', r: 1, arc: Math.PI / 2, segments: 16 }), [[-1, -1, 0], [0, 1, 1]]);
+  assert.deepEqual(box({ kind: 'torus', r: 1, r2: 0.001, arc: Math.PI / 2, segments: 16 }).map((p) => p.slice(0, 2)), [[0, 0], [1, 1]]);
+  // words stand out of the side they are named for, whichever way the box was turned
+  const sign = (more, side) => at({ kind: 'box', size: [2, 1, 0.1], round: 0, ...more, faces: [{ side, text: 'IVY' }] });
+  assert.ok(sign({}, 'back')[0][2] < -0.05 && sign({}, 'back')[1][2] === 0.05 && sign({ yaw: Math.PI }, 'front')[1][2] > 0.05 && sign({}, 'top')[1][1] > 0.5);
+  const file = path(dir, 'sign.json'), kit = (faces) => writeFileSync(file, JSON.stringify({ name: 'sign', shapes: [{ kind: 'box', at: [0, 1, 0], size: [2, 1, 0.1], ...faces }] }));
+  kit({ faces: [{ text: 'IVY' }] });
+  assert.match((await show(file)).letters, /each letter of a side as a bar/);
+  kit({});
+  assert.equal('letters' in await show(file), false);
 });
 
 test('god look <file>: a kit and a model from four sides, with no world and no browser', async () => {
