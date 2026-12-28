@@ -6,15 +6,19 @@ import { furnishOps } from './furnish.mjs';
 import { RECIPES } from './recipes.mjs';
 import { kitEntry } from './kit.mjs';
 import { ROOM_NAMES, rowOf } from './room-table.mjs';
+import { quatOfYaw } from './named.mjs';
 import { building as built } from './storeys.mjs';
 import { HOUSES, library, pinnedOf, putDown } from '../../test/houses.mjs';
 import { visited } from '../../test/walker.mjs';
 
 const all = library(), kinds = pinnedOf(all), top = `${'0'.repeat(32)}-2`;
 /** The house of `building` furnished: `{ section, out, rooms }`, `rooms` the pieces that stand on each room's floor, by its id. */
+/** Whether the world takes this turn: a unit one, its first part that is not zero above zero (`pose.rs`, `OrientationSign`). */
+const taken = (q) => q.find((c) => c !== 0) > 0 && Math.abs(Number(q.reduce((n, c) => n + BigInt(c) ** 2n, 0n) - 2n ** 60n)) < 2 ** 32;
 function furnished(building, asked = {}) {
   const section = kitEntry({ name: 'house', building }, { ns: 'mine' }).entry.building, out = furnishOps(putDown(section, 'mine:house'), top, { kinds, entries: all, ...asked });
   assert.equal(out.ok, undefined, JSON.stringify(out));
+  for (const o of out.ops.filter((o) => o.orientation)) assert.ok(taken(o.orientation), `${o.name} turned ${o.orientation}`);
   const rooms = Object.fromEntries(section.rooms.map((r, i) => [r.id, { room: r, pieces: [] }]));
   for (const o of out.ops.filter((o) => o.at)) rooms[section.rooms[Number(o.in.split('-')[1]) - 10].id].pieces.push({ kind: o.kind.split(/[:@]/)[1], at: [o.at[0], o.at[2]], yaw: 2 * Math.atan2(o.orientation[2], o.orientation[0]) });
   return { section, out, rooms };
@@ -130,5 +134,13 @@ test('soulsimulation/soulsimulation#11667: before each way in that is said wall 
       const a = (o.yaw / 180_000) * Math.PI, room = section.rooms.find((r) => r.id === o.from).pose, p = turn([e, -d], a), at = [o.at[0] + p[0], o.at[1] + p[1]];
       for (const b of boxes.filter((b) => rooms[o.from].pieces.some((q) => q.kind === b.kind))) assert.ok(!inside(b.ring, [at[0] - room[0], at[1] - room[2]]), `${JSON.stringify(openings)}: ${b.kind} stands ${d} mm behind ${o.id}`);
     }
+  }
+});
+
+test('a piece may face any way there is: each turn is written as the world takes it, and is the same turn', () => {
+  for (let deg = -720; deg <= 720; deg++) {
+    const q = quatOfYaw((deg * Math.PI) / 180), back = 2 * Math.atan2(q[2], q[0]), off = back - (deg * Math.PI) / 180;
+    assert.ok(taken(q), `${deg}: ${q}`);
+    assert.ok(Math.abs(Math.sin(off)) < 1e-6 && Math.cos(off) > 0, `${deg} comes back as ${back}`);
   }
 });

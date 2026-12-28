@@ -20,13 +20,13 @@
 // params (a kind has no size of its own to set), and prices.
 
 import { countOf } from '../history/kept.mjs';
+import { quatOfYaw } from './named.mjs';
 import { RECIPES } from './recipes.mjs';
 import { ROOM_NAMES, TALL, inRow, placed as spot, poses, rowOf, wallsOf } from './room-table.mjs';
 import { roamOf, waysOf } from './ways.mjs';
 
 const FRONT_YAW = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 const ROOM = 'eden:room', FLOOR = 'eden:floor', WINDOW = 'eden:window', DOOR = 'eden:door';
-const Q = 1 << 30;
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
 const OPS_MOST = 256;
 /** A recipe's double bed, and the single bed placed where it does not fit with room to reach it (#5006 row 22): the
@@ -55,7 +55,6 @@ const no = (code, detail) => ({ ok: false, code, detail });
 const plain = (k) => String(k ?? '').split('@')[0];
 const text = (v) => (v && typeof v === 'object' && v.hex !== undefined ? Buffer.from(v.hex, 'hex').toString() : v == null ? '' : String(v));
 const yawOf = (o) => (Array.isArray(o) ? 2 * Math.atan2(Number(o[2]), Number(o[0])) : 0);
-const quat = (yaw) => [Math.round(Math.cos(yaw / 2) * Q), 0, Math.round(Math.sin(yaw / 2) * Q), 0];
 const rot = ([x, z], a) => [x * Math.cos(a) + z * Math.sin(a), -x * Math.sin(a) + z * Math.cos(a)];
 const mm = (at) => (at ?? [0, 0, 0]).map((v) => Number(v) / 1000);
 const boxOf = (pts) => [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
@@ -359,7 +358,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
       const f0 = floorAt.get(f.id), q = rot([got.p[0] - f0.at[0], got.p[1] - f0.at[2]], f0.yaw), local = rot([q[0] - fr.at[0], q[1] - fr.at[2]], fr.yaw);
       const at = [Math.round(local[0]), 0, Math.round(local[1])];
       const nm = ops.length + 1;
-      ops.push({ op: 'place', name: nm, kind, in: r.id, at, orientation: quat(got.yaw - fr.yawB), support: { which: 1, node: r.id, height: 0 }, fields: field });
+      ops.push({ op: 'place', name: nm, kind, in: r.id, at, orientation: quatOfYaw(got.yaw - fr.yawB), support: { which: 1, node: r.id, height: 0 }, fields: field });
       named[it.name ?? 'item'] = { name: nm, kind };
       if (room) room.stands[it.name] = { p: got.p, yaw: got.yaw, size, index: solid(size) ? taken.length - 1 : -1 };
       placed.push({ name, kind: plain(kind), room: origin });

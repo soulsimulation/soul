@@ -246,7 +246,7 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
   const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = [...building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s])), ...(building.roof === 'terrace' ? ['terrace'] : [])];
   assert.equal(rooms.length, want.length);
   // every room is asked, also after a fault in one: each gets its line, and a room without one was not asked
-  const faults = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
+  const faults = [], idle = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
   for (const room of rooms) {
     const id = Buffer.from(node(room.id).fields[1] ?? '', 'hex').toString().split('/').at(-1);
     let say;
@@ -258,11 +258,13 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
       assert.notEqual(went.ok, false, JSON.stringify(went));
       await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
       const { path } = spot();
-      say = `entered${path ? ` (${path})` : ''}, used ${await uses(room)}`;
+      const thing = await uses(room);
+      if (!thing) idle.push(id);
+      say = `entered${path ? ` (${path})` : ''}, ${thing ? `used ${thing}` : 'NOTHING in it to use'}`;
     } catch (e) { say = `FAULT ${e.message}`; faults.push(`${id}: ${e.message}`); }
     console.log(`# ${name} / ${id}: ${say.slice(0, 1500)}`);
   }
-  console.log(`# ${name}: ${rooms.length - faults.length} of ${rooms.length} rooms entered and used, ${pieces} pieces stand in them`);
+  console.log(`# ${name}: ${rooms.length - faults.length} of ${rooms.length} rooms entered without a fault, ${rooms.length - faults.length - idle.length} of them used${idle.length ? ` (nothing to use: ${idle.join(', ')})` : ''}, ${pieces} pieces stand in them`);
   await walksOut(`${x},${z + 10}`).catch((e) => faults.push(`out again: ${e.message}`));
   assert.deepEqual(faults, []);
 });
