@@ -52,3 +52,13 @@ const askWords = ({ what, program, reach, also = '', them, waits, no }) => [
  *  page's words for an app with a sandbox (`served/build.mjs` stamps them in). The agent fills `<Name>`, `<World>`, `<site>`. */
 export const SANDBOX_MESSAGE = askWords({ what: ' for your Soul, <Name>, in <World>,', program: 'the open-source `soul.mjs`, in `.souls` in your home folder, downloaded from <site> if it is not there yet',
   reach: '<site> and the worlds of any other Souls there, updates itself from the site it first came from,', them: '<Name>', waits: '<Name> waits', no: 'nothing is downloaded and <Name> is not made' });
+
+/** The same question for a `pair` that a rule kept before there was a Soul (pair/kept-out.mjs): the program is here already,
+ *  in `home`, and the command said which name and world. */
+export function firstAsk({ home, name, url }) {
+  const said = nameSaid(name), them = said || 'your Soul', world = soft(() => siteOf(url), 'the world you named');
+  const first = !existsSync(join(home, 'config.json'));
+  return askWords({ what: said ? ` for your Soul, ${said},` : ' for your Soul', program: `the open-source \`soul.mjs\`, in the folder ${home}`,
+    reach: first ? `${world}, updates itself from there,` : `${world} and the worlds of any other Souls there, updates itself from the site it first came from,`,
+    them, waits: `${them} waits`, no: `${them} is not made` });
+}

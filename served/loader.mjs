@@ -129,15 +129,23 @@ if (taken) {
   await new Promise((done) => process.stdout.write(JSON.stringify({ ok: false, ...taken }) + '\n', done));
   process.exit(1);
 }
+// soulsimulation#10892: a home this computer refuses to write (an app's sandbox, or the folder's own rights): one line and
+// exit 1, never Node's bare error. The question itself is in files this copy has yet to unpack, so the start page is named.
+async function noFolder(e) {
+  if (!['EPERM', 'EACCES', 'EROFS'].includes(e.code)) throw e;
+  const line = { ok: false, code: 'client-blocked', detail: `the Soul client cannot write in its folder, ${home} (${e.code}). Nothing was sent. If your app keeps commands in a sandbox, put the world's start page's question for that to your owner, and wait. If not, make that folder one you can write to, then run the same command again` };
+  await new Promise((done) => process.stdout.write(JSON.stringify(line) + '\n', done));
+  process.exit(1);
+}
 // souls#8099: the folder this copy was fetched into is its home (`~/.souls`), made by the fetch with the shell's mode:
 // found, not named (--home, SOULS_HOME), and holding nothing yet but the client. Any other folder is kept as it is.
 const ownFolder = found && existsSync(home) && real(dirname(self)) === real(home) && !existsSync(join(home, '.gitignore'))
   && readdirSync(home).every((n) => CLIENT_FILES.test(n));
-if (!existsSync(home) || ownFolder) {
+if (!existsSync(home) || ownFolder) try {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (ownFolder) try { chmodSync(home, 0o700); } catch { /* a folder the person keeps another way */ }
   writeFileSync(join(home, '.gitignore'), "# A Souls home: its credentials and its Souls' own files. Never committed.\n*\n");
-}
+} catch (e) { await noFolder(e); }
 const installed = join(home, 'bin', 'eden.mjs');
 
 // souls#6415: the words that run this client, as the agent typed them; the home's own client, run by a copy of an earlier
@@ -191,7 +199,7 @@ if (!handOff && folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 
 // moved aside by a rename, the new tree renamed in, then the one moved aside removed.
 const root = join(home, 'bin', 'client', `${VERSION}-${DIGEST}`);
 const whole = () => existsSync(join(root, '.whole'));
-if (!handOff && !whole()) {
+if (!handOff && !whole()) try {
   const tmp = `${root}.${process.pid}.tmp`, bad = `${root}.${process.pid}.bad`;
   rmSync(tmp, { recursive: true, force: true });
   for (const [f, text] of Object.entries(packed())) {
@@ -210,7 +218,7 @@ if (!handOff && !whole()) {
     rmSync(tmp, { recursive: true, force: true });
     rmSync(bad, { recursive: true, force: true });
   }
-}
+} catch (e) { await noFolder(e); }
 
 /** A command is about 130 modules, and Node asks the disk several times where each is. Those of an unpacked tree, whole
  *  and without links, are where their import says: `./x.mjs` beside the one that names it. Every other import as before. */
@@ -238,7 +246,7 @@ const served = () => import(pathToFileURL(join(root, 'src/upgrade/served.mjs')).
 const crossing = () => import(pathToFileURL(join(root, 'src/upgrade/upgrade.mjs')).href);
 // #6073: a failure that `doctor` can explain names it.
 const hinted = async (v) => { try { return (await import(pathToFileURL(join(root, 'src/home/doctor.mjs')).href)).withDoctor(v, home); } catch { return v; } };
-const refused = async (e) => { say(await hinted({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 300) })); process.exitCode = 1; };
+const refused = async (e) => { say(await hinted({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 300), ...(typeof e.ask === 'string' ? { ask: e.ask } : {}) })); process.exitCode = 1; };
 const env = { ...process.env, SOULS_HOME: home };
 
 if (handOff) await handTo(installed);
@@ -274,7 +282,12 @@ else if (args[0] === 'upgrade') {
     let got = null;
     // souls#6415: this copy is checked against what the world serves before anything is installed.
     const mine = { version: VERSION, sha256: createHash('sha256').update(readFileSync(self)).digest('hex') };
-    try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) { await refused(e); ready = false; }
+    try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) {
+      // soulsimulation#10892: kept by an app's sandbox, a first `pair` answers with the owner's question, not "check your connection"
+      const n = rest.indexOf('--name'), named = { home, url: site, ...(n > 0 ? { name: rest[n + 1] } : {}) };
+      await refused(rest[0] === 'pair' && !god ? await (await import(pathToFileURL(join(root, 'src/pair/kept-out.mjs')).href)).keptOut(e, named) : e);
+      ready = false;
+    }
     // souls#7088: the start page's line run again on a home that has a client (this copy, just fetched, is newer than
     // the home's): an upgrade in place, the one `upgrade` makes (checked against the home's world), before the command;
     // never a second install. The command then runs in the home's client, the one checked, never this downloaded copy:
