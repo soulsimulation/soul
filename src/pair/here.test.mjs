@@ -65,6 +65,9 @@ function cli(home, args, onLine = () => {}) {
 }
 const running = (home) => spawnSync('ps', ['-Ao', 'command='], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout.split('\n').filter((l) => l.includes(home));
 
+/** A world's address as a printed command has it here. */
+const typed = (url) => (process.platform === 'win32' ? `"${url}"` : `'${url}'`);
+
 test('pair asks and returns at once, nothing running; start waits for the answer, then starts the client', async () => {
   const d = await directory(), home = join(dir, 'approved', '.souls');
   const r = await cli(home, ['pair', d.url, '--name', 'Fern']);
@@ -143,7 +146,7 @@ test('souls#6778: a card older than ten minutes has left the page: start asks on
   assert.deepEqual([r.status, r.lines[0].step, r.lines[0].code, d.state.polls.length], [1, 'expired', 'pairing-expired', 1], r.err);
   assert.ok(Date.now() - began < 60_000, 'it did not wait its 90 s out');
   assert.equal(r.lines[0].say, `Fern's card left the world page after ten minutes with no answer, so nothing joined the world and nothing is running. ` +
-    `\`node soul.mjs pair '${d.url}' --name "Fern" --wait\` asks again: a new card on the page, with a new code.`);
+    `\`node soul.mjs pair ${typed(d.url)} --name "Fern" --wait\` asks again: a new card on the page, with a new code.`);
   assert.doesNotMatch(r.lines[0].say + r.err, /wait(s|ing) (here|for)|No answer yet/i);
   assert.deepEqual(running(home), []);
   assert.match((await cli(home, ['look'])).lines[0].say, /the pairing ended \(pairing-expired\)\. Run pair again/);
