@@ -128,7 +128,8 @@ test('A1: a candle placed --state lit=true is lit; set <id> lit false puts it ou
 test('a kind of one\'s own defined again with other states: `place --state`, `set`, `make --like` and `describe` go by the newest, and one placed before keeps its own', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const field = (n, type, more = {}) => ({ n, type, default: type === 'bool' ? false : 0, audience: { rule: 'everyone' }, ...more });
-  const watch = (card, state) => JSON.stringify({ format: 'souls-entry/1', kind: 'mine:watch', owner: 'thing', geometry: { bounds_mm: [300, 300, 300] }, state, text: { card } });
+  const watch = (card, state) => JSON.stringify({ format: 'souls-entry/1', kind: 'mine:watch', owner: 'thing', geometry: { bounds_mm: [300, 300, 300] }, state, text: { card },
+    looks: { shape: { shapes: [{ kind: 'box', at: [0, 150, 0], size: [300, 300, 300], round: 0, tint: 'brass', pitch: 0 }], round: 0, palette: { brass: '#b08d57' }, tags: ['watch'] } } });
   const first = cli(GOD, godHome, ['define', watch('A watch with a train.', { train: field(28, 'bool') })]);
   assert.equal(first.ok, true, JSON.stringify(first));
   const older = placed(cli(GOD, godHome, ['place', 'mine:watch', '--in', ground.id, '--at', '14,0,6', '--state', 'train=true']));
@@ -176,7 +177,7 @@ test('a kind of one\'s own defined again larger and with other slots: `--scatter
   assert.equal(many.ok, true, JSON.stringify(many));
   const stand = await waitFor(() => { const all = cli(GOD, godHome, ['describe']).nodes.filter((n) => n.kind === 'mine:plinth' && ![small, wide].includes(n.id)); return all.length >= 2 ? all : null; });
   const near = stand.flatMap((x, i) => stand.slice(i + 1).map((y) => Math.hypot(x.at[0] - y.at[0], x.at[2] - y.at[2])));
-  assert.ok(Math.min(...near) >= 2400, `each clear of the next, in mm: ${near.map(Math.round)}`);
+  assert.ok(Math.min(...near) >= 2.4, `each clear of the next, in m: ${near}`);
   const how = await waitFor(() => { const h = cli(SOULS, soulHome, ['help', 'plinth']); return /wide/.test(JSON.stringify(h)) ? h : null; });
   assert.deepEqual([how.howto.length, /A small plinth/.test(JSON.stringify(how))], [1, false], JSON.stringify(how));
 });
