@@ -112,7 +112,7 @@ const GATE = {
   forms: Object.fromEntries(Object.entries({
     ring_low: { who: 'anyone', needs: [], effects: [{ change: 'set', field: 'step', to: 1, event: 'low_rang' }, { change: 'set', field: 'ringing', to: true, event: 'low_rings' }, { change: 'timer', form: 'fade', after_us: 2_000_000, event: 'will_fade' }] },
     ring_high: { who: 'anyone', needs: [{ need: 'state', field: 'step', at_least: 1, at_most: 1 }], effects: [{ change: 'set', field: 'step', to: 2, event: 'high_rang' }] },
-    open: { who: 'anyone', needs: [{ need: 'state', field: 'step', at_least: 2 }], effects: [{ change: 'set', field: 'open', to: true, event: 'opened' }, { change: 'timer', form: 'shut', after_us: 60_000_000, event: 'will_shut' }] },
+    open: { who: 'anyone', needs: [{ need: 'state', field: 'step', at_least: 2 }], effects: [{ change: 'set', field: 'open', to: true, event: 'opened' }, { change: 'timer', form: 'shut', after_us: 5_000_000, event: 'will_shut' }] },
     fade: { who: 'world', needs: [{ need: 'state', field: 'ringing', is: true }], effects: [{ change: 'set', field: 'ringing', to: false, event: 'faded' }] },
     shut: { who: 'world', needs: [{ need: 'state', field: 'open', is: true }], effects: [{ change: 'set', field: 'open', to: false, event: 'shut' }] },
   }).map(([k, f]) => [k, { who: f.who, starts: f.who === 'world' ? 'timer' : 'act', steps: f.who === 'world' ? [] : [{ step: 'walk_to', point: 'front' }], needs: f.needs, effects: f.effects }])),
