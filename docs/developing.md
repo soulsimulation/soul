@@ -207,9 +207,8 @@ Three ways to the walk from such a machine, cheapest first:
 **What a change to the world side costs first.** Measured on 22 Dec 2026 on a clean hosted Linux x64 machine (4
 processors, 15 GB of memory, nothing cached), the world side's main, all of it and not the four programs above:
 
-- To install first: Node 22.18 or later, pnpm 10, `rustup`, `caddy` and `gh`. A local world (`v2/tools/dev/run.sh`)
-  needs caddy 2.10.0, the version the world side's `.github/scripts/install-caddy.sh` names; Ubuntu's own package
-  (2.6.2) fails, and only after the whole build ("unrecognized global option: persist_config"). `run.sh` fetches the
+- To install first: Node 22.18 or later, pnpm 10, `rustup` and `gh`. A local world (`v2/tools/dev/run.sh`) needs
+  caddy 2.10 or newer and fetches it (15 MB, checked) where there is none or an older one. `run.sh` fetches the
   pinned Soul client with `gh`: signed out, it stopped once on GitHub's limit for anonymous requests from a shared
   address, and worked with a read-only token.
 - The pinned Rust toolchain: 10 s to install, about 0.7 GB.
