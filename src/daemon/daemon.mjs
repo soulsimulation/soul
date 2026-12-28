@@ -183,7 +183,7 @@ import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } fr
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
-import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rememberRooms, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
@@ -3368,6 +3368,7 @@ function heldKinds() {
     // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
     const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
     const entries = folderKinds(dir, me?.kind);
+    rememberRooms(copy, entries); // a house placed since the world began: its rooms by name
     const kinds = { ...definedIn(copy, markerBindings.value), ...entries };
     // Kinds that say the same are the same object (`sameKinds`), so the state's memo of records holds across a changed
     // copy and a bindings answer that brought nothing new; and so do the same world's words for them, so `find`'s index
