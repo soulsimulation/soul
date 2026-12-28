@@ -182,7 +182,7 @@ import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
-import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
+import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, creatorWords, ownChanged, ownEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
@@ -1776,7 +1776,15 @@ function syncAnswer(sock, n, refused, bytes) {
 function givenName() {
   try { const n = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls?.[soul]?.name; return typeof n === 'string' && n.trim() ? n.trim() : null; } catch { return null; }
 }
-const hasBody = () => [...rowsOf(copy).values()].some((r) => r.soul === ME);
+let bodyWas = null; // this Soul's body as the copy last had it, so an entry that took it out is known for its own
+const hasBody = () => {
+  for (const r of rowsOf(copy).values()) if (r.soul === ME) {
+    bodyWas = r.id;
+    if (state.taken_out) { delete state.taken_out; save(); }
+    return true;
+  }
+  return false;
+};
 let firstSynced = false;
 let joinedAt = null; // when the client's own join went, until the body is seen: words may go right behind it (`firstCopy`)
 const FIRST_COPY_MS = 5000; // what an act waits for the first copy (`firstCopy`)
@@ -1858,7 +1866,7 @@ function arrival() {
   if (!firstSynced) return { in_world: false, say: 'Approved: your Soul is arriving. The client is getting the world; it stands in it within seconds. Look again.' };
   if (['held', 'going', 'lost'].includes(ownJoin()) || (state.arrival && state.sequence > state.arrival && joinedAt !== null && performance.now() - joinedAt < ARRIVES_MS)) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
   if (!state.arrived && !givenName()) return { in_world: false, say: 'Your Soul is not in the world yet: it needs a name first. Ask your owner what to call it (or choose one), then run: profile name "<Name>". It arrives at once.' };
-  return { in_world: false, say: 'Your Soul is not in the world. Run: act life:join, to come in.' };
+  return { in_world: false, say: state.taken_out ? creatorWords({ own: 'removed' }) : 'Your Soul is not in the world. Run: act life:join, to come in.' };
 }
 
 /** #3760: at each sign-in, the world's kind entries into `<home>/kinds/<world>/` (an unchanged world answers 304), and for
@@ -2233,6 +2241,13 @@ function creatorNotice(item) {
   askFor('creator'); // the copy brings what changed current before the line names it
   creatorAgain();
 }
+/** soulsimulation#11585: an entry addressed to this Soul, before the copy has it: a creator moved its body, or took it out. */
+function creatorOnMe(e) {
+  hasBody();
+  if (!e || !ownChanged(e, [ME, bodyWas].filter(Boolean))) return;
+  creatorTold.own(Date.now());
+  creatorAgain();
+}
 function creatorAgain() {
   if (creatorDue) clearTimeout(creatorDue);
   const at = creatorTold.due();
@@ -2245,6 +2260,14 @@ function creatorSettled() {
   const b = creatorTold.settle(Date.now());
   if (!b) { creatorAgain(); return; }
   const rows = titledRows(rowsOf(copy), heldKinds()), sight = inSight(rows, ME), used = usingNow(rows);
+  if (b.own) {
+    const at = whereOf(rows, ME), c = driveCtx(), stands = standAt();
+    const e = ownEvent({ body: hasBody(), place: at?.room.titled === true ? at.room.name : null, by: stands.at_m ? standsBy(c.rows, stands.at_m, c.placeAt) : null, ...stands });
+    if (bodyWas) creatorExplained.add([bodyWas], Date.now());
+    if (e.own === 'removed') { state.taken_out = true; save(); } // what a look says until it is back (`arrival`)
+    creatorSaid.push(e);
+    note(e);
+  }
   const told = creatorEvent(b, { name: (id) => rows.get(id)?.name ?? null, seen: (id) => sight.has(id), using: (id) => used.has(id) });
   if (!told) return;
   creatorExplained.add(told.told, Date.now()); // only what the line tells: the rest stays the compare's
@@ -2267,6 +2290,7 @@ function onItem(bytes) {
   if (kind === CREATOR_ITEM) { creatorNotice(item); return; } // soulsimulation#8823
   const entry = wire.wireEntry(bytes);
   if (entry) { onEntry(JSON.parse(entry), APPLY ? entryOf(item) : null); return; }
+  if (kind === 9) creatorOnMe(entryOf(item));
   if (APPLY && kind === 9) addressed(entryOf(item));
   const line = wire.wireHeard(bytes);
   if (!line) return;

@@ -71,8 +71,9 @@ export class NextQueue {
     if (!ORDER.includes(line?.kind) || ((line.kind === 'member' || line.kind === 'heard' || line.kind === 'creator') && line.try === undefined)) return false;
     const id = line.kind === 'mail' ? line.id : `${line.kind}-${++this.n}`;
     if (this.items.some((i) => i.id === id)) return false;
-    // soulsimulation#8823: one creator line waits at most; a newer one takes its place (a creator's edits cost one turn).
-    if (line.kind === 'creator') this.items = this.items.filter((i) => !(i.kind === 'creator' && i.state === 'waiting'));
+    // soulsimulation#8823: one creator line waits at most; a newer one takes its place (a creator's edits cost one turn);
+    // soulsimulation#11585: and one of this Soul's own body, which no change near it takes the place of.
+    if (line.kind === 'creator') this.items = this.items.filter((i) => !(i.kind === 'creator' && i.state === 'waiting' && !i.line.own === !line.own));
     // soulsimulation#9110: where to stand to hold what a crew holds is said as it is now: the crew's next one, or its end,
     // takes the place of one that waits.
     if (outOfReach(line) || (line.kind === 'member' && line.what === 'ended')) this.drop((l) => outOfReach(l) && l.activity === line.activity);
