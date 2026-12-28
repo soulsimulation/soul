@@ -20,7 +20,7 @@ const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n)
 const BODY = readFileSync(join(root, 'kit/share/content/kinds/body/humanoid.json'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-rejoin-')), procs = [], daemons = [];
-let way, tokens, next = 0;
+let way, tokens, sees, wren, next = 0;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -58,10 +58,17 @@ const cli = (s, ...args) => new Promise((ok, fail) => {
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
   p.on('exit', () => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(new Error(`${args.join(' ')}: ${out}${err}`)); } });
 });
-const worn = (s) => until('its body in a copy of now', async () => { const r = await ask(s, { op: 'status', worn: true }); return r.connected && r.body && r.worn !== 'unread' ? r : null; });
+/** Its status once its body is in a copy of now; else what its client last said, and its log's end. */
+async function worn(s) {
+  let r;
+  try { return await until('its body in a copy of now', async () => { r = await ask(s, { op: 'status', worn: true }); return r.connected && r.body && r.worn !== 'unread' ? r : null; }); } catch (e) {
+    const { connected, body, worn: w, say, sequence } = r ?? {};
+    throw new Error(`${e.message}: ${JSON.stringify({ connected, body, worn: w, say, sequence })}\n${readFileSync(s.rt.log, 'utf8').split('\n').slice(-25).join('\n')}`);
+  }
+}
 
-/** A Soul in the world, in the body `pip`. */
-async function inPip(name) {
+/** A Soul in the world, as born. */
+async function inWorld(name) {
   const token = tokens[next++], id = `s_${token.split('.')[0].slice('soul-'.length)}`, home = join(dir, id, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${way.port}/v2/ws` } }, souls: { [id]: { name, world: 'local' } } }));
@@ -72,6 +79,11 @@ async function inPip(name) {
   daemons.push(s.rt);
   await cli(s, 'status');
   await worn(s);
+  return s;
+}
+/** A Soul in the world, in the body `pip`. */
+async function inPip(name) {
+  const s = await inWorld(name);
   assert.equal((await cli(s, 'wear', 'pip')).ok, true);
   return Object.assign(s, { pip: (await until('pip is on', async () => { const r = await worn(s); return r.worn === 'body' ? r : null; })).body });
 }
@@ -82,11 +94,12 @@ before(async () => {
   mkdirSync(entries);
   writeFileSync(join(entries, 'body-humanoid.json'), BODY);
   writeFileSync(bodies, JSON.stringify({ format: 'souls/bodies/1', bodies: [{ preset: 'pip', hash: '01'.repeat(32), size: 'medium', height: 1500, hover: 0 }] }));
-  await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '3', '--at', '5,5', '--entries', entries, '--bodies', bodies]);
+  await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '4', '--at', '5,5', '--entries', entries, '--bodies', bodies]);
   tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
   const [, gateway] = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
   way = await wayTo(gateway);
+  sees = await inWorld('Birch');
 });
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
@@ -95,7 +108,7 @@ after(async () => {
 });
 
 test('in a body, a look is refused with the command that takes it off; with it, the same Soul is in again as a person', { timeout: 120_000 }, async () => {
-  const s = await inPip('Wren');
+  const s = wren = await inPip('Wren');
   const refused = await cli(s, 'look', 'set', 'casual');
   assert.equal(refused.ok === true && refused.phase === 'done', false);
   assert.match(JSON.stringify(refused), /look set <look> --rejoin/);
@@ -103,11 +116,17 @@ test('in a body, a look is refused with the command that takes it off; with it, 
   assert.deepEqual([done.ok, done.phase, done.rejoined], [true, 'done', true], JSON.stringify(done));
   const now = await worn(s);
   assert.deepEqual([now.soul, now.worn, now.body !== s.pip], [s.id, 'look', true]);
-  const found = (await ask(s, { op: 'find', words: 'Wren', limit: 5, kinds: true })).found.filter((r) => r.name === 'Wren');
-  assert.equal(found.length, 1, 'by its name, once');
   const again = await cli(s, 'look', 'set', 'punk', '--rejoin');
   assert.deepEqual([again.ok, again.code, again.try], [false, 'rejoin-no-body-worn', 'look set punk'], 'a person needs no leaving');
   assert.equal((await worn(s)).body, now.body);
+});
+
+test('another Soul sees it by its name, once, in its new body', { timeout: 120_000 }, async () => {
+  const seen = await until('Wren in the copy of another', async () => {
+    const all = (await ask(sees, { op: 'find', words: 'Wren', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Wren');
+    return all?.length ? all : null;
+  });
+  assert.deepEqual(seen.map((r) => r.id), [(await worn(wren)).body]);
 });
 
 test('the connection is cut before the world took the leave: it goes on by itself', { timeout: 120_000 }, async () => {
