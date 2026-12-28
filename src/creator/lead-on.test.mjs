@@ -45,7 +45,7 @@ test('an empty list of walk boxes is called empty, with a list that is taken', a
 test('a free spot in a room comes with the command that takes it, for its metres are the room\'s', async () => {
   const room = id(11503), no = { code: 'edit.overlaps-thing', op: 0, detail: `the edit's place 1 would stand through bookshelf 11630 (${id(11630)}) at (-39.00, 1.10, -41.00) m; free spot: (-1.17, 0.00, 1.40) m in "Living room" (${room})` };
   const placed = await run(['place', 'eden:bookshelf', '--at', '-39,-41', '--title', 'Tall shelf'], no);
-  assert.equal(placed.fix, `that free spot is in the metres of "Living room", not in the world's: ${prefix}place eden:bookshelf --title "Tall shelf" --in ${room} --at -1.17,0,1.4`);
+  assert.equal(placed.fix, `that free spot is in the metres of Living room, not in the world's: ${prefix}place eden:bookshelf --title "Tall shelf" --in ${room} --at -1.17,0,1.4`);
   assert.equal(placed.detail, no.detail);
   assert.match((await run(['check', 'place', 'eden:bookshelf', '--near', id(5), '--dist', '2'], no)).fix, new RegExp(`god check place eden:bookshelf --in ${room} --at -1.17,0,1.4$`));
   assert.match((await run(['define', 'shelf.json', '--place', '--at', '-39,-41'], no, { kind: 'mine:shelf' })).fix, new RegExp(`god place mine:shelf --in ${room} --at -1.17,0,1.4$`));
@@ -54,7 +54,10 @@ test('a free spot in a room comes with the command that takes it, for its metres
   assert.match((await move(11634)).fix, new RegExp(`god move ${id(11634)} --at -1.17,0,1.4$`));
   assert.match((await move(11489)).fix, new RegExp(`god move ${id(11489)} --in ${room} --at -1.17,0,1.4$`));
   // a row has no one spot: what the metres are, and no command
-  assert.equal((await run(['place', 'eden:bookshelf', '--at', '-39,-41', '--row', '3', '--gap', '1'], no)).fix, 'that free spot is in the metres of "Living room", not in the world\'s');
+  assert.equal((await run(['place', 'eden:bookshelf', '--at', '-39,-41', '--row', '3', '--gap', '1'], no)).fix, 'that free spot is in the metres of Living room, not in the world\'s');
+  // a room under any name: its name in plain words, and the id is the room's, never one out of a name
+  const odd = await run(['place', 'x', '--at', '1,1'], { ...no, detail: `a would stand through b at (1.00, 0.00, 1.00) m; free spot: (1.00, 0.00, 2.00) m in "Ada\`s <nook> (${id(9)})" (${room})` });
+  assert.equal(odd.fix, `that free spot is in the metres of Ada s nook ${id(9)} (${room}), not in the world's: ${prefix}place x --in ${room} --at 1,0,2`);
   // on the open ground they are the world's: `--at x,z` takes them as they stand
   for (const detail of ['a would stand through b at (1.00, 0.00, 1.00) m; free spot: (-44.00, 0.00, -54.00) m', 'a would stand through b at (1.00, 0.00, 1.00) m; no free spot within 5 m']) assert.equal((await run(['place', 'x', '--at', '1,1'], { code: 'edit.overlaps-thing', detail })).fix, undefined);
 });

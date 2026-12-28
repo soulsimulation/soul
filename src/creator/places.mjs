@@ -247,7 +247,7 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
   if (w.verb === 'reshape') {
     const p = nodes.find((n) => n.id === String(w.ref));
     if (p && plain(p.kind) !== 'eden:place' && isArea(p, nodes)) return areaAgain(p, at, { nodes, rows });
-    if (!p || plain(p.kind) !== 'eden:place') return no('place.where', `${w.ref}${p ? `, of kind ${plain(p.kind)}, has no outline of its own on the open ground` : ' is nothing in the world'}: reshape takes a named place (kind eden:place), or a wood, a lawn or another area on the open ground`);
+    if (!p || plain(p.kind) !== 'eden:place') return no('place.where', `${w.ref}${p ? `, of kind ${plain(p.kind)}, is no area reshape draws again` : ' is nothing in the world'}: reshape takes a named place (kind eden:place), or a wood, a lawn or another area on the open ground`);
     const ops = [{ op: 'set', node: p.id, field: F.OUTLINE, value: at.area.map(([x, z]) => [Math.round(x * 1000), Math.round(z * 1000)]) }];
     if (at.in) ops.push({ op: 'set', node: p.id, field: F.IN, value: inValue(at) });
     else if (p.fields?.[F.IN] !== undefined) ops.push({ op: 'set', node: p.id, field: F.IN, value: false });

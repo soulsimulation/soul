@@ -135,7 +135,7 @@ test('reshape redraws a wood on the open ground too; what has no outline there i
   for (const n of [33, 34, 35, 6]) {
     const no = to(n, '--rect', '1,1,2,2');
     assert.equal(no.code, 'place.where');
-    assert.match(no.detail, /, of kind eden:\w+, has no outline.* a wood, a lawn/);
+    assert.match(no.detail, /, of kind eden:\w+, is no area reshape draws again: .* a wood, a lawn/);
   }
   assert.match(to(99, '--rect', '1,1,2,2').detail, /is nothing in the world/);
   assert.equal(to(31, '--around', id(5)).code, 'place.where', 'a wood stays on the open ground');

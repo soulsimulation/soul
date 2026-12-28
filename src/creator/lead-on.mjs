@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#11484: what a refusal advises works when it is done word for word. In the wishes of
 // 27 December 2026 agents followed three that did not: a definition was named by its own id where the thing was meant, an
 // empty list of walk boxes was called "a list of rows", and a free spot in a room was read as one of the world's.
+import { nameWords } from '../cli/command-names.mjs';
 import { takeOpt } from './flags.mjs';
 import { madeIn, ownThings } from './scenes.mjs';
 import { sameWords, withId } from './which-one.mjs';
@@ -10,8 +11,8 @@ export const MADE_MOST = 3;
 const plain = (kind) => String(kind ?? '').split('@')[0], isRecord = (n) => plain(n?.kind) === 'souls:kind';
 const recordOf = (op) => { try { return typeof op?.entry === 'string' ? JSON.parse(op.entry) : op?.entry; } catch { return null; } };
 
-const ROWS = 'one row for each walk box, whole mm: the middle\'s x and z, half its width, half its depth, its turn, from which height, to which. [[0, 0, 1000, 400, 0, 0, 2200]] is one 2 m wide, 0.8 m deep and 2.2 m high; '
-  + '[[0, 0, 1, 1, 0, 0, 1]] stops nobody. Without solids_mm all of bounds_mm is solid';
+const ROWS = 'one row for each walk box, whole mm: the middle\'s x and z, half its width, half its depth, its turn in thousandths of a degree, from which height, to which. [[0, 0, 1000, 400, 0, 0, 2200]] is one 2 m wide, 0.8 m deep and 2.2 m high; '
+  + '[[0, 0, 1, 1, 0, 0, 1]] stops nobody. Without solids_mm a thing is solid over all of bounds_mm';
 /** Walk boxes that are none: that the list is empty, when it is, and two that are taken. */
 function boxesSaid(answer, ops) {
   if (answer.code !== 'kind.invalid' || !/^geometry\.solids_mm (is a list|row )/.test(String(answer.detail))) return null;
@@ -27,10 +28,10 @@ const MANY = ['--row', '--grid', '--along', '--each', '--scatter', '--count', '-
  * command that stands it there. `kind`: what a `define ... --place` places. `parent`: that of the thing that is moved.
  */
 function spotSaid(answer, words, prefix, { kind, parent }) {
-  const m = answer.fix ? null : /; free spot: \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) m in ([^;]*?)\s*\(([0-9a-f]{32}-\d+)\)/.exec(String(answer.detail));
+  const m = answer.fix ? null : /^.*; free spot: \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) m in ([^;]*)\(([0-9a-f]{32}-\d+)\)$/s.exec(String(answer.detail));
   if (!m) return null;
   const [, x, y, z, name, room] = m, at = [x, y, z].map(Number).join(','), check = words[0] === 'check', rest = check ? words.slice(1) : [...words];
-  const said = `that free spot is in the metres of ${name || room}, not in the world's`;
+  const said = `that free spot is in the metres of ${nameWords(name.trim().replace(/^"(.*)"$/, '$1'), room)}, not in the world's`;
   if (rest.some((w) => MANY.includes(w))) return { ...answer, fix: said };
   let again = null;
   if (kind) again = ['place', kind, '--in', room, '--at', at];
