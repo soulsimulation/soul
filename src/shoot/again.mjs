@@ -14,6 +14,7 @@ import { existsSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { DAY, YEAR_DAYS, decodeFast, keys } from '../history/history.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { FULL_ID } from '../creator/which-one.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { advertisedHistory } from '../pair/address.mjs';
 import { cleanName } from '../soul/clean.mjs';
@@ -252,7 +253,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   if (take.refused) return refuse(...take.refused);
   if (take.error) return refuse('cannot-draw', cannotDraw(take.error === 'no-recorder' ? MISSING.recorder : MISSING.webgl, link()), { link: link() });
   // Too few frames to see anything move by; a picture of the same spot is one frame, which any computer draws.
-  if (take.slow || take.fps < FPS_TO_CHECK) return refuse('cannot-draw', drawnTooSlowly(take.fps, FPS_TO_CHECK, link()), { link: link(), instead: `a picture of it as it is now: ${commandPrefix()} god look ${take.put.seen?.id ?? [take.put.at[0], take.put.at[2]].map((v) => +v.toFixed(2)).join(',')}` });
+  if (take.slow || take.fps < FPS_TO_CHECK) return refuse('cannot-draw', drawnTooSlowly(take.fps, FPS_TO_CHECK, link()), { link: link(), instead: `a picture of it as it is now: ${commandPrefix()} god look ${FULL_ID.test(take.put.seen?.id) ? take.put.seen.id : [take.put.at[0], take.put.at[2]].map((v) => +Number(v).toFixed(2)).join(',')}` });
   const bytes = take.chunks.reduce((n, b) => n + b.length, 0);
   if (!bytes) return refuse('clip-empty', 'the recorder gave no video: nothing was kept');
   const path = o.out ? resolve(cwd, o.out) : freeFile(cwd, us), part = join(dirname(path), `.${basename(path)}.part`);

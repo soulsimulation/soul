@@ -23,8 +23,8 @@
 //
 // The clip is kept in the Soul's `recordings/` (`clips` in its index, `recordings.mjs`), only after the owner's yes,
 // within the same limit as the stills; over it, the oldest made go first, and a clip that alone is larger is not kept.
-// Where this machine cannot draw it (no headless browser, no WebGL, no recorder, or too few frames a second for want of
-// a GPU), the answer says what is missing in one sentence and gives the moment's link.
+// Where this machine cannot draw it (no headless browser, no WebGL, no recorder, or too few frames a
+// second), the answer says what is missing in one sentence and gives the moment's link.
 import { mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';

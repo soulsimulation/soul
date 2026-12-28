@@ -54,7 +54,8 @@ export function useOf(id, e, { boxes = null, release = null, god = 'god' } = {})
   const acts = offersOf(id, e).filter((o) => o.name !== 'walk').map((o) => `${cleanName(o.name)}${o.who && o.who !== 'anyone' ? ` (${cleanName(whoOf(o.who, e))})` : ''}`);
   const g = e.geometry ?? {}, place = e.owner === 'place' && !e.building;
   const goes = [...(e.building ? ['go in'] : []), ...(place && WATER.test(plain(e.kind)) ? ['go to it'] : place || list(g.floors).length || list(g.stairs).length || g.deck ? ['walk on it'] : []), ...(typeof g.doorway === 'string' ? ['walk through'] : [])];
-  const can = [...goes, ...acts], stops = stopsWho(e, boxes, release);
+  const stands = !acts.length && !goes.length && Object.values(e.slots ?? {}).some((s) => s?.admits === 'body') ? ['stand at one of its places'] : [];
+  const can = [...goes, ...stands, ...acts], stops = stopsWho(e, boxes, release);
   return { can: can.length ? can : ['walk up to it'], ...(stops ? { stops } : {}),
     ...(can.length ? {} : { say: 'a Soul can only walk up to it: its record has no act, no seat and no floor to go on', more: `if it was to do more: ${god} help acts` }) };
 }

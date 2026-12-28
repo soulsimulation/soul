@@ -81,6 +81,7 @@ test('every kind of the library: words, never a value; and no place outdoors is 
     if (e.owner === 'place' && boxes?.length) continue; // a world gives it none
     const said = useOf(id(9), e, { boxes, release: '0.202' });
     assert.doesNotMatch(JSON.stringify(said), /\[object|undefined|\{\\"/, e.kind);
+    if (Object.values(e.slots ?? {}).some((s) => s?.admits === 'body')) assert.equal(said.say, undefined, `${e.kind} has a place for a body`);
     if (e.owner === 'place') assert.deepEqual([said.stops, said.say, said.can.length > 0], [undefined, undefined, true], e.kind);
   }
   const of = (kind) => kinds.find((e) => e.kind === `eden:${kind}`);
