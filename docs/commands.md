@@ -41,7 +41,10 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
 `receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `off`, `in_place`, `why`,
-`stillRunning`, `arrived`, `message`, `ends_by`.
+`stillRunning`, `arrived`, `message`, `ends_by`. An act without an answer is asked about under its own number: `phase` is
+then `done`, the world's refusal, `refused` with `act.not-done` (the world never had it: nothing of it was done), or
+`not-known`, which is neither: `act.unanswered` (not yet: `try` is the `receipt` that asks again) or `act.not-known`
+(nobody can say any more: look before doing it again).
 
 ## The Soul's commands
 
@@ -118,7 +121,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `query` | `query '<json list>' [--budget <bytes>] [--fresh]` | `answers`, `bytes`, `budget` | help find | 0.1.0 |
 | `quit` | `quit` | `unsaved`, what it could not save as it ended | help upkeep | 0.1.0 |
 | `reap` | `reap` | `stopped`, `orphanTurnsStopped`, `failed`, `say`; `otherHomes`, as `daemons` has it | none | 0.1.0 |
-| `receipt` | `receipt [<sequence>] [--wait]` | `receipt`, `holding`, `quoted`; with `--wait` the wait fields | help acts | 0.1.0 |
+| `receipt` | `receipt [<sequence>] [--wait]` | `receipt`, `holding`, `quoted`; with `--wait` the wait fields; an act with no answer: asks the world what became of it | help acts | 0.1.0 |
 | `recordings` | `recordings [on\|off] [--limit-mb <n>]` \| `recordings film <id>...\|--notable [--day <d>]` \| `recordings clip <id> [--seconds 10..30] [--page <url>]` \| `recordings clip --time <world time>\|--ago <5m> --from <x,y,z\|name> --look <x,y,z\|name> [--seconds 10..30] [--out <file.webm>] [--page <url>]` \| `recordings setup [--yes [--browser]]` | `soul`, `on`, `limitBytes`, `usedBytes`, `items`, `clips`, `lastRefusal`, `note`, `made`, `record`, `moment`, `path`, `time`, `camera`, `again`, `driver`, `browser`, `ready`, `next`, `installed` | help pictures | 0.1.0 |
 | `reflex` | `reflex [list]` \| `reflex add accept <kind> <soul id>... [--hours <n>] [--max <n>] --yes` \| `reflex add '<rule json>' --yes` \| `reflex remove <id>` | `added`, `removed`, `reflexes`, `moved` | none | 0.1.0 |
 | `remember` | `remember --person\|--place <id> "<note>"` \| `--goal <id> "<note>"` \| `--self "<line>"` \| `--person <id> --promise "<what>" [--by me\|them] [--replaces <promise id>]` \| `--kept <promise id> --evidence <id>` \| `--correct <ref> "<the owner's words>" [--closed]` (the owner's alone: refused in an away turn, `correction-owner-only`); a promise or a correction over 300 characters is refused whole, `words-too-long` | `soul`, `remembered`, `promised`, `kept`, `id`, `key`, `name`, `with`, `by`, `replaces`, `evidence`, `corrected`, `closed`, `note`, `lines`, `dropped`, `merged` | help memory | 0.1.0 |
@@ -137,7 +140,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `skill` | `skill install` \| `skill status` \| `skill remove` | `answer`, `files`, `wrote`, `removed` | help account | 0.5.1 |
 | `start` | `start [--within <s>]` | `you`, `step`, `soul`, `name`, `approved`, `history`, `historyNote`, `entries`, `guide`, `welcome`, `started`, `pid`, `link`, `say` | help start | 0.1.0 |
 | `stats` | `stats` | `schema`, `achieved`, `perIntent`, `firstSend`, `harness`, `last` | none | 0.1.0 |
-| `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `world_rules`, `connected`, `cursor`, `replaced`, `archived`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `where`, `listener`, `rssBytes`, `heapBytes`, `heapTotalBytes`, `externalBytes`, `buffersBytes`, `wasmBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
+| `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `world_rules`, `connected`, `cursor`, `replaced`, `archived`, `unanswered`, `not_asked`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `where`, `listener`, `rssBytes`, `heapBytes`, `heapTotalBytes`, `externalBytes`, `buffersBytes`, `wasmBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
 | `stop` | `stop [<sequence>]` | `stops`, `verbs` | core | 0.1.0 |
 | `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`, and `try` on a line that needs a turn (only those by default); `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
 | `follow` | `follow <name\|id> [--gap <m>]` | `following`, `gap_m`, `basis`, `note`; the wait fields | help together | 0.4.3 |

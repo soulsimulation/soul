@@ -286,6 +286,7 @@ import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
+import { actAsks, NOT_DONE, NOT_DONE_SAID, NOT_KNOWN, notAskedSaid, notKnownSaid, notYetSaid, SAID_WITHIN, underWay } from './act-asks.mjs';
 import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, lastTouched, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -1065,6 +1066,8 @@ function logOf(req) {
 // and the acts still going, newest last, that `stop` ends (an order stays until cancelled).
 const receipts = new Map(), RECEIPTS_KEPT = 200, going = [], entriesAt = new Map();
 const ANSWER_NAMES = ['', 'receipt', 'refused', 'accepted', 'resolved', 'unread'];
+/** How an answer is named. #851: of an act nobody can say any more whether it was done, it is said so: neither done nor refused. */
+const endName = (e) => (e.reason === NOT_KNOWN ? 'not-known' : ANSWER_NAMES[e.answer] ?? String(e.answer));
 const ORDERS = new Set(['souls:hold', 'souls:follow', 'souls:queue']);
 /** The world's words for where a thing is set down (`replica` `kinds/place.rs`, `Word`). */
 const PLACE_WORDS = ['here', 'on', 'in', 'next_to', 'in_front_of', 'behind', 'against', 'facing', 'middle'];
@@ -1129,7 +1132,8 @@ function receiptAnswered(e) {
     ...(e.expected_ms !== undefined ? { expected_by: new Date(at.getTime() + e.expected_ms).toISOString() } : {}),
     left_s: Math.round((e.expected_ms ?? e.left_ms) / 1000) } : {};
   if (r) {
-    const got = { answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.step ? { step: e.step } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() };
+    delete r.not_known;
+    const got = { answer: endName(e), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.step ? { step: e.step } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() };
     if (sentWords.has(e)) sentWords.set(got, sentWords.get(e));
     r.answers.push(got);
   }
@@ -1141,7 +1145,7 @@ function receiptAnswered(e) {
   // wake rule (`wake add act-ended`) or a reflex can match: field 1 its sequence, 2 how it ended, 3 the reason.
   if (e.answer !== 3 && !order && going.includes(e.sequence)) {
     // The client's own word, so no actor: a rule never matches what its own Soul caused (`match.mjs`).
-    fire({ name: ACT_ENDED, fields: { 1: e.sequence, 2: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { 3: e.reason } : {}) }, actor: null, toMe: true, sequence: `act-${e.sequence}` });
+    fire({ name: ACT_ENDED, fields: { 1: e.sequence, 2: endName(e), ...(e.reason ? { 3: e.reason } : {}) }, actor: null, toMe: true, sequence: `act-${e.sequence}` });
   }
   if (e.answer !== 3 && !order) { const k = going.indexOf(e.sequence); if (k >= 0) going.splice(k, 1); }
   // souls#7157: its things' changes from now on are its own for OWN_MS
@@ -1324,6 +1328,49 @@ function refusedHere(sequence, reason, world, detail) {
   editsWaiting.get(sequence)?.(answered);
 }
 
+// --- #851: what became of an act without an answer ----------------------------------------------------------------
+/** The number the world has an own intent under (`numberAfter`). */
+const worldOf = (s) => Number(Object.keys(state.alias).find((w) => state.alias[w] === s) ?? s);
+const asks = actAsks({
+  // A cancel that names itself: it changes nothing. A reflex (no act of the agent's), and none of this socket's own
+  // intents: one it is asked about stays unanswered until its own end comes.
+  ask(s) {
+    if (!signedIn || !ws) return false;
+    const n = BigInt(worldOf(s));
+    ws.send(wire.wireIntent(scope, seat.grant.counter, 'souls:cancel', n, unhex(state.cursor ?? ''), BigInt(Number.MAX_SAFE_INTEGER), '', undefined, undefined, undefined, true, n));
+    return true;
+  },
+  cancels: (s) => receipts.get(s)?.verbs[0] === 'souls:cancel',
+  going: (s) => underWay(receipts.get(s)),
+  never(s) { refusedHere(s, NOT_DONE, worldOf(s), NOT_DONE_SAID); awayControl.received(s, { phase: 'refused', code: NOT_DONE }); },
+  lost(s, why) {
+    const k = state.unanswered.indexOf(s);
+    if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
+    trace.write({ k: 'answer', seq: s, cause: causeOf(5, NOT_KNOWN, rankedOf.get(s)), achieved: false, code: NOT_KNOWN });
+    rankedOf.delete(s); movesOf.delete(s); joinsOf.delete(s);
+    serving.delete(s); replacedBy.delete(s); // its message stays open: its agent looks, and answers it
+    save();
+    const answered = { kind: 'answer', sequence: s, version: null, answer: 5, reason: NOT_KNOWN, detail: notKnownSaid(why) };
+    awayControl.received(s, { phase: 'unread', code: NOT_KNOWN });
+    note(answered);
+    keyAnswered(answered);
+  },
+  open(s) { const r = receipts.get(s); if (r && !(r.answers.length && r.answers.at(-1).answer !== 'accepted')) { r.not_known = notYetSaid(s); log(`act ${s}: not known yet whether it was done; the world is asked again`); } },
+});
+/** The older acts without an answer that a sign-in did not ask about. */
+let notAsked = [];
+/** Which acts are asked about: a Soul's own, and not its join, which has its own way back (`joinStands`). */
+const askable = (s) => seat.grant.actor !== 'creator' && !joinsOf.has(s) && receipts.get(s)?.verbs[0] !== 'life:join';
+/** `receipt <s>` of an act with no end here: the world is asked, when it has had the time to answer it itself. */
+async function askedNow(s, r) {
+  if (!askable(s) || !signedIn || !Number.isSafeInteger(s) || s < 1 || s > state.sequence || foreign(worldOf(s)) || queued.some((q) => q.sequence === s)) return;
+  const last = r?.answers.at(-1), gone = Date.now() - SAID_WITHIN;
+  if (r && !r.not_known && (last ? last.answer !== 'accepted' || !(Date.parse(last.ends_by) < gone) : Date.parse(r.sentAt) > gone)) return;
+  // One this process has no receipt of: sent before it started, or too long ago.
+  if (!r) receipts.set(s, { sequence: s, verbs: [], sentAt: null, answers: [] });
+  await asks.now(s);
+}
+
 /** The agents' socket's frame limit (`replica` `intent_limits.txt`); a creator's larger edit goes by `sendBulk`. */
 const INTENT_MOST = 4096;
 
@@ -1417,6 +1464,9 @@ function current() {
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
   if (linesAgain || away >= MISSED_MS) for (const [thing, place] of lines.places) note({ kind: 'line', what: 'place', thing, place, role: lines.roles.get(thing), again: true, ...(away >= MISSED_MS ? { off_s: Math.round(away / 1000) } : {}) });
   linesAgain = false;
+  // #851: what went on a socket before this one and has no answer. An own one still kept for it comes first.
+  notAsked = asks.back(state.unanswered.filter((s) => askable(s) && !ws.sent?.some((x) => x.sequence === s)), (s) => signedIn && state.unanswered.includes(s));
+  if (notAsked.length) log(notAskedSaid(notAsked));
   while (queued.length > 0 && signedIn) {
     const q = queued.shift();
     try { awayControl.authorize(q.authority, q.automatic); send(q.bytes, q.sequence, q.ranked, q.world); awayControl.sent(q.authority, q.sequence, q.verbs); }
@@ -2086,6 +2136,8 @@ function dial() {
       // #4978: an answer to another client of this Soul is not this one's; an own intent sent under a later sequence
       // is answered under the one its agent was told.
       if (a !== '-' && state.alias[a] === undefined && foreign(Number(a))) { counts.foreign++; save(); return; }
+      // #851: no answer of the act's: the world is asked, and what it says is the answer. Not a creator's edit (`askAgain`).
+      if (a !== '-' && askable(state.alias[a] ?? Number(a)) && asks.read(state.alias[a] ?? Number(a), { kind: Number(c), reason: d, version: b === '-' ? null : b })) { save(); return; }
       // Refused by the gateway before the world took it: the other client may number it. One asked about again (soul#849)
       // is this client's own, still under way from a socket it had before: its answer comes under it, and is read.
       if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use') && !(d === 'intent.seq-in-use' && editsWaiting.get(Number(a))?.asks)) lent(Number(a));
@@ -2168,6 +2220,7 @@ function dial() {
     clearTimeout(deadline);
     if (ws === sock) {
       ws = null; signedIn = false;
+      asks.gone();
       laggingAt = null;
       cutAt ??= cutSince(performance.now());
       // #6304: a refused token (the seat moved to another device, or was retired or revoked) says so in `status`
@@ -3932,7 +3985,7 @@ async function answer(req, conn = null) {
         ok: true, ...(req.peek === true || req.keep === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
         ...(replacedAt !== null ? { replaced: { at: new Date(replacedAt).toISOString(), say: `Another client of this Soul connected (the last to connect wins). This one signs in again at its next command, or by itself once the other has gone (it checks every ${Math.round(REPLACED_RETRY_MS / 60_000) || 1} min).` } } : {}),
         ...(archived ? { archived: { at: new Date(archived.at).toISOString(), say: archivedWords() } } : {}), // soulsimulation#9693
-        sequence: state.sequence, unanswered: state.unanswered, queued: queued.length, ...counts,
+        sequence: state.sequence, unanswered: state.unanswered, ...((notAsked = notAsked.filter((s) => state.unanswered.includes(s))).length ? { not_asked: { acts: notAsked.length, say: notAskedSaid(notAsked) } } : {}), queued: queued.length, ...counts,
         syncing: syncing !== null, syncs, roots: JSON.parse(copy.roots()),
         hearing: ws?.hearing ?? null, viewGrants, viewKinds: [...viewKinds],
         // The Soul's own body in the copy, once born (a joined body is minted, not the Soul's id): `act wave:<body>`.
@@ -4577,6 +4630,7 @@ async function answer(req, conn = null) {
       }
       // #3705: an intent's receipt, as this daemon had its answers; the newest sent when none is named.
       const which = req.sequence !== undefined ? Number(req.sequence) : [...receipts.keys()].at(-1);
+      if (!req.quiet && !req.part && req.words !== 'sent') await askedNow(which, receipts.get(which));
       const r = receipts.get(which);
       if (!r) return { ok: false, code: 'receipt-not-found', detail: which === undefined ? 'no intent sent since the daemon started' : `no intent ${which} among the last ${RECEIPTS_KEPT} this daemon sent`, ...ageNow() };
       // soulsimulation/soulsimulation#8122: its last answer's words as the world sent them, for a command's own reader

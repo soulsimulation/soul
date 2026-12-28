@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { REPLAYED_WITHIN } from './act-asks.mjs';
 import { DEFAULT_PKG, call, request, start } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -635,6 +636,8 @@ test('#4980: a socket given up over a stalled network is let go at once; an act 
 test('#4980: a frame heard just after a sync was asked, then nothing: the socket is let go 10 s after that frame, never found slow by it', async () => {
   await waitFor(async () => { const s = await status(); return s.connected && !s.syncing && s; });
   const said = () => readFileSync(rt.log, 'utf8').split('\n');
+  // #851: what the client asks after a sign-in about acts without an answer has gone, so the next frame it sends is the sync's
+  await sleep(REPLAYED_WITHIN + 500);
   const from = said().length;
   let t0 = null, letGoMs;
   // From the sync's ask on the gateway is heard no more, but for one frame that was on its way: it reaches the daemon
