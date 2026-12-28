@@ -262,14 +262,16 @@ test('look x,z: a picture of the ground there, from a corner nothing stands befo
     assert.equal(opened, 2);
     await assert.rejects(runLook(['0,0', '--eyes'], how), { code: 'usage' });
     // what the copy says no picture can come of: no page is opened for it, and the nearest name is given
-    const before = Date.now();
+    const before = Date.now(), knows = { ...how, ask: async (r) => (r.op === 'space' ? { ok: true, at: 42, origins: true, nodes: copied().map((n) => (n.id === 's-1' ? { ...n, origin: 'place_market' } : n)) } : { ok: false }) };
     await assert.rejects(runLook(['the old cottage'], how), (e) => e.code === 'nothing-by-that-name' && e.choices[0] === 'cottage 1' && /cottage 1/.test(e.message) && /x,z in metres/.test(e.message));
+    await assert.rejects(runLook(['kitchin'], knows), (e) => e.code === 'nothing-by-that-name' && e.choices.join() === 'kitchen');
+    await assert.rejects(runLook(['zzqq'], knows), (e) => e.code === 'nothing-by-that-name' && !e.choices && /called zzqq in the world\. A spot/.test(e.message));
     await assert.rejects(runLook(['bench 3', '--eyes'], how), (e) => e.code === 'eyes-are-a-souls');
     assert.ok(Date.now() - before < 1000);
     assert.equal(opened, 2, 'refused with no page opened');
     // what only the page can tell is left to it, and so is all when there is no copy to ask
-    for (const [name, more] of [['e_f8e62e33'], ['footpath'], ['bench 3', { ask: async () => ({ ok: false, code: 'unknown-op' }) }], ['nowhere', { ask: null }]]) await runLook([name], { ...how, ...more }).catch(() => {});
-    assert.equal(opened, 6);
+    for (const [name, more] of [['market', knows], ['place_market', knows], ['body 5', knows], ['market'], ['bench 3', { ask: async () => ({ ok: false, code: 'unknown-op' }) }], ['no such thing', { ask: null }]]) await runLook([name], { ...how, ...more }).catch(() => {});
+    assert.equal(opened, 8);
   } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
 });
 

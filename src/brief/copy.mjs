@@ -827,6 +827,8 @@ export function shapesOf(copy) {
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (s.line && get(17) !== undefined) s.width = Number(get(17));
     if (get(18) !== undefined) s.water = true;
+    // the id it had in the file it came from, by which a page finds it too
+    if (get(1) instanceof Uint8Array || typeof get(1) === 'string') s.origin = typeof get(1) === 'string' ? get(1) : Buffer.from(get(1)).toString();
     // In the building's frame, mm (sim `ground/scene.rs`): a room's doorways (22), [x, z, turn mdeg, width]; a floor's stairs
     // (21), [the level they lead to, width, [[x, z], ...]], and its own level (5)
     if (Array.isArray(get(22))) s.doors = get(22).filter((r) => Array.isArray(r) && r.length > 5).map((r) => nums(r.slice(2, 6)));

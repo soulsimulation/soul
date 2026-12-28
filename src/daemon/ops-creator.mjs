@@ -1379,7 +1379,7 @@ export async function creatorOp(req) {
       const overOf = (r) => { const h = lift && r.pos && r.slot === undefined && r.parent === ground ? lift(Number(r.pos[0]), Number(r.pos[2])) : null; return h === null ? {} : { over: Number(r.pos[1]) - h }; };
       return closing({ ok: true }, (rows) => {
         // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
-        return { nodes: planRows([...rows.values()], overOf, req.written === true) };
+        return { nodes: planRows([...rows.values()], overOf, req.written === true), origins: true };
       }, { now: req.now === true });
     }
     case 'export': {

@@ -823,7 +823,7 @@ const reachOf = (verb) => (verb === 'free' ? GATHER_M + FREE_M : GATHER_M);
 async function copyOf(ask) {
   const d = await ask({ op: 'space', written: true });
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
-  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [] };
+  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true };
 }
 
 /**
@@ -887,29 +887,31 @@ export function parseLook(args) {
   return { ...o, around: [Number(spot[1]), Number(spot[2]), SPOT_WIDE_M] };
 }
 
-/** The names most like `asked`: of those that share the most words with it, the ones with the fewest letters changed. */
+/** The names most like `asked`: of those that share the most words with it, the ones with the fewest letters changed; with no
+ *  word shared, only a slip of a few letters. */
 function namesLike(asked, names, most = 3) {
   const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2), want = words(asked), low = String(asked).trim().toLowerCase().slice(0, 60);
   const all = [...new Set(names)].map((n) => ({ n, shared: words(n).filter((w) => want.includes(w)).length })), best = all.reduce((m, r) => Math.max(m, r.shared), 0);
-  return all.filter((r) => r.shared === best).map((r) => ({ ...r, d: distance(low, r.n.toLowerCase().slice(0, 60)) })).sort((a, b) => a.d - b.d || (a.n < b.n ? -1 : 1)).slice(0, most).map((r) => r.n);
+  return all.filter((r) => r.shared === best).map((r) => ({ ...r, d: distance(low, r.n.toLowerCase().slice(0, 60)) })).filter((r) => best || r.d <= low.length / 3).sort((a, b) => a.d - b.d || (a.n < b.n ? -1 : 1)).slice(0, most).map((r) => r.n);
 }
 
 /**
  * Refuses a look no picture can come of, from the creator's copy and before a page is opened: a name nothing has, or
  * `--eyes`/`--face` of what is no Soul. The page answered the same after it had drawn the whole world, half a minute on a computer
- * without a graphics card. What the page finds by its own rules (`bench 12` of a thing with a title, a template's `e_…`, one name of
- * several things) is left to it, and so is all when there is no copy to ask.
+ * without a graphics card. What the page finds by its own rules (`bench 12` of a thing with a title, the id a thing had in the file it
+ * came from, one name of several things) is left to it, and so is all when there is no copy to ask.
  */
 async function canBeSeen(o, ask) {
   const copy = await copyOf(ask).catch(() => null), low = o.name.trim().toLowerCase();
-  if (!copy?.nodes.length || /^[eh]_/.test(low)) return;
+  if (!copy?.nodes.length) return;
   let n;
   try { n = copy.space.find(o.name); } catch { return; }
   const also = (m) => `${plainKind(m.kind).replace(/^.*:/, '')} ${String(m.id).replace(/^.*[-.]/, '')}`;
   if (!n) {
-    if (copy.nodes.some((m) => also(m).includes(low))) return;
+    // a daemon from before this command does not say those ids: what could be one is left to the page
+    if (copy.origins ? copy.nodes.some((m) => also(m).includes(low) || m.origin?.toLowerCase().includes(low)) : /^\S+$|_/.test(low) || copy.nodes.some((m) => also(m).includes(low))) return;
     const like = namesLike(o.name, copy.nodes.map((m) => m.name).filter((s) => typeof s === 'string' && s));
-    throw fail('nothing-by-that-name', `no Soul, place or thing called ${nameSaid(o.name)} in the world; most like it: ${like.map((s) => nameSaid(s)).join(', ')}. A spot is x,z in metres`, { choices: like });
+    throw fail('nothing-by-that-name', `no Soul, place or thing called ${nameSaid(o.name)} in the world${like.length ? `; most like it: ${like.map((s) => nameSaid(s)).join(', ')}` : ''}. A spot is x,z in metres`, like.length ? { choices: like } : {});
   }
   // only what the name says exactly: part of a name may be a Soul's on the page and a thing's here
   if (!o.eyes && !o.face || copy.space.planOf(n.id).soul || !(answersTo(n, low) || [n.id, String(n.id).replace(/-(\d+)$/, '.$1')].includes(o.name.trim()))) return;
