@@ -21,8 +21,8 @@
 
 import { countOf } from '../history/kept.mjs';
 import { RECIPES } from './recipes.mjs';
-import { ROOM_NAMES, inRow, placed as spot, poses, rowOf, wallsOf } from './room-table.mjs';
-import { waysOf } from './ways.mjs';
+import { ROOM_NAMES, TALL, inRow, placed as spot, poses, rowOf, wallsOf } from './room-table.mjs';
+import { roamOf, waysOf } from './ways.mjs';
 
 const FRONT_YAW = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 const ROOM = 'eden:room', FLOOR = 'eden:floor', WINDOW = 'eden:window', DOOR = 'eden:door';
@@ -38,6 +38,12 @@ const DOUBLE_BED = 'eden:bed', SINGLE_BED = 'core/bunk@1';
 const BY_NAME = { cottage: true, townhouse: ['bath', 'kitchen'] };
 /** mm: a body stands this far from what is beside it, at the spot it uses a piece from. */
 const BODY = 340;
+/** mm: a body steps up so much, and passes under a step that is so high. */
+const STEP = 220, OVER = 2_050;
+/** mm: the rail round an open well stands on the floor beside it, so thick. */
+const RAIL = 100;
+/** Why a piece is left out that would shut a body off from a door, the stairs, another piece or a part of the room. */
+const CUT = 'would cut the way to its doors or another piece';
 /** The most places of one piece whose ways are asked. */
 const WAYS_ASKED = 60;
 
@@ -180,12 +186,15 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
   const th = FRONT_YAW[front];
   const R = (p) => rot(p, th), Ri = (p) => rot(p, -th); // canonical → building, building → canonical
   // Stairs: their flights, and their ends on the floors they join.
-  const stairs = floors.flatMap((f) => (Array.isArray(f.fields?.[21]) ? f.fields[21] : []).map(([, , to, width, , , path]) => {
+  const stairs = floors.flatMap((f) => (Array.isArray(f.fields?.[21]) ? f.fields[21] : []).map(([, , to, width, y0, y1, path]) => {
     const pts = (path ?? []).map((p) => inFloor(f.id, p.map(Number)));
     const w = Number(width) / 2;
     // a stretch at a time: a winding stair leaves the room's middle free (soulsimulation/soulsimulation#11592)
     const flight = pts.slice(1).map((p, i) => boxOf([pts[i], p])).map(([x0, z0, x1, z1]) => [x0 - w, z0 - w, x1 + w, z1 + w]);
-    return { from: floorAt.get(f.id).level, to: Number(to), flight, foot: pts[0], head: pts.at(-1) };
+    const longs = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])), long = longs.reduce((a, l) => a + l, 0), rise = Number(y1) - Number(y0) || 3_000;
+    // what a body walks into of it from below: from the second step up to where it passes under
+    const low = pts.slice(1).map((p, i) => { const done = longs.slice(0, i).reduce((a, l) => a + l, 0), at = (h) => Math.max(0, Math.min(1, ((h / rise) * long - done) / (longs[i] || 1))), [a, b] = [at(STEP), at(OVER)], on = (t) => [pts[i][0] + (p[0] - pts[i][0]) * t, pts[i][1] + (p[1] - pts[i][1]) * t]; return a < b ? [on(a), on(b), w] : null; }).filter(Boolean);
+    return { from: floorAt.get(f.id).level, to: Number(to), flight, low, foot: pts[0], head: pts.at(-1) };
   })).filter((s) => s.foot);
   const solid = (size) => size[1] > 60;
 
@@ -235,8 +244,11 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
         if (zones.slice(doors.filter((d) => d.level === level).length).some((z) => meets(box, z))) { why = 'at the stairs'; continue; }
         if (solid(size) && taken.some((t) => meets(box, t))) { why = 'overlaps another piece'; continue; }
         if (tries === ANYWHERE && !floored(box)) { why = 'no floor under it'; continue; }
+        if (mind && solid(size) && !whole(p, fyaw + th, size)) { why = 'too big for the room'; continue; }
+        if (mind && lightless(box, size)) { why = 'before a window'; continue; }
         const yaw = fyaw + th, depth = (side ? size[0] : size[2]) / 2 + 300, front = [p[0] + Math.sin(yaw) * depth, p[1] + Math.cos(yaw) * depth];
         if (solid(size)) { const w = ways.ok(taken, box, fronts, front); if (!w.ok) { why = w.why; continue; } }
+        if (mind && solid(size) && !roam.ok(taken, box)) { why = CUT; continue; }
         return { got: { p, box, yaw: fyaw + th, front }, why };
       }
       return { got: null, why };
@@ -244,28 +256,38 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
     const surfaces = (Array.isArray(f.fields?.[14]) ? f.fields[14] : []).map(([, ring]) => ring.map((p) => inFloor(f.id, p.map(Number))));
     const floored = ([a, b, c, d]) => !surfaces.length || [[a, b], [c, b], [c, d], [a, d]].every((p) => surfaces.some((s) => inside(s, p)));
     // The table's way (`room-table.mjs`): poses in the building's frame, each piece whole in the room and used from a spot that stays free.
+    // a house of one's own, whose rooms have any shape: a body still gets everywhere, asked with its stairs and the open well above them
+    const mind = row !== null, unfloored = (c, body) => surfaces.length > 0 && [0, 1, 2, 3, 4, 5, 6, 7].some((i) => { const q = [c[0] + Math.cos((i * Math.PI) / 4) * (body + RAIL), c[1] + Math.sin((i * Math.PI) / 4) * (body + RAIL)]; return inside(outline, q) && !surfaces.some((s) => inside(s, q)); });
+    const under_ = stairs.filter((s) => s.from === level).flatMap((s) => s.low), beside = ([x, z], body) => under_.some(([a, b, w]) => { const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / long, (b[1] - a[1]) / long], t = (x - a[0]) * u[0] + (z - a[1]) * u[1], o = Math.abs((x - a[0]) * u[1] - (z - a[1]) * u[0]); return Math.hypot(Math.max(-t, 0, t - long), Math.max(0, o - w)) < body; });
+    const roam = mind ? roamOf(outline, doors.filter((d) => d.level === level), stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).filter((p) => inside(outline, p)), (c, body) => beside(c, body) || unfloored(c, body)) : null;
+    const lightless = (box, size) => size[1] > TALL && windows.some((w) => Math.hypot(Math.max(box[0] - w.c[0], 0, w.c[0] - box[2]), Math.max(box[1] - w.c[1], 0, w.c[1] - box[3])) < 300);
     const corners = (p, yaw, size) => [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => spot(p, yaw, [(i * size[0]) / 2, (j * size[2]) / 2]));
     const whole = (p, yaw, size) => corners(p, yaw, size).every((c) => inside(outline, c) && (!surfaces.length || surfaces.some((s) => inside(s, c))));
-    const doorways = zones.slice(0, doors.filter((d) => d.level === level).length), steps = zones.slice(doorways.length);
-    const held = (p, yaw, size, host) => { const box = turned(p, [size[0] / 2, size[2] / 2], yaw); return !solid(size) ? '' : doorways.some((z) => meets(box, z)) ? 'in a doorway' : steps.some((z) => meets(box, z)) ? 'at the stairs' : taken.some((t, i) => i !== host && meets(box, t)) ? 'overlaps another piece' : ''; };
+    const doorways_ = zones.slice(0, doors.filter((d) => d.level === level).length), steps_ = zones.slice(doorways_.length);
+    // what a body needs at a door and where a flight ends, no more: for a piece the room is not itself without
+    const near = [doors.filter((d) => d.level === level).map((d) => turned(d.c, [d.width / 2, 600], d.a)), [...stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).map((p) => [p[0] - 500, p[1] - 500, p[0] + 500, p[1] + 500]), ...steps_.slice(stairs.filter((s) => s.from === level).length + stairs.filter((s) => s.to === level).length)]];
+    const held = (p, yaw, size, host, [doorways, steps] = [doorways_, steps_]) => { const box = turned(p, [size[0] / 2, size[2] / 2], yaw); return !solid(size) ? '' : doorways.some((z) => meets(box, z)) ? 'in a doorway' : steps.some((z) => meets(box, z)) ? 'at the stairs' : taken.some((t, i) => i !== host && meets(box, t)) ? 'overlaps another piece' : ''; };
     // Of the spots a body uses a piece from one stays free of all the others. A chair at a table has none: the world gets a body into it.
     const uses = [], usable = (list, own, boxes) => list.some((c) => inside(outline, c) && boxes.every((b, i) => i === own || Math.hypot(Math.max(b[0] - c[0], 0, c[0] - b[2]), Math.max(b[1] - c[1], 0, c[1] - b[3])) >= BODY));
-    const lay = (it, kind, size, room) => {
+    const lay = (it, kind, size, room, tight = false) => {
       const whys = new Map(), not = (why) => whys.set(why, (whys.get(why) ?? 0) + 1), points = it.how === 'at' && !it.gap ? [] : Object.values(entries[plain(kind)]?.points ?? {}).filter((q) => q.role === 'stand').map((q) => [q.at_mm[0], q.at_mm[2]]);
       let asked = 0;
       for (const { p, yaw } of poses(it, plain(kind), size, room)) {
         if (!whole(p, yaw, size)) continue;
-        const box = turned(p, [size[0] / 2, size[2] / 2], yaw), no = held(p, yaw, size, room.stands[it.to]?.index); // beside its own table by its place there
+        const box = turned(p, [size[0] / 2, size[2] / 2], yaw), no = held(p, yaw, size, room.stands[it.to]?.index, tight ? near : undefined); // beside its own table by its place there
         if (no) { not(no); continue; }
         if (!solid(size)) return { got: { p, box, yaw } };
+        if (it.apart && taken.some((t) => Math.hypot(Math.max(t[0] - box[2], 0, box[0] - t[2]), Math.max(t[1] - box[3], 0, box[1] - t[3])) < it.apart)) { not('no room between it and the next'); continue; }
         const from = points.map((q) => spot(p, yaw, q)), all = [...taken, box];
         if ((from.length && !usable(from, taken.length, all)) || uses.some(([u, own]) => !usable(u, own, all))) { not('no room to use it, or a piece by it'); continue; }
         if (asked++ > WAYS_ASKED) break;
         const front = from.find((c) => usable([c], taken.length, all)) ?? spot(p, yaw, [0, it.how === 'at' && !it.gap ? -size[2] / 2 - 300 : size[2] / 2 + 300]), w = ways.ok(taken, box, fronts, front);
         if (!w.ok) { not(w.why); continue; }
-        if (from.length) uses.push([from, taken.length]);
+        if (!roam.ok(taken, box, [...(from.length ? [from] : []), ...uses.map(([u]) => u)])) { not(CUT); continue; }
+        if (from.length && !items.some((o) => o.pair && o.front && o.to === it.name)) uses.push([from, taken.length]); // its own seat takes the spot
         return { got: { p, box, yaw, front } };
       }
+      if (!tight && it.must) return lay(it, kind, size, room, true);
       return { got: null, why: [...whys].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (it.to && !room.stands[it.to] ? `no ${it.to} for it` : 'too big for the room') };
     };
     const room = row && items.some((it) => it.how) ? { walls: wallsOf(outline, windows, inside), doors: doors.filter((d) => d.level === level), whole, mid: middleOf(outline), stands: {} } : null;
@@ -325,7 +347,13 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
         if (second?.got) { instead.push({ name, kind: plain(single), for: plain(kind), why }); kind = single; size = small; got = second.got; }
         else why = `no bed fits: ${plain(kind)} ${why}; ${second ? `${plain(single)} ${second.why}` : 'no single bed among the world\'s kinds'}`;
       }
-      if (!got) { dropped.push({ name, why }); continue; }
+      if (!got) {
+        dropped.push({ name, why });
+        // one that is no use without it goes too: a school desk with no chair
+        const host = it.pair && room?.stands[it.to];
+        if (host) { ops.splice(ops.findIndex((o) => o.name === named[it.to].name), 1); placed.splice(placed.findIndex((p) => p.name === `${origin}-${it.to}`.slice(0, 48)), 1); taken.length = fronts.length = host.index; while (uses.at(-1)?.[1] >= host.index) uses.pop(); delete room.stands[it.to]; delete named[it.to]; dropped.push({ name: `${origin}-${it.to}`.slice(0, 48), why: `no room for its ${it.name.replace(/-\d+$/, '')}` }); }
+        continue;
+      }
       if (solid(size)) { taken.push(got.box); fronts[taken.length - 1] = got.front; }
       // Into the room's frame: from the building's, less the floor's and the room's place and turn.
       const f0 = floorAt.get(f.id), q = rot([got.p[0] - f0.at[0], got.p[1] - f0.at[2]], f0.yaw), local = rot([q[0] - fr.at[0], q[1] - fr.at[2]], fr.yaw);
