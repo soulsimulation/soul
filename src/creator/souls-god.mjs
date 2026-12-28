@@ -553,7 +553,7 @@ export const FIX = {
   'on.out-of-reach': 'put it lower, or, only to look at, give its spot: --in <id> --at x,y,z',
   'on.no-room': 'take something off it, use a smaller thing, or give its spot: --in <id> --at x,y,z',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
-  'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
+  'kit.program': 'say how often a shape repeats with "repeat" (`god help repeat`), or write each one out: radial, mirror, outline and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
   'edit.node-missing': 'that id is not there now: describe again and use an id it lists',
   'edit.name-unknown': 'a later op names an earlier place by that place\'s "name" number',
