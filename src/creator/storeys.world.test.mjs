@@ -191,11 +191,11 @@ test('soulsimulation/soulsimulation#11667: the Soul goes in by the door that was
   await walksOut(`${X - 2},${Z + 9}`);
 });
 
-/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): each step once, `a|b` whichever the piece takes now. */
+/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): each step once, with its words after it, `a|b` whichever the piece takes now. */
 const USE = {
   washbasin: ['turn_on'], sink: ['turn_on'], stove: ['switch_on'], bathtub: ['fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'], fridge: ['open'],
   bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'], bench: ['sit'], parasol_table: ['sit'], piano: ['play'], wall_board: ['write'], lockers: ['open|close'],
-  wardrobe: ['open|close'], dresser: ['open|close'], chest: ['open|close'], crate: ['open|close'], barrel: ['open|close'], toolbox: ['open|close'], shop_shelving: ['browse'], bookcase: ['dust|straighten'], bookshelf: ['dust|straighten'], floor_lamp: ['switch_off|switch_on'],
+  wardrobe: ['open|close'], dresser: ['open drawer=top'], chest: ['open|close'], crate: ['open|close'], barrel: ['open|close'], toolbox: ['open|close'], shop_shelving: ['browse'], bookcase: ['dust|straighten'], bookshelf: ['dust|straighten'], floor_lamp: ['switch_off|switch_on'],
 };
 /** The most kinds of pieces a Soul uses in one room. */
 const USED_MOST = 4;
@@ -210,7 +210,7 @@ async function uses(room) {
       assert.equal(went.phase, 'done', `walk: ${went.code ?? went.phase} ${JSON.stringify(went.detail ?? went.receipt?.answers?.at(-1) ?? went).slice(0, 500)}`);
       for (const step of USE[k]) {
         const lasts = ['sit', 'lie'].includes(step), said = [];
-        for (const word of step.split('|')) { const a = word === 'write' ? cli(SOULS, soulHome, ['act', `${word}:${it.id}`]) : act(`${word}:${it.id}`); said.push([word, a]); if (a.ok !== false && (word === 'write' || a.phase === 'done')) break; }
+        for (const one of step.split('|')) { const [word, ...more] = one.split(' '), a = word === 'write' ? cli(SOULS, soulHome, ['act', `${word}:${it.id}`]) : act(`${word}:${it.id}`, ...more); said.push([word, a]); if (a.ok !== false && (word === 'write' || a.phase === 'done')) break; }
         const [word, last] = said.at(-1);
         if (lasts) await waitFor(() => JSON.stringify(spot().in ?? '').includes(it.id), 40_000).catch(() => assert.fail(`${word}: not on it: ${JSON.stringify(last).slice(0, 500)}`));
         else assert.ok(last.ok !== false && (word === 'write' || last.phase === 'done'), said.map(([w, a]) => `${w}: ${a.code ?? a.phase} ${JSON.stringify(a.detail ?? a.receipt?.answers?.at(-1) ?? a).slice(0, 500)}`).join('; '));
