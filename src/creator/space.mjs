@@ -1048,8 +1048,9 @@ async function canBeSeen(o, ask) {
 async function besides(id, ask, recordOf, release) {
   if (!id || !ask) return {};
   const key = String(id).replace(/\.(\d+)$/, '-$1'), god = `${commandPrefix()} god`;
-  const [use, still] = await Promise.all([recordOf ? recordOf(key).then((e) => useOf(key, e, { release, god }), () => null) : null, copyOf(ask).then((c) => stillHere(c.space, c.placed, key, { god }), () => ({}))]);
-  return { ...(use ? { use } : {}), ...still };
+  const [e, c] = await Promise.all([recordOf ? recordOf(key).catch(() => null) : null, copyOf(ask).catch(() => null)]);
+  const use = useOf(key, e, { boxes: c ? c.nodes.find((n) => String(n.id) === key)?.solids ?? [] : null, release, god });
+  return { ...(use ? { use } : {}), ...(c ? stillHere(c.space, c.placed, key, { god }) : {}) };
 }
 
 /**

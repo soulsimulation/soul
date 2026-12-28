@@ -162,7 +162,13 @@ test('a name nobody has there, an older page, a computer that cannot draw it: sa
   const who = await film([...at, '--from', '1,2,3', '--look', 'the well']);
   assert.deepEqual([who.code, who.detail], ['nothing-by-that-name', 'no Soul, place or thing was called "the well" at d3 14:02:11.50; some there: Table 4, Wren, Picnic table']);
   assert.equal((await film([...at, ...THERE], { pw: fakePw({ aims: false }) })).code, 'page-cannot-aim');
-  assert.equal((await film([...at, ...THERE], { pw: fakePw({ fps: 3 }) })).code, 'cannot-draw');
+  const slow = await film([...at, ...THERE], { pw: fakePw({ fps: 3 }) });
+  assert.equal(slow.code, 'cannot-draw');
+  assert.match(slow.detail, /^This clip was drawn too slowly \(3 frames a second, under 5\), so it was not kept; /);
+  assert.match(slow.instead, /god look \S+$/);
+  const rough = await film([...at, ...THERE], { pw: fakePw({ fps: 11.7 }) });
+  assert.equal(rough.ok, true, JSON.stringify(rough));
+  assert.match(rough.note, /11\.7 frames a second.*good for checking a thing by, not for showing/);
   assert.equal((await film([...at, ...THERE], { pw: null })).code, 'cannot-draw');
   // A world whose files say nothing of its beginning is asked through its page alone.
   const offline = async () => { throw new Error('offline'); };

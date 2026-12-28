@@ -13,10 +13,11 @@
 import { existsSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { DAY, YEAR_DAYS, decodeFast, keys } from '../history/history.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { advertisedHistory } from '../pair/address.mjs';
 import { cleanName } from '../soul/clean.mjs';
-import { BPS_MOST, FPS_LEAST, MISSING, TICK_US, cannotDraw, clipSeconds, missingOf, rangeTrack, takeSpan } from './clip.mjs';
+import { BPS_MOST, FPS_LEAST, FPS_TO_CHECK, MISSING, TICK_US, cannotDraw, clipSeconds, drawnTooSlowly, missingOf, rangeTrack, takeSpan } from './clip.mjs';
 import { pageFor } from './recordings.mjs';
 import { SIGN_IN_PARAMS, inPicture } from './shoot.mjs';
 
@@ -220,7 +221,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   try {
     take = await takeSpan({
       // The page as it is now, which says what time it is in the world; then the range is known, and it goes there.
-      address: momentPage(page, null), profile: join(home, 'cache', 'shoot-browser'), pw, seconds: o.seconds, bps: BPS_MOST, track, cost,
+      address: momentPage(page, null), profile: join(home, 'cache', 'shoot-browser'), pw, seconds: o.seconds, bps: BPS_MOST, least: FPS_TO_CHECK, track, cost,
       ready: async (p) => {
         const now = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
         if (!Number.isFinite(now)) return { refused: ['page-cannot-replay', 'this world\'s page does not say what time it is there, so no past moment can be filmed'] };
@@ -250,7 +251,8 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   function off(drawnUs) { return !Number.isFinite(drawnUs) || Math.abs(drawnUs - us) > OFF_US; }
   if (take.refused) return refuse(...take.refused);
   if (take.error) return refuse('cannot-draw', cannotDraw(take.error === 'no-recorder' ? MISSING.recorder : MISSING.webgl, link()), { link: link() });
-  if (take.fps < FPS_LEAST) return refuse('cannot-draw', cannotDraw(`${MISSING.gpu} (it drew ${take.fps} frames a second, under ${FPS_LEAST})`, link()), { link: link() });
+  // Too few frames to see anything move by; a picture of the same spot is one frame, which any computer draws.
+  if (take.slow || take.fps < FPS_TO_CHECK) return refuse('cannot-draw', drawnTooSlowly(take.fps, FPS_TO_CHECK, link()), { link: link(), instead: `a picture of it as it is now: ${commandPrefix()} god look ${take.put.seen?.id ?? [take.put.at[0], take.put.at[2]].map((v) => +v.toFixed(2)).join(',')}` });
   const bytes = take.chunks.reduce((n, b) => n + b.length, 0);
   if (!bytes) return refuse('clip-empty', 'the recorder gave no video: nothing was kept');
   const path = o.out ? resolve(cwd, o.out) : freeFile(cwd, us), part = join(dirname(path), `.${basename(path)}.part`);
@@ -259,6 +261,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   const played = (take.worldTo - take.worldFrom) / 1e6, { put } = take, notes = [
     ...(take.unsure ? [`It may not be in the picture as it was, ${take.unsure}.`] : []),
     ...(put.moved > 0.05 ? ['The camera was asked to stand under the ground, so the page lifted it.'] : []),
+    ...(take.fps < FPS_LEAST ? [`It has ${take.fps} frames a second, as it was drawn slowly: good for checking a thing by, not for showing.`] : []),
     // The past ended under the film, or the computer drew too slowly to keep up.
     ...(Math.abs(played - take.seconds) > 1 ? [`The film is ${take.seconds} s, but the world's time went on by ${played.toFixed(1)} s in it.`] : []),
   ];

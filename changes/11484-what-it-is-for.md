@@ -1,4 +1,6 @@
 ---
 for: creators
 ---
-`god look` says beside the picture what a Soul can do with the thing: its acts, its seats, whether one can go in, and whom it stops. A ship that is scenery and a gate that only looks shut are called that. It also names what else was placed since the client started and stands apart from the thing looked at, each by id and place, with one command that takes away exactly those. Nothing is removed by itself (soulsimulation/soulsimulation#11484).
+`god look` says beside the picture what a Soul can do with the thing: its acts, its seats, whether one can go in, and whom it stops. Of a ship that is scenery it says that a Soul can only walk up to it; of a gate, whether shutting it stops anybody. It also names what else this client placed since it started that stands apart from the thing looked at, each by id and place, with the command that takes away those you name. Nothing is removed by itself (soulsimulation/soulsimulation#11484).
+
+A film of a chosen moment (`recordings clip --time`) drawn at 5 to 15 frames a second is kept now, and says how many it has: good for checking a thing by, not for showing. Under 5 it ends after one second and names the picture to take instead. A Soul's own clips keep the limit of 15.

@@ -2,11 +2,14 @@
 // creators' agents wrote for the wishes of 27 Dec 2026.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { copySpace } from './space.mjs';
 import { APART_M, NAMED_MOST, stillHere, useOf } from './what-for.mjs';
 
 const T = 'cd5ce79e0e0cf90b312c5ba60b941f58', id = (n) => `${T}-${n}`, M = 1_000_000;
-const use = (e, more) => useOf(id(9), { kind: 'mine:thing', owner: 'thing', ...e }, more);
+/** The boxes a thing of this record stands with, as a world gives them: its own, else one of its whole size. */
+const stands = ({ geometry: g }) => g?.solids_mm ?? (g?.bounds_mm ? [[0, 0, g.bounds_mm[0] / 2, g.bounds_mm[2] / 2, 0, 0, g.bounds_mm[1]]] : null);
+const use = (e, more) => useOf(id(9), { kind: 'mine:thing', owner: 'thing', ...e }, { boxes: stands(e), ...more });
 
 test('a ship that is scenery is called that, with what leads on', () => {
   const said = use({ geometry: { bounds_mm: [34000, 17900, 11000], solids_mm: Array(6).fill([0, 0, 900, 900, 0, 0, 3000]) } }, { god: 'soul god' });
@@ -14,7 +17,7 @@ test('a ship that is scenery is called that, with what leads on', () => {
   assert.match(said.stops, /^6 boxes of it \(`solids_mm`\); the rest is walked through$/);
   assert.match(said.say, /only walk up to it.*no act, no seat and no floor/);
   assert.equal(said.more, 'if it was to do more: soul god help acts');
-  assert.match(use({ geometry: { bounds_mm: [34694, 16222, 9200] } }).stops, /one box of its whole size, 34\.7 by 9\.2 m: nobody gets into it/);
+  assert.match(use({ geometry: { bounds_mm: [34694, 16222, 9200] } }).stops, /one box of its whole size, 34\.7 by 9\.2 m: nobody walks through it/);
   assert.match(use({ geometry: { bounds_mm: [8960, 60, 16240] } }).stops, /nobody: it is low enough/);
 });
 
@@ -24,12 +27,12 @@ test('a gate whose bars only look shut: its boxes are the same in every state', 
   assert.deepEqual(said.can, ['ring_sun'], 'what the world alone starts is no act of a Soul\'s');
   assert.match(said.stops, /^2 boxes of it .*, the same in every state it has; the rest is walked through$/);
   assert.equal(said.say, undefined);
-  assert.doesNotMatch(use({ state: { down: { n: 28, type: 'bool' } }, geometry: { bounds_mm: [1, 1, 1], solids_mm: [[0, 0, 1, 1, 0, 0, 1]], while: [{ field: 'down', is: ['true'] }] } }).stops, /every state/, 'a record whose boxes follow a state');
+  assert.doesNotMatch(use({ state: { down: { n: 28, type: 'bool' } }, geometry: { bounds_mm: [1, 1, 1], solids_mm: [[0, 0, 1, 1, 0, 0, 1000]], while: [{ field: 'down', is: ['true'] }] } }).stops, /every state/, 'a record whose boxes follow a state');
 });
 
 test('a gate that is a doorway: what it keeps out is the world\'s to say, by its release', () => {
   const gate = { state: { open: { n: 28, type: 'bool', default: false } }, geometry: { bounds_mm: [3000, 2500, 300], doorway: 'open' } };
-  for (const [release, words] of [['0.202', /A shut gate stops nobody in this world/], ['0.203', /Shut, it keeps out whoever none of its forms lets open it/], ['1.0', /Shut, it keeps out/], [null, /this client does not know/], ['next', /does not know/]]) assert.match(use(gate, { release }).stops, words, String(release));
+  for (const [release, words] of [['0.202', /A shut gate stops nobody in this world/], ['0.203', /Shut, it keeps out whoever may not open it/], ['1.0', /Shut, it keeps out/], [null, /this client does not know/], ['next', /does not know/]]) assert.match(use(gate, { release }).stops, words, String(release));
   assert.deepEqual(use(gate).can, ['walk through']);
 });
 
@@ -46,9 +49,9 @@ const ground = { id: id(1), name: 'ground', kind: 'eden:ground@1', parent: null 
 test('what was tried out far off is named by id and place, and one command takes away exactly that', () => {
   const nodes = [ground, row(5, 'mine:watch@1', -3, -22, { name: 'Giant watch' }), row(6, 'mine:gears@1', -3, -20), row(7, 'mine:watch_test@1', 195, 195), row(8, 'eden:windmill@1', 185, 200), row(9, 'eden:bench@1', 100, 100), row(10, 'eden:cup@1', 0, 0, { parent: id(8) })];
   const { still_here: s } = stillHere(copySpace(nodes), at(5, 6, 7, 8, 10, 77), id(5), { god: 'soul god' });
-  assert.equal(s.say, '2 things placed since 2026-12-28T06:07:00.000Z and not part of this: are they still wanted?');
+  assert.equal(s.say, '2 things this client placed since 2026-12-28T06:07:00.000Z stand 20 m or more from this and from what it placed next to it: were any only tried out?');
   assert.deepEqual(s.things.map((t) => [t.id, t.kind, t.at]), [[id(7), 'mine:watch_test', [195, 195]], [id(8), 'eden:windmill', [185, 200]]]);
-  assert.equal(s.remove, `if not: soul god select --ids ${id(7)},${id(8)} --remove`, 'neither what stood there before, what is gone, nor what goes with its table');
+  assert.equal(s.remove, `only what you tried out: soul god select --ids ${id(7)},${id(8)} --remove`, 'neither what stood there before, what is gone, nor what goes with its table');
 });
 
 test('one work is not called left over from itself, and a look at another\'s thing says nothing', () => {
@@ -60,7 +63,7 @@ test('one work is not called left over from itself, and a look at another\'s thi
   const many = [ground, row(5, 'mine:a@1', 0, 0), ...Array.from({ length: NAMED_MOST + 1 }, (_, k) => row(30 + k, 'mine:b@1', 200 + k, 0))];
   const { still_here: s } = stillHere(copySpace(many), at(5, ...Array.from({ length: NAMED_MOST + 1 }, (_, k) => 30 + k)), id(5));
   assert.deepEqual(Object.keys(s), ['say', 'where']);
-  assert.match(s.say, /^17 things placed since/);
+  assert.match(s.say, /^17 things this client placed since/);
 });
 
 test('a name another wrote is printed as a name', () => {
@@ -68,4 +71,19 @@ test('a name another wrote is printed as a name', () => {
   const s = stillHere(copySpace(nodes), at(5, 6), id(5)).still_here;
   assert.doesNotMatch(s.things[0].name, /\u001b/);
   assert.doesNotMatch(s.remove, /rm "y"/);
+});
+
+test('every kind of the library: words, never a value; and no place outdoors is called solid', () => {
+  const root = new URL('../../kit/share/content/kinds/', import.meta.url);
+  const kinds = readdirSync(root, { recursive: true }).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(f, root), 'utf8'))).filter((e) => e.kind);
+  assert.ok(kinds.length > 500, `${kinds.length} kinds`);
+  for (const e of kinds) for (const boxes of [null, [], stands(e)]) {
+    if (e.owner === 'place' && boxes?.length) continue; // a world gives it none
+    const said = useOf(id(9), e, { boxes, release: '0.202' });
+    assert.doesNotMatch(JSON.stringify(said), /\[object|undefined|\{\\"/, e.kind);
+    if (e.owner === 'place') assert.deepEqual([said.stops, said.say, said.can.length > 0], [undefined, undefined, true], e.kind);
+  }
+  const of = (kind) => kinds.find((e) => e.kind === `eden:${kind}`);
+  assert.ok(useOf(id(9), of('party')).can.some((w) => /^leave_the_party \(the \w+\)$/.test(w)), 'who may, in words');
+  assert.deepEqual([useOf(id(9), of('hill')).can, useOf(id(9), of('lake')).can], [['walk on it'], ['go to it']]);
 });

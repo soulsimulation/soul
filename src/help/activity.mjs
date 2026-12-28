@@ -23,7 +23,7 @@ export const HOWTO_MOST = 3;
 const said = (e, key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
 
 /** Who may send a form, in plain words: anyone, whoever has the thing, the holder of a place, or the world itself. */
-function whoOf(who, e) {
+export function whoOf(who, e) {
   if (who === 'anyone') return 'anyone';
   if (who === 'world') return 'the world';
   if (who === 'holder') return e.vehicle?.drive ? `whoever sits in its ${e.vehicle.drive.replace(/_/g, ' ')}` : 'whoever holds it';
