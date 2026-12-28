@@ -1942,6 +1942,8 @@ async function openBuild(ask, asked, plan, end, { tries = 50, sleep }) {
     }
     if (now?.ok === false) return { answer: { ...now, joined: false } };
   }
+  // another's, open there and not on this copy in all that time: never "nothing is opened"
+  if (comes && p?.ok !== true) return { answer: { ...p, ok: false, joined: false, ...moved, note: `not joined: another Soul has opened the ${word} of ${what}, and this copy does not hold it yet`, next: `\`${cmd}\` once more` } };
   if (p?.ok === true) return { answer: { ok: false, code: `${word}-unseen`, joined: false, ...moved, detail: `the ${word} of ${what} is opened, but this copy does not hold it yet`, next: `\`${cmd}\` once more` } };
   return { answer: { ...p, ok: false, joined: false, ...moved, note: `no ${word} opened: ${what} is as it was`, next: `\`look\`, then \`${cmd}\` once more`, ...farNext(p, walked, cmd.slice('join '.length)) } };
 }
