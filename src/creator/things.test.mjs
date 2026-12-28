@@ -154,6 +154,17 @@ test('souls#8147: select --replace swaps 12 benches for logs in one batch, each 
   assert.equal(SELECT_MOST, 128);
 });
 
+test('select --kind with a revision is that revision only, by its full name or as `describe` writes it', async () => {
+  const { selectOf } = await import('./things.mjs');
+  const full = (c) => `mine:chair@1220${c.repeat(64)}`;
+  const yard = [nodes[0], nodes[1], ...[['a', 'c1'], ['a', 'c2'], ['b', 'c3']].map(([c, id]) => ({ id, kind: full(c), parent: 'g', fields: {}, pose: pose([0, 0, 0]) }))];
+  const by = (kind) => selectOf(yard, { kind }).map((r) => r.id);
+  assert.deepEqual(by('mine:chair'), ['c1', 'c2', 'c3']);
+  assert.deepEqual(by(full('a')), ['c1', 'c2']);
+  for (const k of ['mine:chair@bbbbbbbb', 'chair@bbbbbbbb', 'mine:chair@1220bbbb']) assert.deepEqual(by(k), ['c3'], k);
+  assert.deepEqual(by('mine:chair@cccccccc'), []);
+});
+
 // soulsimulation/soulsimulation#9921: what is in a replaced thing goes with it, so it is refused until told to; whose it is stays.
 test('#9921: select --replace refuses a thing that holds something, keeps whose it is, and says what is not kept', async () => {
   const { replaceOps } = await import('./things.mjs'), { requestOf } = await import('./souls-god.mjs');

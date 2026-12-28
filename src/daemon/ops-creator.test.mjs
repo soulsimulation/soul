@@ -659,6 +659,55 @@ test('soulsimulation/soulsimulation#9921: select --replace asks the kinds the wo
   assert.equal(sent.length, 1);
 });
 
+test('a kind of one\'s own defined again: the answer counts what stands there as it was, and its command makes that new, and only that', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-again-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const full = (c, name = 'mine:chair') => `${name}@1220${c.repeat(64)}`, OLD = full('b'), NEW = full('a'), KIND = 'souls:kind@1220ff';
+  const pose = (x) => new Map([[2, [x * 1e6, 0, 0]], [3, [1 << 30, 0, 0, 0]], [4, new Map([[1, 1], [2, id(2)], [3, 0]])]]);
+  const thing = (n, kind, x) => put(new Map([[1, id(n)], [2, kind], [3, id(2)], [7, pose(x)]]));
+  const made = (n, kind) => put(new Map([[1, id(n)], [2, KIND], [3, id(1)], [6, new Map([[1, kind]])]]));
+  const rootOf = (things, kinds) => {
+    const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [10, things]]));
+    return Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, ...kinds]]]))).toString('hex');
+  };
+  // two of the old one and a stool; the old one was defined first, though its hash sorts last
+  const before = [thing(3, OLD, 1), thing(4, OLD, 2), thing(5, full('c', 'mine:stool'), 3)], stool = made(9, full('c', 'mine:stool'));
+  let root = rootOf(before, [made(10, OLD), stool]), own = [OLD, full('c', 'mine:stool')], defines;
+  const editsWaiting = new Map(), sent = [];
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(20) } })),
+    wire: { editCheck: () => JSON.stringify({ ok: true, ...(defines ? { defines } : {}) }), definitionKind: () => KIND, defineName: () => JSON.stringify({ ok: true, kind: defines[0] }), wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definedKinds: () => JSON.stringify(Object.fromEntries(own.map((k) => [k, {}]))) },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const define = (kind, ...more) => { defines = [kind]; return creatorOp({ op: 'edit', ops: [{ op: 'define', name: 1, entry: { kind: kind.split('@')[0] } }, ...more] }); };
+  const a = await define(NEW);
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.older, [{ kind: 'mine:chair', things: 2, say: '2 here keep their earlier revision; to make them this one: `god select --kind mine:chair --replace mine:chair --keep-title`' }]);
+  assert.equal((await define(full('d', 'mine:lamp'))).older, undefined, 'a first revision has none');
+  assert.equal((await define(NEW, { op: 'remove', node: text(3) })).older[0].things, 1, 'what the same edit takes away is not counted');
+  assert.equal((await define(NEW, { op: 'remove', node: text(3) }, { op: 'remove', node: text(4) })).older, undefined);
+  defines = undefined;
+  // one of the new kind stands there too by now
+  own.push(NEW);
+  root = rootOf([...before, thing(6, NEW, 4)], [made(10, OLD), stool, made(11, NEW)]);
+  const say = a.older[0].say.match(/`god select --kind (\S+) --replace (\S+) --keep-title`/), swap = () => creatorOp({ op: 'edit', world: { verb: 'select', kind: say[1], replace: say[2], keepTitle: true } });
+  const b = await swap();
+  assert.equal(b.ok, true, JSON.stringify(b));
+  assert.deepEqual(sent.at(-1).filter((o) => o.op === 'remove').map((o) => o.node), [text(3), text(4)]);
+  assert.deepEqual(sent.at(-1).filter((o) => o.op === 'place').map((o) => o.kind), [NEW, NEW], 'the newest revision');
+  assert.match(b.did, /left as they are, of that kind already: 1$/);
+  // and once all are new there is nothing to do
+  root = rootOf([thing(6, NEW, 4), thing(7, NEW, 5)], [made(10, OLD), made(11, NEW)]);
+  const n = sent.length, c = await swap();
+  assert.deepEqual([c.ok, c.code, sent.length - n], [false, 'select.nothing', 0]);
+  assert.match(c.detail, /^all 2 are mine:chair@aaaaaaaa already; nothing changed$/);
+});
+
 test('many things in one sentence: lined up as one edit; a refusal names the thing; many wait for their count; a Soul\'s own stay', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-many-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

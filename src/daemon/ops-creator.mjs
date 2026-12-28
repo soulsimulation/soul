@@ -210,6 +210,16 @@ function withChoices(v, ops) {
   const { ambiguous: _, ...c } = choicesFor(names, asked);
   return { ...v, ...c };
 }
+/** What stands here of a kind just defined, but as it was before (a thing keeps the revision it was placed with): for each of `defines`
+ *  that has some, how many, and the command that makes them the new one. What the same edit (`ops`) takes away is none of them: the copy has it still. */
+function olderOf(defines, ops) {
+  const out = [], gone = new Set((ops ?? []).filter((o) => o?.op === 'remove').map((o) => String(o.node)));
+  for (const full of defines ?? []) {
+    const kind = String(full).split('@')[0], things = [...rowsOf(copy).values()].filter((r) => !gone.has(r.id) && isFull(r.entry) && r.entry !== full && r.entry.split('@')[0] === kind).length;
+    if (things) out.push({ kind, things, say: `${things} here ${things === 1 ? 'keeps its' : 'keep their'} earlier revision; to make ${things === 1 ? 'it' : 'them'} this one: \`god select --kind ${kind} --replace ${kind} --keep-title\`${things > SELECT_MOST ? `, at most ${SELECT_MOST} at once (--in, --area)` : ''}` });
+  }
+  return out.length ? { older: out.slice(0, 8) } : {};
+}
 /** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. `kept.batch` takes the
  *  batch it read, for a caller that needs it too: making it again doubled a check of 256 places on Eden (180 ms). */
 const checkOn = (ops, claim, kept = {}) => { const meant = new Map(), v = withChoices(JSON.parse(wire.editCheck(copy, kept.batch = batchOf(ops, claim, meant), kindsText())), ops); return v.ok && meant.size ? { ...v, revisions: Object.fromEntries(meant) } : v; };
@@ -601,7 +611,7 @@ async function editOn(req, held) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines, ...olderOf(defines, w.ops) } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : byWorld(a) ? { detail: ENDED } : {}) };
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
@@ -1301,6 +1311,16 @@ async function selectBatch(w) {
   const where = within ? ` in ${nameSaid(within.name)}${within.apart ? ` (${within.apart.length} areas of that name, apart: around ${within.apart.map((p) => p.join(', ')).join(' and ')})` : ''}` : '';
   if (!acts.length) return { list: rows, ...(within ? { area: within.name } : {}) };
   if (!rows.length) return { ok: false, code: 'select.nothing', detail: `nothing matches${where}; nothing changed` };
+  // what is of that very kind already stays: made again it would lose its state and its colour for nothing
+  let already = 0;
+  if (w.replace !== undefined) {
+    let now = null;
+    try { now = fullKind(pinned(), w.replace); } catch { /* no kind of that name: the check refuses it, with those to choose from */ }
+    const before = rows.length;
+    rows = rows.filter((r) => byId.get(r.id).kind !== now);
+    already = before - rows.length;
+    if (!rows.length) return { ok: false, code: 'select.nothing', detail: `all ${already}${where} are ${shortOf(now, Object.keys(pinned()))} already; nothing changed` };
+  }
   const spots = spotsOf(nodes), told = rowsOf(copy), called = (id) => { const r = told.get(id); return byId.has(id) ? calledOf(byId.get(id), spots.get(id), r?.titled ? r.name : undefined) : String(id); };
   // A Soul's own things are changed only by words that say so: else they stay, and the answer names them.
   const theirs = w.owned ? new Map() : soulsOf(nodes, rows.map((r) => r.id), { inside: !!w.remove || w.replace !== undefined });
@@ -1351,7 +1371,7 @@ async function selectBatch(w) {
   if (out.ok === false) return out;
   if (out.ops.length > 256) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected, ${out.ops.length} operations: one edit holds at most 256` };
   const { also = '', ...batch } = out;
-  return { ...batch, called, ...(large ? { expect: large.expect } : {}), says: `${out.says}: ${rows.length} selected${where}${stand}${also}${left ? `; left as they are, a Soul's own: ${left}` : ''}` };
+  return { ...batch, called, ...(large ? { expect: large.expect } : {}), says: `${out.says}: ${rows.length} selected${where}${stand}${also}${already ? `; left as they are, of that kind already: ${already}` : ''}${left ? `; left as they are, a Soul's own: ${left}` : ''}` };
 }
 /** In which rooms `ids` stand, in words (`rows`: the copy's, by id). */
 function roomsWords(ids, rows) {

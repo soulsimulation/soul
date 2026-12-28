@@ -29,7 +29,7 @@ export function describeThing(id, d, fields, entries = {}) {
   const slots = pinned?.slots ? Object.fromEntries(Object.entries(pinned.slots).map(([s, def]) => [s, { ...(Array.isArray(def) ? { admits: def } : def), holds: inside.filter((c) => String(c.slot) === s).map((c) => c.id) }])) : undefined;
   return {
     ok: true, id: n.id, kind: n.kind, ...(n.revision ? { revision: n.revision } : {}),
-    ...(n.newer ? { newer: n.newer, say: `a newer revision of this kind is pinned: ${n.newer}, which the plain name now places; this thing keeps its own` } : {}),
+    ...(n.newer ? { newer: n.newer, say: `a newer revision of this kind is pinned: ${n.newer}, which the plain name now places; this thing keeps its own; to make it that one: \`god select --ids ${n.id} --replace ${n.kind} --keep-title\`` } : {}),
     ...(entry?.text?.card ? { card: cleanName(entry.text.card, Infinity) } : {}),
     in: frames, ...(n.at ? { at: n.at } : {}), ...(n.moving ? { moving: true } : {}), ...(n.now ? { now: n.now } : {}), ...(n.yaw !== undefined ? { yaw: n.yaw } : {}), ...(n.slot !== undefined ? { slot: n.slot } : {}),
     fields: named, ...(slots ? { slots } : {}),

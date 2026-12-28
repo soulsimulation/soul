@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
 import { cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
+import { byPiece, isFull, isPiece } from './revisions.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -375,7 +376,8 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
     if (n.parent === null || n.fields?.[25] !== undefined || NO_THING.test(k) || (only && !only.has(n.id)) || but.has(n.id)) continue;
     // souls#8147: a kind with its namespace (`eden:bench`) is that kind only, never `eden:bench_seat`; a bare word is
     // any kind whose name holds it
-    if (kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
+    // one with a hash, or a piece of it as `describe` writes a revision, is that revision only
+    if (isFull(kind) ? n.kind !== kind : isPiece(kind) ? !byPiece([n.kind], kind).length : kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
     const nm = textOf(n.fields?.[1]);
     if (name !== undefined && !nm.toLowerCase().includes(String(name).toLowerCase())) continue;
     if (under !== undefined && !isUnder(n, under)) continue;
