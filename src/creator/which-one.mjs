@@ -10,6 +10,7 @@
 
 import { quotedWords } from '../cli/command-names.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { plainWords } from './things.mjs';
 
 /** The most things an answer lists. */
 export const CHOICES_MOST = 5;
@@ -106,6 +107,10 @@ function namesIn(ops, relation, world) {
   return out;
 }
 
+/** Whether `n` is drawn as an area of the open ground: it has an outline and is no room or floor. */
+const isArea = (space, n) => Boolean(space.planOf(n.id)?.outline) && !/:(room|floor)$/.test(String(n.kind).split('@')[0]);
+const same = (a, b) => plainWords(a) === plainWords(b);
+
 /**
  * The names in an edit turned into ids where they stand, before anything is worked out on them. `find(asked)` is the
  * plan's (`theOne`, sure), `plan()` reads it once and only when there is a name. What nothing is called stays as it is
@@ -118,6 +123,8 @@ export async function meantIds({ ops, relation, world }, plan) {
   for (const { holder, key, asked } of words) {
     const n = space.find(asked, { sure: true });
     if (!n || String(n.id) === asked) continue;
+    // a named area stays a name: by its name `--in` means what stands inside it, by its id only what is under it (things.mjs, selectIn)
+    if (holder === world && world.verb === 'place' && key === 'in' && isArea(space, n) && same(n.name, asked)) continue;
     holder[key] = String(n.id);
     if (!meant.some((m) => m.asked === asked)) meant.push({ asked, id: String(n.id) });
   }

@@ -65,6 +65,12 @@ test('an edit takes the one that is called so, and never guesses', async () => {
   const world = async (w) => { await meantIds({ world: w }, async () => plan); return w; };
   assert.deepEqual(await world({ verb: 'land', land: 'flatten', in: 'attic in Tom\'s house' }), { verb: 'land', land: 'flatten', in: 'h-212' });
   assert.deepEqual(await world({ verb: 'move', by: '1,0', refs: ['old oak', 'h-19'] }), { verb: 'move', by: '1,0', refs: ['w-4', 'h-19'] });
+  // `place --each`/`--scatter --in <area>` means what stands inside it: its id would mean what is under it, and there is nothing
+  const hill = copySpace([{ id: 'g-1', name: 'ground 1', kind: 'eden:ground', parent: null, pos: [0, 0, 0] },
+    { id: 'a-7', name: 'Birch Hill', kind: 'eden:place', parent: 'g-1', pos: [0, 0, 0], outline: [[-20000, -20000], [20000, -20000], [20000, 20000], [-20000, 20000]] }]);
+  const into = async (w) => { await meantIds({ world: w }, async () => hill); return w.in; };
+  assert.equal(await into({ verb: 'place', scatter: '16', in: 'birch-hill' }), 'birch-hill');
+  assert.equal(await into({ verb: 'place', scatter: '16', in: 'ground 1' }), 'g-1');
   await meantIds({ world: { verb: 'land', land: 'raise', near: '10,5' } }, () => assert.fail('a point is no name'));
   await meantIds({ world: { verb: 'weather', kind: 'rain' } }, () => assert.fail('nor is a weather'));
 });
