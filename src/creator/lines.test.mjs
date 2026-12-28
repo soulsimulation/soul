@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lineFrom, singles, linesOf, readable, runLines, wordsOf } from './lines.mjs';
-import { requestOf, resolve } from './souls-god.mjs';
+import { requestOf, resolve, withFix } from './souls-god.mjs';
 
 const refusal = (f) => { try { f(); } catch (e) { return e; } return null; };
 const ground = { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', at: [0, 0, 0] };
@@ -135,7 +135,7 @@ test('a line finds a thing where an earlier line puts it, and not where an earli
 });
 
 test('of an edit nobody answered it is not said that it was not made; a line that needs one not made says so, in any edit after it', async () => {
-  const pier = "place eden:pier --path '[[0,0],[0,9]]' --width 4 --title pier\nplace eden:lamp --in pier --at 0,2,0\nplace eden:cup --at 1,1", late = worldOf(), not = worldOf(), gone = worldOf();
+  const pier = "place eden:pier --path '[[0,0],[0,9]]' --width 4 --title pier\nplace eden:lamp --in pier --at 0,2,0\nplace eden:cup --at 1,1", late = worldOf(), not = worldOf(), gone = worldOf(), half = worldOf();
   const asks = late.asks, no = not.asks, away = gone.asks;
   late.asks = async (r) => (r.world ? { ok: false, code: 'edit.unanswered', detail: 'late' } : asks(r));
   const a = await run(pier, late);
@@ -147,6 +147,13 @@ test('of an edit nobody answered it is not said that it was not made; a line tha
   gone.asks = async (r) => { if (!r.world) throw Object.assign(new Error('the program does not answer'), { code: 'daemon-not-answering' }); return away(r); };
   const c = await run(pier, gone);
   assert.deepEqual([c.ok, c.code, c.made, c.unsure, Object.keys(c.ids)], [false, 'daemon-not-answering', 1, [2, 3], ['pier']], 'what is made is told');
+  // soul#849: the same list again would make its first lines twice
+  const some = half.asks;
+  half.asks = async (r) => (r.world ? some(r) : { ok: false, code: 'edit.not-done', detail: 'nothing of this edit was done' });
+  const d = withFix(await run(pier, half));
+  assert.deepEqual([d.ok, d.code, d.made, d.unsure], [false, 'edit.not-done', 1, undefined]);
+  assert.match(d.fix, /^what it made before that stands: one `undo` takes it back, then send the same again/);
+  assert.equal(withFix({ ok: false, code: 'edit.not-done' }).fix, 'send the same command again');
 });
 
 test('of two things with one title a line means the newer one, whichever edit made it; a refused operation that is no line\'s stops nothing', async () => {

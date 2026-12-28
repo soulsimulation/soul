@@ -5,10 +5,13 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { sendPlan } from '../creator/named.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
+import { DEFAULT_PKG } from './client.mjs';
 import { bind, creatorOp, keptEdits, NO_ROWS_OUT, UNNAMED, unreadEdits } from './ops-creator.mjs';
+import { answerParts } from './refusal.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-refused-edit-'));
@@ -1363,8 +1366,8 @@ test('soulsimulation/soulsimulation#11560: a kind named short is given in full a
 });
 
 /** A world that answers a number once, as the engine does, and keeps that answer; `lose` says what becomes of the next edit's:
- *  `done` or `no`, made or refused with its answer lost; `never`, lost on its way there; `gateway`, made, and the gateway
- *  gave it up; `late`, given up by the world itself; `under`, still under way when it is asked about. */
+ *  `done` or `no`, made or refused with its answer lost; `never`, lost on its way there; `restart`, open when the world was started again; `gateway`, made, and the
+ *  gateway gave it up; `late` and `ended`, given up by the world itself, with words and without; `under`, still under way when it is asked about. */
 function answersOnce(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = { lose: null, made: [], sent: [], silent: false }, kept = new Map(), editsWaiting = new Map(), daemon = { copyVersion: '00', signedIn: true };
@@ -1385,9 +1388,11 @@ function answersOnce(t) {
       if (what === 'ask') { kept.set(sequence, { answer: 2, reason: 'edit.node-unknown', op: 0 }); return tell(sequence); }
       const how = w.lose; w.lose = null;
       if (how === 'never') return;
+      if (how === 'restart') { kept.set(sequence, { answer: 2, reason: 'intent-key-reused', detail: '4e:7' }); return; }
       if (how === 'under') { w.open = sequence; return; }
       if (how === 'no') { kept.set(sequence, { answer: 2, reason: 'edit.in-use', op: 0, detail: 'Ada sits on it' }); return; }
-      if (how === 'late') { kept.set(sequence, { answer: 2, reason: 'act.timed-out', detail: 'nothing of it is done; next: ask again' }); return tell(sequence); }
+      if (how === 'late') { kept.set(sequence, { answer: 2, version: '07', reason: 'act.timed-out', detail: 'nothing of it is done; next: ask again' }); return tell(sequence); }
+      if (how === 'ended') { kept.set(sequence, { answer: 2, version: '07', reason: 'intent.expired' }); return tell(sequence); }
       w.made.push(what); kept.set(sequence, { answer: 1, names: what === 'edit' ? { 1: 'a-1' } : undefined });
       if (how === 'gateway') return queueMicrotask(() => editsWaiting.get(sequence)?.({ answer: 2, reason: 'act.timed-out' }));
       if (how !== 'done') tell(sequence);
@@ -1419,10 +1424,13 @@ test('soul#849: an edit or an undo without an answer is asked about under its ow
       if (req === edit) assert.deepEqual(a.names, { 1: 'a-1' });
       assert.deepEqual(w.sent.slice(-2).map(([, s]) => s === a.sequence), [true, true], 'under its own number, once');
     }
-    w.lose = 'never';
-    let n = w.made.length, a = await w.op(req);
-    assert.deepEqual([a.ok, a.code, w.made.length - n], [false, 'edit.not-done', 0], JSON.stringify(a));
-    assert.match(a.detail, /nothing of it was done, and it can't come any more/);
+    let n, a;
+    for (const how of ['never', 'restart']) {
+      w.lose = how;
+      n = w.made.length; a = await w.op(req);
+      assert.deepEqual([a.ok, a.code, w.made.length - n], [false, 'edit.not-done', 0], `${how} ${JSON.stringify(a)}`);
+      assert.match(a.detail, /nothing of this edit was done, and it can't come any more/);
+    }
     w.lose = 'no';
     a = await w.op(req);
     assert.deepEqual([a.ok, a.code, a.detail], [false, 'edit.in-use', 'Ada sits on it'], 'its own refusal');
@@ -1430,7 +1438,24 @@ test('soul#849: an edit or an undo without an answer is asked about under its ow
     n = w.sent.length;
     a = await w.op(req);
     assert.deepEqual([a.code, a.detail, w.sent.length - n], ['act.timed-out', 'nothing of it is done; next: ask again', 1]);
+    w.lose = 'ended'; // the same without words: it has a version, which a gateway's own word has not
+    n = w.sent.length;
+    a = await w.op(req);
+    assert.deepEqual([a.code, a.detail, w.sent.length - n], ['intent.expired', 'the world ended it for its time: nothing of it was done', 1]);
+    assert.match((await w.op({ op: 'outcome', sequence: a.sequence })).detail, /nothing of it was done/, 'and asked later');
   }
+});
+
+test('soul#849: a gateway\'s own `act.timed-out` is known by its bytes: it has no version, and the world\'s has one', async () => {
+  const wire = await import(pathToFileURL(join(DEFAULT_PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(DEFAULT_PKG, 'replica_bg.wasm')) });
+  const map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v])), version = [new Uint8Array(16), [new Uint8Array(16), 0], 1, 7];
+  // engine `gatewayd/src/socket.rs` `own_answer`, and `worldd/src/answers.rs` `frame`: with the refusal alone, and with the version beside it
+  const refusal = map({ 1: map({ 1: 2, 2: 1 }), 2: 9, 3: 2, 4: 'act.timed-out', 5: version }), read = (m) => answerParts(wire.wireFrame(encode(m)));
+  const [own, worlds] = [read(map({ 2: refusal })), read(map({ 1: version, 2: refusal }))];
+  assert.deepEqual([own.a, own.b, own.c, own.d], ['9', '-', '2', 'act.timed-out']);
+  assert.deepEqual([worlds.a, worlds.c, worlds.d], ['9', '2', 'act.timed-out']);
+  assert.match(worlds.b, /^[0-9a-f]+$/);
 });
 
 test('soul#849: a world that stays silent is never guessed about, and the number asks it again later', async (t) => {

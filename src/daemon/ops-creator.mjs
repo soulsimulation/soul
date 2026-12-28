@@ -548,7 +548,7 @@ async function editOn(req, held) {
   }
   const out = a.answer === 1
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
-    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
+    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : byWorld(a) ? { detail: ENDED } : {}) };
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
   if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
@@ -871,11 +871,14 @@ const NOT_ITS_WORD = [...LATE, 'world.restarting', 'agent.slow-down'];
 const SAYS_NOTHING = ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD]; // of the edit, as an answer to `askAgain`
 const NOWHERE = `${'0'.repeat(32)}-0`; // an id no world gives
 /** Whether `a` tells nothing of the edit: none came, or a gateway's own word while the world is away or silent. A world
- *  that ends one for its time gives words with the same name: nothing of it is done. `asked`: the answer to `askAgain`. */
-const noWord = (a, asked = false) => !a || (a.answer !== 1 && (asked ? SAYS_NOTHING : LATE).includes(a.reason) && !(LATE.includes(a.reason) && a.detail));
-/** Whether `a`, the answer to `askAgain`, refuses the question itself: the edit never came, and it can never come any more. */
-const neverCame = (a) => a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE));
-const NOT_DONE = 'the world never had it: nothing of it was done, and it can\'t come any more';
+ *  that ends one for its time says so by the same name, and nothing of it is done: of these two reasons (no other) its
+ *  answer has a version, and a gateway's own has none. `asked`: the answer to `askAgain`. */
+const noWord = (a, asked = false) => !a || (a.answer !== 1 && (asked ? SAYS_NOTHING : LATE).includes(a.reason) && !byWorld(a));
+const byWorld = (a) => LATE.includes(a.reason) && Boolean(a.version), ENDED = 'the world ended it for its time: nothing of it was done';
+/** Whether `a`, the answer to `askAgain`, refuses the question itself: the edit never came, or the world had it open when it
+ *  was started again and takes nothing else under its number. Nothing of it was done, and it can never come any more. */
+const neverCame = (a) => a?.answer !== 1 && (a?.reason === 'intent-key-reused' || (a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))));
+const NOT_DONE = 'nothing of this edit was done, and it can\'t come any more';
 const unknown = (a) => (a?.reason === 'intent.stale-seq' ? { detail: 'the world has answered newer edits since and keeps this one\'s answer no longer', fix: 'look whether it stands before you send it again: `undo --list` gives your edits that stand, newest first' }
   : { detail: 'it is not known yet whether it was done: the world has not said' });
 /** Until the world is reached again, `most` ms at the longest. */
@@ -894,7 +897,7 @@ async function outcomeSaid(sequence) {
   const a = await got;
   if (neverCame(a)) return say({ ok: false, code: 'edit.not-done', detail: NOT_DONE });
   if (noWord(a, true)) return say({ ok: false, code: 'edit.unanswered', ...unknown(a) });
-  return say(a.answer === 1 ? { ok: true, done: true, names: a.names ?? {} } : { ok: false, code: a.reason ?? 'edit.refused', done: false, ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) });
+  return say(a.answer === 1 ? { ok: true, done: true, names: a.names ?? {} } : { ok: false, code: a.reason ?? 'edit.refused', done: false, ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : byWorld(a) ? { detail: ENDED } : {}) });
 }
 /** Sends something that changes nothing, under the number of an edit nobody answered (`outcomeOf`). */
 function askAgain(sequence) {
