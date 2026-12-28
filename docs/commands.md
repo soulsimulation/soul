@@ -97,7 +97,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `listening` | `[<name>[,<name>]...] listening [yes\|no]` | `soul`, `answer`, `offer`, `next`; for several `souls` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--operator] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
-| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `build`, `take_down`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
+| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `weather`, `not_in_world`, `memory`, `behind`, `build`, `take_down`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
 | `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
@@ -232,7 +232,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
-| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did`, `weather`, `set` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
 | `where` | `where <x,z\|name\|id> [--page <url>]` | `of`, `room`, `areas`, `nearest`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `who` | `who [--near <id>] [--within <m>]` | `souls` | skills/creator.md | 0.1.0 |
