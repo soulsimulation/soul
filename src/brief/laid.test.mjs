@@ -80,6 +80,15 @@ test('a court, a pitch and a wood are as far as their nearest edge, and who stan
   };
   assert.deepEqual([seen(60, 110, 'wood'), seen(60, 95, 'wood')], ['you are there', '2 m S']);
   assert.deepEqual([seen(5, 3, 'pond'), seen(5, 8.1, 'pond')], ['you are there', '2.1 m N']);
+  // A height of its own counts: a roof garden 30 m up, a court 12 m down; a lawn drawn at height 0 lies on the ground, however high the hill.
+  const lawn = (y, me, floor) => {
+    const rows = world(row('Cy', 'souls:body', 'ground', { at: [5, me, 3] }), row('lawn', 'eden:lawn', 'ground', { at: [0, y, 0], outline: rect(0, 0, 10000, 6000) }), ...(floor ? [row('floor 9', 'eden:floor', 'lawn', { level: 1, surfaces: [[floor, []]] })] : [])), from = metresFrom(rows, 'Cy', { placed: true });
+    return metresText(from(rows.get('lawn')), from.dir(rows.get('lawn')));
+  };
+  assert.deepEqual([lawn(30, 0), lawn(30, 30.05), lawn(-12, 0), lawn(0, 41)], ['30 m up', 'you are there', '12 m down', 'you are there']);
+  assert.deepEqual([lawn(0, 0, 2000), lawn(0, 2.02, 2000)], ['2 m up', 'you are there'], 'under a deck, and on it');
+  const indoors = world(row('house', 'eden:house', 'ground', { at: [70, 0, 110] }), row('floor 3', 'eden:floor', 'house', {}), row('Di', 'souls:body', 'floor 3', { at: [0, 0, 0] })), of = metresFrom(indoors, 'Di', { placed: true });
+  assert.deepEqual(['Sports Ground', 'pitch'].map((id) => [of(indoors.get(id)), of.dir(indoors.get(id))]), [[0, 'you are there'], [0, undefined]], 'in a house on the pitch: in its park, not on the pitch');
   assert.deepEqual([from(rows.get('wood')), from.dir(rows.get('wood'))], [13.5, 'W']);
 });
 

@@ -78,6 +78,6 @@ export function onOrBeside(rows, me, id) {
   const target = rows.get(String(id ?? '')), body = bodyOf(rows, me);
   if (!target || !body || target.id === body.id || !hasArea(rows, target)) return null;
   const from = metresFrom(rows, body.id), m = from?.(target);
-  if (m === 0) return from.dir(target) === THERE ? 'you stand there' : null;
-  return m > 0 ? `you stand beside it, ${Math.max(0.1, Math.round(m * 10) / 10).toFixed(1)} m from its edge` : null;
+  if (from?.dir(target) === THERE) return 'you stand there';
+  return m > 0 && !/^(up|down)$/.test(from.dir(target)) ? `you stand beside it, ${Math.max(0.1, Math.round(m * 10) / 10).toFixed(1)} m from its edge` : null;
 }
