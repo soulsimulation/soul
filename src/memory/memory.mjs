@@ -79,6 +79,10 @@ export function knownThrough(soulDir, { aliases, current = () => false }) {
   };
 }
 
+const NOTHING_YET = 'your Soul remembers nothing yet';
+/** Whether this Soul has kept nothing yet: it has no memory folder. One that cannot be read is an error, never "nothing". */
+const keptNothing = (soulDir) => !lstatSync(join(soulDir, 'memory'), { throwIfNoEntry: false });
+
 /** `digest [--since <time>] [--refs]`: at most 200 words for the owner from the log alone; no request, no model.
  *  `digest --source <ref>` (soulsimulation/soulsimulation#8650): the records a line's ref names, each with what kind of
  *  statement it is, so the owner can check a line against what was kept. */
@@ -88,7 +92,7 @@ export function digestOf(soulDir, { since = null, until = new Date().toISOString
     return { source, records, ...(records.length ? {} : { note: `no record ${source} in this memory` }) };
   }
   const d = digest(readLog(soulDir), { since, until });
-  return { ...d, text: renderDigest(d, { refs }) };
+  return { ...d, text: renderDigest(d, { refs }), ...(keptNothing(soulDir) ? { note: NOTHING_YET } : {}) };
 }
 
 /**
@@ -131,8 +135,7 @@ export function memoryOf(home, soul, { now } = {}) {
 export function searchIn(home, soul, words) {
   if (!words.length) throw Object.assign(new Error('memory <words to find>'), { code: 'memory-usage' });
   const query = words.join(' ');
-  // A Soul that has kept nothing yet has no folder: opening its records would make one. A folder that cannot be read is an error, never "nothing".
-  if (!lstatSync(join(soulDirOf(home, soul), 'memory'), { throwIfNoEntry: false })) return { query, matches: [], note: 'your Soul remembers nothing yet' };
+  if (keptNothing(soulDirOf(home, soul))) return { query, matches: [], note: NOTHING_YET }; // opening its records would make the folder
   return memoryOf(home, soul).search(query);
 }
 

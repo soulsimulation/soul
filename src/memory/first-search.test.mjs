@@ -16,7 +16,8 @@ function homeOf(t, { souls = { [A]: 'Ada', [B]: 'Bea' }, first } = {}) {
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/' } }, souls: by((name) => ({ name, world: 'local' })), ...(first ? { default: first } : {}) }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: by(() => ({ local: { token: 'x' } })) }), { mode: 0o600 });
   const asks = (soul, ...args) => local({ local: 'memory', soul, args }, home, {}), keeps = (soul, line) => local({ local: 'remember', soul, args: ['--self', line] }, home, {});
-  return { home, asks, keeps, folder: (id) => join(home, 'souls', id, 'memory') };
+  const day = (soul, more = {}) => local({ local: 'digest', soul, ...more }, home, {});
+  return { home, asks, keeps, day, folder: (id) => join(home, 'souls', id, 'memory') };
 }
 const none = (soul, query) => ({ ok: true, soul, query, matches: [], note: 'your Soul remembers nothing yet' });
 
@@ -42,9 +43,19 @@ test('it is never the other Soul\'s memory: not by name, not by default; of two,
   assert.deepEqual(await first.asks(undefined, 'tea'), none(A, 'tea'));
 });
 
-test('a memory that cannot be read is an error, never "nothing yet"', { skip: process.getuid?.() === 0 && 'root reads all' }, async (t) => {
+test('a memory that cannot be read is an error, never "nothing yet"', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
   const { home, asks } = homeOf(t);
   mkdirSync(join(home, 'souls', A), { recursive: true });
   chmodSync(join(home, 'souls', A), 0);
   try { await assert.rejects(asks('Ada', 'tea'), { code: 'EACCES' }); } finally { chmodSync(join(home, 'souls', A), 0o700); }
+});
+
+test('the owner\'s digest of such a Soul says the same, and writes nothing', async (t) => {
+  const { home, day, keeps } = homeOf(t);
+  const d = await day('Ada');
+  assert.deepEqual([d.ok, d.soul, d.text, d.note], [true, A, 'Nothing recorded since my memory began.\n', 'your Soul remembers nothing yet']);
+  assert.equal(existsSync(join(home, 'souls')), false);
+  await keeps('Bea', 'I like tea');
+  assert.equal((await day('Bea')).note, undefined);
+  await assert.rejects(day(undefined), { code: 'which-soul' });
 });
