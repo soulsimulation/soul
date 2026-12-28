@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { clearNext, nextStep, wordsAsSent } from '../carry/carry.mjs';
 import { STREAM_FATAL } from '../daemon/stream-lines.mjs';
 import { QUIT, QUIT_SAID } from './quit-mark.mjs';
+import { askOf, refusedBy } from '../soul/clean.mjs';
 
 /** How long a command waits for its daemon's answer before it says daemon-not-answering: on a busy machine a daemon
  *  answered after 9 to 25 s (first day, 26 Nov), which had read as every command failing. */
@@ -407,13 +408,13 @@ export async function listen(ask, print, { follow = false, seconds = 60, pause =
   let since, daemon;
   for (;;) {
     let got;
-    try { got = await ask({ op: 'listen', seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + DAEMON_PATIENCE_MS); } catch (e) { got = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }; }
+    try { got = await ask({ op: 'listen', seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + DAEMON_PATIENCE_MS); } catch (e) { got = refusedBy(e); }
     if (got?.code === QUIT) return print({ ok: true, kind: 'stopped', why: 'quit', say: QUIT_SAID });
     if (got?.ok !== true) {
       if (!follow) return print(got);
       // #5921: a failure is a line, once per code, and a fatal one ends it: a dead Soul never looks like a quiet one.
       const code = String(got?.code ?? 'failed'), fatal = STREAM_FATAL.has(code);
-      if (!failed.has(code)) { failed.add(code); print({ ok: false, kind: 'error', code, detail: got?.detail ?? null, fatal }); }
+      if (!failed.has(code)) { failed.add(code); print({ ok: false, kind: 'error', code, detail: got?.detail ?? null, ...askOf(got), fatal }); }
       if (fatal) return;
       [since, daemon] = [undefined, undefined];
       await pause(1000);

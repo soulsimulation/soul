@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
 import { CHARS_LEAST, cutLine, printed, shownWhole } from './fit.mjs';
 import { frontOf, turnsLine } from '../wake/turn.mjs';
-import { refusalSaid } from '../soul/clean.mjs';
+import { askOf, refusedBy } from '../soul/clean.mjs';
 
 /** The presence lease a stream holds (the most the daemon takes) and how often it renews it. */
 export const HOLD_LEASE_MS = 60_000, HOLD_RENEW_MS = 10_000;
@@ -44,7 +44,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   let held = false, renewing = null, beating = null;
   const claim = async (step) => {
     try { const r = await ask({ op: 'presence', do: step, sessionId: session, leaseMs: HOLD_LEASE_MS }, patienceMs); held = r?.ok === true; return r; }
-    catch (e) { held = false; return { ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }; }
+    catch (e) { held = false; return refusedBy(e); }
   };
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
   let over = false, stopChecks;
@@ -57,7 +57,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   };
   if (hold) {
     const first = await claim('claim');
-    if (STREAM_FATAL.has(first?.code)) { line({ kind: 'error', code: first.code, detail: first.detail ?? null, fatal: true }); return finish(1); }
+    if (STREAM_FATAL.has(first?.code)) { line({ kind: 'error', code: first.code, detail: first.detail ?? null, ...askOf(first), fatal: true }); return finish(1); }
     if (first?.ok !== true && first?.code !== QUIT) line({ kind: 'error', code: first?.code ?? 'presence', detail: 'presence was not held: away turns may run beside this chat', fatal: false });
     // A lease that lapsed (the computer slept) is claimed again; a stop releases it and ends the stream at its read.
     renewing = setInterval(async () => { const r = await claim('renew'); if (r?.ok !== true) await claim('claim'); }, HOLD_RENEW_MS);
@@ -90,7 +90,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   let since, daemon, backoff = 1000;
   for (;;) {
     const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], ...(turns ? { turns: true } : {}), seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
-      .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }));
+      .catch(refusedBy);
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);
     if (got?.code === QUIT) { line({ kind: 'stopped', why: 'quit', say: QUIT_SAID }); return finish(0); }
@@ -100,7 +100,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
       if (to) return movedOn(to);
       const code = String(got?.code ?? 'failed'), fatal = STREAM_FATAL.has(code);
       // Once per code, so a crash is never silent and a long outage is one line.
-      if (!failed.has(code)) { failed.add(code); if (watched.has('error') || fatal) line({ kind: 'error', code, detail: got?.detail ?? null, fatal }); }
+      if (!failed.has(code)) { failed.add(code); if (watched.has('error') || fatal) line({ kind: 'error', code, detail: got?.detail ?? null, ...askOf(got), fatal }); }
       if (fatal) return finish(1);
       since = undefined;
       if (await Promise.race([pause(backoff).then(() => false), ended.then(() => true)])) return finish(0);
@@ -191,14 +191,14 @@ export async function next(souls, print, { within = null, now = false, chars = n
       if (left <= 0) return { code: NEXT_EXIT.nothing, soul };
       const seconds = now ? 0 : Math.max(1, Math.min(readS, Math.ceil(left / 1000)));
       const asked = ask({ op: 'next', listener, start, now, seconds, confirm: true, ...(take ? { take: true } : {}), ...(chars ? { chars: budget() } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
-        .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }));
+        .catch(refusedBy);
       const got = await Promise.race([asked, ended.then(() => null)]);
       if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
       if (got?.code === QUIT) return ofSeveral() ? { dropped: 'quit', soul } : { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'quit', say: QUIT_SAID } };
       if (got?.ok !== true) {
         // soulsimulation#9535: one of several that cannot go on, or was told to stop, leaves the others listened for
-        if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null, news: several.cannot?.(soul, got.code) === true };
-        if (STREAM_FATAL.has(String(got?.code))) return { code: NEXT_EXIT.cannot, soul, error: { kind: 'error', code: got.code, detail: got.detail ?? null, fatal: true } };
+        if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null, ...askOf(got), news: several.cannot?.(soul, got.code) === true };
+        if (STREAM_FATAL.has(String(got?.code))) return { code: NEXT_EXIT.cannot, soul, error: { kind: 'error', code: got.code, detail: got.detail ?? null, ...askOf(got), fatal: true } };
         // The daemon restarted or is not answering yet: wait through it, as a new listener of the next one.
         start = true;
         if (await Promise.race([pause(Math.min(backoff, left)).then(() => false), ended.then(() => true)])) return null;
@@ -240,7 +240,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
   if (dropped.length && dropped.length === all.length && !held.length && !lost.length) {
     const broken = dropped.filter((r) => r.dropped === 'broken');
     for (const code of new Set(broken.map((r) => r.code))) { // one line for one cause, whichever Souls it stops
-      const of = broken.filter((r) => r.code === code), error = { kind: 'error', code, detail: of[0].detail, fatal: true };
+      const of = broken.filter((r) => r.code === code), error = { kind: 'error', code, detail: of[0].detail, ...askOf(of[0]), fatal: true };
       if (of.length === 1) line(of[0].soul, error); else print({ v: 1, ...error, souls: of.map((r) => nameOf(r.soul)), clientNowUtc: at() });
     }
     if (broken.length) return NEXT_EXIT.cannot;

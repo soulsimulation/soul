@@ -20,6 +20,7 @@ import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outda
 import { takeHomeLock } from '../home/lock.mjs';
 import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
+import { askOf } from '../soul/clean.mjs';
 import { allowAsk } from './allow-ask.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,7 @@ function notAnswering(req, ms) {
  *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round; from
  *  `call` it carries `ask`, the one question for the owner, filled in (allow-ask.mjs). */
 export const blocked = (rule, ask) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). Nothing was sent. `
-  + (ask ? 'Your owner decides: put `ask` to them as it stands, and wait' : 'Whether to allow it is your owner\'s to decide: ask, and wait')), { code: 'client-blocked', rule, ...(ask ? { ask } : {}) });
+  + (ask ? 'Unless your owner said yes to `ask` in this chat, put it to them as it stands, and wait' : 'Whether to allow it is your owner\'s to decide: ask, and wait')), { code: 'client-blocked', rule, ...(ask ? { ask } : {}) });
 
 /** Its process ended with the request unanswered: the system says that as an end, a reset or a broken pipe. */
 const CUT = ['ECONNRESET', 'EPIPE'];
@@ -368,7 +369,7 @@ if (isMain(import.meta.url)) {
     const ms = 5000 + (req.op === 'wait' ? 1000 * Math.min(Number(req.seconds ?? 30), 600) : 0);
     console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms })));
   } catch (e) {
-    console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
+    console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...askOf(e) }));
     process.exitCode = 1;
   }
 }

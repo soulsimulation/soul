@@ -32,6 +32,11 @@ export function whyShown(text, most = WHY_SHOWN) {
 /** What the thrown `e` says to who asked. The client's refusals bear a code of their own (`drive-no-line`) and are said whole;
  *  what a program or the system threw (no code, or `ENOENT`, `ERR_...`) can be any length and helps nobody past its first words. */
 export const refusalSaid = (e) => whyShown(e?.message ?? e, typeof e?.code === 'string' && /[a-z]/.test(e.code) ? WHY_SHOWN : ERROR_SHOWN);
+/** The one question for the owner that the thrown or answered `e` carries (daemon/allow-ask.mjs), to go beside its words: they
+ *  say "`ask`". Every place that makes an answer of an error keeps it with one of these two. */
+export const askOf = (e) => (typeof e?.ask === 'string' ? { ask: e.ask } : {});
+/** The refusal that the thrown `e` becomes as an answer. */
+export const refusedBy = (e) => ({ ok: false, code: e?.code ?? 'failed', detail: refusalSaid(e), ...askOf(e) });
 
 /** A name as it is printed: one line, at most `most` characters. */
 export function cleanName(v, most = NAME_SHOWN) {

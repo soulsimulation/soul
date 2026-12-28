@@ -299,7 +299,7 @@ import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nex
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
-import { cleanLine, refusalSaid } from '../soul/clean.mjs';
+import { askOf, cleanLine, refusalSaid, refusedBy } from '../soul/clean.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
 export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew, waitsOnMail } from './act-wait.mjs';
 export { OPS, LOCAL, COMMAND_WORDS, UNLISTED, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
@@ -587,7 +587,7 @@ export async function runViews(args, shootOne) {
   const views = [];
   for (const [i, name] of names.entries()) {
     try { views.push({ name, ...(await shootOne([name, ...file(i)])) }); } catch (e) {
-      const refused = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 400) };
+      const refused = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 400), ...askOf(e) };
       views.push({ name, ...refused });
       // the same page for every name: one that drew nothing is not waited for again; one that drew all but this name's thing is
       if (e.code === 'page-not-drawing' && !e.aimed) { views.push(...names.slice(i + 1).map((n) => ({ name: n, ...refused }))); break; }
@@ -717,8 +717,8 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
   let s;
   try { s = await call(home, soul, { op: 'status', ...(paired ? { where: true } : {}) }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
     // Approved and kept, but the client did not start: said plainly, and start tries again.
-    return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
-      say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}${notUp(e)} \`${again}\` tries again.` } };
+    return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}), ...askOf(e),
+      say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}${notUp(e, name, again)}` } };
   }
   // soulsimulation/soulsimulation#11063: its owner took it from this computer: never `Already running`
   if (s.ok === false && s.code === TAKEN) return { exit: 1, paired, soul, name, answer: { ok: false, step: 'disconnected', code: s.code, soul, ...(name ? { name } : {}), say: s.detail, try: s.try } };
@@ -731,14 +731,17 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
       `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.${you ? ' Tell your user the line in you first, as it is.' : ''}` } };
 }
 
-/** Why a start gave no answer: the client did not start, or it runs and is slow to answer. */
-const notUp = (e) => `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}.`;
+/** Why a start gave no answer, and what to do: the client did not start, or it runs and is slow to answer: `again` tries
+ *  again. Kept back by the app's sandbox (`ask`), another try ends the same: the owner is asked first. */
+export const notUp = (e, name, again) => (e.ask
+  ? `Your app's sandbox keeps ${name || 'the Soul'}'s client from running, so ${name || 'the Soul'} is not in the world. Unless your user said yes to \`ask\` in this chat, put it to them as it stands, and wait. After a yes, \`${again}\` outside the sandbox, the way your app offers.`
+  : `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.`);
 
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
 async function startSoul(home, { soul, name }, again) {
   try { await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); return { exit: 0 }; } catch (e) {
-    return { exit: 1, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), approved: true,
-      say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ${notUp(e)} \`${again}\` tries again.` } };
+    return { exit: 1, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), approved: true, ...askOf(e),
+      say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ${notUp(e, name, again)}` } };
   }
 }
 
@@ -912,7 +915,10 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
 async function hereAnswer(home, { soul, name }, req) {
   let running = false;
-  try { const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch { /* said below */ }
+  try { const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch (e) {
+    if (e.ask) return { exit: 1, ok: false, step: 'not-started', code: e.code, soul, ...(name ? { name } : {}), ...askOf(e), say: notUp(e, name, sameCommand(req)) };
+    // any other is said below
+  }
   const world = listSouls(home).find((r) => r.id === soul)?.world ?? null, who = name || 'your Soul';
   return { exit: 0, ...pairAnswer({ step: 'here', soul, name, see: seeOf(home, soul, world), extra: { running }, several: severalOf(home, soul),
     say: `${who} already lives here; nothing new was asked. ${running ? 'Its client runs on this computer.' : `Its client did not start: \`${sameCommand(req)}\` tries again.`}` }) };
@@ -1441,7 +1447,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
   } catch (e) {
     if (req?.op === 'pending' && !req.list) {
-      process.stderr.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }) + '\n');
+      process.stderr.write(JSON.stringify(refusedBy(e)) + '\n');
       process.exitCode = 2;
     } else {
       const update = await updating; await feeding;
@@ -1450,7 +1456,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         : typeof e.try === 'string' ? { try: e.try } : {};
       // souls#6418: a refusal that tells the agent what to say (soul-here) carries it
       if (typeof e.say === 'string') tries.say = e.say;
-      out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...tries, ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
+      out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...tries, ...askOf(e), ...(update ? { update } : {}) }, newsHome));
       process.exitCode = 1;
     }
   }

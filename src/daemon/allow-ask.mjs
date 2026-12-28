@@ -20,21 +20,24 @@ export function allowAsk(home, soul) {
   const config = soft(() => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')), {});
   const kept = soft(() => soulsWithTokens(home), []), row = (id) => config.souls?.[id];
   const ids = [...new Set([soul, ...(kept.length ? kept : Object.keys(config.souls ?? {}))])].filter((id) => !row(id)?.retiredAt);
-  const urls = (list) => [...new Set(list.flatMap((id) => [...soft(() => worldsOf(home, id), []), row(id)?.world])
-    .map((w) => config.worlds?.[w]?.url).filter((u) => typeof u === 'string'))];
+  const kin = (list) => [...new Set(list.flatMap((id) => [...soft(() => worldsOf(home, id), []), row(id)?.world]))].map((w) => config.worlds?.[w]);
+  // written as an address is: no spaces, so no words of another's
+  const urls = (list) => [...new Set(kin(list).map((w) => soft(() => siteOf(w.url), null)).filter(Boolean))];
   const souls = ids.filter((id) => !id.startsWith('c_')), builds = ids.length > souls.length, others = souls.length - 1;
   const name = nameSaid(row(souls.includes(soul) ? soul : souls[0])?.name) || 'your Soul', worlds = urls(ids);
-  const site = soft(() => siteOfHome(config), null), at = worlds.find((u) => soft(() => siteOf(u), u) === site);
+  // a world's gateway with a host of its own is one more it connects to
+  const doors = [...new Set(kin(ids).map((w) => soft(() => new URL(w.gateway).host, null)).filter((h) => h && !worlds.some((u) => new URL(u).host === h)))];
+  const site = soft(() => siteOfHome(config), null), at = worlds.includes(site);
   // An upgrade renews the copies of the guide that lie beside the home (upgrade/writes.mjs); it makes none.
   const copies = SKILL_COPIES.some((f) => { const file = join(dirname(home), f); return existsSync(file) && !holdsStub(file); });
   const forSouls = souls.length ? ` for ${name}${others ? ` and your other ${others === 1 ? 'Soul' : `${others} Souls`} here` : ''}` : '';
   const toBuild = builds ? `to build in ${and(urls(ids.filter((id) => id.startsWith('c_')))) || 'your world'}` : '';
-  const updates = !site || (at && worlds.length === 1) ? ', updates itself from there,' : at ? `, updates itself from ${at},` : `, and to ${site} for its updates,`;
-  return `May I run one program${forSouls} outside your app's sandbox${toBuild && `, ${forSouls && 'and '}${toBuild}`}? `
-    + `Outside it, your app no longer limits what this program can read, change or reach. `
-    + `It is \`soul.mjs\`, in the folder ${home}. By itself it connects only to ${and(worlds) || 'the world it is paired with'}${updates} and writes only in that folder${copies ? ' and in the copies of its guide beside it' : ''}; for anything beyond that I ask you first. `
-    + `A yes covers its commands in this chat${souls.length ? '; ' : ', and '}its background part, which keeps ${!souls.length ? 'the connection' : others ? 'them connected' : `${name} connected`}, also when this chat is closed`
-    + (souls.length ? `; and, while this chat is open, a listener that wakes me here, a turn of mine each time, when you write on ${others ? 'their pages' : `${name}'s page`}, when others call or invite ${others ? 'them' : name}, or when something happens that ${others ? 'they wait' : `${name} waits`} for. You can have it without the listener: say so. ` : '. ')
-    + `Say "quit" at any time and I end all of it; it starts again only when you ask. `
-    + `With a no, ${[souls.length && `${others ? 'they do' : `${name} does`} not move, and messages from ${others ? 'their pages' : 'its page'} wait`, builds && 'I can\'t build there'].filter(Boolean).join('; ')}.`;
+  const updates = !site || (at && worlds.length === 1) ? ', updates itself from there,' : at ? `, updates itself from ${site},` : `, and to ${site} for its updates,`;
+  const them = others ? 'them' : name, ends = [souls.length && `${others ? 'they do' : `${name} does`} not move, and messages from ${others ? 'their pages' : 'its page'} wait`, builds && 'I can\'t build there'].filter(Boolean);
+  // five sentences: what the owner gives away, what the program does by itself, what a yes covers, how it ends, what a no means
+  return [`May I run one program${forSouls}${toBuild && `, ${forSouls && 'and '}${toBuild},`} outside your app's sandbox, where your app no longer limits what it can read, change or reach on this computer?`,
+    `It is \`soul.mjs\`, in the folder ${home}: by itself it connects only to ${and([...worlds, ...doors]) || 'the world it is paired with'}${updates} and writes only in that folder${copies ? ' and in the copies of its guide beside it' : ''}; for anything more I ask you first.`,
+    `A yes covers its commands in this chat${souls.length ? '; ' : ' and '}its background part, which keeps ${souls.length ? `${them} connected` : 'the connection'}, also when this chat is closed${souls.length ? `; and, while this chat is open, a listener that wakes me here when you write to ${them}, others call or invite ${them}, or something ${others ? 'they wait' : `${name} waits`} for happens (you can say yes without the listener)` : ''}.`,
+    'Say "quit" at any time and I end all of it, until you ask for it again.',
+    `With a no, ${ends.join('; ')}.`].join(' ');
 }

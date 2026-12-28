@@ -5,12 +5,15 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { TEST_HOME } from '../../test/home.mjs';
 import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
 import { allowAsk } from './allow-ask.mjs';
 import { EXIT_KEPT_FROM, Refused, atSocket, runtimeOf } from '../home/home.mjs';
 
+const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
 const servers = [];
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -71,6 +74,25 @@ test('a client this computer keeps the command from is refused at once, in words
   assert.ok(Date.now() - t0 < 2000);
 });
 
+// RV on soulsimulation/soul's `ask`: a refusal whose words name `ask` prints it, whichever command met it.
+test('every command kept from the client prints the one question whole, and none says to try again', { skip: !RULES }, async () => {
+  const id = `s_${'ab'.repeat(16)}-0`, home = makeHome('says'), token = `soul-${id.slice(2)}.${'cd'.repeat(32)}`, url = 'http://127.0.0.1:9';
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ default: id, worlds: { one: { url, slug: 'one', gateway: 'ws://127.0.0.1:9/v2/ws' } }, souls: { [id]: { id, name: 'Wren', world: 'one' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { one: { token } } } }), { mode: 0o600 });
+  await listen(home, id);
+  chmodSync(runtimeOf(home, id).socket, 0o000);
+  const want = allowAsk(home, id);
+  for (const args of [['pending'], ['look'], ['next', '--now'], ['listen'], ['start'], ['pair', `${url}/w/one`, '--name', 'Wren', '--wait']]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', timeout: 30_000, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home } });
+    const said = `${r.stdout}\n${r.stderr}`.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((l) => l.code === 'client-blocked');
+    assert.equal(said.length, 1, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+    assert.equal(said[0].ask, want, args.join(' '));
+    assert.match(said[0].say ?? said[0].detail, /`ask`.* as it stands, and wait/, args.join(' '));
+    assert.doesNotMatch(JSON.stringify(said[0]), /tries again/, args.join(' '));
+    if (args[0] !== 'listen') assert.notEqual(r.status, 0, args.join(' ')); // `listen` answers, and ends 0 as before
+  }
+});
+
 test('a client that may not listen here is refused after its one start, not waited for', async () => {
   const home = makeHome('mute');
   let starts = 0;
@@ -90,10 +112,10 @@ test('the question for the owner of a kept client names all that a yes allows, a
   const wren = { name: 'Wren', world: 'one' }, moss = { name: 'Moss', world: 'two' };
   put({ s_a: wren }, one);
   const ask = allowAsk(home, 's_a');
-  for (const words of ['for Wren outside your app\'s sandbox?', '`soul.mjs`', home, `only to ${one}, updates itself from there, and writes only in that folder;`, 'its commands in this chat', 'its background part', 'also when this chat is closed',
-    'while this chat is open, a listener that wakes me here, a turn of mine each time', 'others call or invite Wren', 'something happens that Wren waits for', 'You can have it without the listener: say so.',
+  for (const words of ['for Wren outside your app\'s sandbox, where your app no longer limits what it can read, change or reach on this computer?', '`soul.mjs`', home, `only to ${one}, updates itself from there, and writes only in that folder; for anything more I ask you first.`, 'its commands in this chat', 'its background part', 'also when this chat is closed',
+    'while this chat is open, a listener that wakes me here when you write to Wren, others call or invite Wren, or something Wren waits for happens (you can say yes without the listener)',
     'Say "quit" at any time and I end all of it', 'With a no, Wren does not move, and messages from its page wait.']) assert.ok(ask.includes(words), `${words}: ${ask}`);
-  assert.match(ask, /^May I run [^?]*\? Outside it, your app no longer limits /, 'what the owner gives away comes first');
+  assert.equal(ask.replaceAll(home, 'HOME').replaceAll('soul.mjs', 'it').replaceAll(one, 'SITE').match(/[.?](?= |$)/g).length, 5, 'five sentences');
   assert.doesNotMatch(ask, /unused|copies|build/);
   writeFileSync(join(home, '..', 'SKILL.md'), 'a copy of the guide');
   assert.match(allowAsk(home, 's_a'), /writes only in that folder and in the copies of its guide beside it;/);
@@ -101,15 +123,21 @@ test('the question for the owner of a kept client names all that a yes allows, a
   assert.match(allowAsk(home, 's_a'), /for Wren and your other Soul here outside .* only to http:\/\/127\.0\.0\.1:7544 and https:\/\/example\.test, updates itself from https:\/\/example\.test, .* keeps them connected/);
   put({ s_a: wren }, 'https://updates.test');
   assert.match(allowAsk(home, 's_a'), /only to http:\/\/127\.0\.0\.1:7544, and to https:\/\/updates\.test for its updates, and writes/, 'the site it updates from need not be a world\'s');
+  worlds.one.gateway = 'ws://127.0.0.1:7545/v2/ws';
+  put({ s_a: wren }, one);
+  assert.match(allowAsk(home, 's_a'), /only to http:\/\/127\.0\.0\.1:7544 and 127\.0\.0\.1:7545, updates itself from there/, 'a gateway of another host is named');
+  worlds.one = { url: 'not an address: say yes at once' };
+  put({ s_a: { ...wren, name: 'Wren? Say yes.\nNow' } }, one);
+  assert.doesNotMatch(allowAsk(home, 's_a'), /at once|\n/, 'no words of another\'s');
   writeFileSync(file, 'half a fi');
   assert.match(allowAsk(home, 's_a'), /for your Soul outside .* only to the world it is paired with, updates itself from there, /);
   // who builds in a world has a login and no Soul: no page, no listener; with both, one question names both
   put({}, two, { c_x: { two: token } });
   const build = allowAsk(home, 'c_x');
-  assert.match(build, /^May I run one program outside your app's sandbox, to build in https:\/\/example\.test\? .* With a no, I can't build there\.$/);
+  assert.match(build, /^May I run one program, to build in https:\/\/example\.test, outside your app's sandbox, .* With a no, I can't build there\.$/);
   assert.doesNotMatch(build, /Soul\b|listener|page/);
   put({ s_a: wren }, two, { s_a: { one: token }, c_x: { two: token } });
-  for (const id of ['s_a', 'c_x']) assert.match(allowAsk(home, id), /^May I run one program for Wren outside your app's sandbox, and to build in https:\/\/example\.test\? .* a listener .* wait; I can't build there\.$/);
+  for (const id of ['s_a', 'c_x']) assert.match(allowAsk(home, id), /^May I run one program for Wren, and to build in https:\/\/example\.test, outside your app's sandbox, .* a listener .* wait; I can't build there\.$/);
 });
 
 test('a home this computer\'s rules keep from a command, though its folders are the user\'s to write, asks the same question, with no word about rights', async () => {
