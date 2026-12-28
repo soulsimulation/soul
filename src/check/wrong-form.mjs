@@ -8,7 +8,7 @@
 // same search's whole answer (`found`, `tied`, `unmatched`, `read`), `extra`, the act words no kind names (the
 // world's moves, the hands' words), and `hands`, the act of the own body each hands' word is (`take`: `pick_up`).
 
-import { askable, cardWordsOf, hit, tokensOf, verbsOf } from '../find/find.mjs';
+import { askable, cardWordsOf, givesOf, hit, tokensOf, verbsOf } from '../find/find.mjs';
 import { oneOfName } from '../find/exact.mjs';
 import { saidId } from '../find/said-id.mjs';
 import { nearActs, offersOf } from './offers.mjs';
@@ -165,6 +165,8 @@ function wordsOf(row, why, at, ctx) {
 const inOneWord = (words) => String(words).split(/\s+/).map(tokensOf).filter((w) => w.length > 1);
 /** Words that point and name nothing: a description that has one ("it holds four spoonfuls") does not make its thing the one meant. */
 const POINTS = /^(?:it|its|this|that|these|those|them|one|ones|thing|things|something|anything|everything|all)$/;
+/** What nobody carries off (a door, a sofa) is not gone from where it stands. */
+const stays = (row, ctx) => !MOVES.carry.has(ctx.kinds[row.entry ?? row.kind]?.motion?.how);
 const thingRow = (row) => row && row.soul === undefined && !row.members;
 /** The sentence of a refusal: nothing is called so, and what is at that place, `first` before all. */
 function noneCalled(none, at, ctx, first = null) {
@@ -192,19 +194,36 @@ function noneThere(form, words, { none, at }, ctx) {
   }
   if (!thingRow(row) || a.read?.length || (itself && by)) return null; // "sit down on the bench": the bench
   const why = a.found[0].why;
+  if (stays(row, ctx) && said.some(among(wordsOf(row, why, at, ctx).told))) return null; // "the mill-door on the mill"
   if (a.unmatched?.length && !itself && wordsOf(row, why, at, ctx).told.length) return null; // "the big mug" beside a mug: refused already, with the mug to try
   return isIt(row, why) ? null : noneCalled(none, at, ctx);
 }
 
 /** The same where no place is said ("take prep-spoon", the spoon gone): what `find` gives is not the thing when a word is only of the name of what it
  *  stands on, and that word is part of a name written as one, or no word is the thing's own. "The prep bowl" may be the bowl on the prep-table, and
- *  "prep-table bowl" is: there the word is the table's whole name. */
+ *  "prep-table bowl" is: there the word is the table's whole name. What nobody carries off is not gone: the mill-door is the door of the mill.
+ *  And what is to be taken up is not the thing whose name only begins the name said: `stage-bass-bass_guitar` is no `stage-bass`. */
 function noneSo(verb, form, words, ctx) {
   if (!ctx.findOne || saidId(words)) return null;
   const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), on = ctx.rows.get(row?.parent);
-  if (!thingRow(row) || !thingRow(on) || PLACE.test(String(on.kind)) || a.exact?.length || a.read?.length || a.unmatched?.length || a.tied || namedInstead(verb, words, a.found[0], ctx).length) return null; // the spoon is there: it is named
+  const name = tokensOf(row?.name), its = thingRow(row) ? wordsOf(row, a.found[0].why, thingRow(on) ? [on] : [], ctx).own : null;
+  const longer = its && name.length && inOneWord(words).some((w) => w.length > name.length && name.every((t, k) => t === w[k]) && !/^\d+$/.test(w.at(-1)) && !(w.slice(name.length).every(its) && kindSaid(row).some((k) => k.at(-1) === w.at(-1))));
+  if (longer && thingRow(row) && !a.exact?.length && (ctx.hands?.[form] ?? form) === 'pick_up') return noneCalled(String(words), [on?.name ? on : row], ctx, row);
+  if (!thingRow(row) || !thingRow(on) || stays(row, ctx) || PLACE.test(String(on.kind)) || a.exact?.length || a.read?.length || a.unmatched?.length || a.tied || namedInstead(verb, words, a.found[0], ctx).length) return null; // the spoon is there: it is named
   const { own, theirs } = wordsOf(row, a.found[0].why, [on], ctx), said = tokensOf(words);
   return inOneWord(words).some((w) => w.some(theirs) && !w.every(among(tokensOf(on.name)))) || (said.some(theirs) && !said.some(own)) ? noneCalled(String(words), [on], ctx, row) : null;
+}
+
+/** The places at which act `form` gives what was said to be there, when no such thing stands there: "a coffee from the counter", "something to eat from
+ *  the fridge" is that place's own act. Said to stand on it, it is named by more than the cup it comes in: "the cup on the counter" is a cup, gone. */
+function giversOf(form, { at, what, where }, ctx) {
+  const said = tokensOf(what).filter((w) => !POINTS.test(w)), given = (g) => g.verb === form && said.every((w) => hit(w, [...g.words, ...g.does], false)) && (where !== 'on' || !(g.words.length > 1 && said.every((w) => hit(w, g.words.slice(0, -1), false))));
+  return said.length ? at.filter((p) => givesOf(ctx.kinds[p.entry ?? p.kind], ctx.kinds).some(given)) : [];
+}
+/** For "a cup on the counter", no cup there: what the counter gives and the act that draws it, said beside the refusal; else ''. */
+function drawnToo(verb, at, ctx) {
+  const [p] = at.where === 'on' ? giversOf(snakeOf(verb), { ...at, where: 'from' }, ctx) : [], g = p && givesOf(ctx.kinds[p.entry ?? p.kind], ctx.kinds).find((x) => x.verb === snakeOf(verb));
+  return g ? `; ${nameSaid(p.name)} gives ${/^[aeiou]/i.test(g.name) ? 'an' : 'a'} ${g.name}: ${verb}:${p.id}` : '';
 }
 
 /**
@@ -215,24 +234,30 @@ function noneSo(verb, form, words, ctx) {
 function namedThere(verb, words, ctx) {
   const form = snakeOf(verb), at = form === 'walk' ? null : namedOn(words, ctx);
   if (at?.wrong) return { rows: [], wrong: at.wrong };
-  const not = form === 'walk' ? null : !at ? noneSo(verb, form, words, ctx) : at.none ? noneThere(form, words, at, ctx) : null;
-  if (not?.wrong) return { rows: [], wrong: not.wrong };
-  if (!at || (at.none && !not)) return null;
+  const drawn = at && !at.things ? giversOf(form, { ...at, what: at.none ?? at.what }, ctx) : [];
+  const not = form === 'walk' || drawn.length ? null : !at ? noneSo(verb, form, words, ctx) : at.none ? noneThere(form, words, at, ctx) : null;
+  const too = at && !at.things && !drawn.length ? drawnToo(verb, { ...at, what: at.none ?? at.what }, ctx) : '';
+  if (not?.wrong) return { rows: [], wrong: `${not.wrong}${too}` };
+  if (!at || (at.none && !not && !drawn.length)) return null;
   // near a thing or in a room, which the rows' holders do not tell: what the search takes, when it is one so named
   if (at.away && at.loose && at.also.has(ctx.findOne(words, onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form)?.found?.[0]?.id)) return null;
   const can = (r) => {
     const shut = unreachedForms(ctx.unreached, r.id), hand = ctx.hands?.[form] ?? form;
     return (verbsOf(ctx.kinds[r.entry ?? r.kind]).includes(form) && !shut.has(form)) || (onAnyThing(form, ctx) && !shut.has(hand) && canBeDone(form, r, ctx));
   };
-  const some = not?.things ?? at.things ?? at.away;
+  // an apple that lies on the stall has no `take_apple`: that act is the stall's
+  const gives = drawn.length ? drawn : at.things && !not && !at.things.some(can) ? giversOf(form, at, ctx) : [], several = gives.length ? gives : not?.things ?? at.things ?? at.away;
+  const best = !gives.length && at.things?.length > 1 ? ctx.findOne(words, onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form) : null;
+  // of several so named there, the one the whole words say best, as where no place is said
+  const some = best && !best.tied && !best.unmatched?.length && several.some((r) => r.id === best.found?.[0]?.id) ? several.filter((r) => r.id === best.found[0].id) : several;
   // "hang the coat on the hook": the act is the place's, and the thing is what it takes: the words are read as a whole
   const takes = (r) => { const f = ctx.kinds[r.entry ?? r.kind]?.forms?.[form]; return Boolean(f?.takes && Object.keys(f.takes).length); };
-  if (at.at?.some(takes) && !onAnyThing(form, ctx) && !some.some(can)) return null;
+  if (!not && !gives.length && at.at?.some(takes) && !onAnyThing(form, ctx) && !some.some(can)) return null;
   const rows = some.map((r) => {
     const { metres, dir, in: inIt } = (some.length <= NEAREST_OF && ctx.findOne(r.id, null)?.found?.[0]) || {};
     return { id: r.id, name: r.name ?? r.page, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(inIt ? { in: inIt } : {}), can: can(r) };
   }).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity));
-  return { rows, ...(at.away ? { away: true } : {}) };
+  return { rows, ...(at.away && !not && !gives.length ? { away: true, too } : {}) };
 }
 
 /**
@@ -456,7 +481,7 @@ export function needsAnId(verb, words, ctx, ready = []) {
   const form = snakeOf(verb);
   const there = words ? namedThere(verb, words, ctx) : null;
   if (there?.wrong) return Object.assign(helped('act-needs-an-id', `nothing was sent: ${there.wrong}`, [], 'intent.not-a-form-on-a-node'), { named: true });
-  if (there?.away) return notThere(verb, words, there.rows);
+  if (there?.away) return notThere(verb, words, there.rows, there.too);
   if (there) return namedCannot(verb, words, there.rows, ctx);
   // soulsimulation/soulsimulation#11396: an id was said: it is that thing or none, and no other is named as the act to send
   if (saidId(words)) {
@@ -485,11 +510,11 @@ const offersNo = (name, form, own) => `${nameSaid(name)} offers no ${form} (it o
 /** For a Soul with no body in the world: how to come in, since the act may be its body's own. */
 const awaySays = (ctx) => (ctx.away ? `. An act of your Soul's own body needs it in the world. ${ctx.away.say}` : '');
 
-/** The refusal where the things `words` name are not known to be where they say: where each is, and the act on its id. */
-function notThere(verb, words, rows) {
+/** The refusal where the things `words` name are not known to be where they say: where each is, and the act on its id; `too`, what else the place gives. */
+function notThere(verb, words, rows, too = '') {
   const can = rows.filter((r) => r.can), [first] = can.length ? can : rows, at = (r) => [r.in && `in ${nameSaid(r.in)}`, typeof r.metres === 'number' && metresText(r.metres, r.dir)].filter(Boolean).join(', ');
   const acts = can.slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) } : {}) }));
-  const e = helped('act-needs-an-id', `nothing was sent: no "${words}" is known here; ${nameSaid(first.name)} is somewhere else${at(first) ? ` (${at(first)})` : ''}${acts.length ? `: if you mean that, ${acts[0].act}` : ''}`, acts, 'intent.not-a-form-on-a-node');
+  const e = helped('act-needs-an-id', `nothing was sent: no "${words}" is known here; ${nameSaid(first.name)} is somewhere else${at(first) ? ` (${at(first)})` : ''}${acts.length ? `: if you mean that, ${acts[0].act}` : ''}${too}`, acts, 'intent.not-a-form-on-a-node');
   return Object.assign(e, { named: true });
 }
 

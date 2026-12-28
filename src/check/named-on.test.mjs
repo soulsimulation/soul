@@ -18,6 +18,14 @@ const kinds = {
   'my:hook': { motion: { how: 'fixed' }, forms: { hang: { takes: { thing: { type: 'thing' } } } } },
   'my:bowl': { motion: { how: 'one_hand' }, forms: { take: {} }, card: { text: 'card' }, text: { card: 'A bowl with four spoonfuls of stew.' } },
 };
+kinds['my:cup_of_coffee'] = { motion: { how: 'one_hand' }, forms: { take: {} } };
+kinds['my:pie'] = { motion: { how: 'one_hand' }, forms: { take: {} } };
+kinds['my:counter'] = { motion: { how: 'fixed' }, forms: { take: { who: 'anyone', starts: 'act', effects: [{ change: 'create', kind: 'my:cup_of_coffee', into: 'actor_hand' }] } } };
+kinds['my:guitar_stand'] = { motion: { how: 'two_hands' }, forms: { take: {} }, card: { text: 'card' }, text: { card: 'A stand that holds a bass guitar on the stage.' } };
+kinds['my:door'] = { motion: { how: 'fixed' }, forms: { open: {} } };
+kinds['my:mug'] = { motion: { how: 'one_hand' }, forms: { take: {}, drink: {} } };
+kinds['my:cup_of_coffee'].forms.drink = {};
+kinds['my:sofa'] = { motion: { how: 'pushed_by_one' }, slots: { seat: { posture: 'sit', admits: 'body' } }, forms: { sit: {} } };
 const ME = { id: id(1), soul: id(2), scale: 'soul', kind: 'my:body', name: 'Ada', parent: id(3) };
 const thing = (n, name, kind, parent, more = {}) => ({ id: id(n), name, kind: `my:${kind}`, parent: id(parent), scale: 'thing', ...more });
 /** A kitchen with a table, a bowl and a spoon on it, and `more`. `hold`: whether the spoon can be carried. */
@@ -198,4 +206,57 @@ test('a thing that is gone, named alone: the bowl on the prep-table is no prep-s
     assert.match(says(w, verb).message, /^nothing was sent: nothing here is called "[^"]+"; prep-table holds greens-bowl \(/);
   }
   for (const w of ['greens-bowl', 'greens', 'the prep bowl', 'prep-table bowl', 'the bowl of stew']) assert.equal(does(w), `take:${id(20)}`, w);
+});
+
+test('"a coffee from the counter" draws one there, though a cup of coffee stands elsewhere; a pie the counter does not give is never a coffee', () => {
+  const cafe = [thing(50, 'cafe-counter-3', 'counter', 3), thing(51, 'cafe-cup-1', 'cup_of_coffee', 10), thing(52, 'cafe-pie-1', 'pie', 10)], { does, says } = kitchen(cafe);
+  for (const w of ['a coffee from the cafe-counter-3', 'coffee from the counter', 'a cup of coffee from the cafe-counter-3', 'something to drink from the cafe-counter-3', `something to drink at the cafe-counter-3 (${id(50)})`, `a coffee from the cafe-counter-3 (${id(50)})`, `coffee from ${id(50)}`, 'cafe-counter-3']) assert.equal(does(w), `take:${id(50)}`, w);
+  assert.equal(does('a coffee from the prep-table'), `take:${id(51)}`);
+  assert.equal(does('the coffee on the cafe-counter-3'), `take:${id(50)}`);
+  assert.equal(does('the cup on the cafe-counter-3'), null, 'a cup said to stand there is gone, or was never there');
+  const no = says('the cup on the cafe-counter-3');
+  assert.match(no.message, /cafe-cup-1 is somewhere else .*: if you mean that, take:[0-9a-f]{32}-51; cafe-counter-3 gives a cup of coffee: take:[0-9a-f]{32}-50$/);
+  assert.deepEqual(no.try.act, `take:${id(51)}`);
+  for (const w of ['a pie from the cafe-counter-3', 'pie from the counter', `a pie from the cafe-counter-3 (${id(50)})`, 'cafe-pie-1 from the cafe-counter-3', 'cafe-cup-1 from the cafe-counter-3']) assert.equal(does(w), null, w);
+  const { does: with3 } = kitchen([...cafe, thing(53, 'cafe-cup-3', 'cup_of_coffee', 50)]);
+  assert.equal(with3('a coffee from the cafe-counter-3'), `take:${id(53)}`, 'one that stands there is that one');
+  // the pie said by its name, eaten: nothing is drawn for it, whether another pie or a cup is anywhere or not
+  for (const more of [cafe, cafe.slice(0, 1)]) for (const verb of ['take', 'grab']) for (const w of ['the cafe-pie-2 on the cafe-counter-3', 'cafe-pie-2 on cafe-counter-3', `cafe-pie-2 on cafe-counter-3 (${id(50)})`]) assert.equal(kitchen(more).does(w, verb), null, w);
+  assert.equal(kitchen(cafe.slice(0, 1)).does('a coffee from the cafe-counter-3'), `take:${id(50)}`, 'no cup anywhere');
+  assert.match(kitchen(cafe.slice(0, 1)).says('the cup on the cafe-counter-3').message, /nothing here is called "the cup"; cafe-counter-3 gives a cup of coffee: take:/);
+});
+
+test('a thing whose name only begins the name said is not taken for it, but by its own kind; what is fixed is never gone', () => {
+  const stand = thing(50, 'stage-bass', 'guitar_stand', 3), guitar = thing(51, 'stage-bass-bass_guitar', 'guitar', 50);
+  for (const verb of ['take', 'grab']) {
+    const gone = kitchen([stand]), there = kitchen([stand, guitar]);
+    assert.equal(gone.does('stage-bass-bass_guitar', verb), null, 'the guitar gone: never its stand, though its description names a bass guitar');
+    assert.match(gone.says('stage-bass-bass_guitar', verb).message, /^nothing was sent: nothing here is called "stage-bass-bass_guitar"/);
+    assert.equal(there.does('stage-bass-bass_guitar', verb), `${verb}:${id(51)}`);
+    for (const { does } of [gone, there]) for (const w of ['stage-bass', 'stage-bass-stand', 'stage-bass-guitar_stand']) assert.equal(does(w, verb), `${verb}:${id(50)}`, w);
+  }
+  const { does } = kitchen([thing(60, 'Old Mill', 'post', 3), thing(61, 'door 1', 'door', 60)]);
+  const sofa = kitchen([thing(60, 'house-9', 'post', 3), thing(61, 'living-sofa', 'sofa', 60)]);
+  for (const w of ['house-9-sofa', 'house-sofa in house-9']) assert.equal(sofa.does(w, 'sit'), `sit:${id(61)}`, w);
+  for (const w of ['mill-door', 'the old-mill-door', 'mill-door on the Old Mill']) assert.equal(does(w, 'open'), `open:${id(61)}`, w);
+});
+
+test('of several so named at the place, the one the whole words say best is that one, as in 0.6.41; two alike are asked about', () => {
+  const alike = kitchen([thing(50, 'mug 1', 'mug', 10), thing(51, 'mug 2', 'mug', 10)]), told = kitchen([thing(50, 'left', 'mug', 10), thing(51, 'mug-b', 'mug', 10)]);
+  assert.equal(alike.does('mug on the prep-table', 'drink'), null);
+  assert.equal(told.does('mug on the prep-table', 'drink'), `drink:${id(51)}`);
+});
+
+test('what a name ends on is what it is: "the guitar on the table" beside a guitar stand; an act only the stall has is the stall\'s, though an apple lies on it', () => {
+  kinds['my:stall'] = { motion: { how: 'fixed' }, forms: { take_apple: { who: 'anyone', starts: 'act', effects: [{ change: 'create', kind: 'my:apple', into: 'actor_hand' }] } } };
+  Object.assign(kinds, { 'my:apple': { motion: { how: 'one_hand' }, forms: { take: {} } }, 'my:guitar': { motion: { how: 'two_hands' }, forms: { take: {} } }, 'my:guitar_stand': { motion: { how: 'two_hands' }, forms: { take: {} } } });
+  const music = [thing(50, 'red one', 'guitar', 10), thing(51, 'by the wall', 'guitar_stand', 10)];
+  for (const more of [music, [...music].reverse()]) for (const verb of ['take', 'grab']) {
+    const { does } = kitchen(more);
+    assert.equal(does('the guitar on the prep-table', verb), `${verb}:${id(50)}`);
+    assert.equal(does('the guitar stand on the prep-table', verb), `${verb}:${id(51)}`);
+  }
+  const { does } = kitchen([thing(60, 'stall-1', 'stall', 3), thing(61, 'apple 1', 'apple', 60)]);
+  assert.equal(does('an apple from the stall', 'take_apple'), `take_apple:${id(60)}`);
+  assert.equal(does('the apple on the stall'), `take:${id(61)}`);
 });

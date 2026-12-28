@@ -35,9 +35,9 @@ function splits(words) {
 /**
  * What `words` name for an act, when they say where it is; null when they say no place, are a thing's whole name, or neither the words before
  * the place nor the place name anything here. `{ none, at }` when only the place does: the words that name nothing, and the rows it may be (a
- * word of a description may still find its thing). Else `{ things }`: the rows so named at that place,
+ * word of a description may still find its thing). Else `{ things, what, where }`: the rows so named at that place,
  * by their whole name, else by words of what they are called; or `{ wrong }`, the sentence of an id said with the name that is
- * not its own; or `{ away }`, the rows so named, none of which is known to be there. An id said for the thing is that thing,
+ * not its own; or `{ away, what, where }`, the rows so named, none of which is known to be there. `what`, `where`: the words for the thing, and how the place is said (`from`). An id said for the thing is that thing,
  * wherever it is by now. `at`: the rows the place may be. Of a place whose name several bear, a thing on any of them is there.
  * `ctx`: `rows` by id, `findOne(words, null)` (find's answer, with `exact`), `me`.
  */
@@ -78,19 +78,21 @@ export function namedOn(words, ctx) {
     const c = called(what);
     if (c.wrong) return { wrong: c.wrong };
     if (c.one) return thing(c.one) ? { things: [c.one] } : null;
-    const tiers = [c.whole.filter(thing), c.some.filter(thing)].filter((t) => t.length);
+    const last = tokensOf(what).at(-1), ends = (r) => [r.name, plainKind(r), r.entry ? plainKind({ kind: r.entry }) : ''].some((n) => hit(last, tokensOf(n).filter((w) => !/^\d+$/.test(w)).slice(-1), false));
+    // "the guitar in the studio" is the guitar, not the guitar stand beside it: what the name ends on is what it is
+    const tiers = [c.whole.filter(thing), c.some.filter((r) => thing(r) && ends(r)), c.some.filter(thing)].filter((t) => t.length);
     if (!tiers.length) {
       const at = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placesOf(place) : null;
-      if (at && !at.some((p) => p.wrong)) none = { none: what, at: at[0] }; // the last way has the fewest words for the thing
+      if (at && !at.some((p) => p.wrong)) none = { none: what, where, at: at[0] }; // the last way has the fewest words for the thing
       continue;
     }
     if (placeWords(String(words)) > PLACES_MOST) return { wrong: `more than ${PLACES_MOST} places are named: say the thing and where it is, or its id` };
     const places = placesOf(place), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
     const holds = (r, p) => { const ids = new Set(p.map((x) => x.id)), seen = new Set([r.id]); for (let at = r.parent; at && !seen.has(at); at = rows.get(at)?.parent) { if (ids.has(at)) return true; seen.add(at); } return false; };
-    for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, at: places[0] }; }
+    for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, what, where, at: places[0] }; }
     const loose = !places || NEAR.has(where) || places.some((p) => p.some((r) => PLACE.test(String(r.kind))));
-    return { away: tiers[0], also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [] };
+    return { away: tiers[0], what, where, also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [] };
   }
   return none;
 }
