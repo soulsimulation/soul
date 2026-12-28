@@ -71,6 +71,13 @@ export function bareHouses(ops, names, entries, own = () => ({})) {
   const named = placed.filter((o) => !theirs(o) && RECIPES[plain(o.kind).replace(/^.*:/, '').replaceAll('_', '-')]), all = named.length ? entries() : {}, made = placed.some(theirs) ? own() : {};
   return placed.filter((o) => (theirs(o) ? made[o.kind] ?? made[plain(o.kind)] : named.includes(o) ? all[plain(o.kind)] : null)?.building?.rooms?.length).map((o) => ({ name: o.name, thing: names[o.name] }));
 }
+/** The edit `ops` with every placed thing's kind as `batch`, the text that went to the world, names it: a creator may write `cottage`,
+ *  and the client has chosen which kind that is, the library's or the creator's own. */
+export function asSent(ops, batch) {
+  if (!ops.some((o) => o.op === 'place' && !String(o.kind).includes('@'))) return ops;
+  const read = JSON.parse(batch), sent = read.ops ?? read;
+  return ops.map((o, i) => (o.op === 'place' ? { ...o, kind: sent[i].kind } : o));
+}
 /** The most empty houses that are named by id. */
 const BARE_NAMED = 32;
 /** What an answer says of `bare` ones: the command that fills their rooms, with every id it goes with, or `{}` (soulsimulation/soulsimulation#11592). */

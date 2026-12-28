@@ -3,7 +3,9 @@
 // as `{node, slot: number}`, which `wireIntent` sends as `[id, number]`, the slot numbered 1, 2, ... in that thing's
 // own entry.
 
-const OTHER = /^([0-9a-f]{32}-\d+)\/([A-Za-z0-9_]+)$/;
+import { placeNumber } from '../soul/clean.mjs';
+
+const OTHER = /^([0-9a-f]{32}-\d+)\/([\w.:@/-]+)$/;
 
 /** The slot names of node `id`'s entry, in its order, from the held kinds and the copy's rows. */
 const namesOf = (id, kinds, rows) => Object.keys(kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]?.slots ?? {});
@@ -29,10 +31,12 @@ export function otherSlot(value, kinds, rows) {
 /**
  * A candidate's arguments as `wireIntent` takes them, for an act sent now and one a schedule sends at its moment
  * alike: thing ids only go as the `name=<id>` string; any other value (a number, words, a slot of another thing) makes
- * them parameter 1's pairs, each slot of another thing by its number ([`slotsOf`]), beside `params`.
+ * them parameter 1's pairs, each slot of another thing by its number ([`slotsOf`]), beside `params`. A slot of the thing
+ * itself, `on`, goes by its name, or by its number where it has no plain one (`placeNumber`).
  */
-export function wireArgs(args, kinds, rows, params) {
-  const pairs = slotsOf(Object.entries(args ?? {}), kinds, rows), counted = pairs.some(([, v]) => typeof v !== 'string');
+export function wireArgs(args, kinds, rows, params, on) {
+  const row = rows.get(on), own = kinds[row?.entry ?? row?.kind];
+  const pairs = slotsOf(Object.entries(args ?? {}).map(([n, v]) => [n, (own?.slots?.[v] && placeNumber(own, v)) ?? v]), kinds, rows), counted = pairs.some(([, v]) => typeof v !== 'string');
   return {
     args: counted ? undefined : pairs.map(([n, id]) => `${n}=${id}`).join(' ') || undefined,
     params: counted ? { ...(params ?? {}), 1: pairs } : params,

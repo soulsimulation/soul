@@ -77,7 +77,7 @@ export function intentArgs(keep, { listed = keep, params } = {}) {
   // climb test sends it.
   const place = keep.length === 1 && first.verb === `${NS}:walk` && !first.form && params?.[1] === undefined ? placeAt(rows, kinds, first.this) : null;
   if (place) params = { ...params, 1: place.point };
-  return { ...wireArgs(first.args, kinds, rows, params), gait };
+  return { ...wireArgs(first.args, kinds, rows, params, first.this), gait };
 }
 
 /** Whether `acts` can be read only on the copy: a bare word (`wave`) is an act of the body it is. An act that names its

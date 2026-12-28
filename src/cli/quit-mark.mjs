@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { runtimeOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
+import { commandWord } from './command-names.mjs';
 
 export const QUIT = 'owner-quit';
 export const QUIT_SAID = 'your owner quit: this listener ended and starts nothing; run it again once they ask for the Soul';
@@ -35,7 +36,7 @@ export async function stillRuns(home, soul, { name = null, prefix = '', ms = 300
   for (const end = Date.now() + ms; Date.now() < end; await pause(every)) {
     try { await ask({ op: 'status' }); } catch (e) { if (e.code !== 'daemon-not-answering') continue; }
     return { ok: false, code: 'still-running', soul, detail: `${name ?? soul} stopped and was started again by a program that listens for it on this computer`,
-      next: `end that listener (the \`next\` or \`stream\` your app keeps running), then \`${prefix}${name ?? soul} quit\` again` };
+      next: `end that listener (the \`next\` or \`stream\` your app keeps running), then \`${prefix}${commandWord(name ?? soul)} quit\` again` };
   }
   return null;
 }

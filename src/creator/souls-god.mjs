@@ -433,7 +433,7 @@ import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
-import { answersTo, cleanLine, cleanName, otherNameWrong, refusalSaid } from '../soul/clean.mjs';
+import { answersTo, arePlain, cleanLine, cleanName, otherNameWrong, refusalSaid } from '../soul/clean.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -2036,7 +2036,7 @@ export function districtView(row, claims) {
   return {
     id: bare(id), title: cleanName(bare(title)), plots: view, roads: roads.map(([r, w, path]) => ({ id: bare(r), width: metres(w), path: rowsIn(path).reduce((o, n, i) => (i % 2 ? (o.at(-1).push(metres(n)), o) : [...o, [metres(n)]]), []) })),
     counts: { plots: view.length, claimed: view.filter((p) => p.status === 'claimed').length, planned: view.filter((p) => p.status === 'planned').length },
-    next: open ? { plots: open, then: `build claim <part> --district ${bare(id)} --plots ${open.join(',')}` } : null,
+    next: open ? { plots: open, ...(arePlain(bare(id), ...open) ? { then: `build claim <part> --district ${bare(id)} --plots ${open.join(',')}` } : {}) } : null,
   };
 }
 

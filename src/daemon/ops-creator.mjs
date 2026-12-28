@@ -6,6 +6,7 @@ import { isAbsolute, join } from 'node:path';
 import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { courseSpot } from '../check/aboard.mjs';
 import { definedIn, kindsIn } from '../check/state.mjs';
+import { commandPath } from '../cli/command-names.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { weatherOf, weatherText } from '../clock/weather.mjs';
 import { calendarOf } from '../schedule/world.mjs';
@@ -21,7 +22,7 @@ import { checkFile, exportOf, importOf, keptSaid, viewOf, standsUnboxed, thingSa
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
-import { bareHouses, bareSaid, checkedFurnish, furnishOps, putSaid } from '../creator/furnish.mjs';
+import { asSent, bareHouses, bareSaid, checkedFurnish, furnishOps, putSaid } from '../creator/furnish.mjs';
 import { FURNISH_ALL_MS, furnishAfter } from '../creator/furnish-after.mjs';
 import { noWayIn, SHUT_NAMED } from '../creator/way-in.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
@@ -617,7 +618,7 @@ async function editOn(req, held) {
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
   if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
   // under a claim a building comes without its rooms: there is nothing to furnish
-  if (a.answer === 1 && !undo && !check && req.claim === undefined) { out[BARE] = bareHouses(w.ops, a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
+  if (a.answer === 1 && !undo && !check && req.claim === undefined) { out[BARE] = bareHouses(asSent(w.ops, batch), a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
   if (req.world?.verb === 'furnish') out[PUT] = w.ops.map((o) => o.kind);
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
@@ -1049,7 +1050,7 @@ async function importFile(req) {
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
     const renamed = Object.entries(apart.renamed);
     if (renamed.length) Object.assign(plan.said, { renamed: Object.fromEntries(renamed.slice(0, KINDS_SAID).map((of) => of.map((k) => cleanName(k, 64)))), ...(renamed.length > KINDS_SAID ? { more_renamed: renamed.length - KINDS_SAID } : {}) });
-    says = () => keptSaid(plan, file, target, (flag) => `god import ${JSON.stringify(from)} ${flag}`);
+    says = () => keptSaid(plan, file, target, (flag) => `god import ${commandPath(from)} ${flag}`);
     [ruleLeft, ruleHere] = [file, target].map((w) => weatherRuleOf(w.nodes));
     if (ruleLeft?.name === ruleHere?.name && ruleLeft?.program === ruleHere?.program) ruleLeft = null;
     record.seen = highest(target.nodes.flatMap((n) => [n.id, ...(n.links ?? []).map((l) => l.id)]));
