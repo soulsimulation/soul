@@ -67,7 +67,7 @@ export function unfinished([asked]) {
   return { things, looks, unlisted };
 }
 
-const listed = (names) => { const some = names.slice(0, 4).map((n) => nameSaid(n)); return some.length < names.length ? `${some.join(', ')} and ${names.length - some.length} more` : some.join(some.length === 2 ? ' and ' : ', '); };
+const listed = (names) => { const some = names.slice(0, 4).map((n) => nameSaid(n, 'one without a name')); return some.length < names.length ? `${some.join(', ')} and ${names.length - some.length} more` : some.join(some.length === 2 ? ' and ' : ', '); };
 
 /**
  * Waits until everything in the picture is drawn: `{ waited, note }`. `note` is what did not come in its time, in words for
@@ -81,8 +81,8 @@ export async function untilWhole(page, asked = null, { noCard = false, upTo = no
     if (!left?.things) return { waited: rounds > 0, note: null };
     const holds = (left.things.length && ms < upTo) || (left.looks.length && ms < looksFor) || (left.unlisted.length && ms < Math.min(upTo, unlisted));
     if (!holds) {
-      const late = [...(left.things.length ? [`still being drawn after ${Math.round(ms / 1000)} s: ${listed(left.things)}`] : []), ...(left.looks.length ? [`not in their own look yet: ${listed(left.looks)}`] : [])];
-      return { waited: rounds > 0, note: late.length ? `this picture is not whole (${late.join('; ')}). The same command once more takes it again` : null };
+      const late = [...(left.things.length ? [`still being drawn after ${Math.round(ms / 1000)} s: ${listed(left.things)}`] : []), ...(left.looks.length ? [`not shown in their own look yet: ${listed(left.looks)}`] : [])];
+      return { waited: rounds > 0, note: late.length ? `the picture was taken before all of it was drawn (${late.join('; ')}). Run the same command again for a new picture` : null };
     }
     await new Promise((r) => setTimeout(r, every));
   }

@@ -59,7 +59,8 @@ test('it waits until all of it is there, and no longer; what does not come in it
   assert.deepEqual({ ...await run([{}]), ms: 0 }, { waited: false, note: null, asked: 1, ms: 0 });
   assert.deepEqual({ ...await run([{ table: 'unheard', wren: 'man' }, { table: 'unbuilt', wren: 'man' }, { table: 'loading' }, {}]), ms: 0 }, { waited: true, note: null, asked: 4, ms: 0 });
   const never = await run([{ table: 'loading', wren: 'man' }], { upTo: 60, look: 30 });
-  assert.equal(never.note, 'this picture is not whole (still being drawn after 0 s: "Picnic table"; not in their own look yet: Wren). The same command once more takes it again');
+  assert.equal(never.note, 'the picture was taken before all of it was drawn (still being drawn after 0 s: "Picnic table"; not shown in their own look yet: Wren). Run the same command again for a new picture');
+  assert.match((await untilWhole({ evaluate: async () => ({ things: ['  '], looks: ['Wren'], unlisted: [] }) }, null, { upTo: 0 })).note, /after 0 s: one without a name; not shown in their own look yet: Wren\)/);
   const pond = await run([{ now: ['s.4'] }], { unlisted: 40 });
   assert.equal(pond.note, null, 'what the page never lists is no fault of the picture'); assert.ok(pond.ms >= 40 && pond.ms < 1_000, `${pond.ms} ms`);
   assert.deepEqual(await untilWhole({ evaluate: async () => undefined }), { waited: false, note: null });
