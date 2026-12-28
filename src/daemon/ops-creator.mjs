@@ -1484,7 +1484,7 @@ async function selectBatch(w) {
     out = setOps(ids, w.set);
     if (out.ok !== false) {
       const kinds = new Map(nodes.map((n) => [n.id, n.kind]));
-      try { out = { ...out, ops: stateOps(out.ops, kindsIn(kindsDir(home, seat.world)), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
+      try { out = { ...out, ops: stateOps(out.ops, heldKinds(), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
     }
   }
   if (out.ok === false) return out;

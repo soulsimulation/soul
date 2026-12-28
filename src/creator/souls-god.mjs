@@ -468,7 +468,7 @@ import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { recordBack } from './record-back.mjs';
 import { homeScenes, madeIn, ownEntries, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
-import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
+import { FULL_ID, meantIds, sameWords, settle, theOneCalled } from './which-one.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
@@ -3022,10 +3022,18 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     if (asked.thing !== undefined || asked.things) {
-      const ids = asked.things ?? [asked.thing], d = ids.every(namesKind) ? null : await ask({ op: 'describe' }, 15_000);
+      const ids = asked.things ?? [asked.thing], world = () => ask({ op: 'describe' }, 15_000);
+      let d = ids.every(namesKind) ? null : await world();
       const thingTold = async (given) => {
-        if (namesKind(given)) return kindTold(given);
-        const one = FULL_ID.test(given) ? null : (await planOfCopy(ask)).find(given), id = one ? String(one.id) : given;
+        let one = null;
+        if (namesKind(given)) {
+          // a word no kind has may be a thing's own name (`land-artists-lane`)
+          const told = await kindTold(given);
+          if (told.code !== 'kind.unknown' || !(one = theOneCalled(await planOfCopy(ask), given))) return told;
+          d ??= await world();
+        }
+        one ??= FULL_ID.test(given) ? null : (await planOfCopy(ask)).find(given);
+        const id = one ? String(one.id) : given;
         const f = d.ok === false ? null : await ask({ op: 'fields', node: id }, 15_000);
         const said = d.ok === false ? d : f.ok === false ? f : describeThing(id, d, f.fields, kindsOf(home, creator));
         for (const k of ['at', 'now']) if (Array.isArray(said[k])) said[k] = said[k].map(metres); // printed in metres, as every position (#4700)

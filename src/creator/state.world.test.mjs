@@ -140,6 +140,13 @@ test('a kind of one\'s own defined again with other states: `place --state`, `se
   assert.equal(set.ok, true, JSON.stringify(set));
   await fieldsOf(newer, (f) => f.beats === 3 || f['30'] === 3);
   assert.equal(cli(GOD, godHome, ['set', older, 'train', 'false']).ok, true);
+  const picked = cli(GOD, godHome, ['select', '--ids', newer, '--set', 'beats=4']);
+  assert.equal(picked.ok, true, JSON.stringify(picked));
+  await fieldsOf(newer, (f) => f.beats === 4 || f['30'] === 4);
+  const titled = cli(GOD, godHome, ['about', newer, '--title', 'land-artists-lane']);
+  assert.equal(titled.ok, true, JSON.stringify(titled));
+  const byName = await waitFor(() => { const d = cli(GOD, godHome, ['describe', 'land-artists-lane']); return d.ok ? d : null; });
+  assert.equal(byName.id, newer, JSON.stringify(byName));
   const told = cli(GOD, godHome, ['describe', 'mine:watch']);
   assert.deepEqual(Object.keys(told.state ?? {}).sort(), ['beats', 'clock'], JSON.stringify(told));
   const like = cli(GOD, godHome, ['make', '--name', 'mine:tall_watch', '--like', 'mine:watch', '--height', '0.6']);

@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { copySpace } from './space.mjs';
-import { CHOICES_MOST, meantIds, saidWith, settle, sideOf, withId } from './which-one.mjs';
+import { CHOICES_MOST, meantIds, saidWith, settle, sideOf, theOneCalled, withId } from './which-one.mjs';
 
 const box = (x, z, w, d) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]].map((p) => p.map((v) => v * 1000));
 /** A house 12 m wide at x, its bedroom to the west and its living room to the east, on two floors; a wardrobe in each. */
@@ -25,6 +25,15 @@ const nodes = () => [
 ];
 const plan = copySpace(nodes());
 const refusal = (f) => { try { f(); } catch (e) { return e; } return assert.fail('not refused'); };
+
+test('a word that is no kind names a thing only when that one thing is called exactly so', () => {
+  const plan = copySpace([...nodes(), { id: 'w-5', name: 'land-artists-lane', kind: 'eden:path', parent: 'w-1', pos: [0, 0, 30e6] }]);
+  assert.equal(theOneCalled(plan, 'land-artists-lane').id, 'w-5');
+  for (const word of ['oak', 'artists-lane', 'sofa', 'tree', 'floor']) assert.equal(theOneCalled(plan, word), null, word);
+  // several called exactly so: which one is asked, not told there is none
+  const e = refusal(() => theOneCalled(plan, 'bedroom-wardrobe'));
+  assert.deepEqual([e.code, e.message, e.some.length], ['name-ambiguous', '6 things are called "bedroom-wardrobe"', 6]);
+});
 
 test('a name with its place is taken as it is said', () => {
   const id = (s) => plan.find(s).id;
