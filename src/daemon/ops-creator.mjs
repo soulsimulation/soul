@@ -26,7 +26,7 @@ import { stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
 import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
-import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
+import { goneOf, leftOf, noteIn, noteOf, staysIn, wentIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
@@ -546,9 +546,11 @@ async function editOn(req, held) {
     e.done = e.done.slice(-256); e.undone = e.undone.slice(-256);
     save();
   }
+  // what went with what it took away is the world's to say (`note`, `went`), where it does
+  const went = undo ? {} : wentIn(frame), did = went.went && w.itself ? w.itself : w.says;
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.left_out ? { left_out: w.left_out } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
-    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame), ...went }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(did ? { did } : {}), ...(w.left_out ? { left_out: w.left_out } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}), ...(a.free ? { free: a.free } : {}) };
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
   if (!out.ok && !undo) Object.assign(out, await asideOf(out, w.ops, req));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names), throughWallOf(w.ops, batch, a.names));
@@ -1440,8 +1442,9 @@ async function batchFor(req) {
   return p.ok === false ? p : { ...w, ops: p.ops };
 }
 
-/** soulsimulation/soulsimulation#11583: what `ops` take away with the things they remove, in words, as `{ says }`: the world's
- *  answer counts nothing, and a house goes with all that is in it. With `taking` (the verb `remove`) a thing that is a
+/** soulsimulation/soulsimulation#11583: what `ops` take away with the things they remove, in words, as `{ says, itself }`: a house
+ *  goes with all that is in it, and a world before soulsimulation/soulsimulation#11587 counts nothing; `itself`, without that
+ *  count. With `taking` (the verb `remove`) a thing that is a
  *  Soul's own, or holds one or a Soul, is refused first, with what it holds and the command that does it all the same. */
 function takenAway(ops, taking) {
   const ids = Array.isArray(ops) ? ops.filter((o) => o?.op === 'remove' && o.node !== undefined).map((o) => String(o.node)) : [];
@@ -1464,7 +1467,7 @@ function takenAway(ops, taking) {
     }
   }
   const kinds = kindsCounted(things.map((id) => byId.get(id)));
-  return { says: `removed ${what}${things.length ? ` and ${many(things.length)} in ${it} (${kinds.join(', ')})` : ''}` };
+  return { itself: `removed ${what}`, says: `removed ${what}${things.length ? ` and ${many(things.length)} in ${it} (${kinds.join(', ')})` : ''}` };
 }
 
 /** #11583: a mark for a Soul that is not in the world counts for nobody there: said, for an id is easily another's. */
@@ -1494,8 +1497,8 @@ async function worldBatch(req) {
     const kept = req.taking && req.ops?.length > 1 ? new Set(removeOps(viewOf(copy).nodes, req.ops.map((o) => String(o.node))).map((o) => o.node)) : null, known = kept ? new Set(viewOf(copy).nodes.map((n) => n.id)) : null;
     const g = await grounded(kept ? req.ops.filter((o) => kept.has(String(o.node)) || !known.has(String(o.node))) : req.ops), away = g.ok === false ? null : takenAway(g.ops, req.taking);
     if (g.ok === false || away?.ok === false) return g.ok === false ? g : away;
-    const says = [away?.says, ownersAway(g.ops)].filter(Boolean).join('; ');
-    return ridden({ ...g, ...(says ? { says } : {}) });
+    const marks = ownersAway(g.ops), [says, itself] = [away?.says, away?.itself].map((s) => [s, marks].filter(Boolean).join('; '));
+    return ridden({ ...g, ...(says ? { says } : {}), ...(itself ? { itself } : {}) });
   }
   if (req.world.verb === 'land' || req.world.verb === 'expand') {
     let land;

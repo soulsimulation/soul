@@ -94,7 +94,7 @@ const level = (v, name) => {
   // `60%` and `60` are 0.6; between 1 and 2 nothing says which was meant
   const said = String(v).trim().toLowerCase(), m = /^(\d+(?:\.\d+)?)\s*(%|percent)?$/.exec(said), n = m ? Number(m[1]) : NaN;
   const x = Object.hasOwn(STRONG, said) ? STRONG[said] : m && (m[2] || n >= 2) ? n / 100 : Number(v);
-  return Number.isFinite(x) && x >= 0 && x <= 1 ? Math.round(x * 100) : no('weather.level', `--${name} is 0 to 1, not ${v}`);
+  return Number.isFinite(x) && x >= 0 && x <= 1 ? Math.round(x * 100) : no('weather.level', `--${name} is 0 to 1, or 2 to 100 for per cent, not ${v}`);
 };
 
 /** The sets a weather makes, at world time `now` (µs), on `world`; or a refusal. */

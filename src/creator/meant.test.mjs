@@ -24,6 +24,7 @@ test('another word for a command is that command, and the answer names it', () =
     ['place k --at 1,2 --rotation 90 --color red', 'place k --at 1,2 --yaw 90 --colour red'], ['place k --at 1,2 --dry', 'check place k --at 1,2'], ['--creator c rotate a-1 90', '--creator c move a-1 --turn 90deg'],
     ['remove a-1 --force', 'remove a-1'], ['remove --kind bench', 'select --kind bench --remove'], ['select bench', 'select --kind bench'], ['set a-1 on=true', 'set a-1 on true'], ['set a-1 --state on=true', 'set a-1 on true'], ['set a-1 --on true', 'set a-1 on true'],
     ['select --kind k --move 1,2', 'select --kind k --by 1,2'],
+    ['dig --at 1,2 --depth 2', 'land dig --at 1,2 --depth 2'], ['pond --near a-1', 'land pond --near a-1'], ['flatten --rect 0,0,9,9', 'land flatten --rect 0,0,9,9'], ['raise a-1 2', 'move a-1 --up 2'], ['lower a-1 --by 0.5m', 'move a-1 --up -0.5'],
   ]) assert.equal(plain(said), is, said);
   assert.equal(requestOf(['rotate', 'a-1', '90']).read_as, 'rotate as `move a-1 --turn 90deg`');
   assert.deepEqual(requestOf(['rotate', 'a-1', '90']).req.world, { verb: 'move', by: '0,0', turn: '1.570796', refs: ['a-1'] });
@@ -37,8 +38,11 @@ test('what is no command names one, not all; an unclear word takes nothing away'
   no('clean a-1', 'unknown-command', /nothing was taken away: `remove <id>`/);
   no('reset', 'unknown-command', /`undo` takes back the last edit/);
   no('save', 'unknown-command', /every edit is in the world as soon as it is sent/);
+  no('raise a-1', 'usage', /`?move a-1 --up <metres>/);
   no('scale a-1 2', 'unknown-command', /`make --name my:<name> --like <kind or id> --width <m>`/);
   no('place eden:bench --at 1,2 --scale 2', 'usage', /a size is the kind's/);
+  no('place eden:oak_tree --at 1,0,1 --size 8', 'usage', /a size is the kind's.* takes both its sides: --size <w>x<d>/);
+  for (const [land, size] of [['eden:pond', '8'], ['lake', '20m'], ['eden:hill', '30']]) assert.equal(requestOf(['place', land, '--at', '1,2', '--size', size]).req.world.verb, 'land', `${land}: one number is a size`);
   no('select bench --remove', 'usage', /--name 'bench' --remove those of that name\. Nothing changed/);
   no('rotate a-1', 'usage', /move <id> --turn 90deg/);
   // what stands is not made again by moving it, and a world is not made wider by a word for smaller

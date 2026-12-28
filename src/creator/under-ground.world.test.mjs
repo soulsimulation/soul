@@ -496,3 +496,23 @@ test('a building\'s part gets another measure under its own name: the loose ones
   assert.deepEqual([no.ok, no.code, no.sent], [false, 'part.built-in', false], JSON.stringify(no));
   assert.ok(is(placed(post)) && is(again.sites[site]), 'nothing changed');
 });
+
+test('#11609: a filled pond is said to be there still, and the command said takes it away; a ramp and a hill beside a thing are ground to stand on', async () => {
+  const gone = (id) => waitFor(async () => !(await request(socket, { op: 'space' })).nodes.some((n) => n.id === id), 10_000), done = (a) => { assert.equal(a.ok, true, JSON.stringify(a)); return a; };
+  const heightOn = async (at) => { const cup = placed(god('place', 'eden:cup', '--in', ground, '--at', at)); return (await waitFor(() => { const a = god('describe', cup).at; return Array.isArray(a) ? a : null; }, 10_000))[1]; };
+  const pond = placed(god('land', 'pond', '--at', '-90,60', '--radius', '10', '--depth', '2'));
+  await waitFor(() => god('describe', pond).ok, 10_000);
+  const filled = done(god('land', 'fill', '--near', pond));
+  assert.match(filled.did, new RegExp(`^over ${pond} itself: the ground is levelled to 0 m .*water ${pond} is still there, under the ground: .remove ${pond}. takes it away`));
+  assert.ok(Math.abs(await heightOn('-90,60')) < 0.05, 'level again in its middle');
+  done(god('remove', pond));
+  await gone(pond);
+  assert.match(done(god('land', 'ramp', '--path', '[[-110,0],[-70,0]]', '--height', '3', '--width', '12')).did, /^a ramp 40 m long and 12 m wide, 3 m up to its end at -70,0/);
+  assert.ok(Math.abs(await heightOn('-90,0') - 1.5) < 0.3, 'half way up at half its length');
+  const bench = placed(god('place', 'eden:bench', '--in', ground, '--at', '-90,-60')), hill = done(god('land', 'knoll', '--near', bench, '--radius', '16', '--height', '4')), at = /, its middle at ([-\d.]+,[-\d.]+)/.exec(hill.did)?.[1];
+  assert.ok(hill.did.startsWith(`beside ${bench}, round `) && at, hill.did);
+  assert.ok(await heightOn(at) > 3, 'the knoll is there');
+  assert.deepEqual(god('describe', bench).at, [-90, 0, -60], 'and the bench where it was');
+  const tree = god('place', 'eden:oak_tree', '--in', ground, '--at', '-90,0,90', '--size', '8');
+  assert.match(tree.detail, /a size is the kind's/);
+});

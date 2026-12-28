@@ -39,7 +39,7 @@
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
 //                         | --circle cx,cz,r [--in <id>] [--field n=v ...]   a road or an area laid on the open ground
 //                                                (metres), as today's place by a shape
-//   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
+//   souls-god.mjs place <kind> --at x,z --size <w>x<d>     a thing the size of the rectangle round --at (metres): an
 //                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]   to another spot, same parent, facing as it did (or --facing)
 //   souls-god.mjs move <id> --at x,z             onto the ground there; in a room or on a table, at the height it has
@@ -95,7 +95,9 @@
 //   souls-god.mjs strike <x,z | id>              lightning at a point (metres on the open ground) or on a place
 //   souls-god.mjs time <HH:MM | live>            the hour the page shows the sky at, for a staged scene; display only:
 //                                                world time, Souls' clocks and calendars never change
-//   souls-god.mjs land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel> [flags]
+//   souls-god.mjs land <raise|lower|flatten|fill|smooth|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|ramp|pond|lake|river|channel>
+//                  --at x,z [--radius m | --size <w>x<d>] | --near <id> | --in <place> | --rect | --circle | --area | --path
+//                  [--height m | --depth m] [--title '<name>']      every shape takes every way of saying where
 //   souls-god.mjs land water <id> --level m | --by m      the land and its water, as today's `land` (terrain/land.mjs):
 //                                                one edit; what rests on changed ground moves with it, and a Soul
 //                                                standing there refuses it (edit.terrain-under-soul)
@@ -397,6 +399,7 @@ import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
+import { LANDFORMS, landName } from './terrain/land-said.mjs';
 import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
@@ -682,7 +685,7 @@ export const FIX = {
   'land.course': 'fewer or wider bends, or a smaller --width',
   'land.in': 'leave out --in',
   'land.nothing': 'shape the land on the world\'s ground',
-  'land.smooth': 'use flatten',
+  'land.near': 'nothing was sent: --near takes the id of a thing, a Soul or a place, or x,z',
   'land.unavailable': 'use Node 22.18 or later, and the client a world serves (it carries the ground model) or a checkout with packages/ground and zod installed',
   'expand.nothing': 'the world already reaches that far: give a larger size',
   'expand.too-large': 'grow it less: one edit carries the whole ground',
@@ -1377,7 +1380,7 @@ export function worldVerbOf(verb, words) {
   const args = [...words], out = { verb };
   const flags = {
     weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette', 'area'], strike: ['at'], time: ['speed'],
-    land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds', 'title'],
+    land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds', 'title', 'size', 'near', 'in'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw', 'turn'],
@@ -1438,9 +1441,9 @@ export function worldVerbOf(verb, words) {
     const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use'), what = takeOpt(args, '--what');
     Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}), ...(what !== undefined ? { what } : {}) }).fields);
     if (Object.keys(fields).length) out.fields = fields;
-    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
+    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
     out.kind = args.shift();
-    // souls#6480: `--at x,y,z --size <w>x<d>` (metres) is the thing's outline, the rectangle `--rect` writes round it;
+    // souls#6480: `--at x,z --size <w>x<d>` (metres, or x,y,z) is the thing's outline, the rectangle `--rect` writes round it;
     // an activity thing's places are laid out in it, as many as fit
     if (out.size !== undefined || out.at !== undefined) {
       out.rect = sizedOf(out).rect;
@@ -1457,12 +1460,14 @@ export function worldVerbOf(verb, words) {
     out.ref = args.shift();
   }
   if (verb === 'land') {
-    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|bridge|water> [flags]');
+    if (!args[0]) throw usage(`land <${LANDFORMS.join('|')}> --at x,z [--radius m | --size <w>x<d>] | --near <id> | --rect | --circle | --area | --path [--height m | --depth m]`);
     out.land = args.shift();
-    if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
-    if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
-    if (out.land === 'water' && args[0] !== undefined) out.ref = args.shift();
+    const shape = landName(out.land);
+    if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(shape)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
+    if (shape === 'water' && args[0] !== undefined) out.ref = args.shift();
     else if (out.at === undefined && args[0] !== undefined && /,/.test(args[0])) out.at = args.shift();
+    else if (out.at === undefined && out.in === undefined && args[0] !== undefined && /^[0-9a-f]+-\d+$/.test(args[0])) out.in = args.shift(); // `fill <id>`: that place
+    else if (out.at === undefined && args.length === 2 && args.every((w) => /^-?\d+(?:\.\d+)?$/.test(w))) out.at = args.splice(0).join(',');
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);
   return out;
@@ -1482,16 +1487,16 @@ function arrangeRefusal(w) {
 /** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
 export const SIZE_LEAST_M = 0.56;
 
-/** souls#6480: `--at x,y,z --size <w>x<d>` (metres) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
+/** souls#6480: `--at x,z --size <w>x<d>` (metres, or x,y,z) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
  *  either flag alone, or with another shape, is refused. */
 export function sizedOf({ at, size, path, area, rect, circle }) {
-  const how = 'place <kind> --at x,y,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
+  const how = 'place <kind> --at x,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
   if (at === undefined || size === undefined || [path, area, rect, circle].some((v) => v !== undefined)) throw usage(how);
   const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size)), p = String(at).split(',').map(Number);
-  if (!m || p.length !== 3 || !p.every(Number.isFinite)) throw usage(how);
+  if (!m || ![2, 3].includes(p.length) || !p.every(Number.isFinite)) throw usage(how);
   const [w, d] = [Number(m[1]), Number(m[2])];
   if (w < SIZE_LEAST_M || d < SIZE_LEAST_M) throw usage(`a size of ${w}x${d} m holds no one: ${how}`);
-  return { rect: `${p[0]},${p[2]},${w},${d}` };
+  return { rect: `${p[0]},${p.at(-1)},${w},${d}` };
 }
 
 /** The daemon request the arguments make, and the creator named; `read_as`, how a word was read that could mean another thing. */
