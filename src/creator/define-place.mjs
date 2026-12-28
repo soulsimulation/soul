@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#11484: a kind of one's own defined and put into the world by one command, and a record
 // that may carry its notes.
 //
-//   god define <record.json> --place (--at x,z | --near <id>) [--facing <id|n|e|s|w>]      define-kit takes the same
+//   god define <record.json> --place (--at x,z [--yaw 90deg] | --near <id>) [--facing <id|n|e|s|w>]      define-kit takes the same
 //
 // - A creator who writes a thing wants to see it stand. `define`, then `place` by the name it answered, was two commands
 //   and a wait between them; `make` and `adopt` have always done both. The define goes the way it goes without
@@ -14,26 +14,32 @@
 //   holds no line break, so such a line is never a part of one.
 import { takeOpt, usage } from './flags.mjs';
 import { definedInList } from './kind-choices.mjs';
+import { turnOf } from './said.mjs';
 
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
 
-const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it; or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
-/** `--place --at x,z | --near <id> [--facing w]`, or `--instead <id>`, taken out of a define's words: `{ at | near,
- *  facing?, exact? }`, `{ instead }` (define-instead.mjs), or null. */
+const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it (beside --at also --yaw 90deg in place of --facing); or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
+/** `--place --at x,z | --near <id> [--facing w]` (`--at` also with `--yaw 90deg`), or `--instead <id>`, taken out of a define's words: `{ at | near,
+ *  facing?, yaw?, exact? }`, `{ instead }` (define-instead.mjs), or null. */
 export function putOf(words) {
   const k = words.indexOf('--place');
   if (k >= 0) words.splice(k, 1);
   const e = words.indexOf('--exact'), exact = e >= 0;
   if (exact) words.splice(e, 1);
-  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing'), instead = takeOpt(words, '--instead');
+  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing'), yaw = takeOpt(words, '--yaw'), instead = takeOpt(words, '--instead');
   if (instead !== undefined) {
-    if (k >= 0 || at !== undefined || near !== undefined || facing !== undefined || exact || instead === '') throw usage(HOW);
+    if (k >= 0 || at !== undefined || near !== undefined || facing !== undefined || yaw !== undefined || exact || instead === '') throw usage(HOW);
     return { instead };
   }
-  if (k < 0 && at === undefined && near === undefined && facing === undefined && !exact) return null;
+  if (k < 0 && at === undefined && near === undefined && facing === undefined && yaw === undefined && !exact) return null;
   if ((at === undefined) === (near === undefined)) throw usage(HOW);
-  const where = { ...(facing === undefined ? {} : { facing }), ...(exact ? { exact } : {}) };
+  if (yaw !== undefined) { // read before the kind is defined: a turn that cannot be read leaves nothing half done
+    if (facing !== undefined) throw usage('--facing or --yaw, not both');
+    if (near !== undefined) throw usage('--yaw goes with --at; --near chooses a spot for the thing as it faces: say --facing <id|n|e|s|w> with it');
+    if (!turnOf(yaw)) throw usage(`--yaw in radians, or 90deg, not ${yaw} (--facing <id|n|e|s|w> turns it to a side)`);
+  }
+  const where = { ...(facing === undefined ? {} : { facing }), ...(yaw === undefined ? {} : { yaw }), ...(exact ? { exact } : {}) };
   if (near !== undefined) return { near, ...where };
   const xz = at.split(',').map((v) => (v.trim() === '' ? NaN : Number(v)));
   if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage(HOW);

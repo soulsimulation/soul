@@ -125,7 +125,7 @@
 //                                                `moves` (soulsimulation/soulsimulation#11484, moves-said.mjs; `check` says it too): a line for each
 //                                                movement of its looks table: how fast, what starts and stops it, and
 //                                                whether the page of this world draws it
-//   souls-god.mjs define <record.json> --place (--at x,z | --near <id>) [--facing <id|n|e|s|w>]
+//   souls-god.mjs define <record.json> --place (--at x,z [--yaw 90deg] | --near <id>) [--facing <id|n|e|s|w>]
 //                                                soulsimulation/soulsimulation#11484: defined, then placed (define-kit
 //                                                too; define-place.mjs); a line of the record that starts with `//`
 //                                                is a note, and left out
@@ -1058,8 +1058,8 @@ export function definitionOf(verb, words) {
   const ns = takeOpt(args, '--ns');
   args[0] &&= keptRecord(args[0]);
   const how = verb === 'define-activity' ? 'define-activity <activity.json> [--ns <namespace>]'
-    : `${verb} <${verb === 'define' ? 'record' : 'kit'}.json> [${verb === 'define' ? '--tops' : '--ns <namespace>'}] [--place (--at x,z | --near <id>) [--facing <id|n|e|s|w>] | --instead <id>]; a title: about <id> --title once it stands`;
-  noMore(args, 1, how, verb === 'define-activity' ? undefined : '--facing <id|n|e|s|w> beside --place turns it, move <id> --yaw 90deg once it stands');
+    : `${verb} <${verb === 'define' ? 'record' : 'kit'}.json> [${verb === 'define' ? '--tops' : '--ns <namespace>'}] [--place (--at x,z [--yaw 90deg] | --near <id>) [--facing <id|n|e|s|w>] | --instead <id>]; a title: about <id> --title once it stands`;
+  noMore(args, 1, how, verb === 'define-activity' ? undefined : '--facing <id|n|e|s|w> beside --place turns it, or --yaw 90deg beside --at');
   if (args.length !== 1) throw usage(how);
   let text;
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
@@ -2392,6 +2392,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
     words = ['place', kind, '--at', where.at.join(',')];
   }
   if (where.facing !== undefined) words.push('--facing', where.facing);
+  if (where.yaw !== undefined) words.push('--yaw', where.yaw);
   const p = requestOf(words);
   let req = { ...p.req, ...under }, chose;
   try {

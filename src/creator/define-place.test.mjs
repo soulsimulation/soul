@@ -112,6 +112,18 @@ test('an earlier record again is placed as that revision, not as the newest of i
   assert.deepEqual(kinds, ['mine:loom@1a2b', 'mine:loom@1a2b']);
 });
 
+test('--place --at takes --yaw, as `place` does; one that cannot be read, or beside --near or --facing, is refused before anything is sent', async () => {
+  const f = file('y.json', TEXT), turned = async (...w) => {
+    const { put } = requestOf(['define', f, '--place', '--at', '3,4', ...w]), sent = [];
+    await placeAdopted(`${put.kind}@1a2b`, put.record, put.where, async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: [{ id: '1-1', kind: 'eden:ground@1' }], kinds: {} } : { ok: true, names: { 1: '1-9' } }; }, dir);
+    return sent.at(-1).ops[0].yaw;
+  };
+  assert.deepEqual([await turned('--yaw', '90deg'), await turned('--yaw', '-1.5708'), await turned()], [90_000, 270_000, undefined]);
+  for (const [words, says] of [[['--at', '3,4', '--yaw', 'left'], /not left/], [['--near', '1-3', '--yaw', '90deg'], /--facing/], [['--at', '3,4', '--yaw', '90deg', '--facing', 'n'], /not both/]]) {
+    assert.throws(() => requestOf(['define', f, '--place', ...words]), (e) => e.code === 'usage' && says.test(e.message));
+  }
+});
+
 test('the thing goes under the claim and the build its kind was defined under, by its full name', async () => {
   const f = file('c.json', TEXT), { put } = requestOf(['define', f, '--place', '--at', '3,4', '--build', 'shop', '--step', 'looms', '--claim', '12']);
   const { req } = requestOf(['define', f, '--build', 'shop', '--step', 'looms', '--claim', '12']);
@@ -137,7 +149,8 @@ test('a record make or adopt kept is defined by the name their answers give it, 
 test('a word `define` does not know is named, with what does it', () => {
   const says = (...w) => { const r = (() => { try { return requestOf(w); } catch (e) { return { detail: e.message }; } })(); return String(r.detail); };
   for (const verb of ['define', 'define-kit']) {
-    assert.match(says(verb, 'r.json', '--yaw', '90'), /--yaw: not a word it knows.*--facing/);
+    assert.match(says(verb, 'r.json', '--yaw', '90'), /--place --at x,z.*--yaw 90deg/, 'a turn alone names the place it goes with');
+    assert.match(says(verb, 'r.json', '--turn', '90'), /--turn: not a word it knows.*--yaw 90deg.*--facing/);
     assert.match(says(verb, 'r.json', '--place', '--at', '1,2', '--title', 'Hut'), /--title: not a word it knows.*about <id> --title/);
     assert.match(says(verb), /--instead <id>/);
   }
