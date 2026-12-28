@@ -4,6 +4,8 @@
 // open where the flight below comes through. The world makes the rooms, the ways and a door that opens of it when a thing
 // of the kind is placed.
 
+import { CORNER, DOOR, THIN, boxes, boxesIn, divided, middleOf, outlines, round, squares } from './rooms.mjs';
+
 const refuse = (detail, shapes = false) => Object.assign(new Error(detail), { code: 'kit.building', shapes });
 /** mm: the floor a body comes in on; a floor's thickness; the head a flight needs over it; a flight's own thickness. */
 const FOOT = 100, SLAB = 200, HEAD = 2_000, TREAD = 250;
@@ -141,12 +143,15 @@ export function building(b, most = 96) {
 function built(b, most, windows = 8) {
   known(b, WORDS, '');
   const list = b.storeys ?? ['room'];
-  if (!Array.isArray(list) || !list.length || list.length > 16) throw refuse('building.storeys is a list of 1 to 16 from the ground up, each a name or {"name", "high"}');
+  if (!Array.isArray(list) || !list.length || list.length > 16) throw refuse('building.storeys is a list of 1 to 16 from the ground up, each a name, a list of its rooms\' names, or {"name" or "rooms", "high"}');
   const storeys = list.map((s, k) => {
-    const o = typeof s === 'string' ? { name: s } : s;
-    known(o, ['name', 'high'], `.storeys[${k}]`);
-    if (typeof o.name !== 'string' || !o.name.trim()) throw refuse(`building.storeys[${k}] has a name`);
-    return { name: o.name.trim().slice(0, 60), high: mm(o.high ?? 3, `storeys[${k}].high`, 2.6, 12) };
+    const o = typeof s === 'string' ? { name: s } : Array.isArray(s) ? { rooms: s } : s;
+    known(o, ['name', 'rooms', 'high'], `.storeys[${k}]`);
+    const names = o.rooms ?? [o.name], several = o.rooms !== undefined;
+    if (several && (o.name !== undefined || !Array.isArray(names) || !names.length || names.length > 8)) throw refuse(`building.storeys[${k}] is a name, or a list of 1 to 8 rooms' names`);
+    if (names.some((n) => typeof n !== 'string' || !n.trim())) throw refuse(`building.storeys[${k}] has a name${several ? ' for each room' : ''}`);
+    const rooms = names.map((n) => n.trim().slice(0, 60));
+    return { name: rooms.join(', '), rooms, several, high: mm(o.high ?? 3, `storeys[${k}].high`, 2.6, 12) };
   });
   const up = storeys.length - 1, stairs = b.stairs ?? {}, w = b.wall ?? {};
   known(stairs, ['wide'], '.stairs'); known(w, ['thick'], '.wall');
@@ -164,6 +169,8 @@ function built(b, most, windows = 8) {
   const middle = inset(outer, thick / 2), base = []; let top = FOOT;
   for (const s of storeys) { base.push(top); top += s.high; }
   const section = { floors: [], rooms: [], openings: [], stairs: [], doors: [] }, solids = [], shapes = [], sills = [], text = {};
+  const plan = { b, most, windows, storeys, up, thick, wide, doors, outer, inner, middle, base, top, from, section, solids, shapes, sills, text };
+  if (storeys.some((s) => s.several)) return finished({ ...plan, ...roomed(plan) });
   const inside = (i) => len(add(inner[(i + 1) % n], inner[i], -1));
 
   // the ways out, each in the middle of the wall that faces its way
@@ -266,6 +273,130 @@ function built(b, most, windows = 8) {
     put(done, right, 0, top);
   }
 
+  return finished({ ...plan, flights, short: some < asks ? some : null, asks });
+}
+
+/** The key of a room's recipe where people use another word for it (`god furnish` goes by the start of a room's id). */
+const RECIPE = { bathroom: 'bath', 'living-room': 'living', lounge: 'living', parlor: 'parlour', corridor: 'hall', hallway: 'hall' };
+
+/** The storeys divided into rooms (`rooms.mjs`): what `built` makes of a building that has several on a storey. */
+function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, middle, base, top, section, solids, shapes, sills, text }) {
+  if (b.round !== undefined || inner.some((p, i) => { const u = along(inner, i); return Math.min(Math.abs(u[0]), Math.abs(u[1])) > 1e-6; })) throw refuse('rooms inside a storey take straight walls with right corners: building.size, or a polygon along x and z');
+  const lay = (ring) => ring.map(at), off = OFF_WALL + wide / 2, reach = wide / 2 + OFF_EDGE;
+  // a flight up in the box `room`, `s` on along its walls
+  const climb = ([x0, z0, x1, z1], k, s) => {
+    const ring = [[x0, z1], [x1, z1], [x1, z0], [x0, z0]], line = inset(ring, off), rise = storeys[k].high, run = rise * GOES, open = Math.min(run, ((SLAB + HEAD) / rise) * run), y0 = base[k], y = base[k + 1];
+    if (!line) return null;
+    const w = walk(line), many = Math.max(3, whole(rise / RISER)); if (w.all < open + LANDING + 2 * STEP_ON + 400) return null;
+    const on = (u) => w.point(w.spot(u)), bends = Math.min(many, POINTS - 3);
+    const treads = (n) => Array.from({ length: n }, (_, i) => {
+      const [p, q] = [i, i + 1].map((j) => on(s + (run * j) / n)), v = add(q, p, -1), high = y0 + (rise * (i + 1)) / n;
+      return [...at(lerp(p, q, 0.5)), whole(len(v) * 0.6), whole(wide / 2), lies(v), whole(Math.max(y0, high - Math.max(TREAD, n < many ? rise / n + 30 : 0))), whole(high)];
+    });
+    // the opening over it, a box along each wall it goes by
+    const from = s + run - open, to = s + run, turns = []; for (let turn = -1; turn < 4; turn++) w.starts.forEach((v) => { const q = turn * w.all + v; if (q > from && q < to) turns.push(q); });
+    const ends = [from, ...turns, to]; if (turns.length && (turns[0] - from < reach + 50 || to - turns.at(-1) < reach + 50)) return null;
+    const over = ends.slice(1).map((e, j) => {
+      const a = ends[j], [i] = w.spot((a + e) / 2), u = along(line, i), n = out(line, i), p = add(on(a + 0.01), u, j ? -off : 0), q = add(on(e - 0.01), u, j < ends.length - 2 ? off : 0), c = [add(p, n, off), add(q, n, -reach)].map((v) => at(v));
+      return [Math.min(c[0][0], c[1][0]), Math.min(c[0][1], c[1][1]), Math.max(c[0][0], c[1][0]), Math.max(c[0][1], c[1][1])];
+    });
+    const last = along(line, w.spot(to - 1)[0]), end = on(to - 0.01), edge = end[0] * last[0] + end[1] * last[1], path = tidy([s - STEP_ON, ...Array.from({ length: bends + 1 }, (_, i) => s + (run * i) / bends), to + STEP_ON].map(on), false);
+    const low = treads(many).filter((t) => t[5] < y0 + HEAD + SLAB).map((t) => { const a = (t[4] * Math.PI) / 180_000, c = Math.abs(Math.cos(a)), n = Math.abs(Math.sin(a)), ex = t[2] * c + t[3] * n, ez = t[2] * n + t[3] * c; return [whole(t[0] - ex), whole(t[1] - ez), whole(t[0] + ex), whole(t[1] + ez)]; });
+    /** The rail round the opening, in the box `home` upstairs: along each edge but where the steps arrive and where a wall stands. */
+    const rails = (home) => {
+      const [r] = outlines(over);
+      return r.flatMap((p, i) => {
+        const q = r[(i + 1) % r.length], o = p[0] === q[0] ? 0 : 1, arrives = [p, q].every((v) => Math.abs(v[0] * last[0] + v[1] * last[1] - edge) < 5);
+        return arrives || Math.abs(p[o] - home[o]) < 100 || Math.abs(p[o] - home[o + 2]) < 100 ? [] : [wall(p, q, 50, y, y + RAIL)];
+      });
+    };
+    const part = (h) => 1 + (bends * h) / rise;
+    return { all: w.all, over, path, foot: path.slice(0, Math.ceil(part(RAIL)) + 1), head: path.slice(Math.floor(part(rise - 1_900))), low, rails, treads, many, y0, y };
+  };
+  const made = divided(lay(inner), storeys, doors, climb, wide);
+  if (made.no) {
+    // the smallest building of that form in which all find room, said with the refusal
+    const named = b.size ? `size [${b.size}]` : 'this polygon', grow = [1.1, 1.2, 1.35, 1.5, 1.75, 2].find((f) => { const ring = inset(outline(b.size ? { size: b.size.map((v) => Math.ceil(v * f * 2) / 2) } : { polygon: b.polygon.map((p) => p.map((v) => v * f)) }, 0).ring, thick); return ring && !divided(lay(ring), storeys, doors, climb, wide).no; });
+    throw refuse(`no room for ${made.room ? `the ${made.room}` : 'doors to all of the rooms'} on storey ${made.storey + 1} (${storeys[made.storey].name}) in ${named}: ${grow ? (b.size ? `size [${b.size.map((v) => Math.ceil(v * grow * 2) / 2)}] would do` : `a plan ${grow} times as large would do`) : 'make the building larger'}, or have fewer rooms there${up ? ', or a lower storey below, for shorter stairs' : ''}`);
+  }
+  const net = boxesIn(lay(inner)), shell = boxesIn(lay(outer)), glass = windowsOf(b.windows, 0), high = b.windows?.high !== undefined ? glass.high : LEAF.high - FOOT - glass.sill, used = new Set(), flights = [], told = [];
+  if (!b.windows?.each && !Number.isInteger(b.windows)) glass.each = b.windows === false ? 0 : null;
+  const named = new Map(), size = (l) => { const r = round(l); return `${((r[2] - r[0]) / 1000).toFixed(1)} x ${((r[3] - r[1]) / 1000).toFixed(1)} m${l.length > 1 ? ' with a corner out' : ''}`; }, turned = (k, up) => (k ? (up > 0 ? 0 : 180_000) : up > 0 ? 90_000 : 270_000);
+  let leaf = 0;
+  made.forEach((storey, k) => {
+    const y = base[k], end = y + storeys[k].high, ceil = k < up ? end - SLAB : end, cuts = [];
+    const ids = storey.rooms.map((r, j) => {
+      const name = storeys[k].rooms[j], word = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs)/.test(word) ? `room-${word}` : (RECIPE[word] ?? word) || 'room';
+      let id = stem; for (let n = 2; used.has(id); n++) id = `${stem}-${n}`; used.add(id);
+      const same = (named.get(name) ?? 0) + 1; named.set(name, same); const say = same > 1 ? `${name} ${same}` : name;
+      const mid = middleOf(round(r)), ring = outlines(r)[0].toReversed().map((p) => at(add(p, mid, -1)));
+      text[`room_${k}_${j}`] = say; section.rooms.push({ id, name: `room_${k}_${j}`, floor: k, pose: [mid[0], y, mid[1], 0], height: storeys[k].high - SLAB, polygon: ring });
+      for (const p of boxes(squares(r, storey.over))) section.floors.push({ level: k, y, polygon: [[p[0], p[3]], [p[2], p[3]], [p[2], p[1]], [p[0], p[1]]], tag: id });
+      return { id, say: storey.rooms.length > 1 ? `${say} ${size(r)}` : say };
+    });
+    told.push(ids.map((r) => r.say).join(', '));
+    const inWall = ({ k: o, line, at: c, up: u }, half, outside) => { const d = outside ? [Math.min(0, u * thick), Math.max(0, u * thick)] : [-THIN / 2, THIN / 2]; return o ? [whole(c - half), line + d[0], whole(c + half), line + d[1]] : [line + d[0], whole(c - half), line + d[1], whole(c + half)]; };
+    for (const w of storey.ins) {
+      const { door: d } = w, id = `door-${++leaf}`, place = at(w.k ? [w.at, w.line + (w.up * thick) / 2] : [w.line + (w.up * thick) / 2, w.at]), yaw = turned(w.k, w.up);
+      section.openings.push({ id, kind: d.leaf ? 'door' : 'arch', at: place, yaw, width: d.wide, height: d.high, level: 0, from: ids[w.room].id, to: 'outside' });
+      if (d.leaf) section.doors.push({ opening: id, pose: [place[0], 0, place[1], yaw], open: d.open, ...(d.scale === 1000 ? {} : { scale: d.scale }) });
+      cuts.push({ box: inWall(w, d.wide / 2, true), lo: 0, hi: d.high + FOOT, side: w });
+    }
+    for (const w of storey.ways) {
+      const id = `door-${++leaf}`, place = at(w.k ? [w.at, w.line] : [w.line, w.at]), yaw = turned(w.k, w.up);
+      section.openings.push({ id, kind: 'door', at: place, yaw, width: DOOR, height: LEAF.high - FOOT, level: k, from: ids[w.from].id, to: ids[w.to].id });
+      section.doors.push({ opening: id, pose: [place[0], y - FOOT, place[1], yaw], open: true });
+      cuts.push({ box: inWall(w, DOOR / 2), lo: y, hi: y - FOOT + LEAF.high });
+    }
+    // the windows: one for each room with an outer wall, the rest where the most wall is left
+    const walls = [];
+    storey.rooms.forEach((r, j) => { for (const q of r) for (const o of [0, 1]) for (const u of [-1, 1]) {
+      const line = q[u > 0 ? o + 2 : o], a = 1 - o, beyond = u > 0 ? [line + THIN, line + THIN + 10] : [line - THIN - 10, line - THIN], strip = o ? [q[0], beyond[0], q[2], beyond[1]] : [beyond[0], q[1], beyond[1], q[3]];
+      for (const f of boxes(squares([strip], net.map((x) => [Math.max(x[0], strip[0]), Math.max(x[1], strip[1]), Math.min(x[2], strip[2]), Math.min(x[3], strip[3])]).filter((x) => x[0] < x[2] && x[1] < x[3])))) {
+        let parts = [[f[a], f[a + 2]]]; for (const w of storey.ins) if (w.k === o && w.up === u && Math.abs(w.line - line) < THIN) parts = parts.flatMap(([p, e]) => [[p, w.at - w.door.wide / 2 - 100], [w.at + w.door.wide / 2 + 100, e]]);
+        for (const [p, e] of parts) if (e - p >= glass.wide + 2 * CORNER) walls.push({ room: j, k: o, up: u, line, from: p, to: e, has: 0 });
+      }
+    } });
+    const some = storey.rooms.map((_, j) => walls.filter((w) => w.room === j)), next = (list) => list.filter((w) => w.to - w.from >= (w.has + 1) * (glass.wide + 300)).sort((p, q) => (q.to - q.from) / (q.has + 1) - (p.to - p.from) / (p.has + 1))[0], outside = some.filter((l) => l.length).length;
+    if (glass.each !== 0 && windows) {
+      for (const l of some) if (l.length) l.reduce((p, q) => (q.to - q.from > p.to - p.from ? q : p)).has++;
+      const long = walls.reduce((v, w) => v + w.to - w.from, 0), want = glass.each ?? Math.min(windows, Math.max(outside, whole(long / 4_500)));
+      for (let n = outside; n < want; n++) { const w = next(walls); if (!w) break; w.has++; }
+    }
+    const lo = y + glass.sill, hi = Math.min(lo + high, ceil - 100);
+    for (const w of walls) {
+      const at0 = (c) => at(w.k ? [c, w.line + (w.up * thick) / 2] : [w.line + (w.up * thick) / 2, c]), yaw = turned(w.k, w.up), spots = Array.from({ length: w.has }, (_, i) => whole(w.from + ((i + 0.5) * (w.to - w.from)) / w.has));
+      for (const c of spots) {
+        const p = at0(c), mid = section.rooms.find((r) => r.id === ids[w.room].id).pose; cuts.push({ box: inWall({ ...w, at: c }, glass.wide / 2, true), lo, hi });
+        section.openings.push({ id: `window-${section.openings.length}`, kind: 'window', at: p, yaw, width: glass.wide, height: whole(hi - lo), sill: glass.sill, level: k, from: ids[w.room].id, inRoom: [p[0] - mid[0], 0, p[1] - mid[2], yaw] });
+        sills.push(drawn(wall(...[-1, 1].map((e) => at0(c + e * (glass.wide / 2 + 80))), thick + 120, whole(lo - 60), whole(lo)), 'trim'));
+      }
+      if (spots.length) shapes.push(drawn(wall(at0(spots[0] - glass.wide / 2), at0(spots.at(-1) + glass.wide / 2), 40, whole(lo), whole(hi)), 'glass'));
+    }
+    // the walls: whole boxes where nothing opens, and what is under and over each opening; drawn as few flat pieces, one height after another
+    const rooms = storey.rooms.flat(), y0 = k ? y : 0, box = (r, a, e) => { if (e > a) solids.push([...at([(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]), Math.floor((r[2] - r[0]) / 2), Math.floor((r[3] - r[1]) / 2), 0, whole(a), whole(e)]); };
+    for (const r of boxes(squares(shell, [...rooms, ...cuts.map((c) => c.box)]))) box(r, y0, end);
+    for (const c of cuts) { box(c.box, y0, c.lo); box(c.box, c.hi, end); }
+    const heights = [...new Set([y0, ...cuts.flatMap((c) => [c.lo, c.hi]), ceil].map(whole))].filter((v) => v >= y0 && v <= ceil).sort((p, q) => p - q);
+    heights.slice(1).forEach((h, i) => { for (const ring of outlines(shell, [...rooms, ...cuts.filter((c) => c.lo <= heights[i] && c.hi >= h).map((c) => c.box)])) shapes.push(flat(ring, heights[i], h - heights[i], 'wall')); });
+    if (ceil < end) for (const ring of outlines(shell, net)) shapes.push(flat(ring, ceil, end - ceil, 'wall'));
+    if (k) for (const ring of outlines(net, storey.over)) shapes.push(flat(ring, y - SLAB, SLAB, 'floor'));
+    if (storey.flight) {
+      const f = storey.flight, rails = f.rails(made[k + 1].home);
+      section.stairs.push({ id: `stairs-${k + 1}`, kind: 'stairs', from: k, to: k + 1, path: f.path, width: wide, y0: f.y0, y1: f.y });
+      solids.push(...f.treads(f.many), ...rails);
+      flights.push((n) => f.treads(n).map((t) => drawn(t, 'stair')));
+      for (const r of rails) shapes.push(drawn([...r.slice(0, 5), r[6] - 60, r[6]], 'rail'));
+      const ends = new Map(rails.flatMap(([x, z, hx, , yaw]) => { const a = (yaw * Math.PI) / 180_000; return [-1, 1].map((e) => [whole(x + e * hx * Math.cos(a)), whole(z - e * hx * Math.sin(a))]); }).map((p) => [p.map((v) => whole(v / 60)).join(), p]));
+      for (const p of ends.values()) shapes.push({ kind: 'cyl', at: [p[0], f.y + RAIL / 2, p[1]], r: 25, h: RAIL, segments: 6, tint: 'rail' });
+    }
+  });
+  shapes.push(flat(tidy(middle), 0, FOOT, 'floor'));
+  return { flights, told: told.join(' / ') };
+}
+
+/** The roof, the steps as many as are drawn, and what a building can do without; then all of it as `building` gives it. */
+function finished({ b, most, storeys, up, doors, outer, middle, base, top, from, section, solids, shapes, sills, text, flights, short, asks, told }) {
   const roof = b.roof ?? (b.round !== undefined ? 'cone' : b.size !== undefined ? 'gable' : 'flat'), reach = [0, 1].map((k) => Math.max(...outer.map((p) => Math.abs(p[k])))); let high = top;
   if (!['cone', 'gable', 'flat', 'none'].includes(roof)) throw refuse('building.roof is cone, gable, flat or none (none: draw your own)');
   if (roof === 'gable' && b.size === undefined) throw refuse('a gable roof goes on a building said by its size: roof flat, cone or none here');
@@ -283,7 +414,7 @@ function built(b, most, windows = 8) {
   if (roof === 'cone') { const r = whole(Math.max(...reach) * 1.12), h = whole(r * 0.9); shapes.push({ kind: 'cone', at: [0, top + whole(h / 2), 0], r, h, segments: 24, tint: 'roof' }); high += h; reach.fill(r); }
   if (up) {
     const many = Math.min(whole(Math.max(...storeys.map((s) => s.high)) / RISER), Math.floor((most - shapes.length) / up));
-    if (many < STEPS_LEAST) throw refuse(`${storeys.length} storeys take ${shapes.length + STEPS_LEAST * up} shapes and a page draws ${most} of one kind: fewer storeys${glass.each > 1 ? ', or fewer windows (building.windows {"each": 1})' : ''}`, true);
+    if (many < STEPS_LEAST) throw refuse(`${storeys.length} storeys take ${shapes.length + STEPS_LEAST * up} shapes and a page draws ${most} of one kind: fewer storeys${section.openings.some((o) => o.kind === 'window') ? ', or fewer windows (building.windows {"each": 1})' : ''}`, true);
     for (const flight of flights) shapes.push(...flight(many));
   } else if (shapes.length > most) throw refuse(`this building takes ${shapes.length} shapes and a page draws ${most} of one kind: fewer windows, or fewer corners`, true);
   // what it can do without: a moulding round it at each storey, a sill under each window, as far as the shapes go
@@ -291,5 +422,5 @@ function built(b, most, windows = 8) {
   for (const extra of [round, sills]) if (shapes.length + extra.length <= most) shapes.push(...extra);
   for (const s of shapes) s.material = MADE_OF[s.tint];
   return { section, solids, shapes, bounds: [2 * Math.ceil(reach[0] + 70), high + 20, 2 * Math.ceil(reach[1] + 70)], text,
-    said: `${storeys.map((s) => s.name).join(', ')}: ${storeys.length} storey${up ? 's' : ''}, ${doors.length} way${doors.length > 1 ? 's' : ''} in${up ? `, ${up} flight${up > 1 ? 's' : ''} of stairs along the wall` : ''}${some < asks ? `; ${some} window${some === 1 ? '' : 's'} a storey, not ${asks}: its walls hold no more of that width` : ''}${from.some((v) => Math.abs(v) > 1) ? `; it stands about the middle of its plan, [${from.map((v) => whole(v) / 1000)}]` : ''}; ${shapes.length} shapes` };
+    said: `${told ?? storeys.map((s) => s.name).join(', ')}: ${storeys.length} storey${up ? 's' : ''}, ${doors.length} way${doors.length > 1 ? 's' : ''} in${up ? `, ${up} flight${up > 1 ? 's' : ''} of stairs along the wall` : ''}${short != null ? `; ${short} window${short === 1 ? '' : 's'} a storey, not ${asks}: its walls hold no more of that width` : ''}${from.some((v) => Math.abs(v) > 1) ? `; it stands about the middle of its plan, [${from.map((v) => whole(v) / 1000)}]` : ''}; ${shapes.length} shapes` };
 }

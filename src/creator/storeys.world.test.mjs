@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { HOUSES } from '../../test/houses.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -162,4 +163,27 @@ test('taken away it is gone with its rooms, and undone it stands again', () => {
   const back = cli(GOD, godHome, ['undo']);
   assert.equal(back.ok, true, JSON.stringify(back));
   assert.equal(nodes().filter((n) => /:room/.test(n.kind) && /reading/i.test(JSON.stringify(node(n.id)))).length, 1);
+});
+
+/** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
+const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
+for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the furnished ${name}, and out again`, async () => {
+  const x = -30 - 24 * (k % 6), z = 24 * Math.floor(k / 6), file = join(dir, `${name}.json`);
+  writeFileSync(file, JSON.stringify({ name, building }));
+  const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  tower = place(`mine:${name}`, `${x},${z}`);
+  const rooms = within(/:room/), want = building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s]));
+  assert.equal(rooms.length, want.length);
+  const put = cli(GOD, godHome, ['furnish', tower]);
+  assert.equal(put.ok, true, JSON.stringify(put));
+  console.log(`# ${name}: ${put.says ?? ''}`);
+  for (const room of rooms) {
+    const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
+    assert.equal(cup.ok, true, JSON.stringify(cup));
+    const id = Object.values(cup.names)[0], went = act(`walk:${id}`), here = () => { const b = spot().in?.[0]?.id; return b === room.id || nodes().find((n) => n.id === b)?.parent === room.id; };
+    assert.notEqual(went.ok, false, `${name}, ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(went)}`);
+    await waitFor(here, 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
+  }
+  await walksOut(`${x},${z + 10}`);
 });
