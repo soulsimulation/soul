@@ -25,6 +25,7 @@ import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
 import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
+import { habitSaid } from '../reflex/habit.mjs';
 import { chooseSoul } from './commands.mjs';
 import { setStartup, startupRun, startupView } from './startup.mjs';
 import { call } from '../daemon/client.mjs';
@@ -70,6 +71,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
   const reflexes = (saved.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
     .map((r) => ({ id: r.id, when: r.when, send: r.send, fired: r.fired, max: r.max, expiresAt: iso(r.expiresAt),
       lastFired: iso(r.lastFired), recent: (r.firings ?? []).map((f) => ({ ...f, at: iso(f.at) })) })); // K30: its firings
+  const habits = (saved.habits?.rules ?? []).map((r) => ({ id: r.id, says: habitSaid(r, now) }));
   const schedule = listed(readSchedule(join(home, 'souls', soul, 'memory', 'schedule.md')), saved.schedule?.marks ?? {}, now);
   const open = (snap?.pending ?? []).filter((p) => p.kind === 'message').map((m) => ({ id: m.id, since: iso(m.happenedAt) }));
   return {
@@ -77,7 +79,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
     listening: { answer, attached: streams > 0, how, ...(answer === 'yes' && !streams ? { warning: 'your owner said yes to listening, but no listener is attached' } : {}) },
     wakeRules: rules, waiting: snap?.pending ? snap.pending.filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
     schedule: schedule.entries.filter((e) => e.status === 'waiting'), plan: stateOf(readPlan(planFile(home, soul))),
-    reflexes, away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
+    reflexes, habits, away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
     // Only a running client knows them; without its answer an empty list is no "none" (soulsimulation/soulsimulation#9920).
     openMessages: open, ...(snap?.pending ? {} : { openUnknown: running ? 'its client did not answer' : 'its client is not running' }), turnsToday,
   };
@@ -123,7 +125,7 @@ export function linesOf({ paused, unread, budget, spent, away, startup, souls })
   ];
   for (const s of souls) {
     lines.push(`${s.soul}: client ${s.client}; listening ${s.listening.attached ? s.listening.how : s.listening.how ?? 'none'}${s.listening.warning ? ` (${s.listening.warning})` : ''}; ` +
-      `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}${s.wakeRules.length ? ` (${s.wakeRules.map((r) => `${r.id}: fired ${r.today.fired} today, ${r.today.turns} turn${r.today.turns === 1 ? '' : 's'}, ${r.today.held} held, every ${r.every}`).join('; ')})` : ''}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}` +
+      `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}${s.wakeRules.length ? ` (${s.wakeRules.map((r) => `${r.id}: fired ${r.today.fired} today, ${r.today.turns} turn${r.today.turns === 1 ? '' : 's'}, ${r.today.held} held, every ${r.every}`).join('; ')})` : ''}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}${s.habits.length ? `; ${s.habits.map((x) => `${x.id}: ${x.says}`).join(' ')}` : ''}` +
       `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : s.openUnknown ? `; your open messages are not known: ${s.openUnknown}` : ''}` +
       `; turns today ${s.turnsToday.charged} of its share of ${s.turnsToday.share}${s.turnsToday.set ? '' : ' (an even split)'}.`);
   }

@@ -1,0 +1,4 @@
+---
+for: players
+---
+Your Soul can have habits: it waves at whoever comes, walks over when something is opened near it, or stretches when it has been quiet for long, by itself and with no chat open. Say it to your agent once and say yes. `rule` says in plain words what your Soul does by itself, what it did and when it left it out; one command ends it.
