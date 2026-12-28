@@ -22,8 +22,8 @@ const given = (v) => v !== undefined && v !== null;
 /**
  * The floors of `nodes` (the copy's, `{ id, kind, parent, fields, pose }`) that are walked as the open ground `ground`;
  * `lift(xUm, zUm)`: the ground's own height there in µm, null off it, or none for ground that has no heights.
- * `is(id)`: whether a floor is one. `top(x, z)`: the highest at a point, `{ id, of: its thing, y }` or null, `y` the height
- * walked there, the ground's where that is higher. `lies([x, z], y)`: the same, but null where another floor is what lies
+ * `is(id)`: whether a floor is one. `top(x, z, self)`: the highest at a point, `{ id, of: its thing, y }` or null, `y` the height
+ * walked there, the ground's where that is higher; a thing that is moved, `self`, never stands on its own floor. `lies([x, z], y)`: the same, but null where another floor is what lies
  * there (a room's, a deck's) for a thing put at the height `y`, or given none. `nodes`: the nodes without these surfaces;
  * `size`: how many such floors there are.
  */
@@ -43,8 +43,8 @@ export function lowFloors(nodes, ground, lift) {
     return isFloor(n) && !given(n.fields[F.LAID]) && !roomed.has(id) && all.every(near) && !onAnother(n);
   }).map(([id]) => id));
   const all = [...sheets.values()].flat(), covers = all.filter((s) => low.has(s.id)), others = all.filter((s) => !low.has(s.id));
-  const top = (x, z) => {
-    const s = covers.reduce((best, c) => ((!best || c.y > best.y) && inside([x, z], c.ring) ? c : best), null);
+  const top = (x, z, self) => {
+    const s = covers.reduce((best, c) => (c.of !== self && (!best || c.y > best.y) && inside([x, z], c.ring) ? c : best), null);
     return s && { id: s.id, of: s.of, y: Math.round(Math.max(s.y, lift?.(x, z) ?? -Infinity)) };
   };
   const lies = ([x, z], y) => {
@@ -57,7 +57,7 @@ export function lowFloors(nodes, ground, lift) {
 }
 
 /** The ground's height with the low floors on it, as Souls walk it: what stands on the ground stands on these. */
-export const walkedLift = (lift, low) => (x, z) => { const h = lift(x, z), c = h === null ? null : low.top(x, z); return c ? c.y : h; };
+export const walkedLift = (lift, low) => (x, z, self) => { const h = lift(x, z), c = h === null ? null : low.top(x, z, self); return c ? c.y : h; };
 
 /** The height, µm, of a thing put at `y` where a low floor's is `top`: on it when it was meant for it, else as given. */
 export const onTop = (y, top) => (y - top >= -UNDER_UM && y - top <= ON_UM ? top : y);

@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { commandName, commandWord } from '../cli/command-names.mjs';
 import { putPrivate } from './held.mjs';
 import { readJson, readSeat, runtimeOf, worldsOf } from './home.mjs';
 import { slugOf } from './world-key.mjs';
@@ -46,8 +47,8 @@ export function takenAnswer(home, soul) {
   const name = config.souls?.[soul]?.name ?? null, who = name ?? 'this Soul';
   let world = config.souls?.[soul]?.world ?? null;
   try { world ??= worldsOf(home, soul)[0] ?? null; } catch { /* as above */ }
-  const url = config.worlds?.[world]?.url, at = url ? `${String(url).replace(/\/$/, '')}/${slugOf(world, config.worlds[world])}` : '<world url>';
-  const again = `${commandPrefix()} pair ${at}${name ? ` --name ${JSON.stringify(name)}` : ''} --wait`;
+  const url = config.worlds?.[world]?.url, at = url ? `${String(url).replace(/\/$/, '')}/${slugOf(world, config.worlds[world])}` : null;
+  const again = `${commandPrefix()} pair ${at ? commandWord(at) : '<world url>'}${name ? ` --name ${commandName(name)}` : ''} --wait`;
   return { ok: false, code: TAKEN, soul, ...(name ? { name } : {}), try: again,
     detail: `Your owner has disconnected this computer from ${who}, moved ${who} to another one, or retired ${who}. To play again they approve it anew (a retired Soul stays retired): \`${again}\`. ` +
       `Until then nothing here acts for ${who}. Its notes are kept.` };
