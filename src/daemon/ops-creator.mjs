@@ -1333,7 +1333,7 @@ async function worldBatch(req) {
   // soulsimulation#8369: one area's own ground cover, as one edit; the whole ground's answer names the areas that
   // keep their own cover over it, so a seat that set the palette is told what still draws over it
   if (req.world.verb === 'ground' && (req.world.palette !== undefined || givesGround(req.world))) {
-    const ground = worldOf(copy).ground?.id, nodes = viewOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, r.name]));
+    const ground = worldOf(copy).ground?.id, nodes = viewOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, writtenOf(r)]));
     if (req.world.area !== undefined) return ridden((givesGround(req.world) ? areaColourOps : areaCoverOps)(nodes, ground, req.world, pinned(), names));
     const w = worldOps(copy, req.world, worldNowOrReal());
     return w.ok === false || !ground || req.world.palette === undefined ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names, pinned()) };

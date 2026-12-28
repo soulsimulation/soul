@@ -264,7 +264,7 @@ export function framesOf(nodes) {
 
 /** Choices a refused area name offers, at most. */
 export const AREA_CHOICES_MOST = 8;
-const plainWords = (t) => String(t ?? '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+export const plainWords = (t) => String(t ?? '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** Edits between `a` and `b` (Levenshtein). */
 function distance(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);

@@ -2,6 +2,7 @@
 // their own. A small Eden-shaped export: the festival meadow (a named place) holding its wildflowers and a wood.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { areaCoverOps, areaOf, coversOf, groundCover, inside, keptCovers, laying } from './area-cover.mjs';
 
 const hex = (s) => ({ hex: Buffer.from(s).toString('hex') });
@@ -87,4 +88,16 @@ test('the world\'s own plants, by another name, are cover once their kind says s
   assert.deepEqual(laying(groundCover(own), 'desert', 'mars'), ['mars:dune@1220ac', 'eden:sand_patch@1220aa']);
   assert.deepEqual(laying(groundCover(own), 'desert', 'eden'), ['eden:sand_patch@1220aa', 'mars:dune@1220ac']);
   assert.equal(groundCover({ 'w:x@1': { ground: { cover: 'water' } } }).size, 0, 'only plants or ground');
+});
+
+test('soulsimulation#11569: an area is known by its title and its other names, also where the world has it as a zone', () => {
+  const eden = JSON.parse(readFileSync(new URL('../../test/fixtures/eden-park.json', import.meta.url), 'utf8')), called = new Map(Object.entries(eden.names));
+  const id = (want) => areaOf(eden.nodes, 'g', want, called, kinds);
+  for (const want of ['Village Gardens', 'village gardens', 'place-eden-gardens']) assert.equal(id(want).node?.id, 'z21', want);
+  assert.equal(id('waterfront').node?.id, 'z48', 'by another name');
+  assert.equal(id('campus-quadrangle').node?.id, 'z60', 'a hyphen reads as a space');
+  assert.equal(id('Park').node?.kind, 'eden:place@1', 'where a place and a zone have the name, the place');
+  assert.equal(id('garden').code, 'ground.area-ambiguous');
+  const no = id('ward');
+  assert.equal(no.code, 'ground.area-unknown');
 });
