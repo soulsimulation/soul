@@ -151,3 +151,18 @@ test('an ended habit does nothing more', async () => {
   await sleep(3000);
   assert.equal(sequenceOf(a), sent);
 });
+
+test('a walk habit never gets a Soul up from the ground, and goes once it stands', async () => {
+  const [a, b, c] = souls, id = cli(a, 'rule', 'add', '{"event":"souls:said"}', 'act', 'walk:them', '--every', '1h', '--yes').added;
+  const now = () => cli(a, 'rule').rules.find((r) => r.id === id);
+  const sat = cli(a, 'act', 'sit_down', '--wait');
+  assert.equal(sat.ok, true, JSON.stringify(sat));
+  assert.equal(cli(b, 'say', 'come here').ok, true);
+  const h = await waitFor(() => { const x = now(); return x.left >= 1 && x; });
+  assert.deepEqual([h.done, h.left], [0, 1], h.says);
+  assert.match(h.says, /Left out 1 time, last at \d\d:\d\d: it was not standing\./);
+  assert.match(cli(a, 'look').doing, /sit/, 'it still sits');
+  assert.equal(cli(a, 'act', 'stand', '--wait').ok, true);
+  assert.equal(cli(c, 'say', 'and here').ok, true);
+  await waitFor(() => now().done === 1);
+});

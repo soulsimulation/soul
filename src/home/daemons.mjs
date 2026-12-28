@@ -108,7 +108,7 @@ export function reapable({ home, list = processes, ...given } = {}) {
 }
 
 /** `daemons`: every daemon across homes (`reachOf`), each asked for its status when it answers. Starts none, stops none. */
-export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status' }, 1500), ...given } = {}) {
+export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status', peek: true }, 1500), ...given } = {}) {
   const options = shared(given), { rows, otherHomes } = reachOf(home, list(options));
   const out = await Promise.all(rows.map(async (r) => {
     let s = null;

@@ -138,6 +138,7 @@ export class Habits {
     r.last.over = done ? 'done' : 'refused';
     if (done) delete r.no;
     else {
+      r.done--; // counted as it went, and not done
       const again = r.no?.reason === reason;
       r.no = { at: now, reason, detail: detail === null ? null : whyShown(cleanText(detail), 300) };
       r.restsUntil = now + (reason === 'rule-said-no' ? r.every : REST_MS);
@@ -181,7 +182,7 @@ export function habitDoes(r) {
 /** What a habit does, how often, and what became of it, in one line an owner reads. */
 export function habitSaid(r, now) {
   const said = [`By itself, ${habitDoes(r)}, at most once in ${lengthSaid(r.every)}${r.when.event.includes(IDLE) ? '' : ' for the same Soul'}.`];
-  if (r.last) said.push(`Done ${r.done} time${r.done === 1 ? '' : 's'}, last at ${clock(r.last.at, now)}${r.last.name ? ` for ${nameSaid(r.last.name)}` : ''}.`);
+  if (r.done) said.push(`Done ${r.done} time${r.done === 1 ? '' : 's'}${r.last.over === 'refused' ? '' : `, last at ${clock(r.last.at, now)}${r.last.name ? ` for ${nameSaid(r.last.name)}` : ''}`}.`);
   else said.push('Not done yet.');
   if (r.left) said.push(`Left out ${r.left} time${r.left === 1 ? '' : 's'}, last at ${clock(r.lastLeft.at, now)}: ${r.lastLeft.why}.`);
   if (r.no) said.push(`Refused at ${clock(r.no.at, now)} (${r.no.reason})${r.restsUntil > now ? `; it rests until ${clock(r.restsUntil, now)}` : ''}.`);

@@ -125,6 +125,7 @@ test('a refusal is told once and rests the habit; a no of the world\'s own rule 
   assert.equal(t.onEvent(event(ARRIVED, 's_cy'), T0 + REST_MS + 2 * HOUR - 1).length, 0);
   no('s_cy', T0 + REST_MS + 2 * HOUR, 'rule-said-no', 'again');
   assert.equal(t.fired.length, length, 'the same refusal again is not told again');
+  assert.deepEqual([h.done, /Not done yet\./.test(habitSaid(h, T0 + 3 * HOUR))], [0, true], 'a refused one is not said as done');
   assert.match(habitSaid(h, T0 + 3 * HOUR), /Refused at .*\(rule-said-no\); it rests until/);
   assert.ok(!t.answered({ sequence: 99, done: true }, T0), 'an act of its agent\'s is no habit\'s');
   assert.equal(t.changed().length, 2);
