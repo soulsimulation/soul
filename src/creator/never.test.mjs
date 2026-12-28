@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { neverNote, neverOf } from './never.mjs';
+import { neverNote, neverOf, waitsNote } from './never.mjs';
 
 const define = (record) => ({ op: 'define', entry: JSON.stringify(record) });
 /** The library as it answers, for the acts named `stuck_*`. */
@@ -28,4 +28,18 @@ test('#11555: at most five rows, the rest counted, each with its kind when sever
 test('#11555: nothing is said with an older library, of other operations, and of a text that is no record', () => {
   assert.deepEqual(neverOf({ kind: 'yard:bell', forms: { stuck_lift: {} } }, {}), []);
   assert.deepEqual([neverNote([{ op: 'place' }], wire), neverNote(undefined, wire), neverNote([{ op: 'define', entry: '{' }], wire)], [{}, {}, {}]);
+});
+
+test('#11555: who puts down a bench nobody can repair yet reads the one command that makes it possible', () => {
+  const bench = { kind: 'eden:repairable_bench', state: { condition: { n: 28 } }, forms: { repair: { needs: [{ need: 'state', field: 'condition', is: 'cracked' }] } } };
+  const door = { kind: 'eden:door', forms: { lock: { needs: [] } } };
+  const rows = { [bench.kind]: [{ act: 'repair', at: 'needs.0', until: 'you set it' }], [door.kind]: [{ act: 'lock', at: 'who', until: 'an edit of yours makes the link' }] };
+  const library = { kindNever: (text) => JSON.stringify(rows[JSON.parse(text).kind]) }, entries = { [bench.kind]: bench, [door.kind]: door };
+  const put = (kind, name, fields) => ({ op: 'place', kind, name, ...(fields ? { fields } : {}) });
+  const line = (id) => ({ waits: [`nobody can repair the repairable bench until its condition is cracked: \`god set ${id} condition cracked\``] });
+  assert.deepEqual(waitsNote([put('eden:repairable_bench@2', 1), put('eden:repairable_bench', 2), put('eden:door', 3)], { 1: 'b-7' }, entries, library), line('b-7'));
+  assert.deepEqual(waitsNote([put('eden:repairable_bench', 1)], undefined, entries, library), line('<id>'));
+  // Put down cracked, a door that is only locked by its owner, a kind not held, an older library: nothing to say.
+  assert.deepEqual(waitsNote([put('eden:repairable_bench', 1, { 28: 'cracked' }), put('eden:door', 2), put('__proto__', 3), { op: 'remove' }], {}, entries, library), {});
+  assert.deepEqual(waitsNote([put('eden:repairable_bench', 1)], {}, entries, {}), {});
 });

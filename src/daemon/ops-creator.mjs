@@ -32,7 +32,7 @@ import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
-import { neverNote } from '../creator/never.mjs';
+import { neverNote, waitsNote } from '../creator/never.mjs';
 import { toldTry } from '../creator/try.mjs';
 import { actsOf, intentArgs } from './intents.mjs';
 import { answerParts, readableDetail } from './refusal.mjs';
@@ -574,6 +574,7 @@ async function editOn(req, held) {
   if (a.answer === 1 && !undo) {
     const never = neverNote(w.ops, wire); // soulsimulation/soulsimulation#11555
     if (never.never) Object.assign(out, never, { warning: [out.warning, never.warning].filter(Boolean).join('. ') });
+    Object.assign(out, waitsNote(w.ops, a.names, heldKinds?.(), wire));
   }
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];

@@ -21,3 +21,22 @@ export function neverNote(ops, wire) {
   const said = [acts && `no Soul can ever do ${acts}`, waits && `no Soul can do ${waits} until you do something by hand (\`until\`)`].filter(Boolean).join(', and ');
   return { never: rows.slice(0, MOST), ...(rows.length > MOST ? { never_more: rows.length - MOST } : {}), warning: `${said}: \`never\` says why and what to write instead` };
 }
+
+/** For things put down whose act waits for a state only the creator gives (a bench to repair must be cracked first): one line
+ *  each, with the command that gives it; {} when there is none. `entries`: the held kinds by name; `names`: the ids laid. */
+export function waitsNote(ops, names, entries, wire) {
+  const told = new Map();
+  for (const o of ops ?? []) {
+    const kind = o?.op === 'place' ? String(o.kind ?? '').split('@')[0] : '', entry = Object.hasOwn(entries ?? {}, kind) ? entries[kind] : null;
+    if (!entry || told.has(kind)) continue;
+    for (const { act, at, until } of neverOf(entry, wire)) {
+      const need = until ? entry.forms?.[act]?.needs?.[Number(/^needs\.(\d+)$/.exec(at)?.[1])] : null;
+      const to = need?.is ?? need?.at_least ?? need?.at_most, n = entry.state?.[need?.field]?.n;
+      if (need?.need !== 'state' || to === undefined || n === undefined || o.fields?.[n] !== undefined) continue;
+      const called = kind.split(':').pop().replaceAll('_', ' ');
+      told.set(kind, `nobody can ${act.replaceAll('_', ' ')} the ${called} until its ${need.field} is ${to}: \`god set ${names?.[o.name] ?? '<id>'} ${need.field} ${to}\``);
+      break;
+    }
+  }
+  return told.size ? { waits: [...told.values()].slice(0, MOST) } : {};
+}
