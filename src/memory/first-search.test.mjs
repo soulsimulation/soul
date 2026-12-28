@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { local } from '../cli/souls.mjs';
+import { commandFirst, local, requestOf } from '../cli/souls.mjs';
+import { listSouls } from '../home/commands.mjs';
 
 const A = `s_${'a'.repeat(32)}-1`, B = `s_${'b'.repeat(32)}-1`;
 /** A home with these Souls paired; `first`: its default. */
@@ -58,4 +59,18 @@ test('the owner\'s digest of such a Soul says the same, and writes nothing', asy
   await keeps('Bea', 'I like tea');
   assert.equal((await day('Bea')).note, undefined);
   await assert.rejects(day(undefined), { code: 'which-soul' });
+});
+
+test('by an old id or its name in front it is the same Soul; one kept here with no world, a stale default and a bare folder are not taken for a new one', async (t) => {
+  const { home, folder } = homeOf(t, { souls: { [A]: 'Ada' } });
+  writeFileSync(join(home, 'aliases.json'), JSON.stringify({ ids: { old: A } }));
+  const says = (...words) => local(requestOf(commandFirst(words, () => listSouls(home)), {}), home, {});
+  for (const by of [['--soul', 'old', 'memory'], ['Ada', 'memory']]) assert.deepEqual(await says(...by, 'home'), none(A, 'home'), by.join(' '));
+  const C = `s_${'c'.repeat(32)}-1`;
+  mkdirSync(join(home, 'souls', C), { recursive: true });
+  await assert.rejects(says('--soul', C, 'memory', 'home'), { code: 'no-such-soul' }, 'a bare folder');
+  mkdirSync(folder(C));
+  await assert.rejects(says('--soul', C, 'memory', 'home'), { code: 'no-world' }, 'its world is not known, so not "nothing yet"');
+  await assert.rejects(says('memory', 'home'), { code: 'which-soul' });
+  await assert.rejects(homeOf(t, { souls: { [A]: 'Ada' }, first: B }).asks(undefined, 'home'), { code: 'no-such-soul' }, 'a default that is gone');
 });
