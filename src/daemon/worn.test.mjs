@@ -19,6 +19,5 @@ test('a body wears a body, a look or nothing; a copy that may be old says neithe
 test('a refused look or wear says what to do, any other refusal is left to the world', () => {
   assert.match(wornRefused('look.wears-body'), /a newer one does, with this same command.*`wear <name>`/);
   assert.match(wornRefused('body-change-in-use'), /`act rise`.*send the same again/);
-  assert.match(wornRefused('body-change-stale'), /send the same again/);
-  assert.deepEqual([wornRefused('look.worn'), wornRefused('toString'), wornRefused('-')], ['', '', '']);
+  assert.deepEqual([wornRefused('body-change-stale'), wornRefused('look.worn'), wornRefused('toString'), wornRefused('-')], ['', '', '', '']);
 });
