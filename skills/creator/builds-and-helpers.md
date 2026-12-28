@@ -16,6 +16,9 @@ When: steps, held edits.
   `--grid 2x2 --gap 2.8,1.6` (2.44 by 1.22 m), 12 ft frames `--along z --gap 1.6` or `--gap 4,1.6` (3.66 by 1.22 m), beams `--gap 0.5`
   or `--gap 0.5,3.1` (0.05 by 2.74 m), 2x4s `--along z --gap 0.3` or `--gap 2.2,0.3` (1.83 by 0.04 m), sheets
   `--along z --gap 1.5` or `--gap 2.2,1.5` (1.83 by 1.22 m); side by side, never stacked.
+- A house on a slope: `place`, `move`, `clone`, `batch`, `scene place` put level ground under it and before its doors in the same
+  edit (at most 1.5 m cut or raised, never under a road, water or a thing); `land` in the answer says how much, or what is
+  in the way (then `no_way_in` has the nearest good place). One `undo` takes back both. `--keep-land` leaves the land.
 - A Soul in the way: `place`, `move`, `remove`, `batch` ... `--when-clear [--within <min>]` holds the edit and sends
   it once the Soul moves (10 min, at most 60); answers `held` and who. `held`: what is held; `held cancel <n>`
   drops one; `held --done`: what went or was dropped, with its answer.

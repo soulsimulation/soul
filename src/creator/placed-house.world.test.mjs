@@ -137,8 +137,8 @@ test('the rooms of a cottage placed while the world runs go by their names, for 
   await goesTo(id, 'kitchen');
 });
 
-test('a cottage on a slope is placed, and said to be shut; the command, run as printed, moves it to where a Soul walks in', async () => {
-  const at = ['eden:cottage', '--in', ground, '--at', '38,-20'], first = god('check', 'place', ...at).no_way_in;
+test('a cottage on a slope whose land is kept is placed, and said to be shut; the command, run as printed, moves it to where a Soul walks in', async () => {
+  const at = ['eden:cottage', '--in', ground, '--at', '38,-20', '--keep-land'], first = god('check', 'place', ...at).no_way_in;
   assert.match(first?.[0]?.say ?? '', /^nobody can walk into this cottage: .* the nearest free place where one can is .* m away$/, JSON.stringify(first));
   const a = god('place', ...at), id = placed(a), [shut] = a.no_way_in;
   assert.deepEqual([shut.id, shut.kind], [id, 'eden:cottage']);
@@ -148,4 +148,19 @@ test('a cottage on a slope is placed, and said to be shut; the command, run as p
   const moved = god(...words);
   assert.deepEqual([moved.ok, moved.no_way_in], [true, undefined], JSON.stringify(moved));
   await goesTo(id, 'living');
+});
+
+test('soulsimulation/soulsimulation#11568: a cottage on a slope gets level ground in the same edit, a Soul walks in, and one undo takes back both', async () => {
+  const high = async () => (await request(daemons[0].socket, { op: 'space', heights: [28, 32, 36, 40, 44, 48, 52].map((x) => [x * 1000, 46_000]) })).heights, before = await high();
+  assert.ok(before.every(Number.isFinite), JSON.stringify(before));
+  // the test world's square reaches to 30,30: the bank of a cottage at 40,20 would bend its edge, so that ground is left alone
+  assert.match(god('check', 'place', 'eden:cottage', '--in', ground, '--at', '40,20').land, /^the ground under it is not level, and was left as it is: .*square \(.+\) is where the ground would change$/);
+  const a = god('place', 'eden:cottage', '--in', ground, '--at', '40,46'), id = placed(a);
+  assert.match(a.land, /^the ground under it was levelled, so that Souls walk in: /);
+  assert.equal(a.no_way_in, undefined);
+  assert.notDeepEqual(await high(), before);
+  for (const room of ['living', 'kitchen', 'bedroom']) await goesTo(id, room);
+  done(soul('act', 'walk:20,20', '--wait'));
+  assert.equal(god('undo').ok, true);
+  assert.deepEqual([await high(), nodes().some((n) => n.id === id)], [before, false]);
 });

@@ -658,9 +658,10 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
     }
     last = { answer, req };
   }
+  const lands = [...new Set(made.map((m) => m.land).filter(Boolean))];
   const furnished = await furnishAfter(placedCopies.flatMap((c) => markedOf(ops, c.things, c.copy)), ask), more = furnished.filter((f) => f.ok).length, all = edits.length + more;
   return {
-    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...(furnished.length ? { furnished } : {}),
+    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...(lands.length ? { land: lands.join('; ') } : {}), ...(furnished.length ? { furnished } : {}),
     undo: all === 1 ? 'one undo takes the whole street back' : `${edits.length} edit${edits.length > 1 ? 's' : ''} of at most ${OPS_MOST} operations${more ? ` and ${more} furnishing${more > 1 ? 's' : ''}` : ''}: one undo takes back one edit, ${all} undos the whole street`,
     req: last.req,
   };

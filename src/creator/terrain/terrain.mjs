@@ -7,7 +7,7 @@
 // never a silent move. The world refuses the batch whole if a Soul stands where the ground changes, a building stands
 // there, or a resting thing is not moved (`sim::edit::terrain`). Heights under a point are read as the engine reads
 // them (`ground::scene::Terrain::height_at`): bilinear in whole micrometres, rounded half up, so the lift agrees.
-import { patch, samplesOf } from '../../../tools/terrain/patch.ts';
+import { patch, patchPads, samplesOf } from '../../../tools/terrain/patch.ts';
 
 /** N1's field numbers (`v2/tools/import-eden/src/lib.rs`), and the landform's parameters (G5). */
 export const F = { OUTLINE: 11, WATER_LEVEL: 18, PLACE_OF: 20, TILE_SIZE: 24, TILES: 25, LANDFORM: 28 };
@@ -117,22 +117,29 @@ export function expand({ ground, landform, water, things = [], placeKind, outlin
   fields[F.LANDFORM] = hexOf(new TextEncoder().encode(JSON.stringify(landform)));
   const ops = [
     { op: 'place', name: 1, kind: placeKind, in: ground.id, at: [0, 0, 0], fields },
-    // Only the tiles the landform changes (#3728): `rows` replaces each by its (tx, tz).
-    { op: 'rows', node: ground.id, field: F.TILES, rows: patched.map((t) => [t.tx, t.tz, hexOf(t.heights), hexOf(t.classes)]) },
+    ...movesOf(ground, tiles, patched, things),
   ];
+  return { ops, patched: patched.length, tiles };
+}
+
+/** The changed tiles `patched` as rows of the open ground `ground` (#3728: `rows` replaces each by its (tx, tz)), and a move
+ *  for each of `things` resting on it whose origin's ground `tiles`, the tiles after, has higher or lower. */
+export function movesOf(ground, tiles, patched, things) {
+  const ops = [{ op: 'rows', node: ground.id, field: F.TILES, rows: patched.map((t) => [t.tx, t.tz, hexOf(t.heights), hexOf(t.classes)]) }];
   for (const th of things) {
     const [x, y, z] = th.position.map(BigInt);
     // #8466: a thing on a tile the landform keeps as it was reads the same height after: only those on a patched
     // tile are read (the tiles before and after have the same keys, so both read a tile at the same key)
     const was = tileAt(ground.tiles, ground.tileMm, x, z), now = tileAt(tiles, ground.tileMm, x, z);
     if (was?.t === now?.t) continue;
-    const before = was ? heightOn(was, x, z) : 0n;
-    const after = now ? heightOn(now, x, z) : 0n;
+    const before = was ? heightOn(was, x, z) : 0n, after = now ? heightOn(now, x, z) : 0n;
     if (after === before) continue;
     ops.push({ op: 'move', node: th.id, atUm: [Number(x), Number(y + after - before), Number(z)], orientation: th.orientation, support: th.support });
   }
-  return { ops, patched: patched.length, tiles };
+  return ops;
 }
+/** The tiles of `tiles` that the level grounds `pads` change, folded together; `keep(x, z)` (m): ground left as it is. */
+export const foldPads = (tiles, tileMm, pads, keep) => patchPads(tiles, tileMm, pads, keep);
 
 /** The tiles' range [tx0, tz0, tx1, tz1] (inclusive), grown to cover `bounds` ([x0, z0, x1, z1] m) if given. */
 export function tileRange(tiles, tileMm, bounds) {

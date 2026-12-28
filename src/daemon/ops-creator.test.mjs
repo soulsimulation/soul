@@ -1467,3 +1467,57 @@ test('soul#849: a build\'s undo that stops says after which step and why, and th
     assert.ok(!('stopped_at' in a) && !('goes_on' in a));
   }
 });
+
+/** A stand-in world whose ground rises 5 % to the east, with `things` on it; `w.said`: its next answers; `w.sent`: what it was sent. */
+function slope(t, things = []) {
+  const home = mkdtempSync(join(tmpdir(), 'souls-slope-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const places = new URL('../../kit/share/content/kinds/places/', import.meta.url), kinds = Object.fromEntries(['cottage', 'cabin'].map((k) => [`eden:${k}`, JSON.parse(readFileSync(new URL(`${k}.json`, places), 'utf8'))]));
+  const scope = Uint8Array.from(Buffer.alloc(16, 0x4e)), records = new Map(), id = (n) => [scope, n], text = (n) => `${'4e'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const n = 64, tiles = [];
+  for (let tx = -4; tx < 4; tx++) for (let tz = -4; tz < 4; tz++) tiles.push([tx, tz, new Uint8Array(Int32Array.from({ length: (n + 1) ** 2 }, (_, k) => (tx * n + (k % (n + 1))) * 50).buffer), new Uint8Array(n * n)]);
+  const held = put(new Map([[6, new Map([[25, tiles]])]]));
+  const node = ([k, kind, x, z]) => put(new Map([[1, id(k)], [2, kind], [3, id(2)], [7, new Map([[2, [x * 1e6, x * 50_000, z * 1e6]], [3, [2 ** 30, 0, 0, 0]]])]]));
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [put(new Map([[0, [[25, held]]], [1, id(2)], [2, 'eden:ground@1220cc'], [3, id(1)], [6, new Map([[24, 64_000]])], [10, things.map(node)]]))]]]))).toString('hex');
+  const w = { said: [], sent: [] }, editsWaiting = new Map(), wired = (what) => (...a) => { w.sent.push([what, JSON.parse(a.at(-1))]); return new Uint8Array(8); };
+  bind({
+    answer: (r) => creatorOp(r), ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => kinds, home, INTENT_MOST: 1 << 24, note() {}, queued: [], save() {}, scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...(w.said.shift() ?? { answer: 1, names: { 1: 'n-1' } }) })),
+    wire: { editCheck: () => '{"ok":true}', wireEditCheck: wired('check'), wireEdit: wired('edit'), definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  w.house = (x, z, name = 1) => ({ op: 'place', name, kind: 'eden:cottage', in: text(2), at: [x * 1000, 0, z * 1000], on_ground: true });
+  /** Of each edit sent, whether it shapes the ground. */
+  w.shaped = () => w.sent.map(([, e]) => (e.ops ?? e).some((o) => o.rows));
+  return w;
+}
+
+test('soulsimulation/soulsimulation#11568: a house refused with the ground levelled under it, whatever the reason, goes in once more as it was asked, and its answer says so', async (t) => {
+  const w = slope(t), good = await creatorOp({ op: 'edit', ops: [w.house(40, 20)] });
+  assert.deepEqual([good.ok, w.shaped()], [true, [true]]);
+  assert.match(good.land, /^the ground under it was levelled/);
+  for (const [reason, detail] of [['edit.stale', 'ground 2 changed'], ['edit.would-cut-off', 'Bea could not get out'], ['edit.terrain-under-soul', 'Bea stands there']]) {
+    w.sent.length = 0; w.said = [{ answer: 2, reason, detail }];
+    const a = await creatorOp({ op: 'edit', ops: [w.house(40, 20)] });
+    assert.deepEqual([a.ok, w.shaped()], [true, [true, false]], JSON.stringify(a));
+    assert.equal(a.land, `the ground under it is not level, and was left as it is: ${detail}`);
+  }
+  // refused without it too: the house's own refusal is the answer, and it is not sent a third time
+  w.sent.length = 0; w.said = [{ answer: 2, reason: 'edit.stale' }, { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: 'a barn' }];
+  const no = await creatorOp({ op: 'edit', ops: [w.house(40, 20)] });
+  assert.deepEqual([no.ok, no.code, no.detail, no.land, w.sent.length], [false, 'edit.overlaps-thing', 'a barn', undefined, 2], JSON.stringify(no));
+});
+
+test('soulsimulation/soulsimulation#11568: a check of scattered houses says what would be levelled, and prints no tile of the ground', async (t) => {
+  slope(t);
+  const a = await creatorOp({ op: 'check', world: { verb: 'place', kind: 'eden:cottage', scatter: '3', rect: '60,60,100,100' } });
+  assert.equal(a.ok, true, JSON.stringify(a).slice(0, 400));
+  assert.match(a.land, /was levelled/);
+  assert.ok(a.ops.length === 3 && a.ops.every((o) => !o.rows), JSON.stringify(a).slice(0, 400));
+});
+
+test('soulsimulation/soulsimulation#11568: what stands round each house of an edit counts, whichever comes first', async (t) => {
+  const w = slope(t, [[9, 'eden:bench', 96, 20]]);
+  for (const ops of [[w.house(-60, 20), w.house(90, 20, 2)], [w.house(90, 20), w.house(-60, 20, 2)]]) assert.match((await creatorOp({ op: 'edit', ops })).land, /was left as it is: .*-9\) is where the ground would change$/);
+});
