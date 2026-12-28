@@ -58,6 +58,6 @@ export async function keptOut(e, { home, name, url, builds, ask = () => firstAsk
   if (rule) return blocked(rule, ask());
   // a builder's guide has no such question, so it comes with the answer
   if (unsure && builds) e.ask = ask();
-  if (unsure) e.message += `. If this computer is online, your app's sandbox is likely why: put ${builds ? '`ask`' : "the start page's question for that"} to your owner${builds ? ' as it stands' : ''}, and wait`;
+  if (unsure) e.message += `. If this computer is online and the address is right, your app's sandbox is likely why: put ${builds ? '`ask`' : "the start page's question for that"} to your owner${builds ? ' as it stands' : ''}, and wait`;
   return e;
 }

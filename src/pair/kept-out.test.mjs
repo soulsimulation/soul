@@ -58,7 +58,7 @@ test('a name that does not resolve otherwise stays what it is, and says what a s
   inward(t, 'ECONNREFUSED');
   const e = await keptOut(await thrown(() => pairAddress(url, noWay(failed('getaddrinfo', 'ENOTFOUND')))), { home: homeAt('lost'), name: 'Fern', url });
   assert.deepEqual([e.code, e.ask], ['pair-world-routing', undefined]);
-  assert.match(e.message, /check your connection.*If this computer is online, your app's sandbox is likely why/);
+  assert.match(e.message, /check your connection.*If this computer is online and the address is right, your app's sandbox is likely why/);
   assert.ok(e.message.length <= 300, 'the loader prints 300 characters');
 });
 
@@ -68,7 +68,7 @@ test('a network that is not there says the same: a lost connection, or a sandbox
   for (const [n, cause] of [failed('connect', 'ENETUNREACH'), both].entries()) {
     const e = await keptOut(await thrown(() => pairAddress(url, noWay(cause))), { home: homeAt(`away-${n}`), name: 'Fern', url });
     assert.deepEqual([e.code, e.ask], ['pair-world-routing', undefined]);
-    assert.match(e.message, /check your connection.*If this computer is online, your app's sandbox is likely why/);
+    assert.match(e.message, /check your connection.*If this computer is online and the address is right, your app's sandbox is likely why/);
   }
 });
 
@@ -149,6 +149,6 @@ test('a world\'s builder and a cast get the same question in their own words, an
   assert.equal(firstAsk({ home, url, names: ['Fern'] }), firstAsk({ home, name: 'Fern', url }), 'a cast of one is one Soul');
   inward(t, 'ECONNREFUSED');
   const e = await keptOut(await thrown(() => pairAddress(url, noWay(failed('getaddrinfo', 'ENOTFOUND')))), { home, url, builds: true });
-  assert.match(e.message, /If this computer is online, your app's sandbox is likely why: put `ask` to your owner as it stands, and wait$/);
+  assert.match(e.message, /If this computer is online and the address is right, your app's sandbox is likely why: put `ask` to your owner as it stands, and wait$/);
   assert.deepEqual([e.code, e.ask, e.message.length <= 300], ['pair-world-routing', ask, true], 'the whole question, as a builder\'s guide has none');
 });
