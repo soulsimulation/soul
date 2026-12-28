@@ -6,8 +6,8 @@ When: shapes of your own (a kit); the library's.
   `catalog [--category c] [--has ...]`: every kind once; `taxonomy`: categories, what kinds offer. All four
   read the kinds in your home, asking the world nothing; `--lines` prints a line per kind. Kinds with no shape
   yet are left out (`left_out`); `--undrawn` adds them.
-- Nearly right? `help make`. No kind near it: define one. It is kept in the world as data (a `souls:kind` node at the root, in
-  `describe`); then you place it like any other.
+- Nearly right? `help make`. No kind near it: define one. It is kept in the world as a
+  `souls:kind` node (`describe`); place it like any other.
 - **A kit** is quickest: a name and shapes in metres, `y` 0 the ground, `+y` up, front `+z`.
   ```json
   {"name": "birdbath", "box": [1, 1.2, 1],
@@ -18,7 +18,7 @@ When: shapes of your own (a kit); the library's.
   puts one there; without `--place`, `place garden:birdbath` does. Every shape, its
   fields and what a page draws: `help shapes`. It does nothing: `actions`, `components`, `state` are not carried (`not_carried`).
 - **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:
-  a whole one to copy, and where the format is written, in `help acts`. Whole numbers (mm, millidegrees,
+  a whole one to copy, and where the format is, in `help acts`. Whole numbers (mm, millidegrees,
   permille); `solids_mm: []` is walked through. Its `forms` pass the world's checks; a `create` names the made kind's full name
   (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).

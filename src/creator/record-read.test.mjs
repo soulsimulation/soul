@@ -112,6 +112,13 @@ test('a record the world has already is left out of an edit and said; what is ma
   // an operation on the definition itself needs it made: refused as it was
   const tied = await askedPastThere({ op: 'edit', ops: [ops[0], { op: 'link', name: 9, ends: [1, '1-5'] }] }, world(['mine:lamp']).ask);
   assert.deepEqual([tied.ok, tied.code], [false, 'kind.collision']);
+  // named plainly, the thing is made of this list's own record too, not of the newest the world has of the name
+  const plain = world(['mine:lamp']), at = (name, kind) => ({ op: 'place', name, kind, in: '1-1' });
+  await askedPastThere({ op: 'edit', ops: [ops[0], ops[1], at(3, 'lamp'), at(4, 'mine:lamp'), at(5, 'mine:wall'), at(6, 'mine:lamp@1220cd'), at(7, 'eden:bench')] }, plain.ask);
+  assert.deepEqual(plain.asks.at(-1).ops.slice(1).map((o) => o.kind), ['mine:lamp@1220ab', 'mine:lamp@1220ab', 'mine:wall', 'mine:lamp@1220cd', 'eden:bench']);
+  // where a thing would step aside to is of the same operation as in what was asked, there and back
+  const near = world(['mine:lamp'], () => ({ ok: false, code: 'edit.overlaps-thing', op: 1, aside: { op: 1, to: [1, 0, 2] } })), moved = await askedPastThere({ op: 'edit', ops: ops.slice(0, 3), aside: { close: [2] } }, near.ask);
+  assert.deepEqual([near.asks.map((r) => r.aside.close), moved.op, moved.aside], [[[2], [1]], 2, { op: 2, to: [1, 0, 2] }]);
   for (const r of [{ op: 'edit', ops: [ops[2]] }, { op: 'describe' }]) { const p = world([]); await askedPastThere(r, async (q) => { assert.equal(q, r); return p; }); }
 });
 

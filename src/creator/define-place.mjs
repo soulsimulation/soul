@@ -13,6 +13,7 @@
 //   there). It is taken out before the record is read, so the page's own text is a record as it stands. A JSON string
 //   holds no line break, so such a line is never a part of one.
 import { takeOpt, usage } from './flags.mjs';
+import { definedInList } from './kind-choices.mjs';
 
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
@@ -54,30 +55,35 @@ export function thereAlready(answer) {
   return { ...rest, ok: true, sent: false, defines: [full], already: `the very same record is defined here already, so nothing was sent: place ${full}` };
 }
 
+/** The kind a record is of, or ''. */
+const kindIn = (entry) => { try { return String((typeof entry === 'string' ? JSON.parse(entry) : entry)?.kind ?? ''); } catch { return ''; } };
 /** Whether `o` names the operation `name` as a thing: what goes in it, hangs on it or is tied to it. */
 const names = (o, name) => [o.in, o.node, o.support?.node, ...(Array.isArray(o.ends) ? o.ends : [])].includes(name);
 
 /**
  * The edit or check `req` asked without the records the world has already, so a house is not refused for its lamp. `ask(req)`
  * sends one; the world refuses an edit whole, so nothing of a refused one was made. What was to be made of such a kind is made
- * of the one that is there. The answer names those left out, `left_out: [{ op, kind }]` by their place in `req`, and counts a refused
- * operation (`op`) as `req` does.
+ * of the one that is there, by its full name: the plain one may mean a later revision there. The answer names those left out,
+ * `left_out: [{ op, kind }]` by their place in `req`, and counts a refused operation (`op`, and `aside`'s, free-place.mjs) as `req` does.
  */
 export async function askedPastThere(req, ask) {
   if (!['edit', 'check'].includes(req?.op) || !Array.isArray(req.ops) || !req.ops.some((o) => o?.op === 'define')) return ask(req);
   let left = req.ops.map((o, op) => ({ o, op }));
-  const out = [];
+  const out = [], close = req.aside?.close;
+  // which record of this list a plain name means, by its place: as the daemon reads one (kind-choices.mjs)
+  const defines = left.filter((x) => x.o?.op === 'define').map((x) => ({ at: x.op, full: `${kindIn(x.o.entry)}@${x.op}` }));
+  const meant = (x, d) => (x.o.kind && typeof x.o.kind === 'object' ? x.o.kind.defined === (d.o.name ?? 1) : x.o.op !== 'define' && definedInList(defines, x.o.kind, x.op)?.endsWith(`@${d.op}`));
   for (;;) {
-    const answer = await ask({ ...req, ops: left.map((x) => x.o) }), full = thereIn(answer), at = left[answer.op];
+    const answer = await ask({ ...req, ops: left.map((x) => x.o), ...(close ? { aside: { ...req.aside, close: left.flatMap((x, k) => (close.includes(x.op) ? [k] : [])) } } : {}) }), full = thereIn(answer), at = left[answer.op];
     const name = at?.o.name ?? 1, more = left.filter((x) => x !== at);
     if (!full || at?.o.op !== 'define' || more.some((x) => names(x.o, name))) {
-      const op = at === undefined ? {} : { op: at.op };
+      const op = { ...(at === undefined ? {} : { op: at.op }), ...(left[answer.aside?.op] ? { aside: { ...answer.aside, op: left[answer.aside.op].op } } : {}) };
       if (answer.ok === false || !out.length) return { ...answer, ...op };
       return { ...answer, left_out: out, already: `${out.length === 1 ? 'one record is' : `${out.length} records are`} defined here already, the very same: left out, the rest ${req.op === 'check' ? 'can be made' : answer.held === undefined ? 'was made' : 'waits'}` };
     }
     out.push({ op: at.op, kind: full });
     if (!more.length) return req.ops.length === 1 ? thereAlready(answer) : { ...thereAlready(answer), defines: out.map((x) => x.kind), left_out: out, already: 'every one of these records is defined here already, the very same: nothing was sent' };
-    left = more.map((x) => (x.o.kind && typeof x.o.kind === 'object' && x.o.kind.defined === name ? { ...x, o: { ...x.o, kind: full } } : x));
+    left = more.map((x) => (meant(x, at) ? { ...x, o: { ...x.o, kind: full } } : x));
   }
 }
 
