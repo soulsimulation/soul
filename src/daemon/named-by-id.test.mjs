@@ -35,10 +35,12 @@ const say = (...words) => { try { const [c] = actsOf(words, { resolve: true }); 
 test('a name with its id is that very thing, in every form a list prints it and for every act; the nearest of the name is not asked', () => {
   for (const [words, sent] of [
     [`walk to Bench (${id(3)})`, 'walk 3'], [`walk:Bench (${id(3)}, 9 m NE)`, 'walk 3'], [`Bench (${id(3)}, 9 m NE)`, 'walk 3'], [`walk:"Bench" (${id(3)}, 9 m)`, 'walk 3'],
-    [`walk:${id(3)} (Bench, 9 m NE)`, 'walk 3'], [`walk:Bench ${id(3)}`, 'walk 3'], [`walk to ${id(3)}`, 'walk 3'], [`walk:2 m left of ${id(3)}`, 'walk 1'], [`look at ${id(800)}`, 'look_at 900 800'], [`sit on ${id(3)}`, 'sit 3'], [`walk:the bench (${id(4)})`, 'walk 4'],
+    [`walk:${id(3)} (Bench, 9 m NE)`, 'walk 3'], [`walk:Bench ${id(3)}`, 'walk 3'], [`walk to ${id(3)}`, 'walk 3'], [`walk:2 m left of ${id(3)}`, 'walk 1'], [`walk:behind Bench (${id(3)})`, 'walk 1'], [`walk:2 m left of the seat (${id(3)})`, 'walk 1'], [`look at ${id(800)}`, 'look_at 900 800'], [`sit on ${id(3)}`, 'sit 3'], [`walk:the bench (${id(4)})`, 'walk 4'],
     [`walk:Bench (east) (${id(5)})`, 'walk 5'], ['walk:Bench (east)', 'walk 5'], [`sit:Bench (${id(3)})`, 'sit 3'], [`sit on the Bench (${id(3)})`, 'sit 3'],
     [`take:cup (${id(9)})`, 'take 9'], [`take the cup (${id(9)}, 8 m NE)`, 'take 9'], [`pick up the cup (${id(9)})`, 'pick_up 900 9'], [`look at Ada (${id(800)})`, 'look_at 900 800'],
     [`wave at Ada (${id(801)})`, 'wave_at 900 800'], [`take the cup on Table (${id(7)})`, 'take 9'], [`walk:2 m left of Bench (${id(3)})`, 'walk 1'],
+    // what the search knows it by: a word of its kind, a plural; and the words before the place, whichever joins them to it
+    [`walk to the seat (${id(3)})`, 'walk 3'], [`walk to benches (${id(3)})`, 'walk 3'], [`take the cup from Table (${id(7)})`, 'take 9'], [`take cup off Table (${id(7)})`, 'take 9'],
   ]) assert.equal(say(words), sent, words);
 });
 
@@ -52,6 +54,9 @@ test('an id that is not here, or is another thing\'s, does nothing: one sentence
   ]) assert.deepEqual((({ detail, sent, try: t, choices }) => [detail, sent, t, choices])(say(words)), [detail, false, undefined, undefined], words);
   // the thing is the one, and has no such act: that is what is said, of it
   assert.match(say(`take:Bench (${id(3)})`).detail, /^nothing was sent: Bench offers no take/);
+  // one that has the act, by more words than name it: the act on that very one, and on no other cup
+  const part = say(`take the cup that is on Table (${id(7)})`);
+  assert.deepEqual([part.sent, part.try.act, (part.choices ?? []).every((c) => c.id === id(9))], [false, `take:${id(9)}`, true], part.detail);
 });
 
 test('a search with a name and an id gives that thing alone; near it, what stands there; a name that has brackets of its own is no id', () => {
@@ -63,7 +68,7 @@ test('a search with a name and an id gives that thing alone; near it, what stand
   assert.equal(near.found[0].id, id(3));
   for (const w of ['Bench', 'Bench (east)', id(3), '', undefined]) assert.equal(saidId(w), null, w);
   // an id right after a word that says where has no name beside it: read as before
-  for (const w of [`2 m N of ${id(3)}`, `the cup on ${id(7)}`, `near ${id(3)}`]) assert.equal(boundTo(w, rows, { metres }), null, w);
+  for (const w of [`2 m N of ${id(3)}`, `the cup on ${id(7)}`, `near ${id(3)}`, `behind ${id(3)}`, `cup off ${id(7)}`]) assert.equal(boundTo(w, rows, { metres }), null, w);
   assert.ok(boundTo(`2 m N of ${id(77)}`, rows, { metres }).wrong);
 });
 
@@ -75,6 +80,7 @@ test('what any command names is made that id, or refused; what says a place, or 
   assert.equal(of({ op: 'give', thing: `cup (${id(77)})`, to: 'Ada' }).wrong, `nothing here has the id ${id(77)}; cup here is ${id(8)} (4 m NE), ${id(9)} (8 m NE)`);
   assert.equal(of({ op: 'inspect', this: `Wren (${id(900)})` }).req.this, id(900));
   assert.equal(of({ op: 'carry', where: `2 m N of Bench (${id(3)})` }).req.where, `2 m N of Bench (${id(3)})`);
+  for (const where of [`behind Bench (${id(3)})`, `in front of the bench (${id(3)})`, `behind ${id(3)}`]) assert.equal((of({ op: 'carry', where })?.req ?? { where }).where, where);
   assert.ok(of({ op: 'carry', where: `2 m N of Bench (${id(77)})` }).wrong);
   let read = 0;
   for (const req of [{ op: 'inspect', this: id(3) }, { op: 'say', to: 'Ada', words: `see Bench (${id(77)})` }, { op: 'find', near: 4 }]) assert.equal(boundReq(req, () => read++), null);

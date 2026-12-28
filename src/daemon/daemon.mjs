@@ -184,7 +184,7 @@ import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/ope
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rememberRooms, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
-import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
+import { find, findLimit, fitsBy, keptWorldWords, verbsOf } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
 import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
@@ -5272,9 +5272,10 @@ function meantFor(m) {
   try {
     const rows = rowsOf(copy);
     if (!rows.size || !String(m.text ?? '').trim()) return about;
-    // an id in the message is the thing meant, and no other of its name
+    // an id in the message is the thing meant, and no other of its name; of a list of them the first few that are here
     const ids = idsIn(m.text), read = (words) => readyIn(rows, words, { limit: MEANT_MOST }).found;
-    const meant = meantOf(ids.length ? ids.filter((id) => rows.has(id)).flatMap((id) => read(id).filter((f) => f.id === id)) : read(String(m.text).slice(0, 500)), m.text, { forId: m.id });
+    const here = ids.map((id) => rows.get(id) ?? [...rows.values()].find((r) => r.soul === id)).filter(Boolean).slice(0, MEANT_MOST);
+    const meant = meantOf(ids.length ? here.flatMap((r) => read(r.id).filter((f) => f.id === r.id)) : read(String(m.text).slice(0, 500)), m.text, { forId: m.id });
     return { ...about, ...(meant.length ? { meant } : {}) };
   } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
 }
@@ -5292,7 +5293,7 @@ const readyChoices = (verb, words) => {
 };
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 /** What request `req` names by a name and an id, as the copy has it now (`boundReq`). */
-const boundNow = (req) => boundReq(req, () => { const rows = rowsOf(copy); return { rows: rowsWithPlaces(namedRows(rows), heldKinds()), self: ME, metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) }; });
+const boundNow = (req) => boundReq(req, () => { const rows = rowsOf(copy); return { rows: rowsWithPlaces(namedRows(rows), heldKinds()), self: ME, fits: fitsBy(heldKinds()), metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) }; });
 /** `find`'s answer, with `exact`: the things shown by just these words that offer `verb`, nearest first (`find/exact.mjs`). */
 const findOne = (words, verb) => {
   const rows = rowsOf(copy), kinds = heldKinds(), gone = unreachedNow(), offers = (r) => !verb || (verbsOf(kinds[r.entry ?? r.kind]).includes(verb) && !unreachedForms(gone, r.id).has(verb));

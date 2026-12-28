@@ -317,7 +317,9 @@ export function needsAnId(verb, words, ctx, ready = []) {
   if (saidId(words)) {
     const a = ctx.findOne?.(words, null), its = a?.found?.[0];
     if (a?.wrong_id) return helped('act-needs-an-id', `nothing was sent: ${a.wrong_id}`, [], 'intent.not-a-form-on-a-node');
-    if (its && ctx.rows.get(its.id) && verb !== 'walk') { const e = notOffered(snakeOf(verb), its.id, ctx); e.message = `nothing was sent: ${e.message}`; return e; }
+    // a thing that has the act, but by more words than name it, is said below with the act on its id
+    const form = snakeOf(verb), can = its && (offeringIt(words, form, ctx).length || (onAnyThing(form, ctx) && canBeDone(form, its, ctx)));
+    if (its && !can && ctx.rows.get(its.id) && verb !== 'walk') { const e = notOffered(form, its.id, ctx); e.message = `nothing was sent: ${e.message}`; return e; }
   }
   const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: r.act ?? `${verb}:${r.id}`, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) })) : actsOnFound(verb, words, ctx);
   const near = words && !acts.length ? nearNames(words, ctx) : [];

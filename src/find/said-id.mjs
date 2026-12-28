@@ -13,9 +13,11 @@ const BEFORE = new RegExp(`^["“'‘]?\\s*${ONE}\\s*\\((.+?)(?:, \\d+(?:\\.\\d+
 /** `Bench <id>`, `Bench: <id>`. */
 const BESIDE = new RegExp(`^(.*[^\\s,:])[\\s,:]+${ONE}${END}`, 's');
 /** Words that say where: what comes after the last of them is a place of its own ("the cup on Table (<id>)"). */
-const WHERE = /^.*(?:\b(?:in|inside|at|on|of|near|by|beside|around|with|to|from)\s|\/)\s*/is;
+const WHERE = /^.*(?:\b(?:in|inside|at|on|off|of|near|by|beside|behind|around|with|to|from)\s|\/)\s*/is;
+/** Such a word at the end of what comes before the place. */
+const WHERE_LAST = /\s*(?:\b(?:in|inside|at|on|off|of|near|by|beside|behind|around|with|to|from)|\/)\s*$/i;
 /** The id comes right after such a word ("2 m N of <id>"): no name was said with it. */
-const AT_WHERE = /(?:^|\s)(?:in|inside|at|on|of|near|by|beside|around|with|to|from)$/i;
+const AT_WHERE = /(?:^|\s)(?:in|inside|at|on|off|of|near|by|beside|behind|around|with|to|from)$/i;
 /** ... and which of them say near it, not in, on or of it. */
 export const NEAR = /\b(?:near|by|beside|around|next\s+to)\s+(?!.*\b(?:in|inside|at|on|of|with|from)\s)[^/]*$/is;
 /** Words that are part of no name: the search passes them by too ("walk to <id>"). */
@@ -44,15 +46,16 @@ const namesOf = (r) => [r.name, r.page, ...(r.aliases ?? []), ...(r.called ?? []
 const kindOf = (r) => String(r.kind ?? '').replace(/^.*:|@.*$/g, '').replace(/_/g, ' ');
 
 /** Whether row `r` goes by `name`: one of its names, or words that are all in them or in its kind ("the bench"), as long as nothing
- *  else here is called just that. A name cut short (`Long na…`) is one it begins. An activity is printed by what it is and
- *  who is in it ("Ada's dance"), so any words are its own that are no other's name. */
-function goesBy(r, name, rows) {
+ *  else here is called just that; or by what the search finds it by (`fits`: "the seat", "benches"). A name cut short (`Long na…`)
+ *  is one it begins. An activity is printed by what it is and who is in it ("Ada's dance"), so any words are its own that are
+ *  no other's name. */
+function goesBy(r, name, rows, fits) {
   const want = plainName(name), kind = kindOf(r), cut = /^(.{8,})…$/s.exec(want)?.[1];
   // one with no name of its own is shown as its kind and its number (`floor 844`)
   const names = [...namesOf(r), `${kind} ${String(r.id).split('-').pop()}`];
   if (names.includes(want) || (cut && names.some((n) => n.startsWith(cut)))) return true;
   const own = new Set([...namesOf(r), kind].flatMap(wordsOf)), said = wordsOf(want);
-  if (!r.members && !said.every((w) => own.has(w))) return false;
+  if (!r.members && !said.every((w) => own.has(w)) && !fits?.(r, name)) return false;
   if (!said.length) return true;
   for (const o of rows.values()) if (o !== r && namesOf(o).includes(want)) return false;
   return true;
@@ -62,19 +65,19 @@ function goesBy(r, name, rows) {
 const SHOWN = 2;
 /**
  * What an id in `words` binds them to, on `rows` (a Map by id): null when they say none (`saidId`); `{ row }`, the one thing meant;
- * `{ row, of }`, where the id is that of the place the words end on ("the cup on Table (<id>)"), `of` the words without it; or `{ wrong, name }`, the
+ * `{ row, of, what }`, where the id is that of the place the words end on ("the cup on Table (<id>)"), `of` the words without it, `what` those before the place; or `{ wrong, name }`, the
  * one sentence that says why it is nothing here, and what does go by the name. `metres(row)` (with its `dir(row)`): how far a
- * thing is; `self`: the asker's id, never named to it.
+ * thing is; `self`: the asker's id, never named to it; `fits(row, words)`: whether the search finds that thing by those words (`fitsBy`).
  */
-export function boundTo(words, rows, { metres = null, self = null } = {}) {
+export function boundTo(words, rows, { metres = null, self = null, fits = null } = {}) {
   const said = saidId(words);
   if (!said) return null;
   let row = rows.get(said.id) ?? null;
   if (!row) for (const r of rows.values()) if (r.soul === said.id) { row = r; break; }
-  if (row && (!said.name || goesBy(row, said.name, rows))) return { row };
+  if (row && (!said.name || goesBy(row, said.name, rows, fits))) return { row };
   if (row && AT_WHERE.test(said.name)) return null;
   const place = said.name.replace(WHERE, '');
-  if (row && place !== said.name && goesBy(row, place, rows)) return { row, of: said.name };
+  if (row && place !== said.name && goesBy(row, place, rows, fits)) return { row, of: said.name, what: said.name.slice(0, said.name.length - place.length).replace(WHERE_LAST, '').trim() };
   // what goes by the name: the whole name, else the words after the last that say where
   const by = (n) => { const want = plainName(n); return want ? [...rows.values()].filter((r) => r !== row && r.id !== self && r.soul !== self && !/(^|:)kind$/.test(String(r.kind)) && namesOf(r).includes(want)) : []; };
   const tries = [said.name, said.name.trim().replace(BEFORE_NAME, ''), place], name = tries.find((n) => by(n).length) ?? tries[1], named = by(name);
@@ -90,7 +93,7 @@ const FIELDS = ['this', 'thing', 'activity', 'offer', 'crew', 'load', 'bay', 'in
  * Request `req` with every thing it names by a name and an id made that id, for each command that takes one: `{ req }`, or
  * `{ wrong }` where the two do not go together. A place said by such a thing ("2 m N of Bench (<id>)") stays as it was
  * said, for whoever reads places. Null when nothing in it is said so. `now()`: `boundTo`'s
- * rows and how (`{ rows, metres, self }`), asked for only then.
+ * rows and how (`{ rows, metres, self, fits }`), asked for only then.
  */
 export function boundReq(req, now) {
   let out = null, held = null;
