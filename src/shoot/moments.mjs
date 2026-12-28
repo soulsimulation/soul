@@ -77,7 +77,7 @@ export function momentsOf(home, souls, { day = null, days = DAYS, of = null, env
   for (const s of souls) {
     const dir = join(home, 'souls', s.id), places = placesOf(dir);
     on.set(s.id, readRecordings(dir).on);
-    for (const d of soulDay(dir, { days: day ? 366 : days }).days) {
+    for (const d of soulDay(dir, { days: day || of ? 366 : days }).days) {
       if (day && d.day !== day) continue;
       for (const e of d.entries) {
         const p = placeOfEntry(e, places);
