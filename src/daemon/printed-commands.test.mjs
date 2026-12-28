@@ -24,6 +24,7 @@ import { actsText, asksOf, rolesOf, turnText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { moveNotes } from '../together/members.mjs';
 import { restartNote } from './restarted.mjs';
+import { movedAsleepNote } from '../find/asleep.mjs';
 import { lineOf, mailLine, wakeLine } from './stream-lines.mjs';
 import { askedAsideKeeper, askedNote } from '../together/asked-aside.mjs';
 
@@ -164,6 +165,7 @@ const SAMPLES = {
   build: [{ what: 'over', ...untold, act: true }, { what: 'waits', ...untold, act: true, who: 'you' }, { what: 'waits', ...untold, act: true, who: 'Bo', body: WHO }, { what: 'waits', ...untold, act: true }],
   creator: ['moved', 'removed'].map((how) => ({ things: [{ id: T, name: 'bench 1', how, using: true }] })),
   restarted: ['resume-boxed-in', 'let-out'].map((how) => restartNote({ how, node: T }, new Map())),
+  'moved-asleep': [movedAsleepNote({ walker: WHO }, new Map())],
   'asked-aside': [ASIDE.told(ASKS, { rows: ASIDE_ROWS }), askedNote({ ...ASKS, stepTo: null }, { rows: new Map() })],
   'aside-over': [{ stays: T }, { led: 'a post goes in where you stand' }, { led: 'a post goes in where you stand', down: true }].map((end) => ASIDE.over(end)),
   conversation: [{ what: 'invited', conversation: 'c_2', from: 'Bo' }], carry: [{ what: 'offered', offer: 'k_1', from: 'Bo' }], together: [{ what: 'offered', offer: 'o_4', touch: 'hug', from: 'Ada' }], give: [{ what: 'offered', offer: 'g_1', from: 'Ada' }],
