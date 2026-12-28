@@ -1257,10 +1257,10 @@ async function manyBatch(w, claim, checking) {
 }
 /** The copy's rows as `copySpace` reads them (`space`'s nodes). */
 const planRows = (rows, overOf = () => ({}), written = false) => { const shapes = shapesOf(copy); return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, parent: r.parent, ...(r.pos ? { pos: r.pos } : {}), ...(r.rot ? { rot: r.rot } : {}), ...(r.soul ? { soul: r.soul } : {}), ...(r.aliases ? { aliases: r.aliases } : {}), ...(written && r.called ? { called: r.called } : {}), ...shapes.get(r.id), ...overOf(r) })); };
-/** How many of each kind are among `rows`, most first, in words; four kinds at most. */
+/** How many of each kind are among `rows`, by its plain name, most first, in words; four kinds at most. */
 function kindsCounted(rows) {
   const by = new Map();
-  for (const r of rows) by.set(r.kind, (by.get(r.kind) ?? 0) + 1);
+  for (const r of rows) { const k = String(r.kind).split('@')[0]; by.set(k, (by.get(k) ?? 0) + 1); }
   const all = [...by].sort((a, b) => b[1] - a[1]);
   return all.length < 2 ? all.map(([k]) => k) : [...all.slice(0, 4).map(([k, n]) => `${n} ${k}`), ...(all.length > 4 ? [`${all.length - 4} more kinds`] : [])];
 }
@@ -1335,7 +1335,7 @@ function takenAway(ops, taking) {
       const said = [...(theirs.length ? [`A Soul's own: ${some(theirs, ([id, who]) => `${called(id)}, ${nameOf(who)}'s`)}`] : []), ...(inside.length ? [`In it now: ${some(inside, (r) => nameSaid(r.name, `the Soul ${r.soul}`))}`] : [])];
       const again = `remove ${ids[0]}${theirs.length || taking.owned ? ' --owned' : ''}${inside.length ? ' --when-clear' : ''}`;
       return { ok: false, code: 'remove.holds', in_them: things.length, ...(theirs.length ? { owned: theirs.map(([id]) => id) } : {}), ...(inside.length ? { souls: inside.map((r) => r.soul) } : {}),
-        detail: `${what}, with ${many(things.length)} in it. ${said.join('. ')}. Nothing changed. \`${again}\` takes it away with all of that${inside.length ? ', once nobody is in it' : ''}` };
+        detail: `${what}${things.length ? `, with ${many(things.length)} in it` : ''}. ${said.join('. ')}. Nothing changed. \`${again}\` takes it away${things.length ? ' with all of that' : ''}${inside.length ? ', once nobody is in it' : ''}` };
     }
   }
   const kinds = kindsCounted(things.map((id) => byId.get(id)));

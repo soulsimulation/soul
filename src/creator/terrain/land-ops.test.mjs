@@ -276,6 +276,13 @@ test('#11583: a cliff\'s high side is where the answer says, a floor is as wide 
   assert.match(long.says, /2090 m long/);
 });
 
+test('#11583: the points a landform\'s path may hold are no limit for the banks of a water', () => {
+  const copy = world(), round = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => [Math.round((-20 + 8 * Math.cos((i * 2 * Math.PI) / n)) * 1000) / 1000, Math.round((-60 + 8 * Math.sin((i * 2 * Math.PI) / n)) * 1000) / 1000]));
+  const pond = god(copy, 'land', 'pond', '--area', round(512), '--flood');
+  assert.ok(pond.ops, JSON.stringify(pond)); assert.match(pond.says, /; the ground itself /);
+  assert.equal(god(copy, 'land', 'ditch', '--path', JSON.stringify(Array.from({ length: 513 }, (_, i) => [i / 10, 0]))).code, 'land.flag', 'a path has one');
+});
+
 test('#11583: a hill is in the way by its round foot, not by the corners of its square; what has boxes, an outline or no round foot stays as it was', () => {
   const plan = (o) => ({ centre: [0, 0], half: [0.25, 0.25], yaw: 0, solid: false, outline: null, line: null, off: 0, ...o }), reach = (rings) => Math.round(Math.max(...rings.flat().map(([x, z]) => Math.hypot(x, z))));
   const inside = (ring, x, z) => ring.every((p, i) => { const q = ring[(i + 1) % ring.length]; return (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]) >= 0; });
@@ -293,4 +300,5 @@ test('#11583: a hill is in the way by its round foot, not by the corners of its 
   // a crown over a trunk: room for a pond beside the trunk, not for a bridge through the crown
   const tree = { geometry: { bounds_mm: [6000, 7000, 6000], parts: [{ ...cyl, r: 300, h: 3000, at: [0, 1500, 0] }, { kind: 'sphere', at: [0, 5500, 0], r: 3000 }] } };
   assert.deepEqual([reach(footprints(plan(), tree)), reach(footprints(plan(), tree, 4000))], [0, 4]);
+  assert.equal(reach(footprints(plan({ scale: 0.5 }), tree)), 2, 'half as large, its crown comes under a body\'s height and is in the way');
 });

@@ -36,10 +36,10 @@ const house = (n, under, fields = []) => [n, 'eden:house@1', { at: [n, 0, 0], fi
 const land = (...things) => [1, 'souls:place@1', { under: [[2, 'eden:field@1', { under: things }]] }];
 
 test('a house goes with all that is in it, and the answer counts it; rooms and floors are the house itself', async (t) => {
-  const w = world(t, land(house(100, [chair(11), chair(12), [13, 'eden:table@1', { at: [0, 0, 0], under: [[14, 'eden:cup@1', { at: [0, 0, 0] }]] }]]), house(200, []), [40, 'eden:bench@1', { at: [5, 0, 0] }]));
+  const w = world(t, land(house(100, [chair(11), chair(12), [13, 'eden:table@1', { at: [0, 0, 0], under: [[14, `eden:cup@1220${'ab'.repeat(32)}`, { at: [0, 0, 0] }]] }]]), house(200, []), [40, 'eden:bench@1', { at: [5, 0, 0] }]));
   const out = await w.god('remove', text(100));
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.match(out.did, new RegExp(`^removed eden:house \\(${text(100)}\\) at 100, 0 and 4 things in it \\(.*chair.*\\)$`));
+  assert.match(out.did, new RegExp(`^removed eden:house \\(${text(100)}\\) at 100, 0 and 4 things in it \\(2 eden:chair, 1 eden:table, 1 eden:cup\\)$`), 'kinds by their plain names');
   assert.deepEqual(w.sent[0].map((o) => [o.op, o.node]), [['remove', text(100)]], 'the same batch as before');
   assert.equal((await w.god('remove', text(200))).did, `removed eden:house (${text(200)}) at 200, 0`, 'an empty one: just done');
   assert.equal((await w.god('remove', text(40))).did, `removed eden:bench (${text(40)}) at 5, 0`);
@@ -56,7 +56,9 @@ test('a Soul\'s own things, and a Soul, are said before they go: refused once, w
   const yes = await w.god('remove', text(100), '--owned');
   assert.equal(yes.ok, true, JSON.stringify(yes));
   assert.match(yes.did, / and 2 things in it \(/);
-  assert.equal((await w.god('remove', text(41))).code, 'remove.holds', 'the thing itself too');
+  const own = await w.god('remove', text(41));
+  assert.equal(own.code, 'remove.holds', 'the thing itself too');
+  assert.match(own.detail, new RegExp(`^eden:chair \\(${text(41)}\\) at 0\\.41, 0\\. A Soul's own: .*\\. Nothing changed\\. \`remove ${text(41)} --owned\` takes it away$`), 'nothing is in it, so nothing is said of that');
   assert.equal(w.sent.length, 1);
   const full = world(t, land(house(100, [chair(11), [SOUL, 'souls:body@1', { at: [0, 0, 0], fields: [[1, 'ana']], soul: 77 }]])));
   const inside = await full.god('remove', text(100));

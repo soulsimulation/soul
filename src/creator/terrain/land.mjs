@@ -225,20 +225,25 @@ const inRing = (ring, x, z) => ring.reduce((c, [ax, az], i) => { const [bx, bz] 
 const centre = (pts) => pts.reduce((s, p) => [s[0] + p[0] / pts.length, s[1] + p[1] / pts.length], [0, 0]);
 /** The most points a landform's path holds (`packages/ground`). */
 const PATH_MOST = 512;
-/** A path resampled every `step` metres (today's `resample`), so a channel's levels follow the ground; one longer than the
- *  points a landform holds takes them further apart, and goes to its end (#11583: a 2 km ditch stopped after 1.5). */
-const resample = (path, step) => {
-  if (path.length > PATH_MOST) throw Object.assign(new Error(`--path has ${path.length} points; at most ${PATH_MOST}`), { code: 'land.flag' });
+/** `path` with a point every `step` metres and at each of its corners. */
+const spaced = (path, step) => {
   const out = [path[0]];
   for (let i = 1; i < path.length; i++) {
     const [a, b] = [path[i - 1], path[i]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(len / step));
     for (let j = 1; j <= k; j++) out.push([r2(a[0] + ((b[0] - a[0]) * j) / k), r2(a[1] + ((b[1] - a[1]) * j) / k)]);
   }
+  return out;
+};
+/** A landform's path, a point every `step` metres (today's `resample`), so a channel's levels follow the ground; one longer than
+ *  the points a landform holds takes them further apart, and goes to its end (#11583: a 2 km ditch stopped after 1.5). */
+const resample = (path, step) => {
+  if (path.length > PATH_MOST) throw Object.assign(new Error(`--path has ${path.length} points; at most ${PATH_MOST}`), { code: 'land.flag' });
+  const out = spaced(path, step);
   return out.length > PATH_MOST ? resample(path, step * 1.05 * (out.length / PATH_MOST)) : out;
 };
 
 /** The level of a water in `area` whose banks it may not stand over: 0.2 m under the lowest, or the level asked for. */
-const banksOf = (area, ground) => resample([...area, area[0]], 3).map(([x, z]) => ground(x, z));
+const banksOf = (area, ground) => spaced([...area, area[0]], 3).map(([x, z]) => ground(x, z));
 const levelIn = (area, a, ground, verb) => {
   const banks = banksOf(area, ground), low = Math.min(...banks), high = Math.max(...banks);
   const level = n(a.level, 'level', -100, 400, r2(low - 0.2));
@@ -411,7 +416,7 @@ export function footprints(plan, entry, high = FOOT_MM) {
   if (plan.line) return plan.solid ? along(plan.line, Math.max(plan.off, 0.1)) : [];
   if (plan.solid) return [boxAt(plan.centre, plan.half, plan.yaw)];
   if (plan.outline) return [];
-  const size = entry?.geometry?.bounds_mm, foot = roundFoot(entry, high), by = plan.scale ?? 1;
+  const size = entry?.geometry?.bounds_mm, by = plan.scale ?? 1, foot = roundFoot(entry, high / by);
   // the circle's corners lie just outside it, so its sides are never inside the round
   if (foot) return [circle(boxAt(plan.centre, foot.at.map((v) => v * by), plan.yaw)[2], (foot.r * by) / Math.cos(Math.PI / 24))];
   return [boxAt(plan.centre, Array.isArray(size) ? [(size[0] * by) / 2000, (size[2] * by) / 2000] : plan.half, plan.yaw)];
