@@ -11,18 +11,23 @@
 // - What is in a thing goes into the new one at its spot, set on the new top where that is higher or lower. An edit cannot
 //   give a thing another parent, so it is placed again and has a new id (`contents`: old to new). What stands on it beside
 //   it stays as it is; what is then on no top of the new one, over it or sunk in it, the answer names (`off_top`).
+// - A part of a building with another measure goes in two edits under one undo (part-again.mjs).
 // - It is an edit of the world as the export says it: a cup somebody took off the table since is not placed there twice.
 import { cleanName } from '../soul/clean.mjs';
+import { IN_THE_WAY } from './held.mjs';
 import { into, on } from './off-top.mjs';
 import { paletteOf } from './kind.mjs';
 import { F_TINT, WHOLE } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
+import { anotherMeasure, definedAgain } from './part-again.mjs';
 import { boxesOf, ON_UM } from './under-ground.mjs';
 
 const F_IN = 107, F_SCALE = 23, F_STOPS = 114, SHAPED = [11, 16], STATE = [28, 79];
 /** The most operations one pass sends (the world takes 256, the named places that go with a removed thing among them),
  *  how often it asks again without a thing the world refused, or on a newer export, and how many things an answer lists. */
 const OPS_MOST = 240, ASKED_MOST = 9, READ_MOST = 3, SAID_MOST = 12;
+/** What `--when-clear` waits for, and ms between two looks. */
+const WAITS = new Set(['part.in-use', ...IN_THE_WAY]), CLEAR_MS = 5000;
 /** What stands in a thing and cannot be placed again by a batch: it is made of links and points, not of a kind alone. */
 const BUILT = /:(ground|floor|room|window|place|door|doorway|body|kind)$/;
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
@@ -72,7 +77,7 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
 
   let taken = new Set(); // what goes out in this edit
   /** The operation that puts `n` again, as `kind`, in `parent` (a name of the batch, or its own parent by id). */
-  const again = (n, name, kind, parent, own) => {
+  const again = (n, name, kind, parent, own, out = taken) => {
     const view = { ...world, nodes: nodes.filter((x) => x.parent !== n.id).map(({ links: _, ...x }) => x) }; // its links: `untied` names them
     const { ops: [, place], lost: left = [] } = reparentOps({ node: n.id, into: n.parent, as: kind }, view, { ...entries, ...(entryOf(n.kind) ? { [plainOf(n.kind)]: entryOf(n.kind) } : {}) });
     const fields = { ...place.fields }, lost = [...left];
@@ -88,7 +93,7 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
     }
     // a state the new record does not have is no state of the new thing
     if (!own) for (const f of Object.keys(fields).map(Number)) if (f >= STATE[0] && f <= STATE[1] && !numbers.has(f)) { delete fields[f]; lost.push(`state ${f}`); }
-    const { support, fields: _, ...rest } = place, gone = support?.node !== undefined && taken.has(support.node);
+    const { support, fields: _, ...rest } = place, gone = support?.node !== undefined && out.has(support.node);
     return { op: { ...rest, name, in: parent ?? rest.in, ...(support && !gone ? { support: { ...support, which: Number(support.which), ...(support.height !== undefined ? { height: Number(support.height) } : {}) } } : {}), ...(Object.keys(fields).length ? { fields } : {}) }, lost };
   };
 
@@ -150,24 +155,38 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
   };
   /** The kinds whose own record names the old revision: what their forms make is still that one. */
   const makers = () => [...new Set([...made].filter(([full, text]) => full !== old && text.includes(old)).map(([full]) => plainOf(full)))].filter((k) => k !== record.kind).map((k) => cleanName(k));
-  return { old, finer, first: first.id, others: all.slice(1).map((n) => n.id), plan, offTop, ties, makers };
+  return { old, finer, first: first.id, others: all.slice(1).map((n) => n.id), plan, offTop, ties, makers, under, fixed, again, spotIn };
 }
 
 /**
  * The verb: the record `entry` (its text) defined and put where `id` stands, in one edit under `under` (its claim, its build's step). `world()`
  * reads an export of the copy, `ask` sends. A thing beside `id` that the world refuses is left as it is, and said.
  */
-export async function definedInstead(id, entry, { ask, world, entries = {}, under = {} }) {
+export async function definedInstead(id, entry, { ask, world, entries = {}, under = {}, dry = false, clear = 0, building = () => undefined, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), now = Date.now }) {
+  // once the world has said that this is another measure, it is not asked for one edit again
+  const known = { another: false };
+  for (const until = now() + clear; ;) {
+    const a = await insteadOnce(id, entry, { ask, world, entries, under, dry, building, sleep, known });
+    // nothing was done: with --when-clear it is asked again until the Souls are done with it
+    if (a.ok !== false || dry || !WAITS.has(a.code)) return a;
+    if (now() + CLEAR_MS > until) return clear ? { ...a, detail: `${a.detail}; waited ${Math.round(clear / 60_000)} min` } : a;
+    await sleep(CLEAR_MS);
+  }
+}
+async function insteadOnce(id, entry, { ask, world, entries, under, dry, building, sleep, known }) {
   let pass, file, reads = 0;
   const record = typeof entry === 'string' ? JSON.parse(entry) : entry, leave = new Map(), text = record.kind;
   const read = async () => { reads++; file = await world(); pass = passOf(id, record, file, entries, entry); }, failed = (e) => ({ ok: false, code: e.code ?? 'define.failed', sent: false, detail: e.message });
   try { await read(); } catch (e) { return failed(e); }
+  const again = () => definedAgain(record, entry, { ask, world, passOf: (f) => passOf(id, record, f, entries, entry), under: under.build === undefined && building() !== undefined ? { ...under, build: building() } : under, dry, sleep });
+  if (known.another) return again();
   let kind = { defined: 1 }, answer, p;
   for (let k = 0; k < ASKED_MOST; k++) {
     try { p = pass.plan(leave, kind); } catch (e) { return failed(e); }
     // `at`: the world refuses it whole when one of these, or what is in it, is another since the export
-    answer = await ask({ op: 'edit', ops: p.ops, ...(file.at === undefined || file.at === null ? {} : { at: file.at }), ...under });
+    answer = await ask({ op: dry ? 'check' : 'edit', ops: p.ops, ...(file.at === undefined || file.at === null ? {} : { at: file.at }), ...(dry ? { ...(under.claim === undefined ? {} : { claim: under.claim }) } : under) });
     if (answer.ok !== false) break;
+    if (pass.finer && anotherMeasure(answer)) { known.another = true; return again(); }
     if (['edit.stale', 'edit.at-unknown'].includes(answer.code) && reads < READ_MOST) { try { await read(); } catch (e) { return failed(e); } continue; }
     // the very same record is there already: its things go in by its full name
     const full = answer.code === 'kind.collision' && typeof kind === 'object' ? /^(\S+@\S+) is defined already/.exec(answer.detail ?? '')?.[1] : undefined;
@@ -182,6 +201,7 @@ export async function definedInstead(id, entry, { ask, world, entries = {}, unde
   // an edit nobody answered may have gone in: only a refusal says that nothing changed
   if (answer.ok === false && (answer.code === 'edit.unanswered' || (answer.sent !== false && answer.op === undefined))) return answer;
   if (answer.ok === false) return { ...answer, detail: `${answer.detail ?? answer.code}. Nothing changed: ${id} stands as it was${typeof kind === 'object' ? ', and the kind is not defined' : ''}` };
+  if (dry) return { ok: true, checked: true, kind: text, would: `${text} would stand where ${id} stands${p.things.length > 1 ? `, and ${p.things.length - 1} more of it would change too` : ''}, in one edit`, ...(p.left.length ? { stayed: p.left.slice(0, SAID_MOST) } : {}), ...(p.lost.length ? { not_kept: p.lost } : {}) };
   const now = (list) => Object.fromEntries(list.map((x) => [x.was, answer.names?.[x.name] ?? null])), things = now(p.things), more = p.things.length - 1;
   const off = pass.offTop(p.things).map((x) => now(p.contents)[x] ?? x), { went, untied } = pass.ties(p.things), makers = pass.finer ? pass.makers() : [];
   const list = (key, all) => (all.length ? { [key]: all.slice(0, SAID_MOST), ...(all.length > SAID_MOST ? { [`${key}_more`]: all.length - SAID_MOST } : {}) } : {});

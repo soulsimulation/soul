@@ -17,7 +17,7 @@ import { takeOpt, usage } from './flags.mjs';
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
 
-const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it; or --instead <id> alone: where that thing stands, as it faces';
+const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it; or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it)';
 /** `--place --at x,z | --near <id> [--facing w]`, or `--instead <id>`, taken out of a define's words: `{ at | near,
  *  facing?, exact? }`, `{ instead }` (define-instead.mjs), or null. */
 export function putOf(words) {

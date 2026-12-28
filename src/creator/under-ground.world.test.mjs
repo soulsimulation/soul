@@ -451,3 +451,44 @@ test('a row with a spot taken is placed but for that one; 300 things go as one b
   assert.equal(back.ok, true, JSON.stringify(back));
   await waitFor(() => count('eden:cup') === cups, 20_000);
 });
+
+// soulsimulation/soulsimulation#11484: a building's part has one measure in a world, so a longer one was refused under its own name.
+test('a building\'s part gets another measure under its own name: the loose ones and the empty site go out and come back, one undo; a built-in one is refused', async () => {
+  const records = JSON.parse(readFileSync(join(v2, 'test/fixtures/structure/garden-shelter.json'), 'utf8')), rail = records.find((r) => r.kind === 'garden:rail');
+  for (const r of records) assert.equal(god('define', JSON.stringify(r)).ok, true, r.kind);
+  const a = placed(god('place', 'garden:rail', '--at', '-110,-60')), b = placed(god('place', 'garden:rail', '--at', '-110,-57')), site = placed(god('place', 'garden:shelter', '--at', '-110,-70'));
+  const is = (id) => god('describe').nodes.find((n) => n.id === id), there = (id) => waitFor(() => { const n = god('describe', id); return Array.isArray(n.at) ? n : null; }, 10_000);
+  const was = {};
+  for (const id of [a, b, site]) was[id] = (await there(id)).at;
+  // its looks alone: one edit, the site stays
+  const looks = god('define', JSON.stringify({ ...rail, looks: { shape: { ...rail.looks.shape, palette: { wood: '#8a5a2b' } } } }), '--instead', a);
+  assert.deepEqual([looks.ok, looks.edits, Object.keys(looks.replaced ?? {}).sort()], [true, undefined, [a, b].sort()], JSON.stringify(looks));
+  const [a2, b2] = [looks.replaced[a], looks.replaced[b]];
+  await there(b2);
+  assert.ok(is(site), 'the site is the same one');
+  // 60 mm longer: said first, then done
+  const longer = { ...rail, geometry: { bounds_mm: [2460, 100, 100] }, points: { ...rail.points, end_w: { ...rail.points.end_w, at_mm: [-1230, 50, 0] }, end_e: { ...rail.points.end_e, at_mm: [1230, 50, 0] } } }, text = JSON.stringify(longer);
+  const look = god('check', 'define', text, '--instead', a2);
+  assert.deepEqual([look.ok, look.edits, !!is(a2)], [true, 2, true], JSON.stringify(look));
+  assert.match(look.would, /^2 of garden:rail and 1 empty building site would go out and come back/);
+  const done = god('define', text, '--instead', a2);
+  assert.deepEqual([done.ok, done.edits, Object.keys(done.replaced ?? {}).sort(), Object.keys(done.sites ?? {}), done.defined_again], [true, 2, [a2, b2].sort(), [site], ['garden:shelter']], JSON.stringify(done));
+  for (const [old, now] of [[a, done.replaced[a2]], [b, done.replaced[b2]], [site, done.sites[site]]]) assert.deepEqual((await there(now)).at, was[old], 'where the old one was');
+  assert.equal(is(a2), undefined);
+  // one undo: the old measure, under the old ids
+  const back = god(...done.undo.split(' '));
+  assert.equal(back.ok, true, JSON.stringify(back));
+  for (const id of [a2, b2, site]) await there(id);
+  assert.equal(is(done.replaced[a2]), undefined);
+  // and again, as after an undo one may
+  const again = god('define', text, '--instead', a2);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  await there(again.sites[site]);
+  // a frame that stands in the site: its measure stays, and nothing is sent
+  const frame = records.find((r) => r.kind === 'garden:frame'), post = god('place', 'garden:frame', '--in', again.sites[site], '--slot', '1');
+  assert.equal(post.ok, true, JSON.stringify(post));
+  await there(placed(post));
+  const no = god('define', JSON.stringify({ ...frame, geometry: { ...frame.geometry, bounds_mm: [1900, 1960, 100] } }), '--instead', placed(post));
+  assert.deepEqual([no.ok, no.code, no.sent], [false, 'part.built-in', false], JSON.stringify(no));
+  assert.ok(is(placed(post)) && is(again.sites[site]), 'nothing changed');
+});
