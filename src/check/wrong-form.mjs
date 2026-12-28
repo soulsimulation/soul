@@ -216,14 +216,19 @@ function noneSo(verb, form, words, ctx) {
 
 /** The places at which act `form` gives what was said to be there, when no such thing stands there: "a coffee from the counter", "something to eat from
  *  the fridge" is that place's own act. Said to stand on it, it is named by more than the cup it comes in: "the cup on the counter" is a cup, gone. */
-function giversOf(form, { at, what, where }, ctx) {
-  const said = tokensOf(what).filter((w) => !POINTS.test(w)), given = (g) => g.verb === form && said.every((w) => hit(w, [...g.words, ...g.does], false)) && (where !== 'on' || !(g.words.length > 1 && said.every((w) => hit(w, g.words.slice(0, -1), false))));
+function giversOf(form, { at, what, where, none }, ctx) {
+  const said = tokensOf(what).filter((w) => !POINTS.test(w)), last = none === undefined ? [] : tokensOf(what.split(/\s+/).at(-1)); // words that name nothing here: "another hot coffee" is said by its last
+  const given = (g) => {
+    const its = last.length && last.every((w) => hit(w, g.words, false)) ? last : said;
+    return g.verb === form && its.every((w) => hit(w, [...g.words, ...g.does], false)) && (where !== 'on' || !(g.words.length > 1 && its.every((w) => hit(w, g.words.slice(0, -1), false))));
+  };
   return said.length ? at.filter((p) => givesOf(ctx.kinds[p.entry ?? p.kind], ctx.kinds).some(given)) : [];
 }
-/** For "a cup on the counter", no cup there: what the counter gives and the act that draws it, said beside the refusal; else ''. */
+/** For "a cup on the counter", no cup there, or "it from the counter": what the counter gives and the act that draws it, said beside the refusal; else ''. */
 function drawnToo(verb, at, ctx) {
-  const [p] = at.where === 'on' ? giversOf(snakeOf(verb), { ...at, where: 'from' }, ctx) : [], g = p && givesOf(ctx.kinds[p.entry ?? p.kind], ctx.kinds).find((x) => x.verb === snakeOf(verb));
-  return g ? `; ${nameSaid(p.name)} gives ${/^[aeiou]/i.test(g.name) ? 'an' : 'a'} ${g.name}: ${verb}:${p.id}` : '';
+  const form = snakeOf(verb), gives = (r) => givesOf(ctx.kinds[r.entry ?? r.kind], ctx.kinds).find((x) => x.verb === form);
+  const [p] = tokensOf(at.what).every((w) => POINTS.test(w)) ? at.at.filter(gives) : at.where === 'on' ? giversOf(form, { ...at, where: 'from' }, ctx) : [], g = p && gives(p);
+  return g ? `; ${nameSaid(p.name)} gives ${/^[aeiou]/i.test(g.name) ? 'an' : 'a'} ${nameSaid(g.name)}: ${verb}:${p.id}` : '';
 }
 
 /**

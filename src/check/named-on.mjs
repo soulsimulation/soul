@@ -73,24 +73,36 @@ export function namedOn(words, ctx) {
     }
     return null;
   };
+  const holds = (r, p) => { const ids = new Set(p.map((x) => x.id)), seen = new Set([r.id]); for (let at = r.parent; at && !seen.has(at); at = rows.get(at)?.parent) { if (ids.has(at)) return true; seen.add(at); } return false; };
+  const endsOn = (what) => { const last = tokensOf(what).at(-1); return (r) => [r.name, plainKind(r), r.entry ? plainKind({ kind: r.entry }) : ''].some((n) => hit(last, tokensOf(n).filter((w) => !/^\d+$/.test(w)).slice(-1), false)); };
+  /** "The Eden rug in the Eden hall", a rug there of another name: a building's or a room's own name said before the thing too. Not in a name of one word (`eden-rug`). */
+  const besideItsPlace = (what, places) => {
+    if (!places?.[0]?.every((r) => (r.scale ? r.scale !== 'thing' : PLACE.test(String(r.kind))))) return [];
+    const its = new Set(places[0].flatMap((r) => tokensOf(r.name))), said = what.split(/\s+/), rest = said.filter((w) => !(tokensOf(w).length === 1 && its.has(tokensOf(w)[0])));
+    const c = rest.length < said.length && tokensOf(rest.join(' ')).length ? called(rest.join(' ')) : null;
+    return c?.some?.filter((r) => thing(r) && endsOn(rest.join(' '))(r) && places.every((p) => holds(r, p))) ?? [];
+  };
   let none = null;
   for (const { what, where, place } of ways) {
     const c = called(what);
     if (c.wrong) return { wrong: c.wrong };
     if (c.one) return thing(c.one) ? { things: [c.one] } : null;
-    const last = tokensOf(what).at(-1), ends = (r) => [r.name, plainKind(r), r.entry ? plainKind({ kind: r.entry }) : ''].some((n) => hit(last, tokensOf(n).filter((w) => !/^\d+$/.test(w)).slice(-1), false));
+    const ends = endsOn(what);
     // "the guitar in the studio" is the guitar, not the guitar stand beside it: what the name ends on is what it is
     const tiers = [c.whole.filter(thing), c.some.filter((r) => thing(r) && ends(r)), c.some.filter(thing)].filter((t) => t.length);
     if (!tiers.length) {
       const at = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placesOf(place) : null;
+      const so = at && !at.some((p) => p.wrong) ? besideItsPlace(what, at) : [];
+      if (so.length) return { things: so, what, where, at: at[0] };
       if (at && !at.some((p) => p.wrong)) none = { none: what, where, at: at[0] }; // the last way has the fewest words for the thing
       continue;
     }
     if (placeWords(String(words)) > PLACES_MOST) return { wrong: `more than ${PLACES_MOST} places are named: say the thing and where it is, or its id` };
     const places = placesOf(place), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
-    const holds = (r, p) => { const ids = new Set(p.map((x) => x.id)), seen = new Set([r.id]); for (let at = r.parent; at && !seen.has(at); at = rows.get(at)?.parent) { if (ids.has(at)) return true; seen.add(at); } return false; };
     for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, what, where, at: places[0] }; }
+    const so = besideItsPlace(what, places);
+    if (so.length) return { things: so, what, where, at: places[0] };
     const loose = !places || NEAR.has(where) || places.some((p) => p.some((r) => PLACE.test(String(r.kind))));
     return { away: tiers[0], what, where, also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [] };
   }

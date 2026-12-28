@@ -215,7 +215,7 @@ test('"a coffee from the counter" draws one there, though a cup of coffee stands
   assert.equal(does('the coffee on the cafe-counter-3'), `take:${id(50)}`);
   assert.equal(does('the cup on the cafe-counter-3'), null, 'a cup said to stand there is gone, or was never there');
   const no = says('the cup on the cafe-counter-3');
-  assert.match(no.message, /cafe-cup-1 is somewhere else .*: if you mean that, take:[0-9a-f]{32}-51; cafe-counter-3 gives a cup of coffee: take:[0-9a-f]{32}-50$/);
+  assert.match(no.message, /cafe-cup-1 is somewhere else .*: if you mean that, take:[0-9a-f]{32}-51; cafe-counter-3 gives a "cup of coffee": take:[0-9a-f]{32}-50$/);
   assert.deepEqual(no.try.act, `take:${id(51)}`);
   for (const w of ['a pie from the cafe-counter-3', 'pie from the counter', `a pie from the cafe-counter-3 (${id(50)})`, 'cafe-pie-1 from the cafe-counter-3', 'cafe-cup-1 from the cafe-counter-3']) assert.equal(does(w), null, w);
   const { does: with3 } = kitchen([...cafe, thing(53, 'cafe-cup-3', 'cup_of_coffee', 50)]);
@@ -223,7 +223,7 @@ test('"a coffee from the counter" draws one there, though a cup of coffee stands
   // the pie said by its name, eaten: nothing is drawn for it, whether another pie or a cup is anywhere or not
   for (const more of [cafe, cafe.slice(0, 1)]) for (const verb of ['take', 'grab']) for (const w of ['the cafe-pie-2 on the cafe-counter-3', 'cafe-pie-2 on cafe-counter-3', `cafe-pie-2 on cafe-counter-3 (${id(50)})`]) assert.equal(kitchen(more).does(w, verb), null, w);
   assert.equal(kitchen(cafe.slice(0, 1)).does('a coffee from the cafe-counter-3'), `take:${id(50)}`, 'no cup anywhere');
-  assert.match(kitchen(cafe.slice(0, 1)).says('the cup on the cafe-counter-3').message, /nothing here is called "the cup"; cafe-counter-3 gives a cup of coffee: take:/);
+  assert.match(kitchen(cafe.slice(0, 1)).says('the cup on the cafe-counter-3').message, /nothing here is called "the cup"; cafe-counter-3 gives a "cup of coffee": take:/);
 });
 
 test('a thing whose name only begins the name said is not taken for it, but by its own kind; what is fixed is never gone', () => {
@@ -259,4 +259,26 @@ test('what a name ends on is what it is: "the guitar on the table" beside a guit
   const { does } = kitchen([thing(60, 'stall-1', 'stall', 3), thing(61, 'apple 1', 'apple', 60)]);
   assert.equal(does('an apple from the stall', 'take_apple'), `take_apple:${id(60)}`);
   assert.equal(does('the apple on the stall'), `take:${id(61)}`);
+});
+
+test('a building\'s own name said before a thing that is in it: "the red rug in the Red Hall"; a name of one word is still the whole name', () => {
+  const hall = [thing(70, 'Red Hall', 'hall', 3, { scale: 'building' }), thing(71, 'living-rug', 'rug', 70), thing(72, 'living-lamp', 'lamp', 70)];
+  Object.assign(kinds, { 'my:rug': { motion: { how: 'two_hands' }, forms: {} }, 'my:lamp': { motion: { how: 'two_hands' }, forms: {} } });
+  const far = thing(73, 'red-house-rug', 'rug', 3);
+  for (const more of [hall, [...hall, far], [far, ...hall]]) {
+    const { does } = kitchen(more);
+    assert.equal(does('the red rug on the Red Hall', 'grab'), `grab:${id(71)}`);
+    assert.equal(does('the red lamp in the Red Hall', 'grab'), `grab:${id(72)}`);
+  }
+  assert.equal(kitchen([far, ...hall]).does('red-rug on the Red Hall', 'grab'), null);
+  const { does } = kitchen([thing(74, 'red shelf', 'table', 3), thing(75, 'blue-rug', 'rug', 74), far]);
+  assert.equal(does('the red rug on the red shelf', 'grab'), null, 'a shelf is no building: its name before the thing is the thing\'s');
+});
+
+test('words that name nothing here, before what the place gives: "another coffee", "a hot coffee", "two coffees" are said by the last word', () => {
+  const counter = Object.keys(kinds).find((k) => /counter/.test(k)).replace('my:', '');
+  const { does, says } = kitchen([thing(80, 'long bar', counter, 3), thing(81, 'blue bowl', 'bowl', 3)]);
+  for (const w of ['another cup of coffee', 'another coffee', 'a fresh cup of coffee', 'a hot coffee', 'two coffees']) for (const at of ['long bar', `long bar (${id(80)})`]) assert.equal(does(`${w} from the ${at}`), `take:${id(80)}`, w);
+  for (const w of ['a hot cup on the long bar', 'long-coffee-2 on the long bar', 'a hot soup from the long bar', 'hot-coffee-spoon from the long bar']) assert.equal(does(w), null, w);
+  assert.match(says('it from the long bar').message, /long bar" gives a "cup of coffee": take:/);
 });
