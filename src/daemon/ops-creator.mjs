@@ -22,7 +22,7 @@ import { checkFile, exportOf, importOf, keptSaid, viewOf, standsUnboxed, thingSa
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
-import { bareHouses, bareSaid, checkedFurnish, furnishOps, putSaid } from '../creator/furnish.mjs';
+import { asSent, bareHouses, bareSaid, checkedFurnish, furnishOps, putSaid } from '../creator/furnish.mjs';
 import { FURNISH_ALL_MS, furnishAfter } from '../creator/furnish-after.mjs';
 import { noWayIn, SHUT_NAMED } from '../creator/way-in.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
@@ -608,7 +608,7 @@ async function editOn(req, held) {
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
   if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
   // under a claim a building comes without its rooms: there is nothing to furnish
-  if (a.answer === 1 && !undo && !check && req.claim === undefined) { out[BARE] = bareHouses(w.ops, a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
+  if (a.answer === 1 && !undo && !check && req.claim === undefined) { out[BARE] = bareHouses(asSent(w.ops, batch), a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
   if (req.world?.verb === 'furnish') out[PUT] = w.ops.map((o) => o.kind);
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
