@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
 import { cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
+import { commandName } from '../cli/command-names.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -330,7 +331,7 @@ export function areasOf(nodes, names) {
 export function areaNamed(nodes, names, asked) {
   const areas = areasOf(nodes, names), want = plainWords(asked);
   const hit = areas.filter((a) => a.names.includes(want)), titles = [...new Set(hit.map((a) => a.name))];
-  const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in "${choices[0]}" ...; the areas: ${choices.join(', ')}` } : {}) });
+  const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in ${commandName(choices[0])} ...; the areas: ${choices.join(', ')}` } : {}) });
   if (titles.length > 1) return refuse('select.area-ambiguous', `"${asked}" names ${titles.length} areas: choose one by its name`, titles.slice(0, AREA_CHOICES_MOST));
   if (titles.length === 1) {
     const rings = hit.map((a) => a.ring), apart = groupsOf(rings);

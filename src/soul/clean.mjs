@@ -84,19 +84,66 @@ export function cleanAll(v, clean) {
 }
 /** A kind's entry with its words as they are printed: a `card` or a `howto` is long, so nothing is cut. */
 export const cleanEntry = (e) => cleanAll(e, (s) => (NOT_IN_NAME.test(s) ? cleanName(s, Infinity) : s));
-/** A form's name, and an argument's: a word a command is written with. */
+/** A word a command is written with: a form's name, an argument's. */
 const COMMAND_WORD = /^[a-z][a-z0-9_]*$/;
+/** A place's, a role's or a link's name, and a choice, which stands behind `<name>=`: the letters the world takes in one. */
+const PLACE_WORD = /^[\w.:@/][\w.:@/-]*$/, CHOICE = /^[\w.:@/-]+$/;
 /** The names left out of an entry, kept on it: a copy of the entry has them too, and no JSON of it does. */
 const LEFT_OUT = Symbol('left out');
-/** An entry as it is offered and printed: its words clean, and without a form that no command can name: one whose name, or an argument's, is not a
- *  plain word. Left out, never renamed: a renamed one could not be sent. Its names are kept for `authoredIn`. */
+/** The places of an entry that go by their number, `{slot_3: 3}`, kept on it the same way. */
+const NUMBERED = Symbol('numbered');
+/** The number of place `name` of entry `e` when it goes by it (`shownEntry`), else undefined: the world knows it by no such name. */
+export const placeNumber = (e, name) => e?.[NUMBERED]?.[name];
+
+/** `e` with each place (a slot, a point, an area), role and link whose name is not a plain word named by its number (`slot_3`), here and wherever the entry
+ *  names it: it keeps its number, and the places beside it keep theirs. */
+function byNumber(e) {
+  const as = new Map(), numbers = {}, sections = {};
+  for (const [section, word] of [['slots', 'slot'], ['points', 'point'], ['areas', 'area'], ['roles', 'role'], ['links', 'link']]) {
+    const names = e?.[section] && typeof e[section] === 'object' ? Object.keys(e[section]) : [];
+    if (names.every((n) => PLACE_WORD.test(n))) continue;
+    const taken = new Set(names);
+    sections[section] = Object.fromEntries(names.map((n, k) => {
+      if (PLACE_WORD.test(n)) return [n, e[section][n]];
+      let to = `${word}_${k + 1}`;
+      while (taken.has(to)) to += '_';
+      taken.add(to); numbers[to] = k + 1;
+      if (!as.has(n)) as.set(n, to);
+      return [to, e[section][n]];
+    }));
+  }
+  if (!as.size) return { e, odd: [] };
+  return { e: { ...cleanAll({ ...e, ...sections }, (s) => as.get(s) ?? s), [NUMBERED]: numbers }, odd: [...as.keys()] };
+}
+
+/**
+ * An entry as it is offered and printed: its words clean, and each name a command is written with a plain word, so that no line that prints one
+ * has to ask. A form no command can name (its name, an argument's, or every choice of one) is left out, never renamed: a renamed one could not be
+ * sent. So is a choice (`left_out` says how many), and the roles of a kind that names one so. A place goes by its number (`byNumber`).
+ * The names are kept for `authoredIn`.
+ */
 export function shownEntry(e) {
-  const out = cleanEntry(e), forms = out?.forms;
-  if (!forms || typeof forms !== 'object') return out;
-  const wrong = Object.keys(forms).flatMap((f) => { const names = [f, ...Object.keys(forms[f]?.takes ?? {})].filter((n) => !COMMAND_WORD.test(n)); return names.length ? [[f, names]] : []; });
-  if (!wrong.length) return out;
-  const without = new Set(wrong.map(([f]) => f));
-  return { ...out, forms: Object.fromEntries(Object.entries(forms).filter(([f]) => !without.has(f))), [LEFT_OUT]: wrong.flatMap(([, names]) => names) };
+  const { e: placed, odd } = byNumber(e), out = cleanEntry(placed), left = [...odd], over = {};
+  const plain = (names, word = COMMAND_WORD) => { const wrong = names.filter((n) => !word.test(n)); left.push(...wrong); return !wrong.length; };
+  if (out?.roles && typeof out.roles === 'object' && Object.keys(out.roles).some((r) => placeNumber(out, r) !== undefined)) over.roles = undefined; // the world has no such role
+  const forms = out?.forms && typeof out.forms === 'object' ? Object.entries(out.forms) : [];
+  const kept = forms.flatMap(([name, f]) => {
+    const takes = f?.takes && typeof f.takes === 'object' ? f.takes : {};
+    if (!plain([name, ...Object.keys(takes)])) return [];
+    const less = {};
+    for (const [n, t] of Object.entries(takes)) {
+      if (t?.type !== undefined && !plain([String(t.type)])) less[n] = (({ type: _, ...rest }) => rest)(t);
+      if (!Array.isArray(t?.of)) continue;
+      // of the places that go by their number, the world takes a slot's
+      const of = t.of.filter((v) => typeof v === 'number' || (plain([String(v)], CHOICE) && (placeNumber(out, v) === undefined || out.slots?.[v])));
+      if (of.length === t.of.length) continue;
+      if (!of.length) return [];
+      less[n] = { ...(less[n] ?? t), of, left_out: t.of.length - of.length };
+    }
+    return [[name, Object.keys(less).length ? { ...f, takes: { ...takes, ...less } } : f]];
+  });
+  if (kept.length !== forms.length || kept.some(([, f], k) => f !== forms[k][1])) over.forms = Object.fromEntries(kept);
+  return left.length ? { ...out, ...over, [LEFT_OUT]: left } : out;
 }
 export const shownEntries = (kinds) => { let out = kinds; for (const [k, e] of Object.entries(kinds)) { const c = shownEntry(e); if (c !== e) { if (out === kinds) out = { ...kinds }; out[k] = c; } } return out; };
 

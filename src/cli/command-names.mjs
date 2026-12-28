@@ -20,5 +20,15 @@ export function nameArg(name, id = ID_AFTER.exec(String(name ?? ''))?.[1] ?? nul
 /** A name to be greeted by: `nameWords` without the id. */
 export const nameCalled = (name) => nameWords(String(name ?? '').replace(ID_AFTER, '').trim());
 
+/** Anything a printed command carries, as one word on one line: as it is where it is plain, in double quotes where it is
+ *  plain words with spaces, else in single quotes. */
+export function commandWord(w) {
+  const s = String(w ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
+  return /^(?![~=])(?!.*[=:]~)[\w@%+=:,./~-]+$/.test(s) ? s : SPACED.test(s) ? `"${s}"` : `'${s.replaceAll("'", "'\\''")}'`;
+}
+const SPACED = /^[\p{L}\p{M}\p{N} .,'_-]+$/u;
+/** The same for a name, in quotes also where it is one plain word. */
+export const commandName = (name) => (SPACED.test(name) ? `"${name}"` : commandWord(name));
+
 /** An agent's own words as one quoted text of a command, every sign kept. */
 export const quotedWords = (words) => `"${String(words).replace(/["\\$`]/g, '\\$&')}"`;

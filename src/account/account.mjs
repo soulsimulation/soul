@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { commandWord } from '../cli/command-names.mjs';
 import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
 import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulsWithTokens } from '../home/home.mjs';
@@ -282,7 +283,7 @@ export async function soulRevoke(home, named, { as, ...io } = {}) {
     delete creds.souls[id]; put(home, CREDENTIALS, creds);
     try { writeGuide(home); } catch { /* as retire's */ }
   }
-  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${row.name ?? row.id}\` brings it back here` };
+  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${commandWord(row.name ?? row.id)}\` brings it back here` };
 }
 /** The seats an operator's connection `alias` left here: their background processes stopped, their tokens gone. */
 async function endOperators(home, alias) {

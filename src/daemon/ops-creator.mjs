@@ -6,6 +6,7 @@ import { isAbsolute, join } from 'node:path';
 import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { courseSpot } from '../check/aboard.mjs';
 import { definedIn, kindsIn } from '../check/state.mjs';
+import { commandWord } from '../cli/command-names.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { weatherOf, weatherText } from '../clock/weather.mjs';
 import { calendarOf } from '../schedule/world.mjs';
@@ -1039,7 +1040,7 @@ async function importFile(req) {
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
     const renamed = Object.entries(apart.renamed);
     if (renamed.length) Object.assign(plan.said, { renamed: Object.fromEntries(renamed.slice(0, KINDS_SAID).map((of) => of.map((k) => cleanName(k, 64)))), ...(renamed.length > KINDS_SAID ? { more_renamed: renamed.length - KINDS_SAID } : {}) });
-    says = () => keptSaid(plan, file, target, (flag) => `god import ${JSON.stringify(from)} ${flag}`);
+    says = () => keptSaid(plan, file, target, (flag) => `god import ${commandWord(from)} ${flag}`);
     [ruleLeft, ruleHere] = [file, target].map((w) => weatherRuleOf(w.nodes));
     if (ruleLeft?.name === ruleHere?.name && ruleLeft?.program === ruleHere?.program) ruleLeft = null;
     record.seen = highest(target.nodes.flatMap((n) => [n.id, ...(n.links ?? []).map((l) => l.id)]));
