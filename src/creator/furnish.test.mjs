@@ -3,7 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { bareHouses, bareSaid, checkedFurnish, furnishOps, kindFor, putSaid, roomKindOf, styleOf } from './furnish.mjs';
+import { asSent, bareHouses, bareSaid, checkedFurnish, furnishOps, kindFor, putSaid, roomKindOf, styleOf } from './furnish.mjs';
 import { requestOf } from './souls-god.mjs';
 
 const S = '0'.repeat(32);
@@ -231,6 +231,18 @@ test('soulsimulation/soulsimulation#11592: a building placed has bare rooms, sai
   assert.deepEqual(bareHouses([{ op: 'place', name: 1, kind: 'eden:cafe' }], { 1: id }, () => all, () => assert.fail('no definition is read for the library')), one);
 });
 
+test('a house placed by its short name is the one the client chose for it: the library\'s, or a creator\'s own of the same name', () => {
+  const all = library(), id = `${S}-7`, rooms = { building: { rooms: [{ id: 'reading room' }] } }, mine = `mine:cottage@1220${'c'.repeat(64)}`;
+  const bare = (asked, sent, made = {}) => bareHouses(asSent([{ op: 'place', name: 1, kind: asked }], JSON.stringify([{ op: 'place', name: 1, kind: sent }])), { 1: id }, () => all, () => made).map((h) => h.thing);
+  for (const kind of ['cottage', 'cafe', 'house', 'shop']) for (const asked of [kind, `eden:${kind}`]) assert.deepEqual(bare(asked, `eden:${kind}@1220ab`), [id], asked);
+  assert.deepEqual(bare('chair', 'eden:chair@1220ab'), []);
+  assert.deepEqual([bare('cottage', mine, { [mine]: rooms }), bare('cottage', mine, { [mine]: {} })], [[id], []], 'the creator\'s own: by its own rooms, not the library\'s');
+  // an edit that carries more than its operations, and one with a definition between
+  const edit = [{ op: 'define', name: 2, entry: {} }, { op: 'place', name: 1, kind: 'cottage' }, { op: 'remove', node: id }];
+  assert.deepEqual(asSent(edit, JSON.stringify({ stood: {}, ops: [{ op: 'place', name: 2, kind: 'souls:kind@1220ee' }, { op: 'place', name: 1, kind: 'eden:cottage@1220ab' }, edit[2]] })), [edit[0], { ...edit[1], kind: 'eden:cottage@1220ab' }, edit[2]]);
+  const full = [{ op: 'place', name: 1, kind: 'eden:cottage@1220ab' }]; assert.equal(asSent(full, 'not read'), full);
+});
+
 test('soulsimulation/soulsimulation#11592: what went into new houses is said in one line, the most of a kind first', () => {
   assert.equal(putSaid(['eden:bed@1', 'eden:chair@1', 'eden:round_table@1', 'eden:chair@1'], 1), 'its rooms got 4 things: 2 chairs, bed, round table');
   assert.equal(putSaid(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'h'].map((k) => `eden:${k}@1`), 2), 'the rooms of 2 houses got 9 things: 2 hs, a, b, c, d, e and 2 more');
@@ -238,6 +250,7 @@ test('soulsimulation/soulsimulation#11592: what went into new houses is said in 
 
 test('soulsimulation/soulsimulation#11592: `place` asks for furniture, `--bare` for none, and a check, a place that waits or another verb never does', () => {
   const at = ['eden:cottage', '--in', 'aa-1', '--at', '12,0,-4'], furnish = (...argv) => requestOf(argv).furnish;
+  assert.deepEqual([furnish('place', 'cottage', ...at.slice(1)), furnish('place', 'cottage', ...at.slice(1), '--bare')], [true, undefined], 'by its short name too');
   assert.equal(furnish('place', ...at), true);
   assert.deepEqual(requestOf(['place', ...at, '--bare']), (({ furnish: _, ...r }) => r)(requestOf(['place', ...at])), 'the same edit');
   assert.deepEqual([furnish('check', 'place', ...at), furnish('check', 'place', ...at, '--bare'), furnish('move', 'aa-3', '--at', '1,0,1')], [undefined, undefined, undefined]);

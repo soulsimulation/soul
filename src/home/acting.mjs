@@ -16,6 +16,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { soulsWithTokens } from './home.mjs';
 import { chooseSoul, listSouls } from './commands.mjs';
+import { commandWord as quoted } from '../cli/command-names.mjs';
 
 const CHATS = 'chats.json', CHATS_KEPT = 50;
 
@@ -25,7 +26,6 @@ function soulsHere(home) {
   const alone = (n) => rows.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length === 1;
   return rows.map((s) => ({ ...s, word: s.name && alone(s.name) ? s.name : s.id }));
 }
-const quoted = (w) => (/\s/.test(w) ? JSON.stringify(w) : w);
 
 /** The app's id of the chat this command runs in, as its prompt hook calls it (`session_id`), or null. */
 export const chatOf = (env) => env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || null;
