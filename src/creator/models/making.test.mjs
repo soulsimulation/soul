@@ -7,7 +7,9 @@ import { join as path } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { answer } from '../catalog.mjs';
+import { kitEntry } from '../kit.mjs';
 import { requestOf } from '../souls-god.mjs';
+import { plain } from '../whole-kit.mjs';
 import { drawn } from './draw.mjs';
 import { fileOf, finished } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
@@ -160,6 +162,15 @@ test('soulsimulation/soulsimulation#11577: god look draws a hull, a hole, a swep
   assert.match((await show(file)).letters, /each letter of a side as a bar/);
   kit({});
   assert.equal('letters' in await show(file), false);
+});
+
+test('soulsimulation/soulsimulation#11577: what an older page gets of a loft holds as much and lies where it lay, turned, stretched or mirrored', () => {
+  const foot = [[-1, -0.4], [1, -0.4], [1.2, 0.6], [-1, 0.6]], top = [[-0.2, -0.3], [0.9, -0.3], [0.9, 0.2], [-0.2, 0.2]];
+  for (const more of [{}, { yaw: 1.1, pitch: -0.7, roll: 2.2 }, { scale: [1.5, 0.6, 1] }, { scale: [-1, 1.4, 1], roll: 0.8 }, { scale: [1, -1, 0.7], yaw: -2, pitch: 0.4 }]) {
+    const record = kitEntry({ name: 'hull', shapes: [{ kind: 'loft', at: [0.5, 1, -2], h: 1.6, polygon: foot, top, ...more }] }).entry, [a, b] = [record, plain(record).record].map(formOf);
+    near(whole(b).volume, whole(a).volume, 0.01);
+    for (const side of [0, 1]) for (const k of [0, 1, 2]) assert.ok(Math.abs(a.box[side][k] - b.box[side][k]) < 0.15, `${JSON.stringify(more)}: ${a.box} and ${b.box}`);
+  }
 });
 
 test('god look <file>: a kit and a model from four sides, with no world and no browser', async () => {

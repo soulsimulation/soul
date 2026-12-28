@@ -102,7 +102,6 @@ function facesWrong(s, round) {
     if (idle) return `${at}.${idle} is for ${f.text === undefined ? 'text' : 'a pattern'}: leave it out`;
     const [side, how] = sideOf(s, f.side);
     if (s.kind === 'extrude') {
-      if (f.w !== undefined || f.h !== undefined || f.at !== undefined) return `${at}: on an extrude the words take the whole outline: leave w, h and at out, or put a thin box there`;
       if (how < 0.5) return `${at}.side ${f.side ?? 'front'}: an extrude lies flat, and has words on its top and bottom; pitch -90 degrees stands it up, with a front and a back`;
       continue;
     }
@@ -115,10 +114,12 @@ function facesWrong(s, round) {
 }
 
 const across = (s, side) => { const [w, h, d] = s.size ?? [1000, 1000, 1000]; return side === 'left' || side === 'right' ? [d, h] : side === 'top' || side === 'bottom' ? [w, d] : [w, h]; };
-/** Words of a turned box that land on its thin edge, though its broad side looks that way too: a page draws them, and nobody reads them. A box turned
- *  more than 45 degrees has its end nearest to `front`. `{ i, why }`, or null. */
-export function wordsOnEdge(shapes) {
+/** Words that a page draws, and not where their maker means: on the thin edge of a turned box, though its broad side looks that way too (a box turned
+ *  more than 45 degrees has its end nearest to `front`), or with a size on an extrude, where they take the whole outline. `{ i, why }`, or null. */
+export function wordsElsewhere(shapes) {
   for (const [i, s] of shapes.entries()) {
+    const sized = s?.kind === 'extrude' ? (s.faces ?? []).findIndex((f) => ['w', 'h', 'at'].some((k) => f[k] !== undefined)) : -1;
+    if (sized >= 0) return { i, why: `faces[${sized}]: on an extrude the words take the whole outline: leave w, h and at out, or put a thin box there` };
     if (!['box', 'rbox'].includes(s?.kind)) continue;
     for (const [n, f] of (s.faces ?? []).entries()) {
       const [side] = sideOf(s, f.side), has = across(s, side), want = SIDES[f.side ?? 'front'];
