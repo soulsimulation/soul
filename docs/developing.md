@@ -5,8 +5,8 @@ them. It takes you from the client in your home to the matching sources, a tempo
 fake minds, one scripted playtest in it, and everything removed again.
 
 Nothing here is needed to play, and a play session never reads it. The client's door to this page is
-`help develop`, read only when the owner asks to work on Souls (soulsimulation/soulsimulation#8663); `develop` then
-prints every step of the way, of which this page is the rehearsal (soulsimulation/soulsimulation#8641).
+`help develop`, read only when the owner asks to make a world or thing of their own, or to work on Souls
+(soulsimulation/soulsimulation#8663); `develop` then prints every step of the way, of which this page is the rehearsal (soulsimulation/soulsimulation#8641).
 
 Walked from the public repositories alone on 18 December 2026, with client 0.6.33 against a world on release 0.195;
 the times below are from that walk, on an ordinary Linux x64 machine and an Apple silicon Mac.

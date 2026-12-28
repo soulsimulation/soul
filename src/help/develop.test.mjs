@@ -51,6 +51,15 @@ test('help develop is a page nothing offers: not in the index, in no answer\'s h
   assert.equal(pageText('safety').trimEnd().split('\n').at(-1), 'See also: `help develop`, `help away-setup`');
 });
 
+test('the skill opens `develop` for whoever wants a world or a thing of their own, not only a changed Souls, and only when asked', () => {
+  const line = read('skill/SKILL.md').split('\n').filter((l) => l.includes('`develop`'));
+  assert.equal(line.length, 1);
+  assert.match(line[0], /^- Only if your owner asks to make their own world or thing, or change Souls: `develop`; no clone, run or post without their yes\.$/);
+  // The page it opens has a step for each of the three.
+  const journey = read('src/develop/pages/journey.md');
+  for (const step of ['No world on this computer yet', 'A thing of their own', 'Everybody should have it']) assert.ok(journey.includes(`*${step}`), step);
+});
+
 test('the page keeps a rehearsal apart and sends the agent to the guide, which is in the repository', () => {
   assert.match(page, /Only on your owner's ask/);
   assert.match(page, /throwaway home/);
