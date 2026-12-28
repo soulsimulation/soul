@@ -467,7 +467,7 @@ test('#4700: a copy confirmed within 1 s answers at once, the world not asked; a
     outputs.push(JSON.stringify(a));
     assert.ok(performance.now() - t < 1000, `answered in ${Math.round(performance.now() - t)} ms`);
     assert.equal(a.stale, undefined, JSON.stringify(a).slice(0, 300));
-    assert.ok(a.age < 1000, `age ${a.age}`);
+    assert.ok(a.age < 1500, `age ${a.age}`); // confirmed within the second, its state up to 250 ms and a compare older (#8243)
   } finally {
     relay.deaf = false;
   }
