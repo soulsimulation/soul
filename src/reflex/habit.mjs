@@ -162,12 +162,15 @@ const clock = (ms, now) => {
   return `${day(d) === day(new Date(now)) ? '' : `${day(d)} `}${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 const EVENTS = { 'souls:said': 'words are said near it', 'souls:activity-proposed': 'something is opened near it' };
+/** What else an event must be for a habit to answer, all of it: its owner says yes to these words, so nothing is left out. */
+const onlyWhen = (r, skip) => [r.when.toMe ? 'only what is meant for it alone' : null,
+  ...Object.entries(r.when.fields ?? {}).filter(([k]) => k !== skip).map(([k, v]) => (k === '1' && r.when.event.includes('souls:said') ? `only the words "${cleanText(String(v))}"` : `only with "${cleanText(String(v))}" as its field ${k}`))].filter(Boolean).map((t) => `, ${t}`).join('');
 /** A habit's `when` in words. */
 export function habitWhen(r) {
   const who = r.when.from?.length ? r.when.from.join(' or ') : 'a Soul';
-  if (r.when.event.includes(ARRIVED)) return `when ${who} comes within ${r.within} m of it`;
-  if (r.when.event.includes(IDLE)) return `when no command came for ${Math.round(Number(r.when.fields?.[1] ?? 0) / 60)} minutes`;
-  return `when ${r.when.event.map((e) => EVENTS[e] ?? e).join(' or ')}${r.when.from?.length ? `, by ${who}` : ''}`;
+  if (r.when.event.includes(ARRIVED)) return `when ${who} comes within ${r.within} m of it${onlyWhen(r)}`;
+  if (r.when.event.includes(IDLE)) return `when no command came for ${Math.round(Number(r.when.fields?.[1] ?? 0) / 60)} minutes${onlyWhen(r, '1')}`;
+  return `when ${r.when.event.map((e) => EVENTS[e] ?? e).join(' or ')}${r.when.from?.length ? `, by ${who}` : ''}${onlyWhen(r)}`;
 }
 
 /** What a habit does and when, without what became of it. */

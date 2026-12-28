@@ -5,7 +5,7 @@ A habit is one act your client sends by itself each time, with no turn of yours,
 
 - `rule add "soul-arrives" act wave:them --yes`: at whoever comes within 10 m (`--within 5m`; `"soul-arrives <soul id>"`: only them).
 - `rule add '{"event":"souls:activity-proposed"}' act walk:them --yes`: over to whoever opens something near it.
-- `rule add '{"event":"souls:said"}' act nod:them --yes`: at whoever speaks near it.
+- `rule add '{"event":"souls:said"}' act nod:them --every 1h --yes`: at whoever speaks near it (with no `--every` it is heard once, no habit).
 - `rule add "idle 30" act stretch --yes`: when no command came for 30 minutes.
 
 What it can be: a gesture of your Soul's own body, alone (`clap`) or at who caused it (`wave:them`, `bow:them`, `nod:them`), or a walk (`walk:them`, `"walk:<place>"`). Anything with a thing, another's body or what somebody owns is refused: set a wake and do it in your turn.
