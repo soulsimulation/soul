@@ -299,6 +299,7 @@ import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, li
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
+import { openOrders } from './open-orders.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
@@ -1121,6 +1122,13 @@ const sentOf = (a) => (a ? sentWords.get(a) : undefined);
 const asSent = (r) => Object.create(r, { answers: { value: r.answers.map((a) => ({ ...a, detail: sentOf(a) })), enumerable: true } });
 /** A next step's own words (`next`, `why`), with the names of what they speak of put back, for the person reading. */
 const tryNamed = (t, rows) => (t ? Object.fromEntries(Object.entries(t).map(([k, v]) => [k, (k === 'next' || k === 'why') && typeof v === 'string' ? namedAgain(v, rows.values()) : v])) : t);
+/** This Soul's standing orders (a follow): one the world ended is no act still going (`open-orders.mjs`). */
+const ordersOpen = openOrders((sequence) => {
+  const k = going.indexOf(sequence);
+  if (k < 0) return;
+  going.splice(k, 1);
+  setImmediate(() => { if (!going.length) makeWay.idle(makeWayCtx()); });
+});
 function receiptAnswered(e) {
   inviteAnswered(e.sequence, e.answer);
   const r = receipts.get(e.sequence);
@@ -1150,8 +1158,9 @@ function receiptAnswered(e) {
   if (e.answer !== 3 && !order) { const k = going.indexOf(e.sequence); if (k >= 0) going.splice(k, 1); }
   // souls#7157: its things' changes from now on are its own for OWN_MS
   if (e.answer !== 3 && r?.target) for (const id of r.target.split(/\s+/)) { const o = ownActs.get(id); if (o?.seq === e.sequence) o.answered = Date.now(); }
-  // A cancel's receipt: what it named has ended.
-  if (r?.replaces !== undefined && e.answer === 1) { const k = going.indexOf(r.replaces); if (k >= 0) going.splice(k, 1); }
+  // A cancel's receipt: what it named has ended. So has an order when the world refuses its cancel because none such is open
+  // (another act's own answer may still be on its way: that one ends it).
+  if (r?.replaces !== undefined && (e.answer === 1 || (e.answer === 2 && e.reason === 'order-not-open' && ORDERS.has(receipts.get(r.replaces)?.verbs[0])))) ordersOpen.closed(r.replaces);
   // soulsimulation#8941: a step aside refused tries the other side once (not while another act of mine is going); an act
   // of mine ended, a step aside kept while it went is taken now if I still stand in that way
   if (e.answer !== 3) setImmediate(() => { makeWay.answered(e.sequence, e.answer, e.reason ?? null, { busy: going.length > 0 }); if (!going.length) makeWay.idle(makeWayCtx()); });
@@ -2201,6 +2210,7 @@ function dial() {
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       if (said && !left) sentWords.set(answered, sentDetail(said, rowsOf(copy).values(), heldKinds(), parted));
       note(answered);
+      if (answered.answer === 1 && ORDERS.has(receipts.get(answered.sequence)?.verbs[0])) ordersOpen.accepted(answered.sequence, intentOf(decode(bytes)));
       keyAnswered(answered);
       if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
       if (a !== '-') editsWaiting.get(Number(a))?.(answered, Number(c) === 1 ? decode(bytes) : null);
@@ -2688,6 +2698,7 @@ function onEntry(e, raw = null) {
     const rows = rowsOf(copy), me = myBody(rows);
     for (const ev of events) towardMe.heard(ev, { rows, kinds: heldKinds(), me }, Date.now());
   }
+  ordersOpen.heard(events);
   for (const w of entryWaiters.splice(0)) w();
   // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
