@@ -166,7 +166,7 @@ test('a cottage comes furnished in every room, with --bare in none; a Soul goes 
   const put = Number(/got (\d+)/.exec(a.furnished)[1]);
   const stands = await waitFor(() => { const s = standsIn(nodes(), id); return Object.values(s).flat().length >= put ? s : null; }, 10_000);
   assert.equal(Object.values(stands).flat().length, put, JSON.stringify(stands));
-  assert.ok(stands.Bedroom.some((k) => /bed|bunk/.test(k)) && stands.Kitchen.includes('chair') && stands['Living room'].length > 0, JSON.stringify(stands));
+  assert.ok(stands.Bedroom.some((k) => /bed|bunk/.test(k)) && ['stove', 'sink'].every((k) => stands.Kitchen.includes(k)) && stands['Living room'].includes('armchair'), JSON.stringify(stands));
   assert.deepEqual(standsIn(nodes(), empty), { Bedroom: [], Kitchen: [], 'Living room': [] }, 'a house that stands is left as it is');
 
   const gone = () => waitFor(() => !nodes().some((n) => n.id === id), 10_000);
@@ -178,7 +178,10 @@ test('a cottage comes furnished in every room, with --bare in none; a Soul goes 
   await waitFor(() => { const all = nodes(); return all.some((n) => n.id === id) && Object.values(standsIn(all, id)).flat().length === put; }, 10_000);
 
   await goesTo(id, 'kitchen');
-  const all = nodes(), kitchen = roomsOf(all, id).find((r) => r.name === 'Kitchen'), chair = all.find((n) => plain(n.kind) === 'eden:chair' && within(all, n, kitchen.id));
+  // a kitchen of 2.2 by 2.7 m has no room for a table: the Soul uses the sink there and sits down in the living room
+  const all = nodes(), inRoom = (room, kind) => all.find((n) => plain(n.kind) === kind && within(all, n, roomsOf(all, id).find((r) => r.name === room).id)), sink = inRoom('Kitchen', 'eden:sink'), chair = inRoom('Living room', 'eden:armchair');
+  done(soul('act', `walk:${sink.id}`, '--wait'));
+  done(soul('act', `turn_on:${sink.id}`, '--wait'));
   done(soul('act', `sit:${chair.id}`, '--wait'));
   done(soul('act', 'rise', '--wait'));
   done(soul('walk', '16,14', '--wait'));
