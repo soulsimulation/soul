@@ -53,7 +53,7 @@ test('what only newer pages draw is known by name; the rest needs no question', 
 });
 
 test('a world tells by its release whether its page draws it all', () => {
-  for (const [release, whole] of [['0.203', true], ['0.203.1', true], ['0.210', true], ['1.0', true], ['0.202', false], ['0.201', false], ['0.99', false], [null, true]]) assert.equal(drawsWhole({ release }), whole, String(release));
+  for (const [release, whole] of [['0.203', true], ['0.203.1', true], ['0.210', true], ['1.0', true], ['0.202', false], ['0.201', false], ['0.99', false], [null, false]]) assert.equal(drawsWhole({ release }), whole, String(release));
   assert.equal(drawsWhole(null), false, 'one that did not answer');
 });
 
@@ -93,7 +93,7 @@ test('a definition is written for its world\'s page on its way; the world is ask
   assert.deepEqual([sent.ops[0], sent.ops[1].name, JSON.parse(sent.ops[1].entry).geometry.parts.length], [news.ops[0], 1, 6]);
   assert.match(words[0], /^This world runs release 0\.201; pages draw a loft from 0\.203 on\. So it was sent in plain shapes: a loft in 6 steps\. Send it again when the world is updated\.$/);
   await forPage(news, to(undefined));
-  assert.match(words[1], /^This world did not say its release;/);
+  assert.match(words[1], /^This world did not say its release, so nobody knows here what its page draws;/);
   await assert.rejects(forPage(define(cases['half cyl']), to('0.202')), { code: 'kind.not-drawn' });
   // one already read is sent as one
   const read = await forPage({ ops: [{ op: 'define', entry: kept(cases.loft) }] }, to('0.201'));
@@ -108,18 +108,20 @@ test('a pack goes in as it was saved, and what its page does not draw yet is sai
   assert.equal(await notYetDrawn([text([bx()]), 'not a record'], never), null);
   assert.equal(await notYetDrawn([text(cases.loft)], to('0.203')), null);
   assert.match(await notYetDrawn([text(cases.loft), text(cases.planks), text(cases.loft)], to('0.202')), /^This world runs release 0\.202; pages draw a loft, patterns from 0\.203 on\. Until it is updated/);
-  assert.match(await notYetDrawn([text(cases.loft)], never), /^This world did not say its release;/);
+  assert.match(await notYetDrawn([text(cases.loft)], never), /^This world did not say its release, so nobody knows here what its page draws;/);
 });
 
-test('a world is asked once; a page of this computer that says nothing draws what its checkout does', async () => {
+test('a world is asked once; one that names no release, or does not answer, is not taken for the newest', async () => {
   let n = 0;
-  const once = worldSays('https://a.example/w/x', async () => { n += 1; return { world: { release: '0.203' } }; });
+  const once = worldSays(async () => { n += 1; return { world: { release: '0.203' } }; });
   assert.equal(n, 0);
   assert.deepEqual([await once(), await once(), n], [{ release: '0.203' }, { release: '0.203' }, 1]);
-  const no = async () => { throw new Error('no answer'); };
-  assert.equal(drawsWhole(await worldSays('http://localhost:8787/w/x', no)()), true);
-  for (const page of ['https://a.example/w/x', 'https://localhost.example/w/x', '']) await assert.rejects(worldSays(page, no)(), /no answer/);
-  assert.equal(drawsWhole(await worldSays('https://a.example/w/x', async () => ({}))()), true, 'one that names no release');
+  await assert.rejects(worldSays(async () => { throw new Error('no answer'); })(), /no answer/);
+  assert.deepEqual([null, {}, { release: null }, { release: 'dev' }, { release: '0.202' }, { release: '0.203' }, { release: '1.0' }].map(drawsWhole), [false, false, false, false, false, true, true]);
+  // a world made from a checkout: 97 shapes would stand there as one plain box if its page is an older one
+  const unnamed = { world: worldSays(async () => ({ world: { release: null, protocol: 2 } })), say: () => {} }, define = (shapes) => ({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(kept(shapes)) }] });
+  await assert.rejects(forPage(define(cases['97 boxes']), unnamed), (e) => e.code === 'kind.not-drawn' && /^This world did not say its release, .* at most 96/.test(e.message));
+  assert.equal(JSON.parse((await forPage(define(cases.loft), unnamed)).ops[0].entry).geometry.parts.length, 6);
 });
 
 test('words that would stand on the edge of a turned box are refused with the side that is its broad one', () => {

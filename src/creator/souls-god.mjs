@@ -2473,7 +2473,7 @@ if (isMain(import.meta.url)) {
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
     // soulsimulation/soulsimulation#11577: a definition is written for the page its world has; the world is asked only when the thing has what older pages don't draw
     const plainer = new Set(), page = pageOfWorld(home, answersFor ?? worldsOf(home, creator)[0] ?? '');
-    const fitting = { world: worldSays(page, () => worldConfig(siteOf(page), 3 * CHECK_WITHIN_MS)), say: (t) => plainer.add(t) };
+    const fitting = { world: worldSays(() => worldConfig(siteOf(page), 3 * CHECK_WITHIN_MS)), say: (t) => plainer.add(t) };
     const { ask, missed: notSaid, went } = askInSession(sessions, async (req, ms = 60_000) => call(home, creator, await forPage(req, fitting), { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     const missed = () => ({ ...notSaid(), ...(plainer.size ? { plainer: [...plainer].join(' ') } : {}) });
     if (asked.lines) {

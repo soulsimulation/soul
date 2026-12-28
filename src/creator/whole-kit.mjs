@@ -252,21 +252,19 @@ export function plain(record) {
   if (later(out).length) lost.add('parts with names of your own stand still');
   return { record: out, lost: [...lost] };
 }
-/** Whether a world whose `/v1/config` said `world` (null: it did not answer) has a page that draws all of it. One that names no release is made
- *  from a checkout, whose page is its own. */
+/** Whether a world whose `/v1/config` said `world` (null: it did not answer) has a page that draws all of it. One that names no release
+ *  (a world made from a checkout) may have any page, so it is not taken for the newest: what is sent there is what every page draws. */
 export function drawsWhole(world) {
-  if (!world) return false;
-  const [a, b] = [world.release, WHOLE_FROM].map((v) => /^(\d+)\.(\d+)/.exec(v ?? '')?.slice(1).map(Number));
-  return !a || a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]);
+  const [a, b] = [world?.release, WHOLE_FROM].map((v) => /^(\d+)\.(\d+)/.exec(v ?? '')?.slice(1).map(Number));
+  return Boolean(a) && (a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]));
 }
 
-/** What the world whose page is `page` says of itself, asked once and only when somebody wants it. A page of this computer that says nothing is a
- *  checkout's, and draws what that does. `config` asks its `/v1/config`. */
-export function worldSays(page, config) {
+/** What a world says of itself, asked once and only when somebody wants it. `config` asks its `/v1/config`. */
+export function worldSays(config) {
   let says;
-  return () => (says ??= Promise.resolve().then(config).then((c) => c.world ?? {}, (e) => { if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(page)) return {}; throw e; }));
+  return () => (says ??= Promise.resolve().then(config).then((c) => c.world ?? {}));
 }
-const runs = (said) => (said?.release ? `This world runs release ${cleanName(String(said.release))}` : 'This world did not say its release');
+const runs = (said) => (said?.release ? `This world runs release ${cleanName(String(said.release))}` : 'This world did not say its release, so nobody knows here what its page draws');
 const recordOf = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 /** For records that go into a world as they are (a pack's): what its page does not draw of them yet, in a sentence; null when it draws all.
  *  `world`: as in `forPage`, asked only when a record has something newer. */
@@ -287,7 +285,8 @@ export async function forPage(req, { world, say }) {
   if (drawsWhole(said)) return req;
   const lost = new Set(), ops = req.ops.map((o, i) => {
     if (!news[i].length) return o;
-    const p = plain(recordOf(o.entry));
+    let p;
+    try { p = plain(recordOf(o.entry)); } catch (e) { throw said?.release || e.code !== 'kind.not-drawn' ? e : noted(e.code, `${runs(said)}, and it is sent only what every page does: ${e.message}`); }
     for (const l of p.lost) lost.add(l);
     return { ...o, entry: typeof o.entry === 'string' ? JSON.stringify(p.record) : p.record };
   });
