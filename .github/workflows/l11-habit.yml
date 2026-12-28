@@ -16,17 +16,17 @@ jobs:
       matrix:
         include:
           - name: habit, 3 Souls
-            commit: 35b738ff9b7f05218f23c01d08b71f4b3167c2e6
+            commit: c35e996a93d3e147b68f32e20cd053ec65ac9108
             souls: 3
-            files: src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs
+            files: src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs src/cli/act-wait.test.mjs src/cli/rule.test.mjs
           - name: habit, 10 Souls
-            commit: 35b738ff9b7f05218f23c01d08b71f4b3167c2e6
+            commit: c35e996a93d3e147b68f32e20cd053ec65ac9108
             souls: 10
             files: src/daemon/habit.world.test.mjs src/schedule/plan.world.test.mjs src/schedule/world.test.mjs src/schedule/schedule.test.mjs src/home/automation.test.mjs src/home/dashboard-data.test.mjs src/home/startup.test.mjs src/home/startup.world.test.mjs
           - name: every Soul with rules wakes
-            commit: 0ebde81298ed552d6614d36d28d0f27cb234ec6b
+            commit: 3f4997f4672bbd1558b853b22f569e343670c185
             souls: 3
-            files: src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs
+            files: src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs src/pair/another.world.test.mjs src/pair/converse.test.mjs
     name: ${{ matrix.name }}
     env:
       BRAIN_MODE: fake
