@@ -1423,7 +1423,7 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   if (r.own && (r.places || ownSlots.some(([n]) => skip.includes(n))) && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
   // souls#8012: the place it holds there, left first (its exit form, and what that exit needs sent first, as `leave` sends)
   const from = held ? { role: held.role, act: [`${held.exit}:${id}`], ...((held.ready ?? []).length ? { ready: held.ready.map((x) => ({ field: x.field, is: x.is, act: `${x.form}:${id}` })) } : {}) } : null;
-  return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, applies, told: req.told }), ...(from ? { from } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
+  return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, applies, told: req.told }), ...(from ? { from } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}`, ...(seat.mine ? { own_seat: true } : {}) } : {}) };
 }
 
 /**
@@ -1619,6 +1619,11 @@ export function leftAnswer(inPlace, plan) {
     next: 'once a way is open: `act rise`, then `look`' };
 }
 
+/** What became of the places a join tried: this Soul's own seat, which the world did not let it take part from (`kept`,
+ *  soulsimulation#11308: nobody took it), and the others, taken on the way. */
+const tried = (kept, taken) => [kept && 'this world does not let you take part from the seat you have',
+  taken && `${taken > 1 ? `${taken} ${kept ? 'others' : 'places'} were` : kept ? 'another was' : 'the place planned was'} taken on the way`].filter(Boolean).join(', and ');
+
 /**
  * `join` at a thing with roles, waited for to its end: the plan, then its one form. A seat or own place (a dancer's
  * spot, #5873) another took, or is on its way to, is left out for the rest of this join and the next free one planned,
@@ -1676,7 +1681,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   let waited = null;
   const wayTaken = (done, as) => bare({ ...done, ok: false, joined: false, passed_over: passed, ...(waited ? { waited } : {}),
     note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
-  for (let taken = 0, last = {}; ;) {
+  for (let taken = 0, kept = false, last = {}; ;) {
     if (plan?.ok !== true) return bare(plan);
     // soulsimulation/soulsimulation#8853: an enter form the world holds while a body stands still in its way answers at
     // once (`waits`), so another free place is tried now, as on the refusal of before (#5795)
@@ -1729,7 +1734,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     // #8853: a sit that waited its 60 s on the only free place is refused as before, with no other place to try
     if (!req.leave && waited && code === WAY_TAKEN) { passed.push({ seat: place ?? plan.role, code, detail: done.detail }); return wayTaken(done, as); }
     if (!req.leave && (place ? raced || code === WAY_TAKEN : code === WAY_TAKEN && plan.role)) {
-      if (raced) { taken++; if (done.sent !== false) last = { sent: true, ...(done.sequence !== undefined ? { sequence: done.sequence } : {}) }; }
+      if (raced) { if (plan.own_seat) kept = true; else taken++; if (done.sent !== false) last = { sent: true, ...(done.sequence !== undefined ? { sequence: done.sequence } : {}) }; }
       else passed.push({ seat: place ?? plan.role, code, detail: done.detail });
       let next = null;
       if (code === WAY_TAKEN) next = await otherThan(place, plan.role);
@@ -1741,7 +1746,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       if (next?.ok !== true && raced) {
         const full = next?.code === 'role-taken' || next?.code === 'seats-full';
         return bare({ ...(next?.code ? next : done), ...last, ok: false, joined: false, ...also,
-          note: `you are not a member of ${as}; ${taken === 1 ? 'the place planned was' : `${taken} places were`} taken on the way${full ? ` and there is no other to try: \`wait\` until one frees, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` : `, and then no place could be planned there: ${next?.detail ?? next?.code ?? 'the client gave no answer'}`}` });
+          note: `you are not a member of ${as}; ${tried(kept, taken)}${full ? `${taken ? ' and there is no other to try' : ', and no other is free'}: \`wait\` until one frees, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` : `, and then no place could be planned there: ${next?.detail ?? next?.code ?? 'the client gave no answer'}`}` });
       }
       plan = next;
       continue;
