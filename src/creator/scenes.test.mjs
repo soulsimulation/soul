@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { sceneFor } from './catalog.mjs';
 import { OPS_MOST } from './genesis.mjs';
 import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, partPlaces, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, scenesHere, spotOf, spotsOf, streetEdits, turnedSize, UNEVEN_MOST_MM } from './scenes.mjs';
+import { furnishAfter } from './furnish-after.mjs';
 import { copySpace, overlap, runSpace } from './space.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
 import { groundedOps } from './things.mjs';
@@ -21,7 +22,7 @@ const KINDS = resolve(here, '../../kit/share/content/kinds');
 const library = () => Object.fromEntries(readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(KINDS, d.name, f), 'utf8'))))
   .filter((e) => e?.format === 'souls-entry/1').map((e) => [e.kind, e]));
-const SHIPPED = ['cafe-corner', 'camp-fire', 'cottage', 'dance-hall', 'games-table', 'market-stall', 'park-corner', 'picnic-lawn', 'rack-bay', 'stage', 'timber-shade', 'town-square'];
+const SHIPPED = ['bar', 'cafe-corner', 'cafe', 'camp-fire', 'cottage', 'dance-hall', 'games-table', 'market-stall', 'park-corner', 'picnic-lawn', 'rack-bay', 'stage', 'timber-shade', 'town-square'];
 /** The shipped scenes that are a build's plan and the parts it takes (soulsimulation/soulsimulation#10032). */
 const BUILDS = ['rack-bay', 'timber-shade'];
 /** A thing's size as it stands loose, mm: a part with a foot (a rack frame) lies flat, its height along +x. */
@@ -525,6 +526,9 @@ test('a building marked furnish is furnished once it stands, the next edit of th
   assert.equal(a.edits, 3);
   assert.match(a.undo, /1 edit of at most 256 operations and 2 furnishings: one undo takes back one edit, 3 undos the whole street/);
   const one = loadScene('cottage');
+  // soulsimulation/soulsimulation#11592: one limit for them all: the houses not come to are left out
+  const slow = await furnishAfter([1, 2, 3].map((n) => ({ name: n, thing: `id-${n}` })), async () => { await new Promise((r) => setTimeout(r, 30)); return { ok: true }; }, { all: 40 });
+  assert.deepEqual(slow.map((f) => f.thing), ['id-1', 'id-2']);
   const bad = (patch) => assert.throws(() => checkScene({ ...one, ops: [{ ...one.ops[0], ...patch }, ...one.ops.slice(1)] }), (e) => e.code === 'scene.format' && /furnish/.test(e.message));
   bad({ furnish: 'No Style!' });
   bad({ furnish: true, repeat: { count: 2, row_m: 9 } });

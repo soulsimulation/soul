@@ -3,12 +3,12 @@ When: buildings, placing beside, on, in rows.
 
 - A building kind you place (`cottage`, `house`, `shop`, `hall`, `tower`, ...) comes with
   floors, rooms, doors and stairs in the same edit; `names` lists its parts after
-  yours, one `undo` takes it all back. Place it on open ground, at the ground's height: a Soul standing where a
-  wall or floor would go refuses it.
+  yours, one `undo` takes it all back. On open ground, at its height: a Soul where a
+  wall or floor would go refuses it. Its rooms get furniture (`--bare`: none). `no_way_in`: uneven ground, use `fix`.
 - `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: its
-  own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, clear of
+  own style (one of 39), or `--style`. Each piece goes in free space, clear of
   doorways and stairs; one that does not fit is named. A double bed with no room gives way
-  to `eden:bunk`, else `no bed fits` and why. A piece already there is left. `check furnish <id>` sends none.
+  to `eden:bunk`, else `no bed fits` and why. What is there stays. `check furnish <id>` sends none.
 - Where things go (metres, no browser): `where <x,z or name>` (room, areas, things near),
   `clear <x,z or name> --size WxD` (`blocked_by`), `free WxD --near <x,z or name>`
   (the nearest, its ground in words; `--most 5 --within 200`: several, off paths). A name with its place, in edits too: `"wardrobe in Rosa's house"`, `"sofa near 12,40"`. Several fit:

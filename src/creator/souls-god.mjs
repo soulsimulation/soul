@@ -1651,6 +1651,9 @@ export function requestOf(argv) {
     if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');
     return { req: { op: verb === 'check' ? 'check' : 'edit', world: manyOf(verb === 'check' ? rest.slice(1) : rest), ...under }, creator };
   }
+  // soulsimulation/soulsimulation#11592: a house placed is furnished, but with --bare
+  const bare = (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && rest.includes('--bare');
+  if (bare) rest.splice(rest.indexOf('--bare'), 1);
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
@@ -1693,7 +1696,7 @@ export function requestOf(argv) {
   const turned = !!relation && Object.keys(relation).every((k) => k === 'facing'); // it says which way, not where
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
-  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
+  return { req, creator, ...(verb === 'place' && !bare && clear.whenClear === undefined ? { furnish: true } : {}), ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
@@ -2681,6 +2684,7 @@ if (isMain(import.meta.url)) {
     if (req?.ops) {
       try { req = { ...req, ops: withJoins(req.ops, kindsHere) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
+    if (asked.furnish && req?.op === 'edit' && req.ops) req = { ...req, furnish: true };
     // A helper's seat sends every edit under its claim (#3727, souls#6581).
     const scoped = helperClaim(home, creator);
     if (scoped && req && ['edit', 'check', 'import', 'import-look'].includes(req.op) && req.claim === undefined) req = { ...req, claim: scoped };
