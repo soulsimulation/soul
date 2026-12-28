@@ -7,7 +7,9 @@
 // A word that may mean something else (`clean`, `reset`) takes nothing away.
 
 import { MANY_MOST } from './many-places.mjs';
-import { colourSaid, sideOf, turnOf } from './said.mjs';
+import { colourSaid, metresOf, sideOf, turnOf } from './said.mjs';
+import { isLandform } from './terrain/land-said.mjs';
+import { waterCommand } from './terrain/water.mjs';
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
 const usage = (detail) => refused('usage', detail), unknown = (detail) => refused('unknown-command', detail);
@@ -136,6 +138,13 @@ function commandOf(verb, rest, verbs) {
     if (alone && ['grow', 'enlarge'].includes(verb)) return ['expand', rest[0].replace(/\s*m$/, '')];
     throw unknown(alone ? `there is no command ${verb}: \`expand <metres>\` makes the world wider, and nothing makes it smaller; ${NO_SIZE}. Nothing was sent` : NO_SIZE);
   }
+  // `dig --at 3,4`, `pond --at 3,4`: a shape of the land; `raise <id> 1`: a thing goes up
+  if (['raise', 'lift', 'lower'].includes(verb) && isId(rest[0])) {
+    const by = rest.slice(1).filter((w) => !['--by', '--up', '--height'].includes(w)), up = by.length === 1 && /^-?\d+(?:\.\d+)?\s*m?$/.test(by[0]) ? Number(by[0].replace(/\s*m$/, '')) : NaN;
+    if (Number.isNaN(up)) throw usage(`move ${rest[0]} --up <metres> lifts a thing, a negative number lowers it`);
+    return ['move', rest[0], '--up', String(verb === 'lower' ? -up : up)];
+  }
+  if (isLandform(verb)) return ['land', verb, ...rest];
   throw Object.hasOwn(INSTEAD, verb) ? unknown(`there is no command ${verb}: ${INSTEAD[verb]}`) : noSuch(verb, verbs);
 }
 
@@ -176,6 +185,11 @@ export function asMeant(given, verbs) {
   // `--move 1,2` is `--by 1,2`; with `--by` it says nothing more
   if (words[0] === 'select' && words.includes('--move')) words = words.includes('--by') ? words.filter((w) => w !== '--move') : words.map((w) => (w === '--move' ? '--by' : w));
   if (['place', 'clone', 'move', 'select'].includes(words[0]) && words.includes('--scale')) throw usage(NO_SIZE);
+  // one number is a size for the land and its waters; of a thing it is as tall as a tree or as wide as a floor, and nobody can say which
+  if (words[0] === 'place' && words.includes('--size') && waterCommand(words.find((w, k) => k > 0 && !isFlag(w) && (k === 1 || !isFlag(words[k - 1])))) === null) {
+    const value = words.slice(words.indexOf('--size') + 1), end = value.findIndex(isFlag);
+    if (metresOf((end < 0 ? value : value.slice(0, end)).join(' ')) !== null) throw usage(`${NO_SIZE}. What is laid over an area, a dance floor, takes both its sides: --size <w>x<d>. Nothing was sent`);
+  }
   const said = [...as, ...flags];
   return { words: [...lead, ...(check ? ['check'] : []), ...words], said: said.length ? said.join('; ') : null };
 }

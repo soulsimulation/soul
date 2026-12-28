@@ -97,7 +97,7 @@ test('#11608: select --remove, and delete --kind for it, ask of a Soul inside wh
 test('a flag no verb looked at is refused by its name, and nothing is sent; a mark for a Soul who is not there is said', async (t) => {
   // level ground of one tile, 24 m a side, with a bench on it
   const tile = [0, 0, new Uint8Array(new Int32Array(81).buffer), new Uint8Array(64)], w = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { fields: [[24, 24_000], [25, [tile]]], under: [chair(11)] }]] }]);
-  for (const [words, flag, has] of [[['land', 'raise', '--at', '12,12', '--radius', '4', '--height', '2'], '--height', '`land raise` goes by --at, --radius, --amount here'], [['place', 'eden:pond', '--at', '12,12', '--width', '4'], '--width', '`place eden:pond` goes by']]) {
+  for (const [words, flag, has] of [[['land', 'raise', '--at', '12,12', '--radius', '4', '--amount', '1', '--step', '2'], '--step', '`land raise` goes by --area, --path, --rect, --circle, --at, --amount, --radius, --title here'], [['place', 'eden:pond', '--at', '12,12', '--width', '4'], '--width', '`place eden:pond` goes by']]) {
     const no = await w.god(...words);
     assert.deepEqual([no.ok, no.code, no.flags], [false, 'flag.does-nothing', [flag]], JSON.stringify(no));
     assert.ok(no.detail.startsWith(`${flag} does nothing in this command, so nothing was sent.`) && no.detail.includes(has), no.detail);
