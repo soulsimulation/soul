@@ -133,9 +133,11 @@ function admits(kinds, parent, child, slot) {
  * `kinds` (the pinned kinds, as describe shows them: full name → { owner, admits, slots }) and `entries` (kind
  * entries by plain kind, their `geometry.bounds_mm`). `style` overrides the building's. Gives { ops, placed, dropped,
  * notes, says } or a refusal by name. Without `kinds`, the kinds the world already uses are its kinds, and their
- * admissions are left to the world's check (a piece on another goes in its first slot).
+ * admissions are left to the world's check (a piece on another goes in its first slot). `without`: `[[name, why]]`, pieces
+ * the world has refused: each is dropped with that reason.
  */
-export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {}) {
+export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, without = [] } = {}) {
+  const refused = new Map(without);
   if (!Object.keys(kinds).length) kinds = Object.fromEntries(nodes.map((n) => [n.kind, {}]));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const kids = new Map();
@@ -323,6 +325,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
         const host = named[it.on];
         const slots = kinds[host?.kind]?.admits ? Object.keys(kinds[host.kind].slots ?? {}) : ['1'];
         const slot = host ? slots.find((s) => admits(kinds, host.kind, kind, s)) : undefined;
+        if (refused.has(name)) { dropped.push({ name, why: refused.get(name) }); continue; }
         if (!host) { dropped.push({ name, why: `no ${it.on} to put it on` }); continue; }
         if (slot === undefined) { dropped.push({ name, why: `${plain(host.kind)} has no slot for ${plain(kind)}` }); continue; }
         ops.push({ op: 'place', name: ops.length + 1, kind, in: host.name, slot: Number(slot), fields: field });
@@ -332,15 +335,16 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
       if (!admits(kinds, r.kind, kind)) { dropped.push({ name, why: `a room does not admit ${plain(kind)}` }); continue; }
       let size = sizeOf(kind);
       if (!size) { dropped.push({ name, why: `no size known for ${plain(kind)}` }); continue; }
-      let { got, why } = room ? lay(it, kind, size, room) : fit(it, size, tries);
+      const not = refused.get(name);
+      let { got, why } = not ? { got: null, why: not } : room ? lay(it, kind, size, room) : fit(it, size, tries);
       // #5006 row 22: a double bed with no pose that leaves room to reach it gives way to a single bed in the same
       // poses; with neither, the bed is dropped saying no bed fits, and why for each. The clearances stay as they are.
       // the table names what else will do where the first is too big
-      if (!got && room) for (const d of it.def.slice(1)) {
+      if (!got && !not && room) for (const d of it.def.slice(1)) {
         const other = kindFor(d, kinds), its = other && other !== kind && admits(kinds, r.kind, other) ? sizeOf(other) : null, second = its && lay(it, other, its, room);
         if (second?.got) { if (plain(kind) === DOUBLE_BED) instead.push({ name, kind: plain(other), for: plain(kind), why }); kind = other; size = its; got = second.got; break; }
       }
-      if (!got && !room && plain(kind) === DOUBLE_BED) {
+      if (!got && !not && !room && plain(kind) === DOUBLE_BED) {
         const single = kindFor(SINGLE_BED, kinds), small = single && admits(kinds, r.kind, single) ? sizeOf(single) : null;
         const second = small ? fit(it, small, tries) : null;
         if (second?.got) { instead.push({ name, kind: plain(single), for: plain(kind), why }); kind = single; size = small; got = second.got; }
@@ -395,5 +399,5 @@ export function checkedFurnish(out, check) {
   }
   if (!ops.length) return no('furnish.nothing', `nothing to furnish: ${out.notes.concat(out.dropped.map((d) => `${d.name} (${d.why})`)).slice(0, 8).join('; ')}`);
   const why = out.dropped.slice(0, 8).map((d) => `${d.name} (${d.why})`);
-  return { ops, says: `${head.replace(/\d+ pieces/, `${ops.length} pieces`).replace(/\d+ dropped/, `${out.dropped.length} dropped`)}${swapped(out.instead, out.placed)}${why.length ? `; dropped: ${why.join(', ')}` : ''}` };
+  return { ops, pieces: out.placed.map((p) => p.name), says: `${head.replace(/\d+ pieces/, `${ops.length} pieces`).replace(/\d+ dropped/, `${out.dropped.length} dropped`)}${swapped(out.instead, out.placed)}${why.length ? `; dropped: ${why.join(', ')}` : ''}` };
 }

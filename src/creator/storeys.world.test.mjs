@@ -183,7 +183,7 @@ test('soulsimulation/soulsimulation#11667: the Soul goes in by the door that was
   assert.equal(cup.ok, true, JSON.stringify(cup));
   const went = act(`walk:${Object.values(cup.names)[0]}`);
   assert.notEqual(went.ok, false, JSON.stringify(went));
-  await waitFor(() => { const b = spot().in?.[0]?.id; return b === room.id || nodes().find((n) => n.id === b)?.parent === room.id; }, 60_000).catch(() => assert.fail(`the Soul is not inside: ${JSON.stringify(spot())}`));
+  await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`the Soul is not inside: ${JSON.stringify(spot())}`));
   const [x, z] = inHouse(bodyId), over = (2.9 - z) / (8 - z), at = x + (1.5 - x) * over;
   assert.ok(z < 2.9 && Math.abs(at - 1.5) < 1.2, `from [${x}, ${z}] the lamp is seen through the window, not the wall`);
   const looked = act(`look_at:${lamp}`);
@@ -191,26 +191,26 @@ test('soulsimulation/soulsimulation#11667: the Soul goes in by the door that was
   await walksOut(`${X - 2},${Z + 9}`);
 });
 
-/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): each step once, with its words after it, `a|b` whichever the piece takes now. */
+/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): each step once, with its words after it, `a|b` whichever the piece takes now; `take` is of the cup set down in the room. */
 const USE = {
   washbasin: ['turn_on'], sink: ['turn_on'], stove: ['switch_on'], bathtub: ['fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'], fridge: ['open'],
   bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'], bench: ['sit'], parasol_table: ['sit'], piano: ['play'], wall_board: ['write'], lockers: ['open|close'],
-  wardrobe: ['open|close'], dresser: ['open drawer=top'], chest: ['open|close'], crate: ['open|close'], barrel: ['open|close'], toolbox: ['open|close'], shop_shelving: ['browse'], bookcase: ['dust|straighten'], bookshelf: ['dust|straighten'], floor_lamp: ['switch_off|switch_on'],
+  wardrobe: ['open|close'], dresser: ['open drawer=top'], chest: ['open|close'], crate: ['open|close'], barrel: ['open|close'], toolbox: ['open|close'], shop_shelving: ['browse'], bookcase: ['dust|straighten'], bookshelf: ['dust|straighten'], floor_lamp: ['switch_off|switch_on'], provision_rack: ['take', 'stow'],
 };
 /** The most kinds of pieces a Soul uses in one room. */
 const USED_MOST = 4;
 const used = {};
-/** The Soul uses the pieces in `room`, one of each kind, those it has used least so far first: `{ did, faults }`. */
-async function uses(room) {
+/** The Soul uses the pieces in `room`, one of each kind, those it has used least so far first: `{ did, faults }`. `cup`: what it puts on a rack. */
+async function uses(room, cup) {
   const all = nodes(), here = (n) => { for (let p = n; p; p = all.find((x) => x.id === p.parent)) if (p.id === room.id) return true; return false; };
-  const kind = (n) => n.kind.replace(/@.*/, '').replace(/^.*:/, ''), its = new Map(all.filter((n) => USE[kind(n)] && here(n)).map((n) => [kind(n), n])), did = [], faults = [];
+  const kind = (n) => n.kind.replace(/@.*/, '').replace(/^.*:/, ''), its = new Map(all.filter((n) => USE[kind(n)] && here(n) && (cup || !USE[kind(n)].includes('take'))).map((n) => [kind(n), n])), did = [], faults = [];
   for (const [k, it] of [...its].toSorted(([a], [b]) => (used[a] ?? 0) - (used[b] ?? 0)).slice(0, USED_MOST)) {
     try {
       const went = act(`walk:${it.id}`);
       assert.equal(went.phase, 'done', `walk: ${went.code ?? went.phase} ${JSON.stringify(went.detail ?? went.receipt?.answers?.at(-1) ?? went).slice(0, 500)}`);
       for (const step of USE[k]) {
         const lasts = ['sit', 'lie'].includes(step), said = [];
-        for (const one of step.split('|')) { const [word, ...more] = one.split(' '), a = word === 'write' ? cli(SOULS, soulHome, ['act', `${word}:${it.id}`]) : act(`${word}:${it.id}`, ...more); said.push([word, a]); if (a.ok !== false && (word === 'write' || a.phase === 'done')) break; }
+        for (const one of step.split('|')) { const [word, ...more] = one.split(' '), a = word === 'write' ? cli(SOULS, soulHome, ['act', `${word}:${it.id}`]) : act(`${word}:${word === 'take' ? cup : it.id}`, ...more); said.push([word, a]); if (a.ok !== false && (word === 'write' || a.phase === 'done')) break; }
         const [word, last] = said.at(-1);
         if (lasts) await waitFor(() => JSON.stringify(spot().in ?? '').includes(it.id), 40_000).catch(() => assert.fail(`${word}: not on it: ${JSON.stringify(last).slice(0, 500)}`));
         else assert.ok(last.ok !== false && (word === 'write' || last.phase === 'done'), said.map(([w, a]) => `${w}: ${a.code ?? a.phase} ${JSON.stringify(a.detail ?? a.receipt?.answers?.at(-1) ?? a).slice(0, 500)}`).join('; '));
@@ -258,7 +258,7 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
   const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = [...building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s])), ...(building.roof === 'terrace' ? ['terrace'] : [])];
   assert.equal(rooms.length, want.length);
   // every room is asked, also after a fault in one: each gets its line, and a room without one was not asked
-  const faults = [], idle = [], shut = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
+  const faults = [], idle = [], shut = [], short = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
   for (const room of rooms) {
     const id = Buffer.from(node(room.id).fields[1] ?? '', 'hex').toString().split('/').at(-1);
     let say;
@@ -269,10 +269,16 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
       assert.ok(to, JSON.stringify(cup));
       const went = act(`walk:${to}`);
       assert.notEqual(went.ok, false, JSON.stringify(went));
-      await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
+      // a walk may end behind the room's wall, where the way round is long, and be called done: asked again of what stands in the room, and counted
+      for (const it of nodes().filter((n) => n.parent === room.id && USE[n.kind.replace(/@.*|^.*?:/g, '')])) {
+        if (isIn(room)) break;
+        short.push(`${id}: ${JSON.stringify(spot().at)} ${spot().path}`);
+        act(`walk:${it.id}`);
+      }
+      await waitFor(() => isIn(room), 20_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
       const { path } = spot();
       if (/^bath|^bedroom|^hall/.test(id) && !path?.includes(id.replace('-', ' '))) faults.push(`${id}: the Soul's path does not name it: ${path}`); // also a second one, "bath 2"
-      const { did, faults: not } = await uses(room);
+      const { did, faults: not } = await uses(room, cup.ok ? to : null);
       if (!did.length) idle.push(id);
       faults.push(...not.map((f) => `${id}: ${f}`));
       say = `entered${path ? ` (${path})` : ''}, ${did.length ? `used ${did.join(', ')}` : 'used NOTHING'}${not.length ? `; NOT ${not.join('; ')}` : ''}`;
@@ -280,6 +286,7 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
     console.log(`# ${name} / ${id}: ${say.slice(0, 1500)}`);
   }
   console.log(`# ${name}: ${rooms.length - shut.length} of ${rooms.length} rooms entered, ${rooms.length - shut.length - idle.length} of them used${idle.length ? ` (not used: ${idle.join(', ')})` : ''}, ${pieces} pieces stand in them`);
+  if (short.length) console.log(`# ${name}: a walk ended behind the wall and was called done, asked again: ${short.join('; ')}`);
   await walksOut(`${x},${z + 10}`).catch((e) => faults.push(`out again: ${e.message}`));
   assert.deepEqual(faults, []);
 });

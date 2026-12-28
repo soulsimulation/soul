@@ -386,6 +386,8 @@ const leftOfBuild = (undone) => leftOf(undone, (a) => goneOf((a[TURNED]?.things 
 const FIRST = Symbol('first');
 /** On an edit's answer, for this file: the buildings it put down with bare rooms, the kinds a furnishing put in. */
 const BARE = Symbol('bare houses'), PUT = Symbol('kinds put in');
+/** The most pieces of one furnishing that are left out because the world refused them: each is an edit asked again. And the refusals that are of no one piece. */
+const REFUSED_MOST = 8, WHOLE_REFUSED = /^edit\.(stale$|claim|outside-claim|not-)/;
 /** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
 const EXPORTS_MOST = 8;
 let exportedAt = new Map();
@@ -607,7 +609,12 @@ async function editOn(req, held) {
   if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
   // under a claim a building comes without its rooms: there is nothing to furnish. As it was sent: a plain name there is the revision placed
   if (a.answer === 1 && !undo && !check && req.claim === undefined) { const sent = JSON.parse(batch); out[BARE] = bareHouses(sent.ops ?? sent, a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
-  if (req.world?.verb === 'furnish') out[PUT] = w.ops.map((o) => o.kind);
+  if (req.world?.verb === 'furnish') {
+    out[PUT] = w.ops.map((o) => o.kind);
+    // the world refuses one piece (a chair whose seat is got into from a doorway): that one stays out, with the reason, and the rest is asked for again
+    const refused = !out.ok && !WHOLE_REFUSED.test(out.code) ? w.pieces?.[a.op] : undefined, without = req.world.without ?? [];
+    if (refused !== undefined && without.length < REFUSED_MOST) return editOnce({ ...req, world: { ...req.world, without: [...without, [refused, out.code]] } });
+  }
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -770,7 +777,7 @@ export const worldNowOrReal = () => worldNow(clockOf(copy)) ?? Date.now() * 1000
 /** #3728: today's furnish recipes on the copy (`creator/furnish.mjs`), as one edit, checked on the copy under the
  *  edit's claim (#3701). */
 function furnishBatch(w, claim) {
-  const out = furnishOps(viewOf(copy).nodes, w.ref, { style: w.style, kinds: pinned(), entries: kindsIn(kindsDir(home, seat.world)) });
+  const out = furnishOps(viewOf(copy).nodes, w.ref, { style: w.style, without: w.without, kinds: pinned(), entries: kindsIn(kindsDir(home, seat.world)) });
   if (out.ok === false) return out;
   return checkedFurnish(out, (ops) => JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())));
 }

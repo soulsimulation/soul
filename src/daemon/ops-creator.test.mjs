@@ -141,7 +141,7 @@ function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', r
       editCheck: () => '{"ok":true}',
       wireEdit: (...x) => { // a plain edit; `placed(ops)`: the ids of what it puts down
         const read = JSON.parse(x.at(-1)), ops = read.ops ?? read;
-        next = () => { make(ops[0].kind.replace(/^eden:|@.*$/g, '')); return [{ kind: 'answer', answer: 1, names: placed(ops) }, new Map([[2, new Map([[5, [w.n]]])]])]; };
+        next = () => { const no = w.blocks?.(ops); if (no) return [no]; make(ops[0].kind.replace(/^eden:|@.*$/g, '')); return [{ kind: 'answer', answer: 1, names: placed(ops) }, new Map([[2, new Map([[5, [w.n]]])]])]; };
         return new Uint8Array(8);
       },
       wireEditAsked: (...x) => {
@@ -415,6 +415,16 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   const row = Array.from({ length: 20 }, (_, i) => ({ ...shed, name: i + 1 })); // (the stand-in's one shed answers for all but the last four)
   w = world({ placed: () => Object.fromEntries(row.map((o) => [o.name, o.name > 16 ? text(100 + o.name) : text(3)])) }); a = await creatorOp({ op: 'edit', ops: row, furnish: true });
   assert.equal(a.furnish, `the rooms of 4 buildings are empty: \`furnish <id>\` puts in what belongs there, for each of ${[117, 118, 119, 120].map(text).join(', ')}; one \`place\` furnishes 16 houses at most`, JSON.stringify(a));
+  // a piece the world refuses (a seat got into from a doorway) stays out alone, and the rest stands
+  const through = (code, kind) => (ops) => { const op = ops.findIndex((o) => o.kind.startsWith(`eden:${kind}@`)); return op < 0 ? null : { kind: 'answer', answer: 2, reason: code, op, detail: 'its stand point lies in a doorway' }; };
+  w = world(); w.blocks = through('edit.place-in-passage', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnish], [['shed', 'stool'], undefined], JSON.stringify(a));
+  assert.match(a.furnished, /^its rooms got 1 thing: stool; one undo takes back house and furniture; /);
+  assert.match((await creatorOp({ op: 'edit', world: { verb: 'furnish', ref: text(3) } })).did, /1 dropped; dropped: e_1\/shed-workbench \(edit\.place-in-passage\)/);
+  // refused as a whole (another's claim): nothing is tried piece by piece
+  w = world(); w.blocks = through('edit.claimed', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnished], [['shed'], undefined]);
+  assert.match(a.furnish, /^its rooms are empty: .*\(edit\.claimed: /);
   // no house in it: one edit, as ever
   w = world(); a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind: 'eden:stool@1220cf' }], furnish: true });
   assert.deepEqual([w.stands(), a.furnished, a.furnish], [['stool'], undefined, undefined]);
