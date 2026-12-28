@@ -80,6 +80,22 @@ test('a list reads each point with the low floors where the list leaves them, in
   for (const at of both({ op: 'remove', node: 'deck' }, seat(1, 0))) assert.deepEqual([at[1], at.chair], [[0, 0, 0], [1, 0, 0]], 'a removed one is no floor any more');
 });
 
+test('a small deck moved beside something, off a big one that the list moves too, stands on what is there, whichever is first', () => {
+  const nodes = things(['deck', 0, 0, 0, 3, 150], ['mat', 1, 0.15, 0, 1, 50], ['chair', 1, 0.2, 0, 0.3]), kept = (x) => move('mat', x, 0, { on_ground: 'kept' });
+  for (const [x, y] of [[40, 0], [11, 0.15], [0, 0]]) for (const list of [[move('deck', 10), kept(x)], [kept(x), move('deck', 10)]]) {
+    assert.deepEqual(edit(nodes, list).at, { deck: [10, 0, 0], mat: [x, y, 0], chair: [x, y + 0.05, 0] }, `to ${x}, ${list.map((o) => o.node)}`);
+  }
+});
+
+test('with one in a house the list\'s own order holds; a small deck on a big one that is removed comes down, whichever is first', () => {
+  const nodes = things(['house', 0, 0, 0, 5, 300], ['deck', 20, 0, 0, 3, 150], ['stage', 1, 0.3, 1, 1, 150]), stage = move('stage', 2), house = { op: 'remove', node: 'house' };
+  nodes.find((n) => n.id === 'stage').parent = 'house-f';
+  assert.deepEqual(edit(nodes, [stage, house]).at, { stage: [2, 0.3, 0] });
+  assert.deepEqual(edit(nodes, [move('deck', 20, 1), stage, house]).at, { deck: [20, 0, 1], stage: [2, 0.3, 0] });
+  const two = things(['deck', 0, 0, 0, 3, 150], ['mat', 1, 0.15, 0, 1, 50]), gone = { op: 'remove', node: 'deck' };
+  for (const list of [[move('mat', 0), gone], [gone, move('mat', 0)]]) assert.deepEqual(edit(two, list).at, { mat: [0, 0, 0] });
+});
+
 test('an edit that moves or removes no floor is left as it is', () => {
   const nodes = things(['deck', 0, 0, 0, 3, 150], ['chair', 1, 0.15, 0, 0.3]);
   assert.equal(floorEdits([move('chair', 5)], { nodes, ground: 'g', low: lowFloors(nodes, 'g') }), null);

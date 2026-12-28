@@ -65,9 +65,12 @@ export function floorEdits(ops, { nodes, ground, lift, low, entryOf = () => unde
     now.set(id, { ...now.get(id), pose: { at, orientation } });
     added.set(id, { op: 'move', node: id, atUm: at, orientation, support: { which: 1, node: ground, height: 0 } });
   };
-  for (const o of edits) {
+  // the lowest first: one that stands on another comes to where that one is, or is no longer. With one in a house or a room,
+  // whose height is that house's, the list's own order holds: it may go before the house does
+  const high = (o) => Number(now.get(String(o.node)).pose.at[1]), beside = edits.every((o) => now.get(String(o.node)).parent === ground);
+  for (const o of beside ? [...edits].sort((a, b) => high(a) - high(b)) : edits) {
     const id = String(o.node), n = now.get(id), stood = n.parent === ground ? standing(out.low, now, id, { ground, own, holds, entryOf }) : [];
-    const to = o.op === 'move' ? settle(o, { now, ground, lift: walkedLift(raw, out.low) }) : null;
+    const to = o.op === 'move' ? settle(o, { now, ground, lift: walkedLift(raw, out.low), before: walkedLift(raw, low) }) : null;
     if (to?.op) out.settled.set(o, to.op);
     if (to && !to.at) continue; // refused where the whole edit is read
     const stays = to && to.parent === ground;
@@ -95,10 +98,10 @@ export function floorEdits(ops, { nodes, ground, lift, low, entryOf = () => unde
 }
 const same = (a, b) => a.every((v, k) => Number(v) === Number(b[k]));
 
-/** Where the move `o` of a thing that has a floor takes it: `{ op, parent, at, orientation }`, `at` undefined where it has none. */
-function settle(o, { now, ground, lift }) {
+/** Where the move `o` of a thing that has a floor takes it, as high over what is there (`lift`) as it was over what it stood on (`before`): `{ op, parent, at, orientation }`, `at` undefined where it has none. */
+function settle(o, { now, ground, lift, before }) {
   const row = (id) => { const n = now.get(id); return n && { parent: n.parent, pos: n.pose?.at, rot: n.pose?.orientation }; };
-  const g = groundedOps([o], { ground, lift }, row);
+  const g = groundedOps([o], { ground, lift, before }, row);
   if (g.ok === false) return { op: null };
   const [op] = g.ops, parent = given(op.in) ? String(op.in) : now.get(String(o.node)).parent;
   if (given(op.slot)) return { op, parent: `${parent}#${op.slot}`, at: [0, 0, 0], orientation: [Q, 0, 0, 0] };
