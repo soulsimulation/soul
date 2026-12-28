@@ -167,7 +167,11 @@ function plainly(flag, words) {
   if (MINUTES.includes(flag)) return withUnit((t) => { const v = minutesOf(t); return v === null ? null : { text: String(v) }; });
   if (HOUR.includes(flag)) return withUnit((t) => { const v = hourOf(t); return v && { text: v }; });
   if (OPEN.includes(flag)) return withUnit((t) => { const v = openSaid(t); return v && { text: v }; });
-  if (SIZES.includes(flag)) { const n = words.length > 2 && /^(?:x|×|by)$/i.test(words[1]) ? 3 : 1, text = sizeSaid(words.slice(0, n).join(' ')); return text && { take: n, text }; }
+  if (SIZES.includes(flag)) {
+    const n = words.length > 2 && /^(?:x|×|by)$/i.test(words[1]) ? 3 : 1, text = sizeSaid(words.slice(0, n).join(' '));
+    // one number is both sides
+    return text ? { take: n, text } : withUnit((t) => { const v = metresOf(t); return v > 0 ? { text: `${v}x${v}` } : null; });
+  }
   return null;
 }
 

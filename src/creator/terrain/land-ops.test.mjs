@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { encode } from '../../history/day.mjs';
-import { footprints, groundOf, heightsOn, landOps } from './land.mjs';
+import { footprints, groundOf, heightsOn, landOps, landformOf } from './land.mjs';
 import { waterOf } from './water.mjs';
 import { requestOf } from '../souls-god.mjs';
 import { reading } from '../unread.mjs';
@@ -18,7 +18,7 @@ const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const N = 8, TILE_MM = 24_000;
 
 /** The small world as a copy: `roots()` and `record(hash)` as `wire.Copy` answers them. */
-function world({ dug = true, defs = [] } = {}) {
+function world({ dug = true, defs = [], level = false } = {}) {
   const records = new Map();
   const put = (m) => { const b = encode(m), h = hashOf(b); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const id = (c) => [SCOPE, c];
@@ -27,7 +27,7 @@ function world({ dug = true, defs = [] } = {}) {
   for (let tz = -4; tz < 4; tz++) {
     for (let tx = -4; tx < 4; tx++) {
       const h = new Int32Array((N + 1) * (N + 1));
-      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = tx * N + i, z = tz * N + j; h[j * (N + 1) + i] = 200 * ((3 * x + z) % 7) - 35 * z; }
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = tx * N + i, z = tz * N + j; h[j * (N + 1) + i] = level ? 0 : 200 * ((3 * x + z) % 7) - 35 * z; }
       tiles.push([tx, tz, new Uint8Array(h.buffer), Uint8Array.from({ length: N * N }, (_, k) => (k + tx + 4) % 3)]);
     }
   }
@@ -79,7 +79,8 @@ const CASES = [
   { land: 'extend', toward: 'e', metres: '48' },
   { verb: 'expand', extent: '260' },
 ];
-/** Each case's digest from the client before #8466, and the ground's; the valley's since its outline has its whole width (#11583). */
+/** Each case's digest from the client before #8466, and the ground's; the valley's since its outline has its whole width (#11583),
+ *  the plateau's since its slopes fit in it (#11609). */
 const BEFORE = {
   ground: 'd009b3eb1f2f170e',
   'hill 10,-20': 'bc5fd36425c8044d',
@@ -91,7 +92,7 @@ const BEFORE = {
   'raise 5,5': 'fde8f16803e66a55',
   'flatten -60,10': 'bd8de209cf0c1c1e',
   'valley [[-50,-50],[40,30]]': '8664bc8456429c53',
-  'plateau 30,-40,20,16': '9ff4fa039cac5b2d',
+  'plateau 30,-40,20,16': 'dffff513891696f6',
   'hill -80,-80': '5a1261e612cef3d7',
   'water 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93': '7ba10dc078c2040a',
   'extend e': '4a9de634b1ec368e',
@@ -232,7 +233,8 @@ const god = (copy, ...words) => {
 
 test('#11583: a flag the shape does not go by is refused by name, with those it has, and nothing is made', () => {
   const copy = world(), says = (...w) => { const a = god(copy, 'land', ...w); return a.code ? [a.code, a.flags, /goes by (.*) here/.exec(a.detail)?.[1]] : a.says; };
-  assert.deepEqual(says('raise', '--at', '20,20', '--height', '5'), ['flag.does-nothing', ['--height'], '--at, --radius, --amount']);
+  const [code, flags, goes] = says('raise', '--at', '20,20', '--face', '5');
+  assert.deepEqual([code, flags, ['--at', '--radius', '--amount', '--height'].every((f) => goes.split(', ').includes(f)), goes.includes('--face')], ['flag.does-nothing', ['--face'], true, false]);
   assert.deepEqual(says('plateau', '--rect', '30,-40,20,16', '--level', '4').slice(0, 2), ['flag.does-nothing', ['--level']]);
   assert.deepEqual(says('terrace', '--rect', '30,-40,20,16', '--step', '1', '--level', '2').slice(0, 2), ['flag.does-nothing', ['--level']], 'steps have no level');
   assert.deepEqual(says('hill', '--at', '0,0', '--path', '[[0,0],[9,9]]').slice(0, 2), ['flag.does-nothing', ['--at']]);
@@ -250,8 +252,9 @@ test('#11583: a flag the shape does not go by is refused by name, with those it 
 test('#11583: the answer says what the ground does, measured, and a shape\'s size as it is', () => {
   const copy = world(), says = (...w) => { const a = god(copy, 'land', ...w); return a.says ?? a.detail; };
   assert.match(says('hill', '--at', '10,-20', '--height', '8', '--radius', '30'), /^a hill 8 m high and 60 m across, its middle at 10,-20; the ground itself rises 7\.\d+ m at most: /);
-  // ten metres of slope from each side of a 16 m wide plateau: its middle is not at its height
-  assert.match(says('plateau', '--rect', '30,-40,20,16'), /^a plateau 4 m high, 20 by 16 m, its outer 10 m a slope; the ground itself rises 3\.1\d* m at most: /);
+  // ten metres of slope from each side of a 16 m wide plateau: its middle is not at its height; with none said, they fit in it (#11609)
+  assert.match(says('plateau', '--rect', '30,-40,20,16', '--edge', '10'), /^a plateau 4 m high, 20 by 16 m, its outer 10 m a slope; the ground itself rises 3\.1\d* m at most: /);
+  assert.match(says('plateau', '--rect', '30,-40,20,16'), /^a plateau 4 m high, 20 by 16 m, its outer 4 m a slope; the ground itself rises 4 m at most: /);
   assert.match(says('cliff', '--path', '[[-50,0],[50,0]]'), /^a cliff 10 m high and 100 m long, its south side up, /);
   assert.match(says('cliff', '--path', '[[0,-50],[0,50]]', '--side', '-1'), /, its east side up, /);
   assert.match(says('raise', '--at', '95,95', '--radius', '60'), /; part of it lies past the edge of the ground, where nothing changed: land extend makes more$/);
@@ -301,4 +304,64 @@ test('#11583: a hill is in the way by its round foot, not by the corners of its 
   const tree = { geometry: { bounds_mm: [6000, 7000, 6000], parts: [{ ...cyl, r: 300, h: 3000, at: [0, 1500, 0] }, { kind: 'sphere', at: [0, 5500, 0], r: 3000 }] } };
   assert.deepEqual([reach(footprints(plan(), tree)), reach(footprints(plan(), tree, 4000))], [0, 4]);
   assert.equal(reach(footprints(plan({ scale: 0.5 }), tree)), 2, 'half as large, its crown comes under a body\'s height and is in the way');
+});
+
+test('#11609: every shape takes every way of saying where, and another word for it; the answer says how it was read', () => {
+  const copy = world(), says = (...w) => { const a = god(copy, 'land', ...w); return a.ok === false ? `${a.code}: ${a.detail}` : a.says; };
+  const WAYS = [['--at', '20,20'], ['--at', '20,20', '--radius', '8'], ['--at', '20,20', '--size', '12x8'], ['--rect', '20,20,12,8'], ['--circle', '20,20,8'], ['--area', '[[10,10],[30,10],[30,20],[10,20]]'], ['--path', '[[10,20],[40,20]]'], ['--near', '20,20']];
+  for (const land of ['raise', 'lower', 'flatten', 'fill', 'smooth', 'knoll', 'hill', 'mountain', 'plateau', 'terrace', 'valley', 'ditch', 'cliff', 'ramp']) for (const way of WAYS) {
+    const a = god(copy, 'land', land, ...way);
+    if (land === 'mountain' && a.code === 'edit.terrain-under-soul') continue; // 400 m across
+    assert.ok(a.ops?.some((o) => o.op === 'rows' && o.rows.length), `land ${land} ${way.join(' ')}: ${JSON.stringify(a).slice(0, 300)}`);
+    assert.match(a.says, /; the ground itself /);
+  }
+  for (const land of ['pond', 'lake', 'river', 'channel']) for (const way of WAYS) {
+    const a = god(copy, 'land', land, ...way, '--flood');
+    assert.ok(a.ops || a.code === 'land.steep', `land ${land} ${way.join(' ')}: ${JSON.stringify(a).slice(0, 300)}`); // a river has one level; this ground is wavy
+  }
+  // a word that means a shape; a height and a depth by what the shape does
+  assert.match(says('hole', '--at', '20,20', '--radius', '8', '--depth', '2'), /^hole as lower: the ground is lowered by 2 m at 20,20, /);
+  assert.match(says('Trench', '--path', '[[10,20],[40,20]]', '--height', '2'), /^Trench as ditch: a ditch 2 m deep and 30 m long, /);
+  assert.match(says('raise', '--at', '20,20', '--height', '5'), /^the ground is raised by 5 m at 20,20, /);
+  assert.match(says('lower', '--path', '[[10,20],[40,20]]', '--amount', '2'), /^a ditch 2 m deep/);
+  // a size its name does not go: made, and what it is by its size
+  assert.match(says('hill', '--at', '20,20', '--radius', '8', '--height', '3'), /^a hill, by its size a knoll, 3 m high and 16 m across, /);
+  assert.match(says('hill', '--at', '20,20', '--height', '3'), /^a hill, by its size a knoll, 3 m high and 19\.2 m across, /, 'as wide as a hill of its height');
+  assert.match(says('hill', '--at', '20,20', '--height', '20'), /^a hill 20 m high and 160 m across, /, 'one within its sizes as before');
+  // over an area all of it goes up, with a slope at its edge
+  assert.match(says('raise', '--rect', '20,20,40,24', '--amount', '2'), /^the ground is raised by 2 m over 40 by 24 m, its outer 4 m a slope; the ground itself rises 2 m at most: /);
+  assert.match(says('hill', '--rect', '20,20,60,12', '--height', '4'), /^a ridge along it, for the area is long: a ridge, for a hill, by its size a knoll, 4 m high, 48 m long and 12 m across/);
+  assert.match(says('valley', '--at', '20,20', '--radius', '8'), /^16 m from west to east, --path .* lays it another way: a valley 8 m deep and 16 m long/);
+  assert.match(says('terrace', '--at', '20,20', '--width', '12', '--height', '3'), /^a terrace level at [-\d.]+ m, 12 by 12 m, /);
+  // a hole is filled whole, level with the ground at its edge: not less and less from its middle
+  const hole = landformOf('fill', { at: '20,20', radius: '6' }, (x, z) => (Math.hypot(x - 20, z - 20) < 5.9 ? -3 : 0), 'l').landform;
+  assert.deepEqual([hole.kind, hole.level, hole.edge, hole.area.length], ['terrace', 0, 3, 24]);
+  // what is no shape names the command that makes it
+  for (const [w, how] of [['wall', /`place <kind> --at x,z`/], ['island', /`land lake /], ['beach', /`ground <palette> --area <place>`/], ['move', /`undo`/]]) assert.throws(() => requestOf(['land', w, '--at', '1,2']), how);
+  assert.throws(() => requestOf(['land', 'swamp', '--at', '1,2']), /land raise, lower, .*, not swamp$/);
+  assert.match(says('hill'), /^land\.flag: where\? --at x,z with --radius m or /);
+});
+
+test('#11609: a landform is named, goes beside a thing or over a place, and ground that is level already is no refusal', () => {
+  const copy = world(), g = groundOf(copy), outline = (a) => a.ops[0].fields[11].map(([x, z]) => [x / 1000, z / 1000]), mid = (a) => [0, 1].map((k) => outline(a).reduce((s, p) => s + p[k], 0) / outline(a).length);
+  assert.deepEqual(god(copy, 'land', 'hill', '--at', '10,-20', '--title', 'Lookout').ops[0].fields[4], { words: 'Lookout' });
+  // beside a cup: near it, and over no thing, no water and nobody
+  const cup = g.things[3], at = [Number(cup.position[0]) / 1e6, Number(cup.position[2]) / 1e6], a = god(copy, 'land', 'knoll', '--near', cup.id, '--radius', '5', '--height', '2');
+  assert.ok(a.ops, JSON.stringify(a)); assert.match(a.says, new RegExp(`^beside ${cup.id}, round [-\\d.,]+: a knoll 2 m high`));
+  const far = Math.hypot(mid(a)[0] - at[0], mid(a)[1] - at[1]);
+  assert.ok(far > 5 && far < 40, `${far} m away`);
+  for (const t of g.things) assert.ok(Math.hypot(Number(t.position[0]) / 1e6 - mid(a)[0], Number(t.position[2]) / 1e6 - mid(a)[1]) >= 5, `${t.id} stands free`);
+  for (const w of [['place', 'eden:pond', '--near', cup.id, '--size', '6x6'], ['place', 'eden:hill', '--beside', cup.id, '--radius', '5', '--height', '2'], ['land', 'pond', '--near', cup.id, '--size', '6x6']]) assert.match(god(copy, ...w).says ?? JSON.stringify(god(copy, ...w)), /^beside /, w.join(' '));
+  assert.equal(god(copy, 'land', 'knoll', '--near', `${S}-9999`).code, 'land.near');
+  assert.equal(god(copy, 'land', 'mountain', '--near', cup.id).code, 'land.things-there', 'no room for 400 m');
+  // over a place, or at a spot in it; another thing is no ground
+  assert.match(god(copy, 'land', 'knoll', '--in', `${S}-94`, '--at', '10,-20', '--radius', '5').says, /^a knoll /, 'a place that is no water');
+  assert.deepEqual(outline(god(copy, 'land', 'raise', '--in', `${S}-93`, '--amount', '1')), [[50, 50], [60, 50], [55, 60]]);
+  assert.match(god(copy, 'land', 'knoll', '--in', `${S}-93`, '--at', '55,54', '--radius', '4').says, /^a knoll /);
+  assert.deepEqual([god(copy, 'land', 'knoll', '--in', `${S}-93`, '--at', '10,-20', '--radius', '5').code, god(copy, 'land', 'knoll', '--in', cup.id).code], ['land.in', 'land.in']);
+  // on ground that is level all over
+  const flat = [['flatten', '--rect', '60,-60,20,20', '--level', '0'], ['raise', '--at', '900,900'], ['raise', '--at', '20,20', '--amount', '0']].map((w) => god(world({ level: true }), 'land', ...w));
+  assert.deepEqual([flat[0].now, flat[1].code, flat[2].code], [true, 'land.nothing', 'land.nothing'], JSON.stringify(flat));
+  assert.match(flat[0].says, /^the ground is so already, so nothing was sent: the ground is levelled to 0 m over 20 by 20 m/);
+  assert.match(flat[1].detail, /past the edge/); assert.match(flat[2].detail, /too low or too small/);
 });

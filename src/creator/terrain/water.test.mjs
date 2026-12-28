@@ -23,11 +23,11 @@ test('place of a water kind is the land verb that digs it, at a point, along a l
   assert.equal(waterOf(['eden:pine', '--at', '1,2']), null);
   assert.equal(waterOf(['town:pond', '--at', '1,2']), null);
   assert.equal(waterOf(['constructor', '--at', '1,2']), null);
-  assert.throws(() => world('land', 'hill', '--at', '0,0', '--title', 'Foo'), /--title names a pond/);
+  assert.deepEqual(world('land', 'hill', '--at', '0,0', '--title', 'Foo'), { verb: 'land', land: 'hill', at: '0,0', title: 'Foo' });
 });
 
 test('no form of place leaves a name where water was meant: the rest is refused with the command', () => {
-  for (const words of [['--row', '3', '--at', '0,0'], ['--beside', 'g-4'], [], ['--path', '[[0,0],[9,0]]'], ['--at', '0,0', '--circle', '0,0,4']]) {
+  for (const words of [['--row', '3', '--at', '0,0'], ['--beside', 'g-4', '--at', '0,0'], [], ['--path', '[[0,0],[9,0]]'], ['--at', '0,0', '--circle', '0,0,4']]) {
     const [code, said] = refusal(() => requestOf(['place', 'eden:pond', ...words]));
     assert.equal(code, 'place.water', words.join(' ')); assert.match(said, /place eden:pond --at x,z --size 12x12/);
   }
@@ -39,11 +39,15 @@ test('soulsimulation/soulsimulation#11240: a hill or a mountain asked for by its
   assert.deepEqual(world('place', '--in', 'g-1', 'mountain@1220ab', '--at', '0,3,10', '--height', '90', '--size', '300x200'), { verb: 'land', land: 'mountain', in: 'g-1', height: '90', radius: '150', at: '0,10' });
   assert.deepEqual(world('place', 'eden:hill', '--path', '[[0,0],[60,0]]', '--radius', '30'), { verb: 'land', land: 'hill', path: '[[0,0],[60,0]]', radius: '30' });
   assert.equal(requestOf(['check', 'place', 'eden:hill', '--at', '1,2']).req.op, 'check');
+  // beside a thing, over an area, and with a name (#11609)
+  assert.deepEqual(world('place', 'eden:hill', '--beside', 'g-4', '--title', 'Foo'), { verb: 'land', land: 'hill', title: 'Foo', near: 'g-4' });
+  assert.deepEqual(world('place', 'eden:hill', '--rect', '0,0,30,20'), { verb: 'land', land: 'hill', rect: '0,0,30,20' });
+  assert.deepEqual([world('place', 'eden:pond', '--near', 'g-4').size, world('place', 'eden:river', '--near', 'g-4', '--width', '5').size, world('place', 'eden:bridge', '--near', 'g-4').near], ['12x12', '40x5', 'g-4']);
   // what the request says is a landform the verb makes, with the verb's own sizes where none are named
   assert.deepEqual([landformOf('hill', world('place', 'eden:hill', '--at', '40,-5'), () => 0, 'l').landform].map(({ kind, c, r, h }) => [kind, c, r, h]), [['bump', [40, -5], 80, 25]]);
   assert.equal(waterOf(['town:hill', '--at', '1,2']), null);
   assert.equal(waterOf(['eden:pine', '--on', 'hill']), null, 'a thing on a hill');
-  for (const words of [[], ['--row', '3', '--at', '0,0'], ['--beside', 'g-4'], ['--at', 'here'], ['--at', '0,0', '--path', '[[0,0],[9,0]]'], ['--at', '0,0', '--size', '9x9', '--radius', '30'], ['--at', '0,0', '--title', 'Foo']]) {
+  for (const words of [[], ['--row', '3', '--at', '0,0'], ['--beside', 'g-4', '--at', '0,0'], ['--at', 'here'], ['--at', '0,0', '--path', '[[0,0],[9,0]]'], ['--at', '0,0', '--size', '9x9', '--radius', '30']]) {
     const [code, said] = refusal(() => requestOf(['place', 'eden:hill', ...words])) ?? [];
     assert.equal(code, 'place.hill', words.join(' ')); assert.match(said, /radius m/);
   }

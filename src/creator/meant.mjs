@@ -8,6 +8,7 @@
 
 import { MANY_MOST } from './many-places.mjs';
 import { colourSaid, sideOf, turnOf } from './said.mjs';
+import { isLandform } from './terrain/land-said.mjs';
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
 const usage = (detail) => refused('usage', detail), unknown = (detail) => refused('unknown-command', detail);
@@ -136,6 +137,13 @@ function commandOf(verb, rest, verbs) {
     if (alone && ['grow', 'enlarge'].includes(verb)) return ['expand', rest[0].replace(/\s*m$/, '')];
     throw unknown(alone ? `there is no command ${verb}: \`expand <metres>\` makes the world wider, and nothing makes it smaller; ${NO_SIZE}. Nothing was sent` : NO_SIZE);
   }
+  // `dig --at 3,4`, `pond --at 3,4`: a shape of the land; `raise <id> 1`: a thing goes up
+  if (['raise', 'lift', 'lower'].includes(verb) && isId(rest[0])) {
+    const by = rest.slice(1).filter((w) => !['--by', '--up', '--height'].includes(w)), up = by.length === 1 && /^-?\d+(?:\.\d+)?\s*m?$/.test(by[0]) ? Number(by[0].replace(/\s*m$/, '')) : NaN;
+    if (Number.isNaN(up)) throw usage(`move ${rest[0]} --up <metres> lifts a thing, a negative number lowers it`);
+    return ['move', rest[0], '--up', String(verb === 'lower' ? -up : up)];
+  }
+  if (isLandform(verb)) return ['land', verb, ...rest];
   throw Object.hasOwn(INSTEAD, verb) ? unknown(`there is no command ${verb}: ${INSTEAD[verb]}`) : noSuch(verb, verbs);
 }
 

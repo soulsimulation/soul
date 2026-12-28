@@ -30,10 +30,10 @@ export function waterCommand(kind) {
 }
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
-const TAKES = ['at', 'size', 'path', 'width', 'area', 'rect', 'circle', 'in', 'level', 'depth', 'title', 'height'];
+const TAKES = ['at', 'near', 'beside', 'size', 'path', 'width', 'area', 'rect', 'circle', 'in', 'level', 'depth', 'title', 'height'];
 
-const HILL_TAKES = ['at', 'path', 'height', 'radius', 'peak', 'size', 'in'];
-/** The words after `place eden:hill` as the `land hill` request: `--at x,z` or a ridge's `--path`; `--size` is across. */
+const HILL_TAKES = ['at', 'near', 'beside', 'path', 'rect', 'circle', 'area', 'height', 'radius', 'peak', 'width', 'size', 'title', 'in'];
+/** The words after `place eden:hill` as the `land hill` request: `--at x,z`, `--near <id>`, an area or a ridge's `--path`; `--size` is across. */
 function raisedOf(hill, words) {
   const flags = {}, other = [], how = `a ${hill} is raised ground, which Souls walk up: ${hillCommand(hill)}, or --path '[[x,z],[x,z]]' for a ridge`;
   for (let i = 0; i < words.length; i++) {
@@ -41,9 +41,10 @@ function raisedOf(hill, words) {
     if (w.startsWith('--') && HILL_TAKES.includes(f) && has) flags[f] = words[++i];
     else { other.push(w); if (w.startsWith('--') && has) i++; }
   }
-  if (other.length) throw refused('place.hill', `${how}; it takes --at, --path, --height, --radius, --size, --peak and --in, not ${other.join(' ')}`);
-  const { at, size, ...rest } = flags;
-  if ((at === undefined) === (flags.path === undefined)) throw refused('place.hill', `${how}: one of the two`);
+  if (other.length) throw refused('place.hill', `${how}; it takes ${HILL_TAKES.map((f) => `--${f}`).join(', ')}, not ${other.join(' ')}`);
+  const { at, size, beside, ...rest } = flags;
+  if (beside !== undefined) rest.near ??= beside;
+  if ([at, rest.near, rest.path, rest.rect, rest.circle, rest.area].filter((v) => v !== undefined).length !== 1) throw refused('place.hill', `${how}: one way of saying where`);
   const m = size === undefined ? null : /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size));
   if (size !== undefined && (!m || flags.radius !== undefined)) throw refused('place.hill', '--radius m, or --size <w>x<d> in metres');
   const out = { verb: 'land', land: hill, ...rest, ...(m ? { radius: String(Math.max(Number(m[1]), Number(m[2])) / 2) } : {}) };
@@ -71,9 +72,9 @@ export function waterOf(words) {
   const bridge = w.land === 'bridge', how = `${bridge ? 'a bridge that carries Souls is laid from bank to bank' : 'water is dug into the ground'}: ${waterCommand(plain[0])}`;
   for (const f of bridge ? ['area', 'circle', 'level', 'depth', 'flood'] : ['height']) if (flags[f] !== undefined) other.push(`--${f}`);
   if (plain.length > 1 || other.length) throw refused('place.water', `${how}; \`place\` of one takes ${bridge ? '--at x,z with --size, --path or --rect, and --width, --height, --title' : '--at x,z with --size, --path, --area, --rect or --circle, and --level, --depth, --title, --flood'}, not ${[...plain.slice(1), ...other].join(' ')}`);
-  const { at, size, in: into, ...rest } = flags, out = { verb: 'land', land: w.land, kind: `eden:${w.land}`, title: w.land, ...rest, ...(w.course ? {} : { banks: 'even' }), ...(into !== undefined ? { in: into } : {}) };
+  const { at, size, near, beside, in: into, ...rest } = flags, by = near ?? beside, out = { verb: 'land', land: w.land, kind: `eden:${w.land}`, title: w.land, ...rest, ...(w.course ? {} : { banks: 'even' }), ...(into !== undefined ? { in: into } : {}) };
   const shaped = ['path', 'area', 'rect', 'circle'].filter((f) => flags[f] !== undefined);
-  if (shaped.length > 1 || (shaped.length && (at !== undefined || size !== undefined))) throw refused('place.water', `${how}: one shape, or --at x,z with --size`);
+  if (shaped.length > 1 || (shaped.length && (at !== undefined || by !== undefined || size !== undefined))) throw refused('place.water', `${how}: one shape, or --at x,z with --size`);
   if (w.course ? flags.circle !== undefined : flags.path !== undefined) throw refused('place.water', `${how}: a ${w.land} is laid ${w.course ? 'along a --path or over an area' : 'over an area, not along a path'}`);
   if (bridge && flags.rect !== undefined) {
     const [cx, cz, a, b] = String(flags.rect).split(',').map(Number), { rect: _r, ...plainOut } = out;
@@ -82,17 +83,20 @@ export function waterOf(words) {
   }
   if (shaped.length) return out;
   const p = String(at ?? '').split(',').map(Number), spot = p.length === 3 ? [p[0], p[2]] : p;
-  if (at === undefined || spot.length !== 2 || !spot.every(Number.isFinite)) throw refused('place.water', `${how}; or \`place\` it --at x,z in metres`);
+  if (at !== undefined && by !== undefined) throw refused('place.water', `${how}: --at x,z or --near, not both`);
+  if (by === undefined && (at === undefined || spot.length !== 2 || !spot.every(Number.isFinite))) throw refused('place.water', `${how}; or \`place\` it --at x,z in metres`);
   const m = size === undefined ? null : /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size));
   if (size !== undefined && !m) throw refused('place.water', '--size <w>x<d> in metres');
-  if (bridge) return { ...out, at: spot.join(','), ...(m ? { metres: String(Math.max(Number(m[1]), Number(m[2]))), width: String(flags.width ?? Math.min(Number(m[1]), Number(m[2]))) } : {}) };
+  if (bridge) return { ...out, ...(by === undefined ? { at: spot.join(',') } : { near: by }), ...(m ? { metres: String(Math.max(Number(m[1]), Number(m[2]))), width: String(flags.width ?? Math.min(Number(m[1]), Number(m[2]))) } : {}) };
   const [x, z] = spot, [a, b] = m ? [Number(m[1]), Number(m[2])] : w.size;
   // one with a course runs along the longer side of its size
   if (w.course) {
     if (flags.width !== undefined && m) throw refused('place.water', '--size or --width, not both');
+    if (by !== undefined) return { ...out, near: by, size: m ? `${a}x${b}` : `${a}x${flags.width ?? b}`, width: undefined };
     const along = a >= b ? [[x - a / 2, z], [x + a / 2, z]] : [[x, z - b / 2], [x, z + b / 2]];
     return { ...out, path: JSON.stringify(along), width: String(flags.width ?? Math.min(a, b)) };
   }
+  if (by !== undefined) return { ...out, near: by, size: `${a}x${b}` };
   const oval = Array.from({ length: 24 }, (_, i) => [x + (a / 2) * Math.cos((2 * Math.PI * i) / 24), z + (b / 2) * Math.sin((2 * Math.PI * i) / 24)].map((v) => Math.round(v * 100) / 100));
   return { ...out, spot: `${x},${z}`, span: `${a}x${b}`, area: JSON.stringify(oval) };
 }

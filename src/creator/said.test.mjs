@@ -61,6 +61,11 @@ function copyOf(fields, ground = {}) {
   return { roots: () => JSON.stringify({ local: Buffer.from(root).toString('hex') }), record: (h) => records.get(h) ?? null };
 }
 
+test('a size: both sides, or one number for both', () => {
+  const size = (...w) => requestOf(['land', 'lake', '--at', '1,2', '--size', ...w]).req.world.size;
+  assert.deepEqual([size('20x10'), size('20m', 'x', '10m'), size('20', 'by', '10'), size('20'), size('20m'), size('20', 'm')], ['20x10', '20x10', '20x10', '20x20', '20x20', '20x20']);
+});
+
 test('how it is now: weather, sky, ground, time and arrival alone send nothing', () => {
   const now = 10 * 3_600_000_000, copy = copyOf({ 75: 'souls:rain', 76: 90, 77: 60, 78: 30, 65: now + 600_000_000, 89: 'souls:clear-day', 91: 14 * 3_600_000_000 }, { 103: 'souls:sand' });
   const as = (verb, c = copy) => { const w = worldOps(c, { verb }, now); assert.deepEqual([w.now, w.ops], [true, undefined], verb); return w; };
