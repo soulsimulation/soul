@@ -264,15 +264,15 @@ test('look x,z: a picture of the ground there, from a corner nothing stands befo
     }
     assert.equal(opened, 2);
     assert.deepEqual([parseLook(['1,-2,60', '--from', 'north']), parseLook(['1,2,9000']), parseLook(['--out', 'a.png'])].map((o) => [o.around, o.from, o.last, o.hour]), [[[1, -2, 60], 270, undefined, '12:00'], [[1, 2, 400], undefined, undefined, '12:00'], [undefined, undefined, true, '12:00']]);
-    for (const bad of [['kitchen', '--from', 'up'], ['kitchen', '--from'], ['Ada', '--eyes', '--from', 'north'], ['--eyes']]) await assert.rejects(runLook(bad, how), { code: 'usage' });
+    for (const bad of [['kitchen', '--from', 'up'], ['kitchen', '--from'], ['Ada', '--face', '--from', 'north'], ['--face']]) await assert.rejects(runLook(bad, how), { code: 'usage' });
     await assert.rejects(runLook([], { ...how, ask: null }), { code: 'made.nothing' });
-    await assert.rejects(runLook(['0,0', '--eyes'], how), { code: 'usage' });
+    await assert.rejects(runLook(['0,0', '--face'], how), { code: 'usage' });
     // what the copy says no picture can come of: no page is opened for it, and the nearest name is given
     const before = Date.now(), knows = { ...how, ask: async (r) => (r.op === 'space' ? { ok: true, at: 42, origins: true, nodes: copied().map((n) => (n.id === 's-1' ? { ...n, origin: 'place_market' } : n)) } : { ok: false }) };
     await assert.rejects(runLook(['the old cottage'], how), (e) => e.code === 'nothing-by-that-name' && e.choices[0] === 'cottage 1' && /cottage 1/.test(e.message) && /x,z in metres/.test(e.message));
     await assert.rejects(runLook(['kitchin'], knows), (e) => e.code === 'nothing-by-that-name' && e.choices.join() === 'kitchen');
     await assert.rejects(runLook(['zzqq'], knows), (e) => e.code === 'nothing-by-that-name' && !e.choices && /called zzqq in the world\. A spot/.test(e.message));
-    await assert.rejects(runLook(['bench 3', '--eyes'], how), (e) => e.code === 'eyes-are-a-souls');
+    await assert.rejects(runLook(['bench 3', '--face'], how), (e) => e.code === 'face-is-a-souls');
     assert.ok(Date.now() - before < 1000);
     assert.equal(opened, 2, 'refused with no page opened');
     // what only the page can tell is left to it, and so is all when there is no copy to ask

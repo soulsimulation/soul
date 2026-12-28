@@ -332,6 +332,9 @@
 //                                                 see your work. f.png, and beside it f-near.png, f-north.png and so on
 //   souls-god.mjs look <place|thing|soul|id> [--eyes] | look <x,z[,wide]>   one thing whole, or a spot so many metres wide
 //                 [--from north|southeast|...] the side to stand on  [--out f.png|.jpg] [--size WxH] [--page <url>]
+//                 --eyes: of a Soul, what it sees; of anything else, what a person near it sees, 1.6 m over the floor
+//                 there; --from <x,z>: a person right at that spot. The answer says where they stand (`stands`),
+//                 how far it is to the middle of what is looked at (`far_m`) and what is in between (`in_between`).
 //                                                a picture of it, drawn here from the public stream (souls.mjs shoot);
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
@@ -1693,7 +1696,7 @@ function requestIn(argv) {
     return { show: absolute(file), ...(to === undefined ? {} : { out: absolute(to) }), creator };
   }
   if (verb === 'look') {
-    const how = 'look (what you just made, all sides in one call) | look <place|thing|soul|id|x,z[,wide]|file.glb|kit.json> [--eyes] [--from north|east|south|west] [--now | --hour HH:MM] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
+    const how = 'look (what you just made, all sides in one call) | look <place|thing|soul|id|x,z[,wide]|file.glb|kit.json> [--eyes (of a Soul, else of a person who stands near it)] [--from north|east|south|west | --from x,z (a person stands there)] [--now | --hour HH:MM] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
     if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
     try { if (message === undefined) parseLook(rest); else parseShoot(['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
