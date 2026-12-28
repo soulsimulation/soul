@@ -94,15 +94,20 @@ const isOwn = (form, { me, kinds, hands }) => Boolean(kinds[me?.entry ?? me?.kin
 /** The things `words` find that offer `form` themselves; for an act of the own body, no other Soul's body. */
 const offeringIt = (words, form, ctx) => (ctx.find?.(words, form) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && !(r.soul !== undefined && isOwn(form, ctx)));
 
+/** The act of a found row that gives what was asked for now, as its `why` says it (`gives: cup of coffee (take)`), and what it gives; null for none. */
+const givingAct = (r) => { const g = (r.why ?? []).map((l) => /^gives: (.+) \((\w+)\)$/.exec(l)).find(Boolean); return g ? { verb: g[2], what: g[1] } : null; };
+
 /** The acts `<verb>:<id>` on the things `words` find: those offering the verb first (`only`: those alone), never this
  *  Soul's own body. A walk takes any thing, and so does an act of the own body on a thing (`onAnyThing`); a Soul found
- *  where none offers the verb is walked to (souls#6429). */
+ *  where none offers the verb is walked to (souls#6429), and what gives the thing named is sent the act that gives it
+ *  ("drink coffee" at a counter: `take`). Never an act on a thing that doesn't offer it. */
 function actsOnFound(verb, words, ctx, only = false) {
   const form = snakeOf(verb), any = onAnyThing(form, ctx), pick = () => (ctx.find?.(words, null) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && (!any || canBeDone(form, r, ctx)));
   const offering = form === 'walk' ? null : offeringIt(words, form, ctx);
   const found = !offering ? pick() : offering.length || only ? offering : pick();
-  const by = (r) => (offering && !offering.length && r.soul !== undefined && !any ? 'walk' : verb);
-  return found.slice(0, CHOICES_MOST).map((r) => ({ act: `${by(r)}:${r.id}`, name: r.name }));
+  const by = (r) => (!offering || offering.length || any ? verb : r.soul !== undefined ? 'walk' : givingAct(r)?.verb);
+  return found.map((r) => ({ r, verb: by(r) })).filter((x) => x.verb).slice(0, CHOICES_MOST).map((x) => ({ act: `${x.verb}:${x.r.id}`, name: x.r.name,
+    ...(offering && !offering.length && !any && x.r.soul === undefined ? { gives: givingAct(x.r).what } : {}) }));
 }
 
 /** Kinds that are where a thing stands (as in `find/resolve.mjs`): "water the garden" may mean what stands there. */
@@ -345,19 +350,24 @@ const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${nameSa
  * the act on its id, in one line; with none, the names nearest the words.
  */
 export function needsAnId(verb, words, ctx, ready = []) {
+  const form = snakeOf(verb);
   // soulsimulation/soulsimulation#11396: an id was said: it is that thing or none, and no other is named as the act to send
   if (saidId(words)) {
     const a = ctx.findOne?.(words, null), its = a?.found?.[0];
     if (a?.wrong_id) return helped('act-needs-an-id', `nothing was sent: ${a.wrong_id}`, [], 'intent.not-a-form-on-a-node');
     // a thing that has the act, but by more words than name it, is said below with the act on its id
-    const form = snakeOf(verb), can = its && (offeringIt(words, form, ctx).length || (onAnyThing(form, ctx) && canBeDone(form, its, ctx)));
+    const can = its && (offeringIt(words, form, ctx).length || (onAnyThing(form, ctx) && canBeDone(form, its, ctx)));
     if (its && !can && ctx.rows.get(its.id) && verb !== 'walk') { const e = notOffered(form, its.id, ctx); e.message = `nothing was sent: ${e.message}`; return e; }
   }
-  const named = words && !saidId(words) && snakeOf(verb) !== 'walk' ? namedInstead(verb, words, ctx.findOne?.(words, snakeOf(verb))?.found?.[0], ctx) : [];
+  const named = words && !saidId(words) && form !== 'walk' ? namedInstead(verb, words, ctx.findOne?.(words, form)?.found?.[0], ctx) : [];
   if (named.length) return namedCannot(verb, words, named, ctx);
   const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: r.act ?? `${verb}:${r.id}`, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) })) : actsOnFound(verb, words, ctx);
+  // the words find things, and none of them offers the act: what the first of them does offer, never the act on it
+  const first = words && !saidId(words) && !acts.length && form !== 'walk' ? ctx.findOne?.(words, null)?.found?.find((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && r.soul === undefined && ctx.rows.get(r.id)) : null;
+  if (first) { const e = notOffered(form, first.id, ctx); e.message = `nothing was sent: ${e.message}`; return e; }
   const near = words && !acts.length ? nearNames(words, ctx) : [];
   const after = words ? `not the words "${words}"` : 'and none came after it';
+  if (acts.length === 1 && acts[0].gives) return helped('act-needs-an-id', `nothing was sent: ${nameSaid(acts[0].name)} offers no ${form}; it gives ${nameSaid(acts[0].gives)}: try ${acts[0].act}`, acts, 'intent.not-a-form-on-a-node');
   // several: the candidates in one line, the act on each id, short enough to be read whole (`answerOf` keeps 300)
   if (acts.length > 1) return helped('act-needs-an-id', `${verb}:${words} names ${acts.length} things, so nothing was sent; send one: ${line(acts)}`, acts, 'intent.not-a-form-on-a-node');
   return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near)}`, acts, 'intent.not-a-form-on-a-node');
