@@ -230,6 +230,8 @@ function isIn(room) {
 
 /** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
 const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
+/** soulsimulation/soulsimulation#11667: and one whose only way in is open, in a side wall: furnished, nothing stands in it. */
+asked.push(['open_house', { size: [10, 8], storeys: [['kitchen', 'hall', 'living room']], openings: { east: [{ way: 1.6 }], south: [{ window: 2.8, sill: 0.3, at: 'living room' }], north: [] } }]);
 for (const [name, building] of asked) test(`rooms inside a storey: the Soul walks into every room of the ${name}, furnished as it is placed, uses a thing there, and comes out again`, async () => {
   const file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify({ name, building }));
