@@ -117,7 +117,7 @@ export function topOf(e) {
   const shapes = shapesOf(e).filter((s) => shownAtFirst(e, s)), found = [], round = roundOf(e);
   for (const s of shapes) {
     if (!['box', 'rbox', 'extrude', 'cyl', 'loft'].includes(s.kind) || Math.abs(s.pitch ?? 0) > LEVEL || Math.abs(s.roll ?? 0) > LEVEL || s.arc || s.holes) continue;
-    const { lo, hi } = writtenBox(s), t = { y: Math.round(boxOf(s, round).hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
+    const { lo, hi } = writtenBox(s.kind === 'loft' && s.top ? { ...s, polygon: s.top } : s), t = { y: Math.round(boxOf(s, round).hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
     if ((t.x[1] - t.x[0]) < 80 || (t.z[1] - t.z[0]) < 80) continue;
     // boards of one height side by side are one face
     const same = found.find((f) => Math.abs(f.y - t.y) <= 5 && f.x[0] - 60 <= t.x[1] && t.x[0] <= f.x[1] + 60 && f.z[0] - 60 <= t.z[1] && t.z[0] <= f.z[1] + 60);

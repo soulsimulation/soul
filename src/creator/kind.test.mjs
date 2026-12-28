@@ -56,6 +56,10 @@ test('shapes are measured as they are drawn: turned, and shown at first', () => 
   const e = { state: { lit: { default: false }, n: { default: 2 }, side: { default: 'front' } } };
   for (const [when, is] of [['@lit', false], ['!@lit', true], ['@n>=2', true], ['@n<2', false], ['@side=front|back', true], ['@side!=front', false], ['@n>=1&@lit', false]]) assert.equal(shownAtFirst(e, { when }), is, when);
   assert.equal(topOf({ looks: { shape: { shapes: [{ kind: 'sphere', at: [0, 0, 0], r: 500 }] } } }), null);
+  // a loft's is its `top`, not its foot: a lean-to's lies to one side, a roof that ends in a ridge has none
+  const sq = [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]], loft = (top) => topOf({ looks: { shape: { shapes: [{ kind: 'loft', at: [0, 0, 0], polygon: sq, top, h: 900 }] } } });
+  assert.deepEqual(loft([[400, -1000], [1000, -1000], [1000, 1000], [400, 1000]])?.x, [400, 1000]);
+  assert.equal(loft([[-1000, -5], [1000, -5], [1000, 5], [-1000, 5]]), null);
 });
 
 // The page's own table of drawn tops (soulsimulation/soulsimulation#11572, apps/web/src/gen-mesh/kit-tops.json): each shape's point at 100, and the height its top is drawn at.
