@@ -103,5 +103,5 @@ test('the first command of a wish is a kit as it stands, a few shapes, true in s
   assert.deepEqual([kind, not_carried, parts.length], ['mine:radio_dish', undefined, 2]);
   assert.ok(w <= fw * 1000 && d <= fd * 1000 && h > 10_000, `${w} x ${h} x ${d} mm on ${fw} x ${fd} m`);
   assert.ok(CORE.indexOf('## A wish') < CORE.indexOf("## The world's shape"), 'it comes before anything else about the work');
-  assert.ok(CORE.includes(`--replace ${kind}`), 'and the finer one takes the place of this one');
+  assert.ok(CORE.includes('`--instead <id>` for `--place`'), 'and the finer one takes the place of this one');
 });

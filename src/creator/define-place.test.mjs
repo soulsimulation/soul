@@ -63,6 +63,9 @@ test('every block of the page\'s record has its note, and what it names is there
 
 test('--place takes one place: --at x,z or --near, with --facing', () => {
   assert.equal(putOf(['loom.json']), null);
+  const exact = ['loom.json', '--place', '--at', '3,4', '--exact'];
+  assert.deepEqual([putOf(exact), exact], [{ at: [3, 4], exact: true }, ['loom.json']]);
+  for (const no of [['--exact'], ['--instead', '1-7', '--exact']]) assert.throws(() => putOf(no), { code: 'usage' });
   const words = ['loom.json', '--place', '--near', '1-3', '--facing', 'n'];
   assert.deepEqual([putOf(words), words], [{ near: '1-3', facing: 'n' }, ['loom.json']]);
   assert.deepEqual(putOf(['--at', '-3.5,4']), { at: [-3.5, 4] }, 'the place alone says it too');

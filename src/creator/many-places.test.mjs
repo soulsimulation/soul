@@ -152,7 +152,7 @@ test('the words: what goes with --each and with --scatter, as an edit and as a c
   assert.deepEqual(requestOf(['place', 'eden:lamp', '--each', 'eden:bench', '--in', 'park', '--not', 'a-1']).req, { op: 'edit', world: { verb: 'place', each: 'eden:bench', in: 'park', not: 'a-1', kind: 'eden:lamp' } });
   assert.equal(requestOf(['place', 'eden:lamp', '--each', 'eden:bench', '--expect', '35-0a1b2c3d']).req.world.expect, '35-0a1b2c3d');
   assert.deepEqual(requestOf(['check', 'place', 'eden:tree,eden:pine', '--scatter', '12', '--in', 'Birch Hill']).req, { op: 'check', world: { verb: 'place', scatter: '12', in: 'Birch Hill', kind: 'eden:tree,eden:pine' } });
-  for (const bad of [['tree', '--scatter', '0', '--in', 'x'], ['tree', '--scatter', '65', '--in', 'x'], ['tree', '--scatter', '5'], ['tree', '--scatter', '5', '--in', 'x', '--circle', '1,2,3'], ['tree', '--scatter', '5', '--near', '1,2'], ['a,b', '--each', 'bench'], ['--each', 'bench'], ['tree', '--scatter', '3', '--each', 'bench'], ['tree', '--each', 'bench', '--gap', '2']]) assert.throws(() => manyOf(bad), { code: 'usage' }, bad.join(' '));
+  for (const bad of [['tree', '--scatter', '0', '--in', 'x'], ['tree', '--scatter', '257', '--in', 'x'], ['tree', '--scatter', '5'], ['tree', '--scatter', '5', '--in', 'x', '--circle', '1,2,3'], ['tree', '--scatter', '5', '--near', '1,2'], ['a,b', '--each', 'bench'], ['--each', 'bench'], ['tree', '--scatter', '3', '--each', 'bench'], ['tree', '--each', 'bench', '--gap', '2']]) assert.throws(() => manyOf(bad), { code: 'usage' }, bad.join(' '));
   assert.throws(() => requestOf(['place', 'lamp', '--each', 'bench', '--when-clear']), { code: 'usage' });
 });
 
@@ -180,4 +180,14 @@ test('things the world leaves no spot beside are named all at once: after the fi
   assert.equal((await run([refused(1, {}), none('a', 'a'), { ok: true }]))[0].detail, 'no spot beside a');
   const [first, once] = await run([none('a', 'a')]);
   assert.deepEqual([first, once], [{ ok: false, code: 'place.no-room', detail: 'no spot beside a', not: 'a' }, [{}]]);
+});
+
+// soulsimulation/soulsimulation#11484: 36 of 40 was a refusal, and nothing stood.
+test('those that fit are the answer when the rest may be left out, and the rest is named', () => {
+  let why; const small = { rings: [[[-6, 9], [0, 9], [0, 15], [-6, 15]]], kinds: ['eden:tree'], n: 40, fewer: (w) => { why = w; } }, some = scatterSpots(small, made());
+  assert.ok(some.length > 0 && some.length < 40 && why.length > 0, `${some.length}: ${why}`);
+  assert.throws(() => scatterSpots({ rings: [[[-1, -1], [-0.9, -1], [-0.9, -0.9]]], kinds: ['eden:tree'], n: 4, fewer: () => assert.fail('none fits') }, made()), { code: 'scatter.no-room' });
+  let none; const lamps = eachSpots(['h-9', 'h-12', 'h-14'], 'eden:lamp', { space: inn(), entries, ground: 'h-1', guard: () => null, called: (id) => `crate ${id}`, fewer: (n) => { none = n; } });
+  assert.deepEqual([lamps.map((l) => l.of), none.map((n) => [n.id, n.name])], [['h-9'], [['h-12', 'crate h-12'], ['h-14', 'crate h-14']]]);
+  assert.equal(requestOf(['place', 'eden:lamp', '--each', 'eden:bench', '--exact']).req.world.exact, true);
 });

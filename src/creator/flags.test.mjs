@@ -113,6 +113,7 @@ test('#9873: the refusal names the word and the form', () => {
 test('#9873: --yaw beside a relation says what turns a thing; with a spot, or alone, it is the way a moved thing faces (#11607)', () => {
   const says = /^--yaw: .*nothing was sent\. `--facing <id\|n\|e\|s\|w>` turns it/;
   refused(['place', 'eden:bench', '--near', 'a:1', '--yaw', '1.5'], /^--yaw goes with --at, --in, --on or --beside; --near chooses a spot .* say --facing/);
+  assert.equal(requestOf(['place', 'eden:bench', '--in', 'g', '--at', '1,2', '--yaw', '90']).req.ops[0].yaw, 90_000, 'a new thing at a spot faces as it is said');
   refused(['move', 'a:1', '--near', 'a:2', '--yaw', '1.5'], /a relation turns the thing by --facing/);
   refused(['move', 'a:1', '--at', '1,2', '--facing', 'n', '--yaw', '1.5'], /--facing or --yaw, not both/);
   assert.deepEqual(requestOf(['move', 'a:1', '--at', '1,2', '--yaw', '90']).req.ops, [{ op: 'move', node: 'a:1', at: [1000, 0, 2000], on_ground: true, yaw: 90_000 }]);
