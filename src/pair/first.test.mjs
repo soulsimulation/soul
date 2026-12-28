@@ -23,7 +23,9 @@ function world(name, edit = (_req, a) => a) {
   const asked = [];
   const ask = async (req) => {
     asked.push(req);
-    const a = by.get(JSON.stringify(req));
+    const { quiet, ...read } = req; // the same read, only not told as one by the agent
+    void quiet;
+    const a = by.get(JSON.stringify(read));
     // a read the recording did not make: what the copy would say of it (a can it cannot judge, a thing it lacks)
     const got = a ? copy(a) : req.op === 'can' ? { ok: true, can: 'unknown' } : { ok: false, code: 'not-recorded' };
     return edit(req, got) ?? got;

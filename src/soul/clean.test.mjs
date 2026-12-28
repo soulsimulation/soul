@@ -102,6 +102,7 @@ const CLEANS = /\b(?:clean(?:Name|Text|Entry|All|About)|unticked|shownKindWords|
 const PARSES = /\.json\(\)|\bJSON\.parse\(/;
 const KNOWN = {
   'src/brief/copy.mjs': [10, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed'],
+  'src/brief/customs.mjs': [1, 'a row\'s words, cleaned as the row was made, cut to their room'],
   'src/check/state.mjs': [2, 'parsed here, cleaned as an entry two lines on (`cleanEntry`); the entries as they are, for a creator\'s own edit (`kindsNamed`)'],
   'src/creator/area-cover.mjs': [1, 'cleaned where it is a name (`named`)'],
   'src/creator/catalog.mjs': [1, 'each word is cleaned as it is said (`said`)'],

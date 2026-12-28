@@ -107,9 +107,9 @@ Several things go as one, not one by one (`help batches`):
 - `export`: a world to a file; a reviewed batch; a naming pass.
 - `import`: an export into a world.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
-- `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
+- `grow`: the ground, weather, sky, hours, owners, arrival, welcome, customs.
 - `builds-and-helpers`: steps, helpers, held edits.
-- `owner`: owner's messages, prayers.
+- `owner`: messages, prayers.
 - `many`: swap, line up, place many.
 - `batches`: many at once, clone, move.
 - `refusals`: every refusal code, and `trace`.

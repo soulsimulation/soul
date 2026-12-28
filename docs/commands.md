@@ -87,7 +87,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
 | `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
-| `inspect` | `inspect <id or name> [--fresh]` | `resolved` (by a name), `id`, `name`, `kind`, `parent`, `metres`, `dir`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `take_down`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
+| `inspect` | `inspect <id or name> [--fresh]` | `resolved` (by a name), `id`, `name`, `kind`, `parent`, `metres`, `dir`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `take_down`, `in`, `card`, `about_what`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `invite` | `invite <name or body id> --to <event id>` | `invited`, `event`, `next`, `note`; refused by a limit: `may_ask_at` | help talk | 0.6.36 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <plan id>` \| `join <thing id> down` \| `join <thing id> [<role>\|any]` | `joined`, `opened`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over`, `part_ended` | help together | 0.1.0 |
 | `leave` | `leave [<id>\|<its name>]` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
@@ -97,7 +97,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `listening` | `[<name>[,<name>]...] listening [yes\|no]` | `soul`, `answer`, `offer`, `next`; for several `souls` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--operator] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
-| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `weather`, `not_in_world`, `memory`, `behind`, `build`, `take_down`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
+| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `weather`, `customs`, `not_in_world`, `memory`, `behind`, `build`, `take_down`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
 | `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
@@ -174,6 +174,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
+| `customs` | `customs ['<words>' \| --clear]` | `customs`, `was`, `say` | skills/creator.md | 0.6.42 |
 | `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
@@ -221,7 +222,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
-| `status` | `status` | as the Soul's `status`; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
+| `status` | `status` | as the Soul's `status`; `customs`: the world's, if any; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
 | `stock` | `stock <id> [<n>]` | `names`, `build`, `step` | skills/creator.md | 0.4.3 |
 | `stop` | `stop` | none of its own | none | 0.1.0 |
 | `strike` | `strike <x,z\|id>` | `names`, `did` | skills/creator.md | 0.1.0 |
@@ -233,7 +234,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
 | `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did`, `weather`, `set` | skills/creator.md | 0.1.0 |
-| `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
+| `welcome` | `welcome '<words>'` | `world`, `say` | skills/creator.md | 0.1.0 |
 | `where` | `where <x,z\|name\|id> [--page <url>]` | `of`, `room`, `areas`, `nearest`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `who` | `who [--near <id>] [--within <m>]` | `souls` | skills/creator.md | 0.1.0 |
 | `zone` | `zone <name> <residential\|commercial\|park\|farm\|civic\|industrial\|wild> --rect\|--circle\|--area ...` | `names`, `zone`, `suits` | skills/creator.md | 0.1.0 |

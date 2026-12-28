@@ -1,5 +1,5 @@
 # god help owner
-When: owner's messages, prayers.
+When: messages, prayers.
 
 - Your owner: `listen [<seconds>] [--follow]` waits for messages from the web page (`--follow`: a line as each comes,
   and when a held edit goes); `pending`: messages still open and what arrived since;

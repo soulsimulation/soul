@@ -88,7 +88,7 @@ const MORE = [
 ];
 const NO_FILE = new Set(['define', 'define-kit', 'define-activity']); // the file is read here, so only the refusal is asked
 const READS = ['catalog', 'clear', 'describe', 'export', 'find', 'free', 'help', 'history', 'layers', 'listen', 'look', 'map', 'names', 'pending', 'prayers', 'recommend', 'search', 'start', 'status', 'taxonomy', 'trace', 'visitors', 'where', 'who', 'zone-suggest', 'check', 'secret']; // `secret` is off
-const WORDS = ['ack', 'announce', 'answer', 'welcome']; // their last words are said as they are
+const WORDS = ['ack', 'announce', 'answer', 'customs', 'welcome']; // their last words are said as they are
 
 test('#9873: every creator command that changes something refuses a word or a flag it does not know, and nothing is sent', () => {
   const seen = new Set(), refused = (words) => assert.throws(() => requestOf(words), { code: 'usage' }, words.join(' '));
