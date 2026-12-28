@@ -1,14 +1,18 @@
 // Place and Soul names in suggested commands are quoted: one name with every sign through each command that carries one,
 // and plain names, which read as they did.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { TEST_HOME } from '../../test/home.mjs';
 import { workLines } from '../carry/carry.mjs';
 import { bind, soulNamed } from '../daemon/intents.mjs';
 import { crewTry } from '../daemon/refusal.mjs';
 import { resolved } from '../find/resolve.mjs';
 import { onElsewhere } from '../together/gathering.mjs';
 import { gatheringStep, presentAt, talkersAt, talkText } from '../together/join.mjs';
-import { nameArg, nameCalled, nameWords, quotedWords } from './command-names.mjs';
+import { commandName, commandPath, commandWord, nameArg, nameCalled, nameWords, quotedWords } from './command-names.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`, ODD = 'Bo "x" $(a) $HOME `b`; c & d | e > f % g ! \\ h\nnext \'i';
 /** `command` is plain words and quoted text and nothing else; `<words>` is what the agent fills in. */
@@ -22,7 +26,20 @@ test('a name in a command: a plain one as it is, quoted where it is more than on
   // the words and the id together, and back
   assert.match(nameWords(ODD, id(4)), /^Bo x a HOME b c d e f g h next 'i \(\S+\)$/);
   assert.deepEqual([nameArg(nameWords(ODD, id(4))), nameCalled(nameWords(ODD, id(4))), nameArg(nameWords('Ada', id(4)))], [id(4), 'Bo x a HOME b c d e f g h next \'i', 'Ada']);
-  assert.equal(quotedWords('5 $ "now" `x` \\'), '"5 \\$ \\"now\\" \\`x\\` \\\\"');
+  assert.equal(quotedWords('5 $ "now" `x` \\', { platform: 'linux' }), '"5 \\$ \\"now\\" \\`x\\` \\\\"');
+});
+
+test('quoting on Windows: cmd and PowerShell each hand a program the word that was printed', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const GAP = '<it, as it is written>', file = join(TEST_HOME, 'said words.mjs');
+  writeFileSync(file, 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  const words = ['Fern', 'Rosa Lee', "Rosa's house", 'one & two', 'one|two>three', 'one;two (three)', 'one,two', '@one', 'one^two', 'C:\\one two\\'];
+  const gaps = ['one $two', 'one`two', 'one"two', 'one %two% three', 'one\u201dtwo'];
+  const line = [commandPath(file), ...words.map((w) => commandWord(w)), ...gaps.map((w) => commandWord(w)), commandWord('--one two'), commandName('Fern'), commandPath('C:\\one two\\three'), quotedWords('one & "two"'), quotedWords('one & two')].join(' ');
+  const said = [...words, ...gaps.map(() => GAP), 'one two', 'Fern', 'C:/one two/three', GAP, 'one & two'];
+  const cmd = execFileSync('cmd.exe', ['/d', '/s', '/c', `"node ${line}"`], { encoding: 'utf8', windowsVerbatimArguments: true });
+  assert.deepEqual(JSON.parse(cmd), said, 'cmd');
+  const shell = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`node ${line}`, 'utf16le').toString('base64')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  assert.deepEqual(JSON.parse(shell), said, 'PowerShell');
 });
 
 test('find: talking with a Soul it found', () => {

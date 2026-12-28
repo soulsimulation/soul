@@ -21,14 +21,22 @@ export function nameArg(name, id = ID_AFTER.exec(String(name ?? ''))?.[1] ?? nul
 export const nameCalled = (name) => nameWords(String(name ?? '').replace(ID_AFTER, '').trim());
 
 /** Anything a printed command carries, as one word on one line: as it is where it is plain, in double quotes where it is
- *  plain words with spaces, else in single quotes. */
-export function commandWord(w) {
-  const s = String(w ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
-  return /^(?![~=])(?!.*[=:]~)[\w@%+=:,./~-]+$/.test(s) ? s : SPACED.test(s) ? `"${s}"` : `'${s.replaceAll("'", "'\\''")}'`;
+ *  plain words with spaces, else in single quotes. Dashes that begin it are left out: no quotes keep a command from reading
+ *  `--x` as a flag of its own. On Windows never in single quotes, which cmd takes for signs of the word: in double quotes,
+ *  as cmd, PowerShell and Git Bash all read them, and a word no quotes hold in all three is one to write oneself. */
+export function commandWord(w, { platform = process.platform } = {}) {
+  const s = String(w ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/^\s*--[\s-]*/u, '');
+  const plain = /^(?![~=])(?!.*[=:]~)[\w@%+=:,./~-]+$/.test(s);
+  if (platform === 'win32') return plain && !/^@|[%,]/.test(s) ? s : onWindows(s);
+  return plain ? s : SPACED.test(s) ? `"${s}"` : `'${s.replaceAll("'", "'\\''")}'`;
 }
+/** A folder or a file as that one word, with `/` on Windows too: Git Bash reads `\` as an escape. */
+export const commandPath = (p, { platform = process.platform } = {}) => commandWord(platform === 'win32' ? String(p).replaceAll('\\', '/') : p, { platform });
+const onWindows = (s) => (/[$`%"\u201c-\u201f]/.test(s) ? '"<it, as it is written>"' : `"${s.replace(/\\+$/, '$&$&')}"`);
 const SPACED = /^[\p{L}\p{M}\p{N} .,'_-]+$/u;
 /** The same for a name, in quotes also where it is one plain word. */
-export const commandName = (name) => (SPACED.test(name) ? `"${name}"` : commandWord(name));
+export const commandName = (name, on = {}) => (SPACED.test(name) && !/^\s*--/.test(name) ? `"${name}"` : commandWord(name, on));
 
-/** An agent's own words as one quoted text of a command, every sign kept. */
-export const quotedWords = (words) => `"${String(words).replace(/["\\$`]/g, '\\$&')}"`;
+/** An agent's own words as one quoted text of a command, every sign kept; on Windows as `commandWord` has them there. */
+export const quotedWords = (words, { platform = process.platform } = {}) => (platform === 'win32' ? onWindows(String(words).replace(/[\p{Cc}\u2028\u2029]+/gu, ' '))
+  : `"${String(words).replace(/["\\$`]/g, '\\$&')}"`);

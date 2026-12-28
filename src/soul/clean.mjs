@@ -88,6 +88,43 @@ export const cleanEntry = (e) => cleanAll(e, (s) => (NOT_IN_NAME.test(s) ? clean
 const COMMAND_WORD = /^[a-z][a-z0-9_]*$/;
 /** A place's, a role's or a link's name, and a choice, which stands behind `<name>=`: the letters the world takes in one. */
 const PLACE_WORD = /^[\w.:@/][\w.:@/-]*$/, CHOICE = /^[\w.:@/-]+$/;
+/** What no word that a command is written with needs, and a command line reads as its own: any sign but these, and a dash that begins a word. */
+const SIGN = /[^\p{L}\p{M}\p{N} _.,:@/%+=-]|(?<![^ ])-/u, SIGNS = new RegExp(SIGN.source, 'gu');
+/** `v`, such a word (a kind's name, a role, a field), with `_` for each of those; `v` itself where it has none. */
+export const plainWord = (v) => (SIGN.test(v) ? v.replace(SIGNS, '_') : v);
+/** Whether each of `words` (those that are texts) stands in a command as it is: an id, a kind, a role, a word of the world's lists. */
+export const arePlain = (...words) => words.every((w) => typeof w !== 'string' || (CHOICE.test(w) && !w.startsWith('-')));
+/** Whether member `k` of an entry is what it says to a reader, which is prose. */
+const saysIt = (k, x) => typeof x === 'string' && (k === 'says' || k === 'text');
+/** Whether `v` has a sign in a member's name, or in a text of it where `texts`. */
+const signed = (v, texts = true) => {
+  if (typeof v === 'string') return texts && SIGN.test(v);
+  if (!v || typeof v !== 'object') return false;
+  if (Array.isArray(v)) return v.some((x) => signed(x, texts));
+  for (const k in v) if (SIGN.test(k) || (!saysIt(k, v[k]) && signed(v[k], texts))) return true;
+  return false;
+};
+/** `v` with each member's name, and each text where `texts`, as `plainWord` gives it; two names that come to one stay two. */
+function unsigned(v, texts) {
+  if (typeof v === 'string') return texts ? plainWord(v) : v;
+  if (!v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => unsigned(x, texts));
+  const out = {};
+  for (const [k, x] of Object.entries(v)) {
+    let to = plainWord(k);
+    while (to !== k && (Object.hasOwn(out, to) || Object.hasOwn(v, to))) to += '_';
+    out[to] = saysIt(k, x) ? x : unsigned(x, texts);
+  }
+  return out;
+}
+/** An entry's prose, and its look, whose texts are colours and times: there the names alone are read. */
+const PROSE = new Set(['text', 'card', 'kind', 'forms']), LOOK = new Set(['looks', 'geometry', 'building', 'ground']);
+/** `e` with those signs out of every section but its prose; its forms are left out whole instead (`shownEntry`), so no word of one is ever sent changed. */
+function unsignedEntry(e) {
+  let out = e;
+  for (const [k, v] of Object.entries(e ?? {})) if (!PROSE.has(k) && signed(v, !LOOK.has(k))) (out === e ? out = { ...e } : out)[k] = unsigned(v, !LOOK.has(k));
+  return out;
+}
 /** The names left out of an entry, kept on it: a copy of the entry has them too, and no JSON of it does. */
 const LEFT_OUT = Symbol('left out');
 /** The places of an entry that go by their number, `{slot_3: 3}`, kept on it the same way. */
@@ -119,11 +156,12 @@ function byNumber(e) {
 /**
  * An entry as it is offered and printed: its words clean, and each name a command is written with a plain word, so that no line that prints one
  * has to ask. A form no command can name (its name, an argument's, or every choice of one) is left out, never renamed: a renamed one could not be
- * sent. So is a choice (`left_out` says how many), and the roles of a kind that names one so. A place goes by its number (`byNumber`).
+ * sent. So is a choice (`left_out` says how many, and why), a value an argument has of itself (it is then one to give), the roles of a kind that names one
+ * so, and a form with a sign (`SIGN`) in any other word of it. A place goes by its number (`byNumber`); any other word but prose loses its signs.
  * The names are kept for `authoredIn`.
  */
 export function shownEntry(e) {
-  const { e: placed, odd } = byNumber(e), out = cleanEntry(placed), left = [...odd], over = {};
+  const { e: placed, odd } = byNumber(e), out = unsignedEntry(cleanEntry(placed)), left = [...odd], over = {};
   const plain = (names, word = COMMAND_WORD) => { const wrong = names.filter((n) => !word.test(n)); left.push(...wrong); return !wrong.length; };
   if (out?.roles && typeof out.roles === 'object' && Object.keys(out.roles).some((r) => placeNumber(out, r) !== undefined)) over.roles = undefined; // the world has no such role
   const forms = out?.forms && typeof out.forms === 'object' ? Object.entries(out.forms) : [];
@@ -133,14 +171,16 @@ export function shownEntry(e) {
     const less = {};
     for (const [n, t] of Object.entries(takes)) {
       if (t?.type !== undefined && !plain([String(t.type)])) less[n] = (({ type: _, ...rest }) => rest)(t);
+      if (t?.default !== undefined && !plain([String(t.default)], CHOICE)) less[n] = (({ default: _, ...rest }) => rest)(less[n] ?? t);
       if (!Array.isArray(t?.of)) continue;
       // of the places that go by their number, the world takes a slot's
       const of = t.of.filter((v) => typeof v === 'number' || (plain([String(v)], CHOICE) && (placeNumber(out, v) === undefined || out.slots?.[v])));
       if (of.length === t.of.length) continue;
       if (!of.length) return [];
-      less[n] = { ...(less[n] ?? t), of, left_out: t.of.length - of.length };
+      less[n] = { ...(less[n] ?? t), of, left_out: `${t.of.length - of.length} of its choices, by names no command can hold` };
     }
-    return [[name, Object.keys(less).length ? { ...f, takes: { ...takes, ...less } } : f]];
+    const now = Object.keys(less).length ? { ...f, takes: { ...takes, ...less } } : f;
+    return signed(now) ? (left.push(name), []) : [[name, now]];
   });
   if (kept.length !== forms.length || kept.some(([, f], k) => f !== forms[k][1])) over.forms = Object.fromEntries(kept);
   return left.length ? { ...out, ...over, [LEFT_OUT]: left } : out;

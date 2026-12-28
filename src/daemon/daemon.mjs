@@ -298,7 +298,7 @@ import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
-import { cleanLine, cleanText, nameSaid, refusalSaid } from '../soul/clean.mjs';
+import { arePlain, cleanLine, cleanText, nameSaid, refusalSaid } from '../soul/clean.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -1523,7 +1523,7 @@ function onText(text, sock) {
     return;
   }
   const m = f.mail;
-  if (!m || typeof m.id !== 'string') return;
+  if (!m || typeof m.id !== 'string' || !arePlain(m.id)) return; // its id stands in the commands that answer it
   if (closeAgain(m.id, sock)) return;
   mailTime.given(m.id, m.at);
   letMailGo(); // its `at` tells how late it is at the directory
