@@ -27,12 +27,14 @@ export const upFor = () => { try { return process.platform === 'darwin' && bootI
  * `quit` leaves a marker in the Soul's runtime folder (its next start removes it): dispatch restarts, once per dispatch,
  * only a daemon that is not running and has no marker, one that crashed or was ended by a signal. A quit Soul stays down.
  * So it does too while Away starts no turn (paused, resting, or at its cost cap): the Soul's rules and plans are the daemon's. */
-const askDaemon = (home) => (soul, req) => req.do === 'mode' && req.enabled ? call(home, soul, req) : request(runtimeOf(home, soul).socket, req);
+/** It asks each Soul itself, and is no command of a chat: what it starts wakes no other (`wakeRest`). */
+export const startAlone = (home, start = call) => (soul, req) => start(home, soul, req, { wakeRest: null });
+const askDaemon = (home) => (soul, req) => req.do === 'mode' && req.enabled ? startAlone(home)(soul, req) : request(runtimeOf(home, soul).socket, req);
 const notRunning = (e) => ['ENOENT', 'ECONNREFUSED'].includes(e?.code);
 // #5893: the client this dispatcher runs; null from source, where no daemon is taken as older.
 const MINE = clientOf(fileURLToPath(import.meta.url)).version;
 const defaults = (o) => ({ ...o, souls: o.souls ?? soulsWithTokens(o.home), ask: o.ask ?? askDaemon(o.home), now: o.now ?? Date.now, up: o.up ?? (o.now ? () => null : upFor), client: o.client === undefined ? MINE : o.client,
-  restart: o.restart ?? ((soul, req) => call(o.home, soul, req)), quit: o.quit ?? ((soul) => existsSync(runtimeOf(o.home, soul).quit)) });
+  restart: o.restart ?? startAlone(o.home), quit: o.quit ?? ((soul) => existsSync(runtimeOf(o.home, soul).quit)) });
 /** A Soul whose daemon is not running and was not quit is started again, asked for this snapshot. A failure is kept with
  * its reason for status to show; a later success clears it. Gives the snapshot, or null. */
 async function restarted(o, soul, generation) {
