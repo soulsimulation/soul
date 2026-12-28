@@ -21,6 +21,9 @@ export function driveWords(w) {
 }
 
 const refuse = (code, detail, act = null, choices = null) => Object.assign(new Error(detail), { code, ...(act ? { try: act } : {}), ...(choices ? { choices } : {}) });
+/** The act that goes to `to`: of the thing the act named to steer (`ctx.car`), by its id too, so that sent again it steers
+ *  that one or none, and a place that is itself such a thing is not got into (soulsimulation/soulsimulation#11390). */
+const goTo = (to, ctx) => (ctx.car ? `steer:${ctx.car} toward=${to}` : `drive:${to}`);
 /** One command for several steps: a plan runs them one after another with no turn between. */
 const steps = (...acts) => ({ command: `plan ${acts.map((a) => `'act ${a}'`).join(' ')}` });
 
@@ -84,7 +87,7 @@ function asNamed(at, said, ctx) {
   const car = ctx.rows.get(ctx.car), seat = ctx.rows.get(ctx.me.parent), on = at?.row ?? (seat && lineWheel(ctx.entryOf(seat)) ? seat : null);
   if (!car || on?.id === car.id) return;
   // the place goes into the command as an id, a point or plain words: a mark in a name, an apostrophe, would end its quotes
-  const get = [...(on ? ['rise'] : []), wheelAct(ctx.entryOf(car), car.id), ...(said && /^[\p{L}\p{M}\p{N} .,-]+$/u.test(said) ? [`drive:${said}`] : [])];
+  const get = [...(on ? ['rise'] : []), wheelAct(ctx.entryOf(car), car.id), ...(said && /^[\p{L}\p{M}\p{N} .,-]+$/u.test(said) ? [goTo(said, ctx)] : [])];
   throw refuse('drive-wrong-vehicle', `you named ${nameSaid(car.name)} (${car.id}), and you sit in ${on ? `${nameSaid(on.name)} (${on.id})` : 'nothing you can drive'}: nothing was driven. Take its wheel first${at ? ', or act drive:<place> in the one you sit in' : ''}`,
     get.length > 1 ? steps(...get) : { act: get[0] });
 }
@@ -112,13 +115,13 @@ export function driveAct(said, ctx) {
       row = placeMeant(thing, a, ctx);
       if (a?.wrong_id) throw refuse('drive-unknown-place', `nothing was sent: ${a.wrong_id}`);
       if (!row && a?.found?.length) {
-        const some = a.found.slice(0, 5).map((r) => ({ act: `drive:${side}${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
+        const some = a.found.slice(0, 5).map((r) => ({ act: goTo(`${side}${r.id}`, ctx), name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
         throw refuse('drive-which', `drive:${said} could be ${some.map((s) => nameSaid(s.name)).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);
       }
     }
-    if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${thing}": find it by other words, then drive:${side}<its id>`, { command: 'context' });
+    if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${thing}": find it by other words, then ${goTo(`${side}<its id>`, ctx)}`, { command: 'context' });
   }
-  if (row && ctx.car && (row.id === ctx.car || row.moving)) throw refuse('drive-where', `${nameSaid(row.name)} is ${row.id === ctx.car ? 'the one you steer' : 'under way itself'}: name a place that stays where it is, drive:<place>`);
+  if (row && ctx.car && (row.id === ctx.car || row.moving)) throw refuse('drive-where', `${nameSaid(row.name)} is ${row.id === ctx.car ? 'the one you steer' : 'under way itself'}: name a place that stays where it is, ${goTo('<place>', ctx)}`);
   // The car itself: get in at its wheel.
   if (row && !beside && !ctx.car && drivenOf(ctx.entryOf(row))) {
     if (at?.row.id === row.id && at.wheel) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}: name the place to go to, drive:<place>`);
@@ -158,7 +161,7 @@ export function driveAct(said, ctx) {
   }
   if (!at.wheel) {
     if (at.driver) throw refuse('drive-passenger', `${nameSaid(at.driver.name)} drives ${nameSaid(at.row.name)}; you are a passenger: ask for ${nameSaid(name)}, or rise where it stands`, { command: `whisper ${at.driver.id} "please drive to ${nameWords(name, row?.id)}"` });
-    throw refuse('drive-wheel-free', `nobody sits at the wheel of ${nameSaid(at.row.name)}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
+    throw refuse('drive-wheel-free', `nobody sits at the wheel of ${nameSaid(at.row.name)}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), goTo(to, ctx)));
   }
   const from = ctx.placeAt(at.row.id), roads = roadsOf(ctx.rows);
   let goal, own = null, inIt = false, way = null;
@@ -180,7 +183,7 @@ export function driveAct(said, ctx) {
       // No road there: a spot the car gets to and fits on, by the copy (`spot.mjs`); the place stays what the drive is judged by.
       own = within(ring, p); inIt = true;
       const spot = ctx.spot?.({ car: at.row, ring, middle: own, from });
-      if (spot?.none) throw refuse('drive-no-room', `nothing was sent: there is no spot in or by ${nameSaid(name)} that ${nameSaid(at.row.name)} gets to and has room on${spot.at ? `; the nearest is ${spot.at.join(',')}, ${Math.round(gapTo(ring, spot.at))} m from it: drive there and walk the rest` : ': rise and walk there'}`, spot.at ? { act: `drive:${spot.at.join(',')}` } : { act: 'rise' });
+      if (spot?.none) throw refuse('drive-no-room', `nothing was sent: there is no spot in or by ${nameSaid(name)} that ${nameSaid(at.row.name)} gets to and has room on${spot.at ? `; the nearest is ${spot.at.join(',')}, ${Math.round(gapTo(ring, spot.at))} m from it: drive there and walk the rest` : ': rise and walk there'}`, spot.at ? { act: goTo(spot.at.join(','), ctx) } : { act: 'rise' });
       goal = spot?.at ?? own;
     }
   }
