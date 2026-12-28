@@ -6,7 +6,7 @@
 // its move). Each command is the intents it sends, built here with no daemon and no world, so it is read and tested
 // on its own.
 //
-//   together offer <activity> <body id|name> [...]       an activity the world serves, by its word (`hug`, `dance`,
+//   together offer <activity> <body id|name> [...]       an activity the world serves, by its word (`hug`, `partner-dance`,
 //                                                        `group-jumping-jacks`): `together kinds` lists each with its
 //                                                        card, how many it asks, how close they stand and where it is
 //                                                        played. One played at a thing (a harvest's basket) is offered
@@ -45,7 +45,7 @@ export function activitiesIn(served) {
 }
 
 /** The activity a word names among `activitiesIn`: its word, its kind (`eden:hug`), its plain name, the one word it
- *  starts (`dance` for `dance-together`), or the one word it holds whole (`yoga` for `group-yoga`, `applause` for
+ *  starts (`harvest` for `harvest-together`), or the one word it holds whole (`yoga` for `group-yoga`, `applause` for
  *  `round-of-applause`, `jumping-jacks` for `group-jumping-jacks`); null if none or more than one. */
 export function activityNamed(list, word) {
   const w = String(word ?? '').toLowerCase().replace(/_activity$/, '');

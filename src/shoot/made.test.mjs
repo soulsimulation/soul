@@ -11,14 +11,15 @@ import { landSpot } from '../daemon/ops-creator.mjs';
 
 class V { constructor(x, y, z) { Object.assign(this, { x, y, z }); } applyMatrix4(m) { this.x += m.elements[12]; this.y += m.elements[13]; this.z += m.elements[14]; return this; } }
 const moved = (x, y, z) => ({ elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1], clone: () => moved(x, y, z), invert: () => moved(-x, -y, -z) });
-/** A page with these boxes: `{ id: [x, z, width, height] }`; `late`: the ids still falling into place; `undrawn`: on the page's list only. */
+/** As the page has it (`Drawn` in the engine's WorldEntityLayer.ts), each ordinary thing drawn says `world: false`, and only the ground `true`.
+ *  A page with these boxes: `{ id: [x, z, width, height] }`; `late`: the ids still falling into place; `undrawn`: on the page's list only. */
 function pageWith(things, { late = [], undrawn = [] } = {}) {
   const nodes = new Map(), built = new Map();
   for (const [id, [x, z, w, h]] of Object.entries(things)) {
     nodes.set(id, { id, parent: 'g.1', kind: 'eden:thing@1', origin: `e_${id.replace('.', '')}aaa`, pos: [x * 1e6, 0, z * 1e6] });
     if (undrawn.includes(id)) continue;
     const mesh = { isMesh: true, name: '', matrixWorld: moved(x, 0, z), geometry: { attributes: { position: {} }, boundingBox: { min: { x: -w / 2, y: 0, z: -w / 2 }, max: { x: w / 2, y: h, z: w / 2 } } } };
-    built.set(nodes.get(id).origin, { t0: late.includes(id) ? performance.now() : -1e6, dur: 0.6, obj: { matrixWorld: moved(x, 0, z), traverse: (f) => f(mesh) } });
+    built.set(nodes.get(id).origin, { world: false, t0: late.includes(id) ? performance.now() : -1e6, dur: 0.6, obj: { matrixWorld: moved(x, 0, z), traverse: (f) => f(mesh) } });
   }
   globalThis.v2 = { world: { nodes, frame: (id) => { const p = nodes.get(id).pos; return moved(p[0] / 1e6, 0, p[2] / 1e6); } } };
   globalThis.__soulsEntity = { camera: { fov: 45, position: new V(0, 0, 0) }, layer: { drawn: built, model: { entities: new Map() }, groundAt: () => 2 } };
@@ -66,7 +67,7 @@ function walls(corners, roof) {
   if (roof) { const [[a, b], [c, d]] = roof; p.push([a, 6, b], [c, 6, b], [c, 6, d], [a, 6, b], [c, 6, d], [a, 6, d]); }
   const position = { count: p.length, getX: (i) => p[i][0], getY: (i) => p[i][1], getZ: (i) => p[i][2] }, xs = corners.map(([x]) => x), zs = corners.map(([, z]) => z);
   const mesh = { isMesh: true, name: '', matrixWorld: moved(0, 0, 0), geometry: { attributes: { position }, boundingBox: { min: { x: Math.min(...xs), y: 0, z: Math.min(...zs) }, max: { x: Math.max(...xs), y: 6, z: Math.max(...zs) } } } };
-  globalThis.__soulsEntity.layer.drawn.set('e_walls', { t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), traverse: (f) => f(mesh) } });
+  globalThis.__soulsEntity.layer.drawn.set('e_walls', { world: false, t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), traverse: (f) => f(mesh) } });
 }
 test('soulsimulation/soulsimulation#11473: near is a thing of the last edit', () => {
   pageWith({ 's.1': [0, 0, 1, 3], 's.2': [4, 0, 1, 1], 's.3': [8, 0, 1, 1] });
@@ -86,6 +87,27 @@ test('soulsimulation/soulsimulation#11473: the camera stands where nothing is in
   const room = viewsOf([['s-1']]).whole;
   assert.equal(room.inside, true);
   assert.ok(Math.abs(room.eye[0]) < 0.9 && Math.abs(room.eye[2]) < 0.9, 'the eye is in the room');
+});
+test('soulsimulation/soulsimulation#11473: in a room with a door the camera looks in through the door, says from where, and gives no other sides', () => {
+  pageWith({ 's.1': [0, 0, 1, 1] });
+  const ring = Array.from({ length: 18 }, (_, i) => ((340 + i * 20) * Math.PI) / 180).map((a) => [1.5 * Math.cos(a), 1.5 * Math.sin(a)]); // open from 320 to 340 degrees
+  walls(ring, [[-1.5, -1.5], [1.5, 1.5]]);
+  const { whole, sides, near } = viewsOf([['s-1']]);
+  for (const v of [whole, near, ...sides]) assert.ok([...v.eye, v.metres].every(Number.isFinite), JSON.stringify(v));
+  assert.deepEqual([whole.from, whole.inside, sides], ['northeast', undefined, []]);
+  assert.ok(whole.eye[0] > 1.5 && whole.eye[2] < 0, 'east is +x and north is -z');
+});
+test('soulsimulation/soulsimulation#11473: a roof in the middle of a wide spot, or over a large thing, does not take the camera under it', () => {
+  pageWith({ 's.1': [500, 0, 1, 1] });
+  const free = viewsOf([[], 16 / 9, [0, 0, 60]]).whole;
+  walls([[-3, -3], [3, -3], [3, 3], [-3, 3], [-3, -3]], [[-3, -3], [3, 3]]);
+  const spot = viewsOf([[], 16 / 9, [0, 0, 60]]);
+  assert.equal(spot.whole.all, undefined, 'its middle alone may be covered');
+  assert.deepEqual([spot.whole.inside, spot.whole.from, spot.whole.metres, spot.near.inside], [undefined, free.from, free.metres, undefined], 'seen from outside, as wide as before');
+  pageWith({ 's.1': [0, 0, 30, 1] });
+  walls([[-2, -2], [2, -2], [2, 2], [-2, 2], [-2, -2]], [[-2, -2], [2, 2]]);
+  const large = viewsOf([['s-1']]).whole;
+  assert.deepEqual([large.inside, large.behind, large.all], [undefined, 1, true], 'its middle is covered from every side: said, and seen from outside');
 });
 
 test('soulsimulation/soulsimulation#11473: the three other sides are given with the best one, each by its name, and none when one is asked for', () => {

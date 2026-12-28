@@ -147,7 +147,9 @@ export async function give(req) {
     const named = activityNamed(list, req.offer), w = named?.word ?? String(req.offer).toLowerCase().replace(/_/g, '-');
     // A leave by word is of the newest activity of that kind in the copy (this Soul may have made it); an answer is of
     // the newest offer of it to this Soul, else, offered while this daemon was not running, the newest in the copy.
-    const e = (req.do === 'leave' ? null : logged.findLast((x) => (x.kind === 'together' || x.kind === 'carry' || x.kind === 'give') && x.what === 'offered' && (x.touch === w || x.kind === w)))
+    // An offer's own word: what it is to do together (`touch`), else `carry` or `give`. `together`, said of every such offer, answers none.
+    const wordOf = (x) => (x.kind === 'together' ? x.touch : x.kind === 'carry' || x.kind === 'give' ? x.kind : undefined);
+    const e = (req.do === 'leave' ? null : logged.findLast((x) => x.what === 'offered' && wordOf(x) === w))
       ?? (() => {
         // A leave is of the one this Soul is in, when the copy shows it a member of one (0.135).
         const of = named ? rows.filter((x) => x.kind === `${named.kind}_activity`) : [], mine = mineIn(rowsOf(copy));
