@@ -103,6 +103,8 @@ function ctxOf(rows, opts) {
 export function withThere(answer, there, again) {
   if (!there) return answer;
   if (there.count) return { ...(answer.found.length && !answer.unmatched?.length ? answer : again(there.what, there.at.id)), there };
+  // all the words found something besides the place ("the right seat on the bench", a part, which isn't looked for above): it isn't said that nothing is there
+  if (!answer.unmatched?.length && answer.found.some((f) => f.id !== there.at.id)) return answer;
   const { note: _n, unmatched, near: _r, ...rest } = answer;
   return { ...rest, ...(answer.found.length && unmatched ? { unmatched } : {}), note: there.said, there };
 }

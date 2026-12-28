@@ -101,3 +101,12 @@ test('with none there, what holds only some of the words says so, and a message 
   const text = 'Mira, can you grab a blue cup from the cafe?', some = withThere(partly, wish(text, rows), again);
   assert.deepEqual(meantRows(some).map((f) => f.id), [id(81)]);
 });
+
+test('a part of a thing there that was found is not said to be missing', () => {
+  const rows = world([ground, row(90, 'audience-bench', 'eden:bench', 1, 5)]), parts = { ...opts, parts: true };
+  for (const text of ['the right seat on the audience bench', 'the seat on the audience bench']) {
+    const plainly = find(rows, text, parts), got = withThere(plainly, ask(text, rows), (what, at) => find(rows, what, { ...parts, in: at }));
+    assert.ok(plainly.found.some((f) => f.id === `${id(90)}/right`), text);
+    assert.equal(got, plainly, text);
+  }
+});
