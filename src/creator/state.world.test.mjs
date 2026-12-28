@@ -241,6 +241,16 @@ test('soulsimulation/soulsimulation#11583: the size a thing was placed with goes
   assert.equal(cli(GOD, godHome, ['remove', moved.moved.now]).ok, true);
 });
 
+test('soulsimulation/soulsimulation#11608: a count and a colour are one edit, and one undo takes all of it back', async () => {
+  const tables = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).map((n) => n.id), before = tables();
+  const said = cli(GOD, godHome, ['place', 'eden:table', '--at', '30,20', '--count', '3', '--colour', 'red']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  const made = await waitFor(() => { const more = tables().filter((id) => !before.includes(id)); return more.length === 3 ? more : null; }, 10_000);
+  for (const id of made) await fieldsOf(id, (f) => f['145'] !== undefined);
+  assert.equal(cli(GOD, godHome, ['undo']).ok, true);
+  await waitFor(() => tables().length === before.length, 10_000);
+});
+
 test('soulsimulation/soulsimulation#9791: a table moved --in a room with no --at faces as it did', () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
   const table = placed(cli(GOD, godHome, ['place', 'eden:table', '--in', ground.id, '--at', '20,0,8', '--facing', 'e'])), was = posed(table).q;

@@ -219,7 +219,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(eventOps({ into: 'aa-3', words: 'party', start: 5, minutes: 2, place: 'aa-9' }),
     [{ op: 'place', name: 1, kind: 'eden:calendar_entry', in: 'aa-3', fields: { 28: 5, 29: 120_000_005, 30: { words: 'party' } } },
       { op: 'link', name: 2, type: 'eden:place', ends: [1, 'aa-9'], owner: 0, bare: true }]);
-  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '9am'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
+  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '25:00'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
     assert.throws(() => requestOf(['event', ...bad]), (e) => e.code === 'usage', bad.join(' '));
   }
   // #3695: the world's verbs go to the daemon as words; it makes their sets on the world node from its copy.
@@ -259,7 +259,7 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   const softer = await god('weather', '--rain', '0.4');
   assert.equal(softer.ok, true, JSON.stringify(softer));
   assert.match(softer.did, /storm: clouds 100%, rain 40%/, 'the kind in force is kept');
-  for (const [args, code] of [[['weather', '--clouds', '2'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
+  for (const [args, code] of [[['weather', '--clouds', '200'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
