@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { cleanName } from '../soul/clean.mjs';
 import { heightOf, writtenBox } from './kind.mjs';
-import { wholeWrong, wordsElsewhere } from './whole-kit.mjs';
+import { later, wholeWrong, wordsElsewhere } from './whole-kit.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
  *  its rule, as JSON Schema}, not_drawn}`. Written in the engine's repository from those rules and carried here byte for
@@ -110,7 +110,8 @@ const WHEN = /^!?\s*@[A-Za-z][\w-]*(?:\s*(?:!=|=|>=|<=|>|<)\s*[^&\s].*)?$/;
 const FIELD = {
   at: [numbers(3), 'is [x, y, z]'], from: [numbers(3), 'is [x, y, z]'], to: [numbers(3), 'is [x, y, z]'], pivot: [numbers(3), 'is [x, y, z]'], size: [numbers(3), 'is [w, h, d]'], scale: [numbers(3), 'is [x, y, z]'],
   yaw: turn, pitch: turn, roll: turn, r: over0, h: over0, arc: over0, r2: from0, round: from0, segments: [(v) => whole(v) && v >= SEGMENTS_LEAST && v <= SEGMENTS_MOST, `is a whole number, ${SEGMENTS_LEAST} to ${SEGMENTS_MOST}`], glow: [(v) => Number.isFinite(v) && v >= 0 && v <= 1000, 'is from none to full: 0 to 1 in a kit, 0 to 1000 in a record'],
-  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v.length <= PAGE.fields.tint.maxLength, 'is the name of a colour of the palette'], role: word,
+  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v !== '' && v.length <= PAGE.fields.tint.maxLength, 'is the name of a colour of the palette'], role: word, collide: [(v) => typeof v === 'boolean', 'is true or false'],
+  faces: [Array.isArray, 'is a list: [{"side": "front", "text": "words"}]'],
   when: [(v) => typeof v === 'string' && v.length <= PAGE.fields.when.maxLength && v.split('&').every((t) => WHEN.test(t.trim())), `is what its state says, ${PAGE.fields.when.maxLength} letters at most: @lit, !@lit, @n>=2, @side=front, joined by &`],
   material: [(v) => MATERIALS.includes(v), `is one of ${MATERIALS.join(', ')} (a colour of the palette is named by tint)`],
   profile: points('profile', 2, 'points [radius, height]'), polygon: points('polygon', 2, 'corners [x, z]'), path: points('path', 3, 'points [x, y, z]'),
@@ -122,6 +123,9 @@ function notDrawn(s, ends = true) {
   if (!ends && (s.from !== undefined || s.to !== undefined)) return 'from and to: a page draws none in a look. Give at, h and the turns, or a sweep with a path';
   if (s.at !== undefined && (s.from !== undefined || s.to !== undefined)) return 'at with from or to: give at, or from and to';
   if (!s.at && !(s.from && s.to)) return `at is [x, y, z]${ends ? ' (or from and to)' : ''}, and it has none`;
+  if (['loft', 'extrude', 'lathe'].includes(s.kind) && !s.at) return `from and to: ${/^e/.test(s.kind) ? 'an' : 'a'} ${s.kind} goes up from its foot, and a page would put that halfway: give at, h and the turns`;
+  if (s.top !== undefined && s.kind !== 'loft') return `top: only a loft narrows to another outline: kind "loft" with polygon, top and h${['cyl', 'cone'].includes(s.kind) ? '; a cyl has r2 at its top' : ''}`;
+  if (s.holes?.length && s.kind !== 'extrude') return 'holes: only an extrude has them: kind "extrude" with polygon, holes and h; pitch -90 degrees stands it up';
   if (s.arc !== undefined && !PAGE.kinds[s.kind].includes('arc')) return `arc: ${/^a/.test(s.kind) ? 'an' : 'a'} ${s.kind} is always whole: leave it out`;
   for (const [k, v] of Object.entries(s)) {
     if (FIELD[k] && !FIELD[k][0](v)) return `${k} ${FIELD[k][1]}, not ${String(JSON.stringify(v)).slice(0, 60)}`;
@@ -152,6 +156,8 @@ export function drawable(record) {
       const why = notDrawn(s, where === 'geometry.parts');
       if (why) throw refuse('kind.not-drawn', `${at}.${why}`);
     }
+    const news = where === 'geometry.parts' || record.looks.shape.v !== 1 ? [] : later(record);
+    if (news.length) throw refuse('kind.not-drawn', `looks.shape.v: 1 is the older way to draw, which does not draw ${news.join(', ')}: leave v out`);
     allDrawn(shapes, 'kind.not-drawn', where, where === 'geometry.parts' ? undefined : record.looks.shape.round);
   }
   return record;

@@ -89,6 +89,19 @@ test('soulsimulation/soulsimulation#11577: a part of a round and a pattern are d
   for (const s of [{ arc: 90000 }, { pattern: 'stripes' }, { kind: 'torus', r2: 20, arc: 90000 }]) assert.equal(record(s), '');
   assert.match(record({ pattern: 'dots' }), /pattern is one of/);
   assert.match(record({ faces: [{ text: 'open' }] }), /faces: only a box, an rbox and an extrude have sides for words/);
+  // fields of another shape, or of another sort: a page passes over them, or draws one plain box, and says nothing
+  const one = (s) => said(() => drawable({ geometry: { parts: [{ at: [0, 0, 0], ...s }] } })), sq = (a) => [[-a, -a], [a, -a], [a, a], [-a, a]], loft = { kind: 'loft', h: 900, polygon: sq(100), top: sq(50) }, sign = { kind: 'box', size: [900, 900, 90] };
+  assert.equal(one(loft), '');
+  assert.match(one({ ...loft, kind: 'extrude' }), /top: only a loft/);
+  for (const s of [{ ...sign, holes: [sq(20)] }, { ...loft, holes: [sq(20)] }]) assert.match(one(s), /holes: only an extrude/);
+  for (const [kind, more] of [['a loft', {}], ['an extrude', { kind: 'extrude', top: undefined }], ['a lathe', { kind: 'lathe', polygon: undefined, top: undefined, profile: [[90, 0], [0, 90]] }]]) assert.ok(one({ ...loft, ...more, at: undefined, from: [0, 0, 0], to: [0, 900, 0] }).includes(`from and to: ${kind} goes up from its foot`), kind);
+  const look = (v, s) => said(() => drawable({ looks: { shape: { v, shapes: [{ at: [0, 0, 0], ...s }] } } }));
+  assert.match(look(1, loft), /looks\.shape\.v: 1 is the older way to draw, which does not draw a loft: leave v out/);
+  assert.deepEqual([look(1, sign), look(2, loft), look(undefined, loft)], ['', '', '']);
+  assert.match(one({ ...loft, tint: '' }), /tint is the name/);
+  assert.match(one({ ...sign, collide: 'yes' }), /collide is true or false/);
+  for (const faces of [{}, null]) assert.match(one({ ...sign, faces }), /faces is a list/);
+  assert.match(one({ ...sign, faces: [{ text: 'open', w: '300' }] }), /faces\[0\]\.w is its width/);
 });
 
 test('a kit is as wide as its numbers say and as high as it is drawn, and the drawn edge never makes a slab one that blocks the way', () => {

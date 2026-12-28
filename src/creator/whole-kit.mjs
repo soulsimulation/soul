@@ -19,7 +19,7 @@ const some = (v) => Array.isArray(v) && v.length > 0;
 function laterOf(s) {
   return [
     ...(s.kind === 'loft' ? ['a loft'] : []), ...(some(s.holes) ? ['holes'] : []), ...(s.kind === 'sweep' && s.profile ? ['a swept outline'] : []),
-    ...(s.arc !== undefined && !['ring', 'torus'].includes(s.kind) ? [`a part of a ${s.kind}`] : []), ...(s.pattern && s.pattern !== 'none' ? ['patterns'] : []), ...(some(s.faces) ? ['words on a side'] : []),
+    ...(s.arc !== undefined && !['ring', 'torus'].includes(s.kind) ? [`a part of ${s.kind === 'arch' ? 'an' : 'a'} ${s.kind}`] : []), ...(s.pattern && s.pattern !== 'none' ? ['patterns'] : []), ...(some(s.faces) ? ['words on a side'] : []),
   ];
 }
 const shapesIn = (record) => [record?.looks?.shape?.shapes, record?.geometry?.parts].filter(Array.isArray);
@@ -65,7 +65,7 @@ const between = (a, b, t) => a.map((p, i) => [0, 1].map((k) => p[k] * (1 - t) + 
 
 const HEX = /^#[0-9a-f]{6}$/i, SIDES = { front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] };
 const FACE = {
-  side: [(v) => Object.hasOwn(SIDES, v), `is one of ${Object.keys(SIDES).join(', ')}`], w: [(v) => v > 0 && v <= SIDE_MOST, 'is its width'], h: [(v) => v > 0 && v <= SIDE_MOST, 'is its height'],
+  side: [(v) => Object.hasOwn(SIDES, v), `is one of ${Object.keys(SIDES).join(', ')}`], w: [(v) => Number.isFinite(v) && v > 0 && v <= SIDE_MOST, 'is its width'], h: [(v) => Number.isFinite(v) && v > 0 && v <= SIDE_MOST, 'is its height'],
   at: [(v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), 'is [right, up] from the middle of the side'],
   text: [(v) => typeof v === 'string' || (some(v) && v.every((t) => typeof t === 'string')), 'is words: a string, or a list of lines'], font: [(v) => ['serif', 'sans', 'mono', 'hand'].includes(v), 'is serif, sans, mono or hand'],
   ink: [(v) => HEX.test(v), "is '#rrggbb'"], bg: [(v) => v === 'none' || HEX.test(v), "is '#rrggbb' or none"], align: [(v) => ['center', 'left'].includes(v), 'is center or left'],
@@ -184,6 +184,11 @@ export function wholeWrong(shapes, round = ROUND, facesMost = 32) {
 
 // ---- for a world whose page draws less
 
+/** Whether `q` lies within the corner of `out` (area above 0) at `i`. A corner a slit already leaves from stands there twice, and only one of the two looks at `q`. */
+function looksAt(out, i, q) {
+  const p = out[i], before = out[(i + out.length - 1) % out.length], after = next(out, i), left = [cross(before, p, q) > 0, cross(p, after, q) > 0];
+  return cross(before, p, after) > 0 ? left[0] && left[1] : left[0] || left[1];
+}
 /** An outline with holes as one outline: from each hole a slit of no width to the edge. Null when a slit finds no way. */
 export function slit(polygon, holes) {
   let out = areaOf(polygon) < 0 ? polygon.toReversed() : [...polygon];
@@ -193,7 +198,7 @@ export function slit(polygon, holes) {
     let best = null;
     for (const [i, p] of out.entries()) for (const [j, q] of hole.entries()) {
       const far = Math.hypot(p[0] - q[0], p[1] - q[1]), same = (a, b) => a[0] === b[0] && a[1] === b[1];
-      if (best && far >= best.far) continue;
+      if ((best && far >= best.far) || !looksAt(out, i, q)) continue;
       if (edges.some(([a, b]) => !same(a, p) && !same(b, p) && !same(a, q) && !same(b, q) && meet(p, q, a, b))) continue;
       best = { i, j, far };
     }
@@ -209,7 +214,7 @@ function plainShape(s, lost, where) {
   const { pattern, faces, holes, top, ...rest } = s, no = (how) => noted('kind.not-drawn', `${where}: this world's page (before release ${WHOLE_FROM}) draws no ${how}`);
   if (pattern && pattern !== 'none') lost.add('no pattern');
   if (some(faces)) lost.add('no words on its sides');
-  if (s.arc !== undefined && !['ring', 'torus'].includes(s.kind)) throw no(`part of a ${s.kind}, only whole ones; a part of a round is a torus with arc, or an extrude with a round outline`);
+  if (s.arc !== undefined && !['ring', 'torus'].includes(s.kind)) throw no(`part of ${s.kind === 'arch' ? 'an' : 'a'} ${s.kind}, only whole ones; a part of a round is a torus with arc, or an extrude with a round outline`);
   if (s.kind === 'sweep' && s.profile) {
     const wide = [0, 1].map((k) => Math.max(...s.profile.map((p) => p[k])) - Math.min(...s.profile.map((p) => p[k]))), { profile: _p, ...pipe } = rest;
     lost.add('a round pipe where an outline was swept');

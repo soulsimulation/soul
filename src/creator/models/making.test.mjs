@@ -173,6 +173,12 @@ test('soulsimulation/soulsimulation#11577: what an older page gets of a loft hol
   }
 });
 
+test('soulsimulation/soulsimulation#11577: what an older page gets of an outline with two holes is that outline, also where both slits leave from one corner', () => {
+  const s = { kind: 'extrude', at: [0, 0, 0], h: 1, round: 0, polygon: [[0.52, -0.19], [-0.12, -0.58], [-0.75, -0.29], [-0.45, 0.44], [0.67, 0.37]], holes: [[[-0.385, 0.33], [-0.41, 0.325], [-0.4, 0.3]], [[-0.13, 0.21], [-0.27, 0.13], [-0.16, 0.07]]] };
+  const { entry } = kitEntry({ name: 'plate', shapes: [s] });
+  near(whole(formOf(plain(entry).record)).volume, whole(formOf(entry)).volume, 0.001);
+});
+
 test('god look <file>: a kit and a model from four sides, with no world and no browser', async () => {
   const kit = path(dir, 'post.kit.json');
   writeFileSync(kit, JSON.stringify({ name: 'post', palette: { red: '#c02020' }, shapes: [{ kind: 'cyl', at: [0, 1, 0], r: 0.1, h: 2, material: 'wood' }, { kind: 'box', at: [0, 1.8, 0.1], size: [0.8, 0.3, 0.05], tint: 'red', yaw: 0.3 }, { kind: 'torus', at: [0, 2.3, 0], r: 0.3, r2: 0.04 }, { kind: 'wedge', at: [0, 0.2, 0.3], size: [0.4, 0.4, 0.4] }, { kind: 'extrude', at: [0, 0, 0], polygon: [[-0.5, -0.5], [0.5, -0.5], [0, 0.5]], h: 0.1 }, { kind: 'sweep', path: [[0, 2, 0], [0.5, 2.2, 0], [1, 2, 0]], r: 0.03 }] }));
