@@ -13,7 +13,7 @@ When: something at home did not go as you thought. Learned the hard way.
 
 **A Soul does nothing**
 - It has no mind of its own here: each act is one you send with `<f>/soul`. After a start no Soul is awake: the first command
-  wakes its Soul and every Soul with a rule. What passed meanwhile is listed (`missed`), never done late.
+  wakes its Soul and every Soul with a rule. What passed meanwhile is listed (`missed`), not done late.
 - `form-not-offered`: a kind is no act. `<f>/soul inspect <id>` lists what the thing offers, each with its `act`.
 - "NOT sent ... sends it once it does": wait; do not send it again.
 - A refusal names the way out: `fix`, `try`, `nearest`, "free spot". Do that first.
