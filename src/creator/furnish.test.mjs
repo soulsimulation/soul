@@ -224,6 +224,11 @@ test('soulsimulation/soulsimulation#11592: a building placed has bare rooms, sai
   assert.deepEqual(bare([{ op: 'place', name: 1, kind: 'eden:cafe' }, { op: 'place', name: 2, kind: 'eden:floor', in: 1 }], { 1: id, 2: `${S}-8` }), [], 'a copy of a furnished one');
   assert.deepEqual(bare([{ op: 'place', name: 1, kind: 'eden:chair' }, { op: 'set', node: id, field: 1, value: 2 }], { 1: id }, () => assert.fail('no record is read for it')), []);
   assert.deepEqual(bareSaid([]), {});
+  // a creator's own, whatever its name, by its own record: the revision placed, else the only one
+  const tower = `mine:round_tower@1220${'c'.repeat(64)}`, rooms = { building: { rooms: [{ id: 'reading room' }] } }, own = (kind, made) => bareHouses([{ op: 'place', name: 1, kind }], { 1: id }, () => assert.fail('the library is not read for it'), () => made);
+  for (const made of [{ [tower]: rooms }, { 'mine:round_tower': rooms }]) assert.deepEqual(own(tower, made), one);
+  for (const made of [{ [tower]: {}, 'mine:round_tower': rooms }, {}]) assert.deepEqual(own(tower, made), [], 'no rooms in the one placed');
+  assert.deepEqual(bareHouses([{ op: 'place', name: 1, kind: 'eden:cafe' }], { 1: id }, () => all, () => assert.fail('no definition is read for the library')), one);
 });
 
 test('soulsimulation/soulsimulation#11592: what went into new houses is said in one line, the most of a kind first', () => {

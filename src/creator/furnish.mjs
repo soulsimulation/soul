@@ -64,10 +64,12 @@ const inside = (poly, [x, z]) => {
 /** The style of today's def ref (`core-townhouse@3` → `townhouse`). */
 export const styleOf = (def) => text(def).replace(/@.*/, '').replace(/^[a-z0-9]+-/, '');
 /** The buildings the edit `ops` puts down with bare rooms (`names`: the ids the world gave), each `{ name, thing }`: of a kind that
- *  is named as a recipe is and has rooms (`entries()`, read only for such a one); a copy of a house brings what is in it. */
-export function bareHouses(ops, names, entries) {
-  const may = ops.filter((o) => o.op === 'place' && names?.[o.name] && RECIPES[plain(o.kind).replace(/^.*:/, '').replaceAll('_', '-')]), all = may.length ? entries() : {};
-  return may.filter((o) => all[plain(o.kind)]?.building?.rooms?.length && !ops.some((q) => q.in === o.name)).map((o) => ({ name: o.name, thing: names[o.name] }));
+ *  is named as a recipe is, or of a creator's own whatever its name, and has rooms (`entries()`, and the creator's `own()`, each
+ *  read only for such a one); a copy of a house brings what is in it. */
+export function bareHouses(ops, names, entries, own = () => ({})) {
+  const theirs = (o) => !plain(o.kind).startsWith('eden:'), placed = ops.filter((o) => o.op === 'place' && names?.[o.name] && !ops.some((q) => q.in === o.name));
+  const named = placed.filter((o) => !theirs(o) && RECIPES[plain(o.kind).replace(/^.*:/, '').replaceAll('_', '-')]), all = named.length ? entries() : {}, made = placed.some(theirs) ? own() : {};
+  return placed.filter((o) => (theirs(o) ? made[o.kind] ?? made[plain(o.kind)] : named.includes(o) ? all[plain(o.kind)] : null)?.building?.rooms?.length).map((o) => ({ name: o.name, thing: names[o.name] }));
 }
 /** The most empty houses that are named by id. */
 const BARE_NAMED = 32;
