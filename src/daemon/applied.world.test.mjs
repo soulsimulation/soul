@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from './client.mjs';
+import { CURRENT_MS } from '../check/check.mjs';
 import { FRESH_MS } from './age.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -182,4 +183,30 @@ test('#8243: a plain read is never called more current than its last compare, wh
   // Each read that did not show it says its copy was confirmed before the change: its age at least the time since.
   assert.deepEqual(told, [], `reads without the creator's change were called more current than they were: ${JSON.stringify(told)}`);
   assert.deepEqual(ages.filter((a) => a.stale), [], JSON.stringify(ages));
+});
+
+test('#8243: a compare just after a change is answered from the world\'s last seal: the read that misses it says an age that covers it', { timeout: 120_000 }, async () => {
+  const [candle, other] = [
+    placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '6,0,9'])),
+    placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '8,0,9']))];
+  await waitFor(async () => (await both()).same);
+  const lit = (node, n) => ask(god, { op: 'edit', ops: [{ op: 'set', node, field: 28, value: n % 2 ? 0 : 1 }] });
+  const reads = [];
+  for (let n = 0; n < 5; n++) {
+    await sleep(CURRENT_MS + 300); // so that the Soul's own read below asks the world
+    const was = (await shown(candle)).state;
+    await sleep(CURRENT_MS + 300);
+    // The world seals its copy for the creator's compare; the change after it waits for the next seal, 250 ms on.
+    assert.equal((await lit(other, n)).ok, true);
+    await ask(god, { op: 'inspect', this: other, fresh: true });
+    assert.equal((await lit(candle, n)).ok, true);
+    const changedBy = performance.now();
+    await ask(soul, { op: 'inspect', this: candle, fresh: true });
+    const r = await shown(candle);
+    reads.push({ ms: Math.round(r.t0 - changedBy), age: r.a.age, changed: r.state !== was });
+    await waitFor(async () => (await shown(candle)).state !== was, 15_000);
+  }
+  if (REPORT) console.log(JSON.stringify({ test: 'seal', reads }));
+  assert.ok(reads.some((r) => !r.changed), `a read misses the change in some round, or this row shows nothing: ${JSON.stringify(reads)}`);
+  assert.deepEqual(reads.filter((r) => !r.changed && r.age < r.ms), [], JSON.stringify(reads));
 });

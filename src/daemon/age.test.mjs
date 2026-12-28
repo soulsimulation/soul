@@ -3,7 +3,8 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { ASLEEP_AFTER_MS, BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain } from './age.mjs';
+import { ASLEEP_AFTER_MS, BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, SINCE_CONFIRMED, ageOf, behindOf, followsAgain, sealedBy } from './age.mjs';
+import { isCurrent } from '../check/check.mjs';
 
 test('A1: age is the steady time since the copy was confirmed, and a gap says since when and why', () => {
   const at = { startedAt: 0, confirmedAt: 1000, changedAt: 1000, cutAt: null, why: null };
@@ -18,6 +19,21 @@ test('A1: age is the steady time since the copy was confirmed, and a gap says si
   assert.deepEqual(ageOf({ ...at, now: 1000 + FRESH_MS, asked: false }), { age: FRESH_MS });
   assert.deepEqual(ageOf({ ...at, now: 1000 + FRESH_MS + 1, asked: false }),
     { age: FRESH_MS + 1, stale: true, gap: { ms: 1, why: 'unconfirmed' } });
+});
+
+test('#8243: the age counts from the state the world answered with; whether an act may be refused on it, from the confirmation', () => {
+  // Asked at 700, answered at 1,000: the world may have sealed that state at 450.
+  const at = { startedAt: 0, confirmedAt: 1000, asOf: sealedBy(700), changedAt: 1000, cutAt: null, why: null };
+  const a = ageOf({ ...at, now: 1002 });
+  assert.equal(a.age, 552);
+  assert.equal(JSON.stringify(a), '{"age":552}', 'an answer says one number');
+  // A slow link's compare of 3 s: the copy just confirmed is said 3.25 s old, and still refuses for a second.
+  const slow = ageOf({ ...at, confirmedAt: 3700, now: 3700 });
+  assert.deepEqual([slow.age, slow[SINCE_CONFIRMED], isCurrent(slow), isCurrent({ ...slow })], [3250, 0, true, true]);
+  assert.equal(isCurrent(ageOf({ ...at, confirmedAt: 3700, now: 4701 })), false);
+  // The same for a read that does not ask: stale FRESH_MS after the confirmation, as before.
+  assert.equal(ageOf({ ...at, now: 1000 + FRESH_MS, asked: false }).stale, undefined);
+  assert.equal(ageOf({ ...at, now: 1001 + FRESH_MS, asked: false }).stale, true);
 });
 
 test('A2: a world confirmed current that has written nothing says how long it has been unchanged, not stale', () => {
