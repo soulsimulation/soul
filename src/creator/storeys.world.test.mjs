@@ -245,15 +245,24 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
   tower = Object.values(put.names)[0];
   const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = [...building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s])), ...(building.roof === 'terrace' ? ['terrace'] : [])];
   assert.equal(rooms.length, want.length);
-  const did = [];
+  // every room is asked, also after a fault in one: each gets its line, and a room without one was not asked
+  const faults = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
   for (const room of rooms) {
-    const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
-    assert.equal(cup.ok, true, JSON.stringify(cup));
-    const id = Object.values(cup.names)[0], went = act(`walk:${id}`);
-    assert.notEqual(went.ok, false, `${name}, ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(went)}`);
-    await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
-    did.push(`${room.name ?? room.id}: ${await uses(room)}`);
+    const id = Buffer.from(node(room.id).fields[1] ?? '', 'hex').toString().split('/').at(-1);
+    let say;
+    try {
+      act('rise');
+      const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
+      assert.equal(cup.ok, true, JSON.stringify(cup));
+      const went = act(`walk:${Object.values(cup.names)[0]}`);
+      assert.notEqual(went.ok, false, JSON.stringify(went));
+      await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
+      const { path } = spot();
+      say = `entered${path ? ` (${path})` : ''}, used ${await uses(room)}`;
+    } catch (e) { say = `FAULT ${e.message}`; faults.push(`${id}: ${e.message}`); }
+    console.log(`# ${name} / ${id}: ${say.slice(0, 1500)}`);
   }
-  console.log(`# ${name}, used: ${did.join(', ')}`);
-  await walksOut(`${x},${z + 10}`);
+  console.log(`# ${name}: ${rooms.length - faults.length} of ${rooms.length} rooms entered and used, ${pieces} pieces stand in them`);
+  await walksOut(`${x},${z + 10}`).catch((e) => faults.push(`out again: ${e.message}`));
+  assert.deepEqual(faults, []);
 });
