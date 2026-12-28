@@ -1,0 +1,83 @@
+// What `define` and `check` say of a record's movements. The records are of the shape creators' agents wrote for the wishes of
+// 27 and 28 Dec 2026: a windmill, a pocket watch, a music box on a rainy corner.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MOVES_MOST, drawsByItself, movesOfDefines, movesSaid } from './moves-said.mjs';
+
+const BIG = 9_000_000_000_000;
+const timed = (per_s, more) => ({ n: 28, type: 'timed', unit: 'count', default: { value: 0, per_s, set_us: 0 }, min: 0, max: BIG, ...more });
+const turn = (part, field, more) => ({ part, field, do: 'rotate', axis: 'z', range: [0, BIG], to: [0, BIG], ...more });
+const kind = (state, table, forms = {}, roles = [...new Set(table.map((r) => r.part))]) => ({ kind: 'mine:thing', state, forms, looks: { shape: { shapes: roles.map((role) => ({ kind: 'box', role })) }, table } });
+const act = (...effects) => ({ who: 'anyone', starts: 'act', effects: effects.map((e) => ({ change: 'set', ...e })) });
+const lines = (e, release = '0.203') => movesSaid(e, release).moves ?? [];
+
+test('a windmill: how fast, and which act stops and starts it', () => {
+  const mill = kind({ on: { n: 29, type: 'bool', default: true }, turn: timed(9000) }, [turn('blade', 'turn')], { switch_off: act({ field: 'on', to: false }, { field: 'turn', rate: 0 }), switch_on: act({ field: 'on', to: true }, { field: 'turn', rate: 9000 }) });
+  assert.deepEqual(lines(mill), ['turning about z: `blade` once in 40 s; from when it is placed, until `switch_off`; again from `switch_on`']);
+  mill.state.turn.default.per_s = 0;
+  assert.deepEqual(lines(mill), ['turning about z: `blade` once in 40 s; from `switch_on`, until `switch_off`']);
+  delete mill.forms.switch_off;
+  assert.deepEqual(lines(mill), ['turning about z: `blade` once in 40 s; from `switch_on`; no act stops it']);
+  delete mill.forms.switch_on;
+  assert.match(lines(mill)[0], /^turning about z: `blade`; nothing starts it: `turn` has the rate 0 and no form gives it another \(an effect \{"change": "set", "field": "turn", "rate": <a second>\}\)$/);
+});
+
+test('the wheels of a watch are one movement, each with its own speed', () => {
+  const to = (n) => ({ to: [0, n * BIG] });
+  assert.deepEqual(lines(kind({ train: timed(20_000) }, [turn('wheel', 'train', to(0.5)), turn('crank', 'train', to(-0.5)), turn('key', 'train'), turn('knob', 'train', { axis: 'y' })])),
+    ['turning about z: `wheel` and `crank` once in 36 s, `key` once in 18 s; turning about y: `knob` once in 18 s; from when it is placed; no act stops it']);
+});
+
+test('what ends is said to end, and what goes in steps to go in steps', () => {
+  assert.match(lines(kind({ up: timed(20, { max: 500 }) }, [turn('lid', 'up', { do: 'slide', axis: 'y', range: [0, 300], to: [0, 600] })]))[0], /^sliding along y: `lid` 40 mm a second, for 15 s and then not; from when/);
+  assert.match(lines(kind({ up: timed(30, { max: 1_000_000 }) }, [turn('blade', 'up', { range: [0, 1_000_000], to: [0, 1_000_000_000] })]))[0], /`blade` once in 12 s, for 9\.3 h and then not/);
+  // a whole turn goes on beyond the row's own end, up to the field's
+  assert.match(lines(kind({ t: timed(6000) }, [turn('needle', 't', { range: [0, 360_000], to: [0, 360_000] })]))[0], /`needle` once in 60 s; from when/);
+  assert.match(lines(kind({ day: timed(1) }, [turn('wheel', 'day', { range: [0, 9_000_000_000], to: [0, 63_000_000_000_000] })]))[0], /`wheel` once in 51 s \(in steps of 7°, 1 a second\)/);
+  assert.match(lines(kind({ t: timed(5) }, [turn('wheel', 't', { to: [0, 0] })]))[0], /`wheel` not at all: its two amounts are the same/);
+  assert.match(lines(kind({ t: timed(5) }, [turn('lid', 't', { do: 'tint', axis: undefined, to: ['#000000', '#ffffff'] })]))[0], /^changing colour: `lid` at one moment;/);
+});
+
+test('a hand by the world\'s time of day: no act starts it', () => {
+  assert.deepEqual(lines(kind({}, [turn('needle', '@time_of_day', { range: [0, 86_400], to: [0, 720_000] }), turn('handle', '@time_of_day', { range: [0, 3600], to: [0, 360_000] })])),
+    ['turning about z: `needle` once in 12 h, `handle` once in 60 min; by the world\'s time of day, which no act starts or stops']);
+});
+
+test('what goes from one state to the next in its time, by which acts', () => {
+  const box = kind({ playing: { n: 29, type: 'bool', default: false } }, [{ part: 'lid', field: 'playing', do: 'rotate', axis: 'x', at: { false: 0, true: -75_000 }, over_us: 900_000 }], { wind: act({ field: 'playing', to: true }), run_down: { who: 'world', starts: 'timer', effects: [{ change: 'set', field: 'playing', to: false }] } });
+  assert.deepEqual(lines(box, '0.202'), ['turning about x: `lid` by 75° in 0.9 s; when `playing` changes, by `wind` and `run_down` (by its timer)'], 'every page draws this');
+  assert.match(lines({ ...box, forms: {} })[0], /when `playing` changes, which no act does$/);
+  delete box.looks.table[0].over_us;
+  assert.deepEqual(lines(box), [], 'what is at once in its other state does not move');
+});
+
+test('what the page of this world does not draw is said, by its release', () => {
+  const mill = kind({ turn: timed(9000) }, [turn('blade', 'turn')]);
+  assert.deepEqual([drawsByItself('0.202'), drawsByItself('0.203'), drawsByItself('0.210.1'), drawsByItself('1.0'), drawsByItself(null), drawsByItself('dev')], [false, true, true, true, null, null]);
+  assert.match(lines(mill, '0.202')[0], /no act stops it\. The page of this world \(release 0\.202\) does not draw it: whoever looks sees it stand still\. From release 0\.203 on it moves$/);
+  assert.match(lines(mill, null)[1], /^whether the page of this world draws what moves by itself, this client does not know/);
+  const hatch = kind({ open: { n: 29, type: 'bool', default: false } }, [{ part: 'top_hatch', field: 'open', do: 'slide', axis: 'x', range: [0, 1], to: [0, 400], over_us: 2_000_000 }]);
+  assert.match(lines(hatch, '0.202')[0], /`top_hatch` by 400 mm in 2 s; .*\. The page of this world \(release 0\.202\) moves no part named `top_hatch`; from release 0\.203 on it does$/);
+  assert.doesNotMatch(lines(hatch)[0], /page/);
+});
+
+test('a row for a part that no shape is, is said', () => {
+  assert.match(lines(kind({ t: timed(9000) }, [turn('blade', 't')], {}, ['body']))[0], /\. Nothing of it is seen: no shape has that name as its `role`$/);
+  assert.match(lines(kind({ t: timed(9000) }, [turn('blade', 't'), turn('wheel', 't')], {}, ['wheel']))[0], /\. Of `blade` nothing is seen: no shape has/);
+});
+
+test('only of a kind drawn by its own shapes, and never by a mistake of the record', () => {
+  assert.deepEqual(movesSaid({ kind: 'mine:model', looks: { model: 'upload:aa', table: [turn('blade', 't')] }, state: { t: timed(1) } }, '0.203'), {});
+  for (const bad of [null, {}, { looks: null }, { looks: { table: 7, shape: { shapes: [null, 3] } } }, { state: 4, forms: 5, looks: { shape: { shapes: [{ role: 'lid' }] }, table: [null, 3, turn('lid', 't')] } },
+    { state: { t: { type: 'timed' } }, looks: { shape: { shapes: [{ role: 'lid' }] }, table: [turn('lid', 't'), turn('lid', 't', { range: 4 })] } }]) assert.deepEqual(movesSaid(bad, '0.203'), {});
+  const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`t${i}`, timed(9000)]));
+  assert.deepEqual([lines(kind(many, Object.keys(many).map((f) => turn('lid', f)))).length, lines(kind(many, Object.keys(many).map((f) => turn('lid', f)))).at(-1)], [MOVES_MOST + 1, 'and 3 more']);
+});
+
+test('a batch that defines several says of which each is, and the release is asked only for a define', () => {
+  const mill = kind({ turn: timed(9000) }, [turn('blade', 'turn')]), op = { op: 'define', name: 1, entry: JSON.stringify(mill) };
+  assert.match(movesOfDefines([op], () => '0.203').moves[0], /^turning about z/);
+  assert.match(movesOfDefines([op, { ...op, entry: { ...mill, kind: 'mine:other' } }], () => '0.203').moves[1], /^mine:other: turning about z/);
+  assert.deepEqual(movesOfDefines([{ op: 'place', kind: 'mine:thing' }, null], () => assert.fail('not asked')), {});
+  assert.deepEqual(movesOfDefines([{ op: 'define', entry: '{' }], () => null), {});
+});

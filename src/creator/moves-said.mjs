@@ -1,0 +1,118 @@
+// What `define` and `check` say of the movements of a kind of one's own (soulsimulation/soulsimulation#11484): one line for each, with what
+// moves, how fast, what starts and stops it, and whether the page of this world draws it.
+//
+// A record's looks table moves a part in two ways: by a value that changes with time (a `timed` field, or the world's
+// time of day), which goes on by itself, and over a time (`over_us`) from one state to the next. Neither is seen in the
+// answer to a define, and a picture shows neither: who wrote `per_s` for `rate`, or a part no shape has, found out by
+// taking pictures. All of it is read from the record: its rows, its fields and its forms' effects.
+import { cleanName } from '../soul/clean.mjs';
+import { PART_NAMES } from './kit.mjs';
+
+/** The release from which the page draws a creator's own thing while a value of it changes by itself, and moves parts of
+ *  any name (soulsimulation/soulsimulation#11571, #11653). */
+const DRAWS_BY_ITSELF = [0, 203];
+/** The most lines said; of more it is only said how many there are. */
+export const MOVES_MOST = 8;
+const DAY = '@time_of_day', DAY_S = 86_400;
+/** A year: what goes on for longer goes on. */
+const YEAR_S = 365 * DAY_S;
+
+const obj = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : null);
+const list = (v) => (Array.isArray(v) ? v : []);
+const tick = (n) => `\`${cleanName(n)}\``;
+const and = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
+/** A number with no more digits than tell it apart: 0.67, 4.5, 120. */
+const num = (v) => String(+(Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(2)));
+const time = (s) => (s < 120 ? `${num(s)} s` : s < 7200 ? `${num(s / 60)} min` : s < 2 * DAY_S ? `${num(s / 3600)} h` : `${num(s / DAY_S)} days`);
+
+/** Whether a page of `release` is one of `DRAWS_BY_ITSELF` or later; null for one that cannot be read. */
+export function drawsByItself(release) {
+  const m = /^(\d+)\.(\d+)/.exec(String(release ?? ''));
+  return m ? Number(m[1]) > DRAWS_BY_ITSELF[0] || (Number(m[1]) === DRAWS_BY_ITSELF[0] && Number(m[2]) >= DRAWS_BY_ITSELF[1]) : null;
+}
+
+/** What the forms do to `field`: `[[form's name, its effect], ...]`; `name` said as an act, or as what a timer brings. */
+const setsOf = (e, field) => Object.entries(obj(e.forms) ?? {}).flatMap(([name, f]) => list(f?.effects).filter((x) => x?.change === 'set' && x.field === field)
+  .map((x) => ({ name: f.starts === 'timer' ? `${tick(name)} (by its timer)` : tick(name), to: x.to, rate: x.rate })));
+
+const VERB = { rotate: 'turning', slide: 'sliding', scale: 'changing size', glow: 'changing light', flame: 'changing flame', tint: 'changing colour', show: 'coming or going' };
+/** How much, in words, for a row's amounts: millidegrees, mm and permille. */
+const amount = (row, v) => (row.do === 'rotate' ? `${num(v / 1000)}°` : row.do === 'slide' ? `${num(v)} mm` : `${num(v / 10)} %`);
+/** What a row does, without how much: `turning about z`. */
+const does = (row) => `${VERB[row.do]}${row.axis ? ` ${row.do === 'rotate' ? 'about' : 'along'} ${row.axis}` : ''}`;
+
+/** How a row goes by a value that changes with time, at `rate` a second from `value`: `once in 40 s`. */
+function goes(row, f, value, rate) {
+  // #11571: a colour, and a part shown or not, change in the middle of the row and not by degrees
+  if (row.do === 'tint' || row.do === 'show') return 'at one moment';
+  const [lo, hi] = row.range, [a, b] = row.to, each = (b - a) / (hi - lo), speed = Math.abs(each * rate), whole = row.do === 'rotate' && (b - a) % 360_000 === 0;
+  if (!speed) return 'not at all: its two amounts are the same';
+  // the value holds whole numbers: a rate of few a second moves the part in steps
+  const steps = Math.abs(rate) < 10 && Math.abs(each) >= (row.do === 'rotate' ? 1000 : 10) ? ` (in steps of ${amount(row, Math.abs(each))}, ${Math.abs(rate)} a second)` : '';
+  // it stands still once its value is at its bound, or the row's (whole turns go on beyond the row's)
+  const ends = [rate > 0 ? f.max : f.min, ...(whole ? [] : [rate > 0 ? hi : lo])].filter(Number.isFinite).map((end) => (end - value) / rate), left = Math.max(0, Math.min(...ends));
+  return `${row.do === 'rotate' ? `once in ${time(360_000 / speed)}` : `${amount(row, speed)} a second`}${steps}${left < YEAR_S ? `, for ${time(left)} and then not` : ''}`;
+}
+
+/** Rows in words, what does the same together: `turning about y: \`wheel\` and \`crank\` once in 40 s, \`key\` once in 18 s`. */
+function together(rows, how) {
+  const by = new Map();
+  for (const r of rows) { const d = does(r), h = how(r); if (!by.has(d)) by.set(d, new Map()); by.get(d).set(h, [...(by.get(d).get(h) ?? []), tick(r.part)]); }
+  return [...by].map(([d, hows]) => `${d}: ${[...hows].map(([h, parts]) => `${and([...new Set(parts)])}${h ? ` ${h}` : ''}`).join(', ')}`).join('; ');
+}
+
+/** One line for each movement of the record `e`: `[{ by, line, rows, itself }]`. */
+function movesOf(e) {
+  const state = obj(e.state) ?? {}, out = [];
+  const rows = list(e.looks?.table).filter((r) => obj(r) && VERB[r.do] && typeof r.part === 'string');
+  const ranged = (r) => list(r.range).length === 2 && list(r.to).length === 2 && r.range[1] > r.range[0];
+  const day = rows.filter((r) => r.field === DAY && (r.do === 'rotate' || r.do === 'slide') && ranged(r));
+  if (day.length) out.push({ itself: true, rows: day, line: `${together(day, (r) => goes(r, {}, 0, 1).replace(/, for .*/, ''))}; by the world's time of day, which no act starts or stops` });
+  for (const [field, f] of Object.entries(state)) {
+    const own = rows.filter((r) => r.field === field), names = (all) => and([...new Set(all.map((x) => x.name))]);
+    if (f?.type === 'timed') {
+      const by = own.filter(ranged), rate = f.default?.per_s, sets = setsOf(e, field).filter((x) => Number.isFinite(x.rate));
+      if (!by.length || !Number.isFinite(rate)) continue;
+      const on = sets.filter((x) => x.rate !== 0), off = sets.filter((x) => x.rate === 0), value = f.default.value ?? 0;
+      const stops = off.length ? `, until ${names(off)}` : '; no act stops it';
+      const starts = rate ? `from when it is placed${stops}${on.length ? `; ${off.length ? 'again' : 'at another speed'} from ${names(on)}` : ''}`
+        : on.length ? `from ${names(on)}${stops}` : `nothing starts it: ${tick(field)} has the rate 0 and no form gives it another (an effect {"change": "set", "field": "${field}", "rate": <a second>})`;
+      out.push({ itself: true, rows: by, line: `${together(by, (r) => (rate ? goes(r, f, value, rate) : on.length ? goes(r, f, on[0].to ?? value, on[0].rate) : ''))}; ${starts}` });
+      continue;
+    }
+    const all = (r) => (r.at ? Object.values(r.at) : list(r.to)), eased = own.filter((r) => Number.isFinite(r.over_us) && r.over_us > 0 && all(r).length > 1 && all(r).every(Number.isFinite));
+    if (!eased.length) continue;
+    const sets = setsOf(e, field);
+    out.push({ rows: eased, line: `${together(eased, (r) => `by ${amount(r, Math.max(...all(r)) - Math.min(...all(r)))} in ${time(r.over_us / 1e6)}`)}; when ${tick(field)} changes, ${sets.length ? `by ${names(sets)}` : 'which no act does'}` });
+  }
+  return out;
+}
+
+/**
+ * `{ moves: [...] }` for the answer to a define or a check of the record `e`, or `{}`: a line for each movement, and what
+ * the page of a world of `release` (null: not known) does not draw of it. Only of a kind drawn by its own shapes: of
+ * what moves in a model this client knows nothing.
+ */
+export function movesSaid(e, release = null) {
+  const shapes = list(e?.looks?.shape?.shapes);
+  if (!shapes.length) return {};
+  const has = new Set(shapes.map((s) => s?.role).filter(Boolean)), all = movesOf(e), draws = drawsByItself(release), from = DRAWS_BY_ITSELF.join('.');
+  if (!all.length) return {};
+  const said = all.map(({ line, rows, itself }) => {
+    const parts = [...new Set(rows.map((r) => r.part))], none = parts.filter((p) => !has.has(p)), own = parts.filter((p) => has.has(p) && !PART_NAMES.has(p));
+    return [line, ...(none.length ? [`${none.length === parts.length ? 'Nothing of it' : `Of ${and(none.map(tick))} nothing`} is seen: no shape has that name as its \`role\``] : []),
+      ...(itself && draws === false ? [`The page of this world (release ${release}) does not draw it: whoever looks sees it stand still. From release ${from} on it moves`] : []),
+      ...(!itself && own.length && draws === false ? [`The page of this world (release ${release}) moves no part named ${and(own.map(tick))}; from release ${from} on it does`] : [])].join('. ');
+  });
+  const more = said.length - MOVES_MOST;
+  return { moves: [...said.slice(0, MOVES_MOST), ...(more > 0 ? [`and ${more} more`] : []),
+    ...(draws === null && all.some((m) => m.itself) ? [`whether the page of this world draws what moves by itself, this client does not know. Those before release ${from} do not`] : [])] };
+}
+
+/** `movesSaid` of every kind the batch `ops` defines, each line under its kind's name when there are several. `releaseOf()`: the world's release. */
+export function movesOfDefines(ops, releaseOf) {
+  const made = list(ops).filter((o) => o?.op === 'define').map((o) => { try { return typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry; } catch { return null; } }).filter(obj);
+  if (!made.length) return {};
+  const release = releaseOf(), said = made.flatMap((e) => (movesSaid(e, release).moves ?? []).map((l) => (made.length > 1 ? `${cleanName(e.kind)}: ${l}` : l)));
+  return said.length ? { moves: said } : {};
+}

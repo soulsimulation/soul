@@ -15,6 +15,8 @@ import { boxOf } from './kind.mjs';
  *  byte (tools/carry.mjs, soulsimulation/soulsimulation#11032), so no list of them is kept by hand. */
 const PAGE = JSON.parse(readFileSync(new URL('../../packages/form-rules/shapes.json', import.meta.url), 'utf8'));
 const KINDS = new Set(Object.keys(PAGE.kinds));
+/** The names of parts every page moves by a looks table; a page of a later release moves a part of any name. */
+export const PART_NAMES = new Set(PAGE.fields.role.enum);
 /** A shape's keys that are lengths (one number, a point or a list of points) and angles: the record's units, not the page's. */
 const LENGTH = ['at', 'size', 'r', 'r2', 'h', 'round', 'profile', 'polygon', 'holes', 'top', 'path', 'from', 'to', 'pivot'];
 const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
