@@ -3,6 +3,7 @@
 // presented twice, the bounds on waiting sign-ins per source (an IPv6 /64 is one) and for the service, whose forwarded
 // address is believed, and PKCE's S256 only. The end-to-end run is chat.test.mjs.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

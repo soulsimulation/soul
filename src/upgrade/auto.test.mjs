@@ -3,6 +3,7 @@
 // site starts serving 1.1.0 and nobody runs a command. No world program: each process is disconnected (the check and
 // the install never need the world), and the items are wakes fired by an event. Needs the kit's library (npm run kit).
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';

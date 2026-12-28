@@ -9,6 +9,7 @@
 // K08_REPORT=1 prints the reads' times; no assertion holds a shared runner to it (souls#6676: a read took 113 ms in
 // CI). Run with the kit's programs (`node tools/test.mjs`) or GATEWAYD and WORLDD set.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';

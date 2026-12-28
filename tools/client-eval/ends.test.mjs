@@ -1,5 +1,6 @@
 // A runner stops its world on handled signals and JS exits (`ends.mjs`), and waits on a creator's copy's own ready
 // signal (`search/run.mjs` `creatorCopyReady`), failing by name when the world kit is missing (`kitMissing`).
+import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

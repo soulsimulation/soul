@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#11178: two worlds of one home, one on each of two releases. Whichever signed in last, each is judged by its
 // own entries: a Soul's act, a state field by its name, a place by relation and an import. No world program: the entries
 // come over HTTP as a gateway serves them, a Soul's client is the real process, a creator's edits end at a stand-in.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';

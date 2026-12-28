@@ -4,6 +4,7 @@
 // against a stand-in world address: its `/v1/config` and served files (build.mjs) and a directory's pairing request.
 // Each test has its own HOME (and USERPROFILE, Windows' home folder); none writes the tester's own.
 
+import '../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';

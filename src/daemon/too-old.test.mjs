@@ -3,6 +3,7 @@
 // the world again what it accepts, so the next command upgrades it once by #6435's path (`keepToFloor`), and until
 // then `status` and every act answer `client-too-old` with `try: "upgrade"`. No world program: a stand-in gateway
 // answers each socket's first frame with the refusal, and a stand-in site answers `/v1/config` with the floor.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
