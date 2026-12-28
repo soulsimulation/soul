@@ -109,7 +109,7 @@ test('the second edit not answered: the copy is asked, nothing is taken back; su
   assert.deepEqual([came.said.ok, came.sent.some((r) => r.op === 'undo'), came.said.note.includes('the copy shows')], [true, false, true], JSON.stringify(came.said));
   const never = await run('1-7', [rail('1-7', 3)], { ...third, later: (n) => (n < 3 ? [rail('1-7', 3)] : []) });
   assert.deepEqual([never.said.ok, never.said.code, never.sent.some((r) => r.op === 'undo'), never.waits.length], [false, 'edit.unanswered', false, 4]);
-  assert.match(never.said.detail, /nobody knows whether the new ones came.*`undo --build \S+` brings the old ones back, whether they came or not$/);
+  assert.match(never.said.detail, /nobody knows whether the new ones came.*`undo --build \S+` brings the old ones back, whether the new ones came or not$/);
   const behind = await run('1-7', [rail('1-7', 3)], { say: (r, k) => (k === 3 || k === 4 ? { ok: false, code: 'kind.collision', sent: false, local: true, op: 1, detail: 'garden:shelter@1220aa is defined already' } : undefined) });
   assert.deepEqual([behind.said.ok, behind.sent.length, behind.sent.some((r) => r.op === 'undo')], [true, 5, false], 'its own copy lags behind the first edit: asked again');
   const surely = await run('1-7', [rail('1-7', 3)], { say: (r, k) => (k === 3 ? { ok: false, code: 'edit.not-done', sent: true, detail: 'not done' } : undefined) });
@@ -123,6 +123,43 @@ test('in a build of one\'s own both edits are its; check says it before anything
   assert.deepEqual([look.sent.map((r) => r.op), look.said.ok, look.said.edits], [['check', 'check'], true, 2]);
   assert.match(look.said.would, /^2 of garden:rail and 1 empty building site would go out and come back where they are, in the new measure, under new ids; garden:shelter would be defined again/);
   const words = (...w) => requestOf(w, {}).put;
-  assert.deepEqual([words('define', longer, '--instead', '1-7', '--when-clear').clear, words('define', longer, '--instead', '1-7', '--when-clear', '--within', '5').clear, words('check', 'define', longer, '--instead', '1-7').dry], [120_000, 300_000, true]);
+  assert.deepEqual([words('define', longer, '--instead', '1-7', '--when-clear').clear, words('define', longer, '--instead', '1-7', '--when-clear', '--within', '5').clear, words('check', 'define', longer, '--instead', '1-7').dry], [60_000, 300_000, true]);
   assert.throws(() => words('define', longer, '--when-clear'), /--when-clear holds an edit of/);
+});
+
+test('the client\'s program silent at the second edit: said as one nobody answered, never as a bare error; what the world keeps in its own key order is known again', async () => {
+  const silent = () => { throw Object.assign(new Error('the Soul\'s daemon did not answer in 60 s'), { code: 'daemon-not-answering' }); };
+  // the stand-in answers with what `say` gives, so the throw is made there
+  const { said } = await run('1-7', [rail('1-7', 3)], { say: (r, k) => (k === 3 ? silent() : undefined), later: (n) => (n < 3 ? [rail('1-7', 3)] : []) });
+  assert.deepEqual([said.ok, said.code], [false, 'edit.unanswered']);
+  assert.match(said.detail, /^the old ones are out, .*did not answer in 60 s\. .*`undo --build \S+` brings the old ones back/);
+  const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v), kept = JSON.stringify(sorted(JSON.parse(longer)));
+  assert.notEqual(kept, longer);
+  const made = node('0-9', 'souls:kind@1', '1-0', undefined, { 1: 'garden:rail@1220bb', 2: { hex: Buffer.from(kept).toString('hex') } });
+  const came = await run('1-7', [rail('1-7', 3)], { say: (r, k) => (k === 3 ? silent() : undefined), later: (n) => (n < 4 ? [rail('1-7', 3)] : [made, rail('1-20', 3)]) });
+  assert.equal(came.said.ok, true, JSON.stringify(came.said));
+});
+
+test('a Soul in the way of the new ones: tried once, also with --when-clear, and never lost that the old ones are out', async () => {
+  const bury = { ok: false, code: 'edit.would-bury', detail: 'a Soul stands there' };
+  const again = await run('1-7', [rail('1-7', 3)], { clear: 60_000, say: (r, k) => (k === 3 ? bury : undefined) });
+  assert.deepEqual([again.said.code, again.waits.length, again.edits.length], ['edit.would-bury', 0, 2]);
+  assert.match(again.said.detail, /stand again as they were$/);
+  const out = await run('1-7', [rail('1-7', 3)], { clear: 60_000, say: (r, k) => (k === 3 || r.op === 'undo' ? bury : undefined), later: (n) => (n < 3 ? [rail('1-7', 3)] : []) });
+  assert.match(out.said.detail, /The old ones are out: `undo --build \S+` brings them back/, JSON.stringify(out.said));
+});
+
+test('in a build of one\'s own nobody is told to undo twice while it is not known what was done; a step\'s name fits; an old one still in its place in the copy', async () => {
+  const lost = { ok: false, code: 'edit.unanswered', sent: true, detail: 'no answer' };
+  for (const at of [2, 3]) {
+    const { said } = await run('1-7', [rail('1-7', 3)], { building: () => 'garden', say: (r, k) => (k === at ? lost : undefined), later: (n) => (n < 3 ? [rail('1-7', 3)] : []) });
+    assert.deepEqual([said.ok, said.undo], [false, undefined]);
+    assert.match(said.detail, /`undo --list` shows which of its two edits stand .*`undo --edit <n>`/);
+    assert.doesNotMatch(said.detail, /2 times/);
+  }
+  const kind = `garden:${'r'.repeat(56)}`, record = { ...RECORDS['garden:rail'], kind }, old = node('0-9', 'souls:kind@1', '1-0', undefined, { 1: `${kind}@1220aa`, 2: { hex: Buffer.from(JSON.stringify(record)).toString('hex') } });
+  const { edits } = await run('1-7', [old, node('1-7', `${kind}@1220aa`, '1-1', at(3))], { entry: JSON.stringify({ ...record, geometry: { bounds_mm: [2460, 100, 100] } }) });
+  assert.ok(edits.length === 2 && edits.every((e) => Buffer.byteLength(e.step) <= 64), JSON.stringify(edits.map((e) => e.step)));
+  const full = await run('1-7', [rail('1-7', 3)], { say: (r, k) => (k === 3 ? { ok: false, code: 'edit.slot-full', sent: false, local: true, detail: 'full' } : undefined) });
+  assert.equal(full.said.ok, true, JSON.stringify(full.said));
 });

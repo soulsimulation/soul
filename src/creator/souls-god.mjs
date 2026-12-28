@@ -1685,8 +1685,9 @@ export function requestOf(argv) {
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
 export const WHEN_CLEAR = ['place', 'move', 'remove', 'batch'];
-/** Minutes `define ... --instead <id> --when-clear` waits when it names none: its command does not return before. */
-const INSTEAD_WITHIN = 2;
+/** Minutes `define ... --instead <id> --when-clear` waits when it names none: its command does not return before, and
+ *  many an agent's shell ends a command after 2 minutes, which must not fall between the two edits. */
+const INSTEAD_WITHIN = 1;
 /** `--when-clear [--within <minutes>]`, taken from `rest`: `{ whenClear: { within } }`, or {} without it. */
 export function whenClearOf(verb, rest) {
   const k = rest.indexOf('--when-clear');

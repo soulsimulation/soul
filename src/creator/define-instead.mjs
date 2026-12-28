@@ -167,8 +167,9 @@ export async function definedInstead(id, entry, { ask, world, entries = {}, unde
   const known = { another: false };
   for (const until = now() + clear; ;) {
     const a = await insteadOnce(id, entry, { ask, world, entries, under, dry, building, sleep, known });
-    // nothing was done: with --when-clear it is asked again until the Souls are done with it
-    if (a.ok !== false || dry || !WAITS.has(a.code)) return a;
+    // nothing was done: with --when-clear it is asked again until the Souls are done with it. Not when the old ones were
+    // out already: they would come and go before everybody's eyes, or are out still, which only this answer says
+    if (a.ok !== false || dry || known.tried || !WAITS.has(a.code)) return a;
     if (now() + CLEAR_MS > until) return clear ? { ...a, detail: `${a.detail}; waited ${Math.round(clear / 60_000)} min` } : a;
     await sleep(CLEAR_MS);
   }
@@ -178,7 +179,7 @@ async function insteadOnce(id, entry, { ask, world, entries, under, dry, buildin
   const record = typeof entry === 'string' ? JSON.parse(entry) : entry, leave = new Map(), text = record.kind;
   const read = async () => { reads++; file = await world(); pass = passOf(id, record, file, entries, entry); }, failed = (e) => ({ ok: false, code: e.code ?? 'define.failed', sent: false, detail: e.message });
   try { await read(); } catch (e) { return failed(e); }
-  const again = () => definedAgain(record, entry, { ask, world, passOf: (f) => passOf(id, record, f, entries, entry), under: under.build === undefined && building() !== undefined ? { ...under, build: building() } : under, dry, sleep });
+  const again = () => definedAgain(record, entry, { ask, world, passOf: (f) => passOf(id, record, f, entries, entry), under: under.build === undefined && building() !== undefined ? { ...under, build: building() } : under, dry, sleep, known });
   if (known.another) return again();
   let kind = { defined: 1 }, answer, p;
   for (let k = 0; k < ASKED_MOST; k++) {

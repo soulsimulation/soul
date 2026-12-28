@@ -7,8 +7,9 @@
 //   and comes back the same way, as it was. Both edits are of one build, so one undo takes back both.
 // - Nothing is sent while one of them is built in, or a crew carries it or is on its way to it: the answer names it. One a
 //   Soul holds in its own hands the export does not show; there the world refuses the first edit, and nothing has changed.
-// - The second edit refused: the first is taken back at once. Not answered: the copy is asked whether it came, and
-//   nothing is taken back that may have been made.
+// - The second edit refused: the first is taken back at once, and it is not tried again by itself: each try takes the old
+//   ones out for a moment. Not answered, or the client's program silent: the copy is asked whether it came, and nothing
+//   is taken back that may have been made.
 import { cleanName } from '../soul/clean.mjs';
 import { buildNamed } from './many-edits.mjs';
 
@@ -101,9 +102,14 @@ const wouldSay = (kind, p) => {
  * The two edits. `ask` sends, `world()` exports the copy afresh, `pass()` reads an export; `under`: the claim and the build of
  * the command; `dry`: looked at only. → define-instead's answer, or a refusal that says what stands.
  */
-export async function definedAgain(record, entry, { ask, world, passOf, under = {}, dry = false, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), build: made = buildNamed() }) {
+export async function definedAgain(record, entry, { ask: send, world, passOf, under = {}, dry = false, known = {}, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), build: made = buildNamed() }) {
   const { build: its, step: _, ...rest } = under, build = its ?? made, undo = its === undefined ? `undo --build ${build}` : 'undo, 2 times', failed = (e) => ({ ok: false, code: e.code ?? 'define.failed', sent: false, detail: e.message, ...(e.more ?? {}) });
-  const step = (n) => ({ build, step: `${record.kind.split(':').pop()}-${made}-${n}` }), one = step(1), two = step(2);
+  // a step's name is at most 64 bytes
+  const step = (n) => ({ build, step: `${record.kind.split(':').pop().slice(0, 40)}-${made}-${n}` }), one = step(1), two = step(2);
+  // the client's own program did not answer in time, or ended: the edit may have gone, and what stands is still to be said
+  const ask = async (r) => { try { return await send(r); } catch (e) { return { ok: false, code: 'edit.unanswered', sent: true, detail: e.message }; } };
+  // in somebody's own build a plain `undo` is right only when it is known how many of the two were done
+  const wayBack = its === undefined ? `\`${undo}\` brings the old ones back, whether the new ones came or not` : `\`undo --list\` shows which of its two edits stand (steps ${one.step} and ${two.step}), and \`undo --edit <n>\` takes each back, the newer first`;
   let p, a;
   for (let k = 0; k < 3; k++) {
     let file;
@@ -112,28 +118,30 @@ export async function definedAgain(record, entry, { ask, world, passOf, under = 
     if (a.ok !== false || !['edit.stale', 'edit.at-unknown'].includes(a.code)) break;
   }
   if (a.ok === false) {
-    if (!surelyNot(a)) return { ...a, build, undo, detail: `${a.detail ?? a.code}. The old ones may be out by now: god describe says whether they are, and \`${undo}\` brings them back` };
+    if (!surelyNot(a)) return { ...a, build, ...(its === undefined ? { undo } : {}), detail: `${a.detail ?? a.code}. The old ones may be out by now: god describe says whether they are; ${wayBack}` };
     return { ...a, detail: `${a.detail ?? a.code}. Nothing changed` };
   }
-  if (dry) return { ok: true, checked: true, kind: record.kind, would: wouldSay(record.kind, p), edits: 2, ...(p.lost.length ? { not_kept: p.lost } : {}) };
+  if (dry) return { ok: true, checked: true, kind: record.kind, would: wouldSay(record.kind, p), edits: 2, note: 'two edits, one right after the other: if the command is cut off between them, `undo --list` shows the first with its build, and `undo --edit <n>` brings the old ones back', ...(p.lost.length ? { not_kept: p.lost } : {}) };
 
   let b;
   for (let k = 0; k < LOOKS; k++) {
     if (k) await sleep(LOOK_MS / 4);
     b = await ask({ op: 'edit', ops: p.back, ...rest, ...two });
-    // the client's own copy has not caught up with the first edit: the plan is in it still, and nothing was sent
-    if (b.ok !== false || b.code !== 'kind.collision' || b.sent !== false) break;
+    // the client's own copy has not caught up with the first edit: the plan, or an old one in its place, is in it still, and nothing was sent
+    if (b.ok !== false || b.local !== true || b.sent !== false) break;
   }
   if (b.ok === false && surelyNot(b)) return takenBack(b);
   if (b.ok === false) {
+    const outs = new Set(p.out.map((o) => o.node));
     for (let k = 0; k < LOOKS; k++) {
       if (k) await sleep(LOOK_MS);
       const now = await world().catch(() => null);
-      if (now?.nodes?.some((n) => plainOf(n.kind) === 'souls:kind' && n.fields?.[2]?.hex === Buffer.from(entry).toString('hex'))) {
+      // by its name: the world keeps a record with its keys sorted, not as it was sent
+      if (now?.nodes?.some((n) => plainOf(n.kind) === 'souls:kind' && plainOf(n.fields?.[1]) === record.kind && !outs.has(n.id))) {
         return { ok: true, kind: record.kind, edits: 2, build, undo, says: `${record.kind} has its new measure and stands where the old ones were; one undo takes it all back`, note: 'the world gave no answer, the copy shows that it was done: `god describe` gives the new ids' };
       }
     }
-    return { ...b, build, undo, detail: `the old ones are out, and nobody knows whether the new ones came: ${b.detail ?? b.code}. Look with god describe; \`${undo}\` brings the old ones back, whether they came or not` };
+    return { ...b, build, ...(its === undefined ? { undo } : {}), detail: `the old ones are out, and nobody knows whether the new ones came: ${b.detail ?? b.code}. Look with god describe; ${wayBack}` };
   }
   const now = (list) => Object.fromEntries(list.map((x) => [x.was, b.names?.[x.name] ?? null])), { went, untied } = p.ties, parts = p.things.filter((t) => !t.plan), sites = p.things.filter((t) => t.plan);
   return {
@@ -144,6 +152,7 @@ export async function definedAgain(record, entry, { ask, world, passOf, under = 
 
   /** The first edit undone by its own number, so that no other goes; what cannot be undone is said with the way to do it. */
   async function takenBack(no) {
+    known.tried = true;
     const why = no.detail ?? no.code, kept = await ask({ op: 'kept' }), mine = kept?.kept?.edits?.find((e) => e.state !== 'undone' && e.build === build && e.step === one.step);
     const u = mine ? await ask({ op: 'undo', of: String(mine.first) }) : null;
     const { op: __, names: ___, ...left } = no;
