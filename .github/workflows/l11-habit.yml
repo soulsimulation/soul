@@ -19,12 +19,12 @@ jobs:
             commit: c36981e95956e3817d4276b2398b164c1f34df49
             souls: 3
             files: src/reflex/habit.test.mjs src/upgrade/auto.test.mjs src/home/commands.test.mjs src/home/daemons.test.mjs src/creator/pair-wait.test.mjs src/wake/hooks.test.mjs src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs src/cli/act-wait.test.mjs src/cli/rule.test.mjs src/soul/clean.test.mjs src/find/state.test.mjs tools/client-eval/budget.test.mjs src/cli/shape.test.mjs src/home/cast.test.mjs
-          - name: habit, 10 Souls
-            commit: c36981e95956e3817d4276b2398b164c1f34df49
+          - name: all joined
+            commit: ${{ github.sha }}
             souls: 10
-            files: src/daemon/habit.world.test.mjs src/schedule/plan.world.test.mjs src/schedule/world.test.mjs src/schedule/schedule.test.mjs src/home/automation.test.mjs src/home/dashboard-data.test.mjs src/home/startup.test.mjs src/home/startup.world.test.mjs
+            files: src/daemon/habit.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/home/automation.test.mjs src/daemon/client.test.mjs src/pair/wait.test.mjs src/pair/kept-out.test.mjs served/kept-out.test.mjs served/instructions.test.mjs src/cli/listen.test.mjs src/home/cast-up.test.mjs src/home/first-day.test.mjs src/home/doctor.test.mjs src/pair/another.world.test.mjs src/soul/clean.test.mjs src/cli/skill.test.mjs src/cli/shape.test.mjs src/cli/commands.test.mjs src/cli/command-flags.test.mjs tools/client-eval/budget.test.mjs src/develop/guide.test.mjs src/pair/guide.test.mjs src/upgrade/served.test.mjs
           - name: every Soul with rules wakes
-            commit: 758ac5896a223b015a092ef63b24d2424747f60d
+            commit: 92b75e3f121aad3071de5bac3d771963ebfdd219
             souls: 3
             files: src/away/dispatcher.test.mjs src/reflex/habit.test.mjs src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs src/pair/another.world.test.mjs src/pair/converse.test.mjs src/soul/clean.test.mjs tools/client-eval/budget.test.mjs src/cli/shape.test.mjs src/pair/guide.test.mjs src/cli/rule.test.mjs src/home/cast.test.mjs src/find/state.test.mjs
           - name: the one question, first pairing, the net
