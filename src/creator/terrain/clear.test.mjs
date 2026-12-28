@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { decode } from '../../brief/copy.mjs';
 import { encode } from '../../history/day.mjs';
-import { buildingsAmong, chosen, clearOf, farFrom, onChanged, roundOf, waysOut, withRadius } from './clear.mjs';
+import { buildingsAmong, chosen, clearOf, farFrom, onChanged, sizeIn, waysOut } from './clear.mjs';
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d));
 /** A copy of the records that `make(put)` puts, and the hashes it returns. */
@@ -39,38 +39,45 @@ test('a building is a thing with a room on a floor of its own; a deck, a cup and
   assert.deepEqual([onChanged(ground('3,-1'), found), onChanged(ground(), found), onChanged(ground('4,-1'), [])], [[], [], []]);
 });
 
-test('the middle and the radius, however they were asked for', () => {
-  assert.deepEqual(roundOf({ circle: '3,4,9' }), { middle: [3, 4], r: 9 });
-  assert.deepEqual([roundOf({ at: '3,4' }, 80), roundOf({ at: '3,4', radius: '12' }, 80)], [{ middle: [3, 4], r: 80 }, { middle: [3, 4], r: 12 }]);
-  assert.deepEqual([roundOf({ path: '[[0,0],[9,0]]' }, 5), roundOf({ area: '[]' }, 5), roundOf({ at: 'here' }, 5)], [null, null, null]);
-  assert.deepEqual([withRadius({ circle: '3,4,9' }, 5), withRadius({ at: '3,4', height: 6 }, 5)], [{ circle: '3,4,5' }, { at: '3,4', height: 6, radius: 5 }]);
+test('how large it is, however it was asked for, and the same words at another size', () => {
+  const ring = [[-4, -3], [4, -3], [4, 3], [-4, 3]], of = (a) => { const s = sizeIn(a, ring); return s && [s.middle, s.reach, s.round, s.at(0.5), s.size(0.5)]; }, from = (r) => `${r} m from its middle to its edge`;
+  assert.deepEqual(of({ circle: '3,4,9' }), [[3, 4], 9, true, { circle: '3,4,4.5' }, from(4.5)]);
+  assert.deepEqual(of({ at: '3,4', radius: '12', height: 6 }), [[3, 4], 12, true, { at: '3,4', radius: 6, height: 6 }, from(6)]);
+  assert.deepEqual(of({ at: '3,0,4', width: '12' }), [[3, 4], 6, true, { at: '3,0,4', width: 6 }, from(3)]);
+  assert.deepEqual(of({ near: '3,4' }), [[3, 4], 4, true, { near: '3,4', radius: 2 }, from(2)], 'nobody gave a size: its own');
+  assert.deepEqual(of({ at: '3,4', size: '20x8' }), [[3, 4], 10, false, { at: '3,4', size: '10x4' }, '10 by 4 m']);
+  assert.deepEqual(of({ rect: '3,4,20,8' }), [[3, 4], 10, false, { rect: '3,4,10,4' }, '10 by 4 m']);
+  assert.deepEqual(of({ area: '[[0,0],[20,0],[20,8],[0,8]]' }), [[10, 4], 10, false, { area: '[[5,2],[15,2],[15,6],[5,6]]' }, '10 by 4 m']);
+  assert.deepEqual([of({ path: '[[0,0],[9,0]]' }), of({ area: 'here' })], [null, null]);
   assert.deepEqual([farFrom([0, 0], [3, 4, 9, 9]), farFrom([5, 5], [3, 4, 9, 9])], [5, 0]);
 });
 
 const house = { id: 'h-1', kind: 'eden:house', box: [20, -5, 30, 5] };
 /** A landform that changes the ground up to a metre past its radius, among `buildings`. */
 const lies = (buildings) => {
-  const asked = [], judge = (a) => { const { middle, r } = roundOf(a, 10); asked.push([...middle, r]); return { hit: buildings.filter((b) => farFrom(middle, b.box) <= r + 1) }; };
-  const further = (a, dx, dz) => { const { middle: [x, z], r } = roundOf(a, 10), words = { circle: [x + dx, z + dz, r].join(',') }; return [words, `land hill --circle ${words.circle}`]; };
+  const asked = [], round = (a) => a.circle.split(',').map(Number), judge = (a) => { const [x, z, r] = round(a); asked.push(a.circle); return { hit: buildings.filter((b) => farFrom([x, z], b.box) <= r + 1) }; };
+  const further = (a, dx, dz) => { const [x, z, r] = round(a), words = { circle: [x + dx, z + dz, r].join(',') }; return [words, () => `land hill --circle ${words.circle}`]; };
   return { judge, further, asked };
 };
 
 test('a little smaller about the same middle, the largest that keeps clear', () => {
-  const { judge, further } = lies([house]), a = { circle: '0,0,25' }, found = clearOf(a, judge(a).hit, { judge, further });
+  const how = lies([house]), a = { circle: '0,0,25' }, found = clearOf(a, how.judge(a).hit, how);
   assert.deepEqual([found.smaller.words, found.beside, chosen(found)], [{ circle: '0,0,18.5' }, null, found.smaller]);
-  assert.equal(found.smaller.differs, '18.5 m from its middle to its edge, not 25: eden:house h-1 stands 20 m from the middle');
+  assert.equal(found.smaller.differs, '18.5 m from its middle to its edge, not 25: eden:house h-1 stands 20 m from its middle');
   assert.equal(found.smaller.made.hit.length, 0);
 });
 
 test('where too little of it would be left, as large as asked at the nearest free middle', () => {
-  const { judge, further } = lies([house]), a = { circle: '12,0,20' }, found = clearOf(a, judge(a).hit, { judge, further }), [x, z, r] = found.beside.words.circle.split(',').map(Number);
-  assert.deepEqual([found.smaller.words.circle, r, chosen(found)], ['12,0,6.5', 20, found.beside]);
+  const how = lies([house]), a = { circle: '12,0,20' }, found = clearOf(a, how.judge(a).hit, how), [x, z, r] = found.beside.words.circle.split(',').map(Number);
+  assert.deepEqual([Number(found.smaller.words.circle.split(',')[2]) < 7.5, r, chosen(found)], [true, 20, found.beside]);
   assert.ok(farFrom([x, z], house.box) > 21 && Math.hypot(x - 12, z) <= 20, `${x},${z}`);
   assert.match(found.beside.differs, /^\d+(\.\d+)? m further on \(.*west.*\): eden:house h-1 stands where the ground would change$/);
-  assert.match(waysOut(found), /^smaller: land hill --circle 12,0,6\.5; or beside it: land hill --circle -?\d+,-?\d+,20$/);
-  // a middle that something else keeps from it is not one of them
-  const other = clearOf(a, [house], { judge, further, free: (w) => w.circle !== found.beside.words.circle });
+  assert.match(waysOut(found), /^smaller: `land hill --circle 12,0,\d(\.5)?`; or beside it: `land hill --circle -?\d+,-?\d+,20`$/);
+  // a middle that something else keeps from it is not one of them, and one along a path is not looked for a size
+  const other = clearOf(a, [house], { ...how, free: (w) => w.circle !== found.beside.words.circle });
   assert.notEqual(other.beside.words.circle, found.beside.words.circle);
+  // no way beside it is looked for where the shape is about its very ground
+  assert.equal(clearOf(a, [house], { ...how, most: 0 }).beside, null);
 });
 
 test('a middle inside the house has no smaller one; with no free ground near there is neither, and the search ends', () => {

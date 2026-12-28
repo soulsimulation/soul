@@ -58,39 +58,55 @@ const cm = (x) => Math.round(x * 100) / 100;
 /** How far the point is from the box, metres; 0 inside it. */
 export const farFrom = ([x, z], [x0, z0, x1, z1]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
 
-/** The middle and the radius of a round landform asked for with `a`, or null for one of another shape. `radius`: what the verb takes
- *  when none was given. */
-export function roundOf(a, radius) {
-  if (a.path !== undefined || a.area !== undefined || a.rect !== undefined) return null;
-  const [x, z, r] = a.circle !== undefined ? String(a.circle).split(',').map(Number) : [...String(a.at ?? '').split(',').map(Number).slice(0, 2), Number(a.radius ?? radius)];
-  return [x, z, r].every(Number.isFinite) && r > 0 ? { middle: [x, z], r } : null;
+const pair = (v) => String(v).split(',').map(Number), boxRound = (ring) => [0, 1].map((i) => { const c = ring.map((p) => p[i]); return [Math.min(...c), Math.max(...c)]; });
+const sized = (size, q) => String(size).split('x').map((v) => cm(Number(v) * q)).join('x');
+
+/**
+ * How large the landform is that the words `a` ask for: `{ middle, reach, round, at(q), size(q) }`: metres from its middle to its edge,
+ * whether that is one number all round, the same words at `q` times that size, and that size said. Null for one along a path, whose
+ * size is its course. `outline`: the landform's own, for a size that nobody gave.
+ */
+export function sizeIn(a, outline) {
+  if (a.path !== undefined) return null;
+  const like = (more) => ({ ...a, ...more });
+  const across = (middle, w, d, at) => ({ middle, reach: Math.max(w, d) / 2, round: false, at, size: (q) => `${cm(w * q)} by ${cm(d * q)} m` });
+  const about = (middle, r, at) => ({ middle, reach: r, round: true, at, size: (q) => `${cm(r * q)} m from its middle to its edge` });
+  if (a.area !== undefined) {
+    let ring; try { ring = JSON.parse(String(a.area)); } catch { return null; }
+    const [[x0, x1], [z0, z1]] = boxRound(ring), c = [(x0 + x1) / 2, (z0 + z1) / 2];
+    return across(c, x1 - x0, z1 - z0, (q) => like({ area: JSON.stringify(ring.map(([x, z]) => [cm(c[0] + (x - c[0]) * q), cm(c[1] + (z - c[1]) * q)])), ...(a.span === undefined ? {} : { span: sized(a.span, q) }) }));
+  }
+  if (a.rect !== undefined) { const [x, z, w, d] = pair(a.rect); return across([x, z], w, d, (q) => like({ rect: [x, z, cm(w * q), cm(d * q)].join(',') })); }
+  if (a.circle !== undefined) { const [x, z, r] = pair(a.circle); return about([x, z], r, (q) => like({ circle: [x, z, cm(r * q)].join(',') })); }
+  const at = pair(a.at ?? a.near), middle = [at[0], at.at(-1)];
+  if (a.radius === undefined && a.size !== undefined) { const [w, d = w] = String(a.size).split('x').map(Number); return across(middle, w, d, (q) => like({ size: sized(a.size, q) })); }
+  if (a.radius === undefined && a.width !== undefined) return about(middle, Number(a.width) / 2, (q) => like({ width: cm(a.width * q) }));
+  const r = a.radius === undefined ? cm(Math.max(...boxRound(outline).map(([lo, hi]) => (hi - lo) / 2))) : Number(a.radius);
+  return about(middle, r, (q) => like({ radius: cm(r * q) }));
 }
-/** The same words with the radius `r`. */
-export const withRadius = (a, r) => (a.circle !== undefined ? { ...a, circle: [...String(a.circle).split(',').slice(0, 2), r].join(',') } : { ...a, radius: r });
 
 /**
  * What to make instead of the landform `a`, which stands on the ground of the buildings `hit`: `{ smaller, beside }`, each
- * `{ words, said, differs, made }` or null.
- * `judge(words)`: the landform those words make, `{ hit, ... }`, or null when they make none; `further(words, dx, dz)`: `[words, the
- * command]` for the same so many metres further on; `free(words)`: whether nothing but a building could keep it from lying there.
+ * `{ words, said, differs, made }` or null, `said()` the command for it.
+ * `judge(words)`: the landform those words make, `{ hit, ... }`, or null when they make none; `further(words, dx, dz)`: `[words, () =>
+ * the command]` for the same so many metres further on; `free(words)`: whether nothing but a building could keep it from lying there.
  */
-export function clearOf(a, hit, { radius, judge, further, free = () => true, reach = 80 }) {
+export function clearOf(a, hit, { outline, judge, further, free = () => true, least = 4, most = 80 }) {
   const names = `${hit.slice(0, 2).map((b) => `${b.kind} ${b.id}`).join(' and ')}${hit.length > 2 ? ` and ${hit.length - 2} more` : ''}`, stands = hit.length > 1 ? 'stand' : 'stands';
-  const round = roundOf(a, radius);
+  const size = sizeIn(a, outline);
   let smaller = null, beside = null;
-  if (round) {
-    const { middle, r } = round, near = Math.min(...hit.map((b) => farFrom(middle, b.box)));
+  if (size) {
+    const { middle, reach, round } = size, near = Math.min(...hit.map((b) => farFrom(middle, b.box))), step = Math.max(0.5, Math.round(reach / 25) / 2);
     // down from the nearest wall, for the ground changes by whole cells; each tried as the world will judge it
-    for (let q = Math.floor(Math.min(near, r - 0.5) * 2) / 2, k = 0; q >= 1 && k < 16; k++, q -= k < 8 ? 0.5 : 2) {
-      const words = withRadius(a, q), made = judge(words);
-      if (!made) break;
-      if (made.hit.length) continue;
-      smaller = { words, said: further(words, 0, 0)[1], made, keeps: q / r, differs: `${cm(q)} m from its middle to its edge, not ${cm(r)}: ${names} ${stands} ${cm(near)} m from the middle` };
+    for (let r = Math.floor(Math.min(round ? near : Infinity, reach - 0.5) * 2) / 2, k = 0; near > 0 && r >= 1 && k < 24; k++, r -= step) {
+      const words = size.at(r / reach), made = judge(words);
+      if (!made || made.hit.length) continue;
+      smaller = { words, said: further(words, 0, 0)[1], made, keeps: r / reach, differs: `${size.size(r / reach)}, not ${size.size(1).replace(/ m from.*/, '')}: ${names} ${stands} ${cm(near)} m from its middle` };
       break;
     }
     if (smaller && smaller.keeps >= KEEPS) return { smaller, beside };
   }
-  search: for (let far = 4; far <= reach; far += 4) {
+  search: for (let far = least; far <= most; far += Math.max(4, Math.round(most / 20))) {
     for (let k = 0; k < 16; k++) {
       const [dx, dz] = [Math.cos, Math.sin].map((f) => Math.round(far * f((k * Math.PI) / 8))), [words, said] = further(a, dx, dz);
       if (!free(words)) continue;
@@ -105,4 +121,4 @@ export function clearOf(a, hit, { radius, judge, further, free = () => true, rea
 /** Of the two that `clearOf` found, the one to make: one that keeps most of its size, else the one beside, else what there is. */
 export const chosen = ({ smaller, beside }) => (smaller?.keeps >= KEEPS ? smaller : beside ?? smaller);
 /** `clearOf`'s two as finished commands, for whoever asked for it --exact. */
-export const waysOut = ({ smaller, beside }) => [smaller && `smaller: ${smaller.said}`, beside && `beside it: ${beside.said}`].filter(Boolean).join('; or ');
+export const waysOut = ({ smaller, beside }) => [smaller && `smaller: \`${smaller.said()}\``, beside && `beside it: \`${beside.said()}\``].filter(Boolean).join('; or ');

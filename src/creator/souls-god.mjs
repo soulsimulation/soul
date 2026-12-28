@@ -646,6 +646,7 @@ export const FIX = {
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
   'place.hill': 'send the command the detail names; Souls walk up ground that is raised',
+  'land.building-there': 'send one of the commands the detail gives; without --exact the client takes the nearest by itself',
   'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
   'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
   'bridge.things-there': 'move them first (move <id> --by dx,dz), or lay it beside them',
@@ -1348,7 +1349,7 @@ export function worldVerbOf(verb, words) {
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
-  if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
+  if (verb === 'land') for (const f of ['flood', 'exact']) { const k = args.indexOf(`--${f}`); if (k >= 0) { args.splice(k, 1); out[f] = true; } }
   if (verb === 'select') {
     for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit

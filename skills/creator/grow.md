@@ -6,7 +6,8 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   is flat, level with the old edge. The world only grows. One grow adds
   about 390 tiles of 64 m at most (`expand.too-large`: grow in steps).
 - `land <hill|knoll|raise|lower|flatten|fill|smooth|plateau|terrace|valley|ditch|cliff|ramp> --at x,z`, `--near <id>` or
-  `--in <place>`: one edit, its size optional; what stands on it moves with it; a Soul standing there refuses it.
+  `--in <place>`: one edit, its size optional; what stands on it moves with it; a Soul standing there refuses it. Near a
+  house it is made smaller or beside, and says so first; `--exact` refuses instead, with both commands.
 - Water is dug; Souls go round it: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Its banks differ by 1.5 m at most. Refused where a thing stands, with
   free ground named; `--flood` lets it sink. `undo` gives the ground back.
