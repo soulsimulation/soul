@@ -605,8 +605,8 @@ async function editOn(req, held) {
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names));
   if (late && a.answer === 1) out.late = 'its answer had not come; asked again, the world says it is done';
-  // under a claim a building comes without its rooms: there is nothing to furnish
-  if (a.answer === 1 && !undo && !check && req.claim === undefined) { out[BARE] = bareHouses(w.ops, a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
+  // under a claim a building comes without its rooms: there is nothing to furnish. As it was sent: a plain name there is the revision placed
+  if (a.answer === 1 && !undo && !check && req.claim === undefined) { const sent = JSON.parse(batch); out[BARE] = bareHouses(sent.ops ?? sent, a.names, () => kindsIn(kindsDir(home, seat.world)), () => definedIn(copy)); Object.assign(out, bareSaid(out[BARE])); }
   if (req.world?.verb === 'furnish') out[PUT] = w.ops.map((o) => o.kind);
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];

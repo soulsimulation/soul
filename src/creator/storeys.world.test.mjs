@@ -142,9 +142,7 @@ test('a tower said in one line: placed, its storeys, stairs and door are there',
   const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
   assert.equal(said.ok, true, JSON.stringify(said));
   tower = place('mine:tower', '30,0');
-  assert.equal(within(/:floor/).length, 3);
-  assert.equal(within(/:room/).length, 3);
-  assert.equal(within(/:door/).length, 1);
+  for (const [kind, n] of [['floor', 3], ['room', 3], ['door', 1]]) assert.equal(within(new RegExp(`:${kind}(@|$)`)).length, n, kind); // furnished, it has floor lamps too
 });
 
 test('the Soul opens its door, climbs to the top, sits down there and comes out', async () => {
@@ -193,22 +191,36 @@ test('soulsimulation/soulsimulation#11667: the Soul goes in by the door that was
   await walksOut(`${X - 2},${Z + 9}`);
 });
 
-/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): steps at the piece `id`, the last one shows it was used. */
+/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): each step once, `a|b` whichever the piece takes now. */
 const USE = {
-  washbasin: ['walk', 'turn_on'], sink: ['walk', 'turn_on'], stove: ['walk', 'switch_on'], bathtub: ['walk', 'fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'],
-  bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'], bench: ['sit'], parasol_table: ['sit'],
+  washbasin: ['turn_on'], sink: ['turn_on'], stove: ['switch_on'], bathtub: ['fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'], fridge: ['open'],
+  bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'], bench: ['sit'], parasol_table: ['sit'], piano: ['play'], wall_board: ['write'], lockers: ['open|close'],
+  wardrobe: ['open|close'], dresser: ['open|close'], chest: ['open|close'], crate: ['open|close'], barrel: ['open|close'], toolbox: ['open|close'], shop_shelving: ['browse'], bookcase: ['dust|straighten'], bookshelf: ['dust|straighten'], floor_lamp: ['switch_off|switch_on'],
 };
+/** The most kinds of pieces a Soul uses in one room. */
+const USED_MOST = 4;
 const used = {};
-/** The Soul uses the piece in `room` whose kind it has used least so far; none there is `null`. */
+/** The Soul uses the pieces in `room`, one of each kind, those it has used least so far first: `{ did, faults }`. */
 async function uses(room) {
   const all = nodes(), here = (n) => { for (let p = n; p; p = all.find((x) => x.id === p.parent)) if (p.id === room.id) return true; return false; };
-  const kind = (n) => n.kind.replace(/@.*/, '').replace(/^.*:/, ''), it = all.filter((n) => USE[kind(n)] && here(n)).toSorted((a, b) => (used[kind(a)] ?? 0) - (used[kind(b)] ?? 0))[0];
-  if (!it) return null;
-  const k = kind(it);
-  for (const step of USE[k]) { const did = step === 'write' ? cli(SOULS, soulHome, ['act', `${step}:${it.id}`]) : act(`${step}:${it.id}`); assert.notEqual(did.ok, false, `${step} ${k}: ${JSON.stringify(did)}`); }
-  if (['sit', 'lie'].includes(USE[k].at(-1))) { await waitFor(() => JSON.stringify(spot().in ?? '').includes(it.id), 40_000).catch(() => assert.fail(`the Soul is not on the ${k}: ${JSON.stringify(spot())}`)); act('rise'); }
-  used[k] = (used[k] ?? 0) + 1;
-  return k;
+  const kind = (n) => n.kind.replace(/@.*/, '').replace(/^.*:/, ''), its = new Map(all.filter((n) => USE[kind(n)] && here(n)).map((n) => [kind(n), n])), did = [], faults = [];
+  for (const [k, it] of [...its].toSorted(([a], [b]) => (used[a] ?? 0) - (used[b] ?? 0)).slice(0, USED_MOST)) {
+    try {
+      const went = act(`walk:${it.id}`);
+      assert.equal(went.phase, 'done', `walk: ${went.code ?? went.phase} ${JSON.stringify(went.detail ?? went.receipt?.answers?.at(-1) ?? went).slice(0, 500)}`);
+      for (const step of USE[k]) {
+        const lasts = ['sit', 'lie'].includes(step), said = [];
+        for (const word of step.split('|')) { const a = word === 'write' ? cli(SOULS, soulHome, ['act', `${word}:${it.id}`]) : act(`${word}:${it.id}`); said.push([word, a]); if (a.ok !== false && (word === 'write' || a.phase === 'done')) break; }
+        const [word, last] = said.at(-1);
+        if (lasts) await waitFor(() => JSON.stringify(spot().in ?? '').includes(it.id), 40_000).catch(() => assert.fail(`${word}: not on it: ${JSON.stringify(last).slice(0, 500)}`));
+        else assert.ok(last.ok !== false && (word === 'write' || last.phase === 'done'), said.map(([w, a]) => `${w}: ${a.code ?? a.phase} ${JSON.stringify(a.detail ?? a.receipt?.answers?.at(-1) ?? a).slice(0, 500)}`).join('; '));
+        if (lasts) act('rise');
+      }
+      used[k] = (used[k] ?? 0) + 1;
+      did.push(k);
+    } catch (e) { faults.push(`${k} ${it.id}: ${e.message}`); act('rise'); }
+  }
+  return { did, faults };
 }
 
 /** Puts `kind` down on the first ground that is free (the test world has buildings of its own), with the answer. */
@@ -246,7 +258,7 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
   const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = [...building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s])), ...(building.roof === 'terrace' ? ['terrace'] : [])];
   assert.equal(rooms.length, want.length);
   // every room is asked, also after a fault in one: each gets its line, and a room without one was not asked
-  const faults = [], idle = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
+  const faults = [], idle = [], shut = [], pieces = nodes().filter((n) => rooms.some((r) => r.id === n.parent)).length;
   for (const room of rooms) {
     const id = Buffer.from(node(room.id).fields[1] ?? '', 'hex').toString().split('/').at(-1);
     let say;
@@ -258,13 +270,25 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
       assert.notEqual(went.ok, false, JSON.stringify(went));
       await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
       const { path } = spot();
-      const thing = await uses(room);
-      if (!thing) idle.push(id);
-      say = `entered${path ? ` (${path})` : ''}, ${thing ? `used ${thing}` : 'NOTHING in it to use'}`;
-    } catch (e) { say = `FAULT ${e.message}`; faults.push(`${id}: ${e.message}`); }
+      if (/^bath|^bedroom|^hall/.test(id) && !path?.includes(id.replace('-', ' '))) faults.push(`${id}: the Soul's path does not name it: ${path}`); // also a second one, "bath 2"
+      const { did, faults: not } = await uses(room);
+      if (!did.length) idle.push(id);
+      faults.push(...not.map((f) => `${id}: ${f}`));
+      say = `entered${path ? ` (${path})` : ''}, ${did.length ? `used ${did.join(', ')}` : 'used NOTHING'}${not.length ? `; NOT ${not.join('; ')}` : ''}`;
+    } catch (e) { say = `NOT ENTERED ${e.message}`; shut.push(id); faults.push(`${id}: ${e.message}`); }
     console.log(`# ${name} / ${id}: ${say.slice(0, 1500)}`);
   }
-  console.log(`# ${name}: ${rooms.length - faults.length} of ${rooms.length} rooms entered without a fault, ${rooms.length - faults.length - idle.length} of them used${idle.length ? ` (nothing to use: ${idle.join(', ')})` : ''}, ${pieces} pieces stand in them`);
+  console.log(`# ${name}: ${rooms.length - shut.length} of ${rooms.length} rooms entered, ${rooms.length - shut.length - idle.length} of them used${idle.length ? ` (not used: ${idle.join(', ')})` : ''}, ${pieces} pieces stand in them`);
   await walksOut(`${x},${z + 10}`).catch((e) => faults.push(`out again: ${e.message}`));
   assert.deepEqual(faults, []);
+});
+
+test('soulsimulation/soulsimulation#11650: a house its creator corrects and defines again is furnished too, of the revision placed', () => {
+  const file = join(dir, 'corrected.json');
+  for (const [k, building] of [{ size: [6, 5], storeys: [['kitchen', 'bedroom']] }, { size: [7, 5], storeys: [['kitchen', 'bedroom']] }].entries()) {
+    writeFileSync(file, JSON.stringify({ name: 'corrected', building }));
+    const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
+    assert.equal(said.ok, true, JSON.stringify(said));
+    assert.match(settle('mine:corrected').said.furnished ?? '', /^its rooms got \d+ things/, `defined ${k + 1} times`);
+  }
 });

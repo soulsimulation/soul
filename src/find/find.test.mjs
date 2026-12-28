@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
-import { INDEX_SLICE, SPREAD_MIN_M, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, SPREAD_MIN_M, counted, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -74,6 +74,17 @@ test('first-day E5: equal matches nearest first, each with its metres from the a
 test('a place by its names, never the copy\'s nameless kind-and-number ones', () => {
   assert.equal(placeName(['place 0', 'ground 1', 'eden-house-1', 'floor 844', 'Living']), 'Living, eden-house-1');
   assert.equal(placeName(['place 0', 'ground 1']), 'ground 1, place 0');
+});
+
+test('soulsimulation/soulsimulation#11650: a second bath, named "bath 2" by its house, is a level of a path; a room only the copy names is not', () => {
+  const up = [{ id: 'w-9', name: 'inn', scale: 'building', by: 'tree' }];
+  const rows2 = new Map([{ id: 'w-9', name: 'inn', kind: 'mine:inn', scale: 'building', parent: null, path: [], children: 1 }, { id: 'w-10', name: 'floor 10', kind: 'eden:floor', parent: 'w-9', path: ['inn'], up, children: 5 },
+    ...[['w-11', 'bath 2', 0], ['w-12', 'room 12', 5000]].map(([id, name, x]) => Object.defineProperty({ id, name, kind: 'eden:room', scale: 'place', parent: 'w-10', path: ['inn', 'floor 10'], up, pos: [x * 1000, 0, 0], children: 0 }, 'outline', { value: [[0, 0], [4000, 0], [4000, 4000], [0, 4000]] })),
+    ...[['w-13', 'mug', 2], ['w-14', 'jug', 7]].map(([id, name, x]) => ({ id, name, kind: `eden:${name}`, scale: 'thing', parent: 'w-10', path: ['inn', 'floor 10'], up, pos: [x * 1e6, 0, 2e6], children: 0 })),
+  ].map((r) => [r.id, r]));
+  assert.equal(find(rows2, 'mug', { path: true }).found[0].path, 'inn / bath 2 / mug');
+  assert.equal(find(rows2, 'jug', { path: true }).found[0].path, 'inn / jug');
+  assert.deepEqual([{ id: 'w-2', name: 'bath 2' }, { id: 'w-3', name: 'bath 2' }, { name: 'floor 8' }, { id: 'w-8', name: 'Bath' }].map(counted), [true, false, true, false]);
 });
 
 test('a kind entry\'s category, synonyms and forms find its things, below every name', () => {

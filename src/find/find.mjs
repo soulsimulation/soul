@@ -209,7 +209,10 @@ export function upOf(row) {
   if (row.up) return row.up;
   return (row.path ?? []).filter((n) => !NAMELESS.test(n)).reverse().map((name) => ({ name }));
 }
-const NAMELESS = /^[a-z_]+ \d+$/;
+const NAMELESS = /^[a-z_]+ (\d+)$/;
+/** Whether a row or level goes by no name but the copy's for it, its kind and its id's own number (`floor 844`): a second bath that
+ *  its house calls "bath 2" has a name (soulsimulation/soulsimulation#11650). With no id only the words tell. */
+export const counted = ({ id, name }) => { const n = NAMELESS.exec(name ?? '')?.[1]; return n !== undefined && (!/[.-]\d+$/.test(id ?? '') || new RegExp(`[.-]${n}$`).test(id)); };
 /** K10: a kind's words without its namespace or revision: every Eden kind is `eden:`, which says nothing of what a
  *  thing is (K17's false hit: "eden house 3" matched a thing by its kind's "eden"). */
 const kindTokens = (kind) => tokensOf(String(kind ?? '').replace(/@.*$/, '').replace(/^[a-z0-9_-]+:/, ''));
@@ -230,7 +233,7 @@ export function chainOf(rows, ins, row) {
   const thing = rows && row.of !== undefined ? rows.get(row.of) : null;
   if (thing) return [entry(thing, thing.scale ?? 'thing', 'part'), ...(chainOf(rows, ins, thing) ?? upOf(thing))];
   const b = rows && row.within?.in !== undefined ? rows.get(row.within.in) : null;
-  const held = ins ? ins.of(row.id).filter((g) => !NAMELESS.test(g.row.name)) : [];
+  const held = ins ? ins.of(row.id).filter((g) => !counted(g.row)) : [];
   const room = floorRoomOf(rows, row);
   if (!b && !held.length && !room) return null;
   const up = (b ? [entry(b, b.scale ?? 'building', 'tree'), ...upOf(b)] : [...upOf(row)]).filter((u) => !held.some((g) => g.id === u.id));
@@ -262,7 +265,7 @@ function floorRoomOf(rows, row) {
     FLOOR_ROOMS.set(rows, on);
   }
   const at = on.get(row), room = at ? roomOnFloor(rows, at.floor, row, at.rooms) : null;
-  return room && !NAMELESS.test(room.name) ? room : null;
+  return room && !counted(room) ? room : null;
 }
 /** #6450: how far a labelled part may stand from its thing and still be its part (m). */
 export const AWAY_M = 5;
@@ -437,7 +440,7 @@ export function placeName(path) {
 /** souls#6453: a row's path as one line: the names above it (`up`, nearest first, as `chainOf` or `upOf` give them),
  *  outermost first, nameless levels (a kind and number) left out, then its own name, joined by " / ". */
 export function pathOf(up, row) {
-  return [...(up ?? [])].reverse().map((u) => u.name).filter((n) => n && !NAMELESS.test(n)).concat(row.name).join(' / ');
+  return [...(up ?? [])].reverse().filter((u) => u.name && !counted(u)).map((u) => u.name).concat(row.name).join(' / ');
 }
 /** souls#6452: the parts of words that are a path (" / " or " > ", spaced), outermost first; null when they are not one. */
 export function pathParts(words) {
