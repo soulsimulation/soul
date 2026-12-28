@@ -476,6 +476,10 @@ test('indoors: a thing moved beside something in another room goes into that roo
     assert.deepEqual([home, 'in' in op, op.at[1]], [room, room !== 'i-5', 0], words.join(' '));
     assert.ok(at[0] > x0 && at[0] < x1 && at[1] > z0 && at[1] < z1, `${words.join(' ')}: ${at}`);
   }
+  // with a side given too: the spot is in the other's parent (soulsimulation/soulsimulation#11684)
+  const by = said(nodes, 'move', 'i-40', '--beside', 'i-41', '--dir', 'w', '--dist', '1').op;
+  assert.deepEqual([by.in, by.at], ['i-6', [500, 0, 1500]]);
+  assert.equal('in' in said(nodes, 'move', 'i-43', '--beside', 'i-41').op, false, 'in its own room it stays the same thing');
   const out = said(nodes, 'move', 'i-40', '--near', 'i-15').op;
   assert.deepEqual([out.in, out.on_ground, out.at[1]], ['i-1', true, 0], 'from the hall out to the post: on the ground');
   // a chair faces a table of its own storey, not the one over it in the loft (4 m wide, so that it is nearer)

@@ -550,6 +550,38 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   assert.equal(await edit(place(2, [14_000, 0, 14_000])), undefined, 'refused: nothing stands there');
 });
 
+test('soulsimulation/soulsimulation#11684: what a moved thing would belong to, by a point or a distance, with its spot and turn there; two moved in one edit are named', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-belongs-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // the open ground 2 m up all over, two benches on it, and a house turned a quarter with one room, its floor 0.2 m over the ground
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const east = [759250125, 0, 759250125, 0], none = [2 ** 30, 0, 0, 0], ring = [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]];
+  const node = (n, kind, parent, { at, q = none, fields = [], kids = [] } = {}) => put(new Map([[1, id(n)], [2, `${kind}@1220aa`], [3, id(parent)], ...(fields.length ? [[6, new Map(fields)]] : []), ...(at ? [[7, new Map([[2, at.map((v) => v * 1_000_000)], [3, q]])]] : []), ...(kids.length ? [[10, kids]] : [])]));
+  const east3 = (r) => r.map(([x, z]) => [x + 6000, z]), room = node(7, 'eden:room', 6, { at: [0, 0, 0], fields: [[11, ring]], kids: [node(8, 'eden:bench', 7, { at: [0, 0, 0] })] }), next = node(9, 'eden:room', 6, { at: [0, 0, 0], fields: [[11, east3(ring)]] });
+  const floor = node(6, 'eden:floor', 5, { at: [0, 0.2, 0], fields: [[5, 0], [14, [[0, ring], [0, east3(ring)]]]], kids: [room, next] });
+  const things = [node(3, 'eden:bench', 2, { at: [4, 2, 4] }), node(4, 'eden:bench', 2, { at: [6, 2, 4] }), node(5, 'eden:house', 2, { at: [20, 2, 20], q: east, kids: [floor] })];
+  const ground = node(2, 'eden:ground', 1, { fields: [[24, 32_000], [25, [[0, 0, new Uint8Array(new Int32Array(25).fill(2000).buffer), new Uint8Array(16)]]]], kids: things });
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex'), editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+  bind({
+    ageAfter: async () => 0, closing: (a, more) => (more ? { ...a, ...more(rowsOf(copy)) } : a), copy, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1 })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: () => new Uint8Array(8), definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const move = (n, x, z, more = {}) => ({ op: 'move', node: text(n), at: [x * 1000, 0, z * 1000], on_ground: true, ...more }), belongs = (of) => creatorOp({ op: 'belongs', of: { op: 'edit', ...of } });
+  const into = { ok: true, node: text(3), in: text(7), at: [-1000, 0, 2000] }, got = await belongs({ ops: [move(3, 22, 21)] });
+  assert.match(got.where, /^in .+ of .+/);
+  assert.deepEqual({ ...got, where: undefined }, { ...into, where: undefined }, 'it faces as it does: no turn is given');
+  assert.deepEqual((await belongs({ world: { verb: 'move', refs: [text(3)], by: '18,17' } })).at, [-1000, 0, 2000]);
+  assert.equal((await belongs({ ops: [move(3, 22, 21, { yaw: 90_000 })] })).yaw, 0, 'east, in a house that is turned to it');
+  assert.deepEqual([await belongs({ ops: [move(3, 5, 5)] }), await belongs({ ops: [move(3, 22, 21), move(4, 22, 19)] }), await belongs({ ops: [{ op: 'remove', node: text(3) }] })], [{ ok: true }, { ok: true }, { ok: true }]);
+  assert.equal((await belongs({ ops: [move(8, 6, 1)] })).in, text(9));
+  assert.equal((await creatorOp({ op: 'edit', ops: [move(8, 6, 1), move(3, 5, 5)] })).off_floor, undefined, 'the next room of the same house: nobody walks through it there');
+  const both = await creatorOp({ op: 'edit', ops: [move(3, 22, 21), move(4, 22, 19)] });
+  assert.deepEqual(both.off_floor?.map((x) => [x.id, x.of, x.in, x.at]), [[text(3), text(2), text(7), [-1, 2]], [text(4), text(2), text(7), [1, 2]]], JSON.stringify(both));
+});
+
 test('soulsimulation/soulsimulation#9921: select --replace asks the kinds the world itself defines, too, for what a thing holds', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-replace-holds-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

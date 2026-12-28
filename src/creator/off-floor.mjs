@@ -1,56 +1,89 @@
-// soulsimulation/soulsimulation#11484: a bench on a pier belongs to the pier's floor, and `move --at` keeps what a thing
-// belongs to. Moved onto the lawn beside it, the bench still belonged to the pier: Souls walked through it and nobody
-// could sit on it. The edit is made all the same; its answer says so, with the command that gives the thing to the ground.
+// What a moved thing belongs to. `move --at` and `--by` change where a thing stands and keep what it belongs to, and
+// people meet only the things of the floor they walk on: a bench moved off its pier was the pier's still, and Souls
+// walked through it on the lawn (soulsimulation/soulsimulation#11484); one moved from the lawn into a room was the lawn's,
+// and they walked through it in the room (soulsimulation/soulsimulation#11684). So one thing moved to another floor is
+// given to it, or to the open ground, in the same edit (`souls-god.mjs`, by `reparentOps`: it is placed there again, with
+// a new id). Where that cannot be done in one step the edit is made as asked, and its answer says so with the command.
 //
-// Said only where it is sure: the thing stood over its floor's own surface, stands over none of any floor now, and stands
-// on the open ground there, not in the air (`off-top.mjs` says that) nor under it (`under-ground.mjs`).
+// Only where it is sure: the thing stood on the open ground or over its own floor, and stands on the open ground or in a
+// room or on a deck now, not in the air (`off-top.mjs` says that) nor under the ground (`under-ground.mjs`).
 
 import { commandPrefix } from '../cli/help-text.mjs';
-import { inside, NAMED_MOST, ON_UM, plus, rows, turn } from './under-ground.mjs';
+import { worldPose } from './named.mjs';
+import { inWords, liesOn } from './stands-in.mjs';
+import { NAMED_MOST, ON_UM, plus, rows, turn } from './under-ground.mjs';
 
-const SURFACES = 14, TILES = 25, Q = 2 ** 30, NEAR_UM = 300_000;
-const times = ([a, b, c, d], [w, x, y, z]) => [a * w - b * x - c * y - d * z, a * x + b * w + c * z - d * y, a * y - b * z + c * w + d * x, a * z + b * y - c * x + d * w];
-const poseIn = (r) => ({ at: (r.pos ?? [0, 0, 0]).map(Number), q: (r.rot ?? [Q, 0, 0, 0]).map((c) => Number(c) / Q) });
-const slotted = (v) => v !== undefined && v !== null;
+/** Fields of a node: an outline, a floor's walked surfaces, a line, the ground's tiles. */
+const F = { OUTLINE: 11, SURFACES: 14, LINE: 16, TILES: 25 };
+const Q = 2 ** 30, NEAR_UM = 300_000;
+/** A building's own parts: they are where the building has them. */
+const BUILT = /:(floor|room|door|doorway|window|stair_flight|part|place)$/;
+const plain = (r) => String(r.kind).split('@')[0], slotted = (v) => v !== undefined && v !== null;
+const poseOf = (r) => ({ at: (r.pos ?? [0, 0, 0]).map(Number), orientation: (r.rot ?? [Q, 0, 0, 0]).map(Number) });
+const metres = (mm) => Math.round(mm) / 1000 + 0;
 
-/** `{ things: [{ id, of, in, at }], more }` for a batch `ops` that only moves: each thing now beside the floor `of` that holds
- *  it, with the ground `in` and its spot there (x, z in metres). `all`, `lift`: as `offTop` has them. */
-export async function offFloor(ops, { all, lift }) {
+/**
+ * `{ things, more }` for a batch `ops` that only moves (as the library reads it: µm): each thing that would stand where
+ * another node's things stand, `{ id, of, in, at, where?, within?, holds? }`: what it belongs to, what it would belong to,
+ * its spot there (metres: `x,z`, or `x,y,z` off that one's zero and where `x,z` alone would be on a deck over it), where that is in words, whether both are of one building
+ * (whose floors all its things cut), and what stands on the thing itself. At most NAMED_MOST; `more` counts the rest.
+ *
+ * `all`, `lift`: as `offTop` has them. `nodes()`: the copy's, as `standsIn` reads them. `may(parent id, kind)`: whether
+ * that parent takes that kind. `called(id)`: a name for a sentence.
+ */
+export async function offFloor(ops, { all, lift, may = () => true, called, nodes = () => [...all].map(([id, r]) => ({ id: String(id), kind: String(r.kind), parent: String(r.parent), fields: r.fields, pose: poseOf(r) })) }) {
   const out = { things: [], more: 0 };
   if (!ops.length || !ops.every((o) => o?.op === 'move' && Array.isArray(o.at) && !slotted(o.slot))) return out;
-  const row = (id) => all.get(String(id)), over = ([x, , z], r) => rows(r.fields[SURFACES]).some(([, ring]) => inside([x / 1000, z / 1000], rows(ring).map((c) => c.map(Number))));
-  /** Where the frame of `id` is on the open ground, null when it is not on it, or is itself moved here. */
-  const frame = (id) => {
-    let p = { at: [0, 0, 0], q: [1, 0, 0, 0] };
-    for (let k = String(id), r = row(k); ; k = String(r.parent), r = row(k)) {
-      if (!r || r.soul || slotted(r.slot) || ops.some((o) => String(o.node) === k)) return null;
-      if (r.fields[TILES] !== undefined) return { ...p, ground: k };
-      const own = poseIn(r);
-      p = { at: plus(own.at, turn(own.q, p.at)), q: times(own.q, p.q) };
+  const row = (id) => all.get(String(id)), moved = new Set(ops.map((o) => String(o.node)));
+  /** The floor that `id` is, or whose room it is. */
+  const floorOf = (id) => { const r = row(id); return !r ? null : rows(r.fields[F.SURFACES]).length ? String(id) : /:room$/.test(plain(r)) ? floorOf(r.parent) : null; };
+  /** The open ground that `id` is on, or null: not on it, in a slot or on a body, or itself moved here. */
+  const groundOf = (id) => { for (let k = String(id), r = row(k); r && !r.soul && !slotted(r.slot) && !moved.has(k); k = String(r.parent), r = row(k)) if (r.fields[F.TILES] !== undefined) return k; return null; };
+  const loose = ops.filter((o) => {
+    const r = row(o.node), p = r && row(r.parent);
+    return p && !r.soul && !slotted(r.slot) && !BUILT.test(plain(r)) && r.fields[F.OUTLINE] === undefined && r.fields[F.LINE] === undefined
+      && o.at.some((v, k) => Number(v) !== Number(r.pos?.[k] ?? 0)) && (p.fields[F.TILES] !== undefined || floorOf(r.parent));
+  });
+  if (!loose.length) return out;
+  // what is moved along is no place to stand here: where it was is not where it will be
+  const every = nodes(), builds = new Set(), holds = new Map();
+  const still = every.filter((n) => {
+    if (moved.has(n.parent)) holds.set(n.parent, [...(holds.get(n.parent) ?? []), n.id]);
+    for (let k = n.id, r = row(k); r; k = String(r.parent), r = row(k)) if (moved.has(k)) { if (rows(n.fields[F.SURFACES]).length) builds.add(k); return false; }
+    return true;
+  }), byId = new Map(still.map((n) => [n.id, n]));
+  let heights;
+  for (const o of loose) {
+    const id = String(o.node), r = row(id), of = String(r.parent), mine = floorOf(of), ground = groundOf(of);
+    if (!ground || builds.has(id)) continue; // a building brings floors of its own
+    const open = new Map(byId);
+    open.delete(ground);
+    const f = worldPose({ byId: open }, of), there = (p) => plus(f.at, turn(f.q, p.map(Number))), at = there(o.at), mm = (p) => p.map((v) => v / 1000);
+    const was = mine ? liesOn(still, ground, mm(there(poseOf(r).at))) : null;
+    if (mine && was?.floor !== mine) continue; // beside its floor already: meant so, as a lamp on a house's outer wall
+    // no height was said: it stood on its floor or on the ground, and stands on what is there
+    const level = mine ? was.over === 0 && Number(o.at[1]) === Number(r.pos?.[1] ?? 0) : Number(o.support?.which) === 1 && String(o.support.node) === ground;
+    const to = liesOn(still, ground, mm(at), { level, may: (p) => may(p, r.kind) });
+    if (to ? to.in === of || (to.floor === mine && to.in === was.in) : !mine) continue;
+    let spot = to?.at;
+    if (!to) {
+      const h = (heights ??= await lift())?.(Math.round(at[0]), Math.round(at[2]));
+      if (!slotted(h) || (!level && Math.abs(at[1] - h) > NEAR_UM + ON_UM)) continue;
+      spot = [at[0], liesOn(still, ground, [at[0] / 1000, undefined, at[2] / 1000], { named: true }) ? h : 0, at[2]].map((v) => v / 1000);
     }
-  };
-  const off = ops.filter((o) => { const r = row(o.node), f = r && row(r.parent); return f && rows(f.fields[SURFACES]).length && over(poseIn(r).at, f) && !over(o.at, f); });
-  if (!off.length) return out;
-  const floors = [...all].filter(([, r]) => rows(r?.fields[SURFACES]).length).map(([id, r]) => ({ r, f: frame(id) })).filter(({ f }) => f), heights = await lift();
-  for (const o of off) {
-    const of = String(row(o.node).parent), f = frame(of);
-    if (!f || !heights) continue;
-    const at = plus(f.at, turn(f.q, o.at.map(Number))), h = heights(Math.round(at[0]), Math.round(at[2]));
-    if (!slotted(h) || Math.abs(at[1] - h) > NEAR_UM + ON_UM) continue;
-    const seen = ({ at: a, q: [w, x, y, z] }) => turn([w, -x, -y, -z], at.map((v, k) => v - a[k]));
-    if (floors.some(({ r, f: g }) => g.ground === f.ground && over(seen(g), r))) continue; // over another floor: that one may be meant
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
-    out.things.push({ id: String(o.node), of, in: f.ground, at: [at[0], at[2]].map((v) => Math.round(v / 1000) / 1000 + 0) });
+    out.things.push({ id, of, in: to?.in ?? ground, at: (spot[1] === 0 ? [spot[0], spot[2]] : spot).map(metres), ...(called ? { where: to ? inWords(still, ground, to, called) : 'on the open ground' } : {}),
+      ...(to && to.on === was?.on ? { within: true } : {}), ...(holds.has(id) ? { holds: holds.get(id) } : {}) });
   }
   return out;
 }
 
-/** An answer whose edit left things beside the floor they belong to (`off_floor`), with the words and each one's `fix`. */
+/** An answer whose edit left things where another's stand (`off_floor`), with the words and each one's `fix`. */
 export function withOffFloor(answer, creator) {
   const all = answer?.off_floor;
   if (!Array.isArray(all) || !all.length) return answer;
-  const said = all.map(({ in: to, at, ...r }) => ({ ...r, fix: `${commandPrefix()} god move ${r.id} --in ${to} --at ${at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
-  const n = all.length + (answer.off_floor_more ?? 0);
-  const words = `${n === 1 ? 'it still belongs' : `${n} things still belong`} to the floor ${n === 1 ? 'it' : 'each'} stood on, which it is now beside: Souls walk through it there and cannot use it; \`${said[0].fix}\` gives it to the ground (with a new id)`;
+  const said = all.map(({ at, ...r }) => ({ ...r, fix: `${commandPrefix()} god move ${r.id} --in ${r.in} --at ${at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
+  const n = all.length + (answer.off_floor_more ?? 0), [one] = said, on = one.holds?.length;
+  const words = `${n === 1 ? 'it still belongs to the floor or the ground it' : `${n} things still belong to the floor or the ground each`} stood on, not to where it is now${one.where ? ` (${n === 1 ? '' : `${one.id}: `}${one.where})` : ''}: Souls walk through it there and cannot use it; ${on ? `take ${one.holds.slice(0, 4).join(', ')}${on > 4 ? ` and ${on - 4} more` : ''} off it, then ` : ''}\`${one.fix}\` gives ${n === 1 ? 'it' : 'the first'} to what is there (with a new id)`;
   return { ...answer, off_floor: said, warning: [answer.warning, words].filter(Boolean).join('. ') };
 }

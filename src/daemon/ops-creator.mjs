@@ -33,7 +33,7 @@ import { offFloor } from '../creator/off-floor.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
-import { READ, sunkSaid, withParents } from '../creator/stands-in.mjs';
+import { READ, sunkSaid, withParents, turnInto } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { underGround } from '../creator/under-ground.mjs';
@@ -1069,11 +1069,8 @@ function standsSaid(stands, names) {
   return { stands_in: stands.map(({ name, ...s }) => ({ ...(names?.[name] === undefined ? {} : { id: names[name] }), ...s })), ...(warning ? { warning } : {}) };
 }
 
-/** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it or a
- *  room does (`creator/stands-in.mjs`). */
-function parented(ops) {
-  const at = (o) => o?.op === 'place' && Array.isArray(o.at);
-  if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
+/** What `creator/stands-in.mjs` asks of the copy: its nodes, the open ground, names, and what takes what. */
+function floorsHere() {
   const rows = rowsOf(copy), ground = [...rows.values()].find(isGround)?.id;
   // the pinned kinds are read only where a floor lies under the point, and once
   let read;
@@ -1081,12 +1078,19 @@ function parented(ops) {
   const of = (k) => { const { kinds } = pinned(); return kinds[k] ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1]; };
   const list = (k) => of(k)?.admits, owner = (k) => of(k)?.owner ?? pinned().entries[k]?.owner;
   const fieldsOf = (r) => { const out = {}; for (const f of READ) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
-  return withParents(ops, {
+  return {
     ground, called: (id) => nameSaid(rows.get(id)?.name, 'a place with no name'),
     laid: (id) => { const f = rows.get(id)?.fields; return (f?.get(173) ?? f?.get(173n)) !== undefined; },
     nodes: () => [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, fields: fieldsOf(r), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     may: (id, kind) => { const a = list(rows.get(id)?.entry ?? rows.get(id)?.kind); return !a || a.some((x) => x === kind || x === String(kind).split('@')[0] || x === (owner(kind) ?? 'thing')); },
-  });
+  };
+}
+
+/** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it or a
+ *  room does (`creator/stands-in.mjs`). */
+function parented(ops) {
+  const at = (o) => o?.op === 'place' && Array.isArray(o.at);
+  return Array.isArray(ops) && ops.some(at) ? withParents(ops, floorsHere()) : { ops, stands: [] };
 }
 
 async function onGround(ops) {
@@ -1141,25 +1145,46 @@ function crossesOf(ops, batch, refused = false) {
 /** The same in an answer, a placed thing by its new id (`names`). */
 const crossesSaid = (found, names = {}) => (found?.things.length ? { crosses: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { crosses_more: found.more } : {}) } : {});
 
-/** soulsimulation/soulsimulation#9634: what `batch`'s moves leave in the air beside what they stood on, read on the copy
- *  as it is before the edit: `{ off_top, off_top_more }`; `{}` for nothing, and for words that cannot be made. */
+/** What `offTop` and `offFloor` read of the copy as it is before the edit. */
+function heldThings() {
+  const rows = rowsOf(copy), kinds = heldKinds(), seen = new Map();
+  const rowAt = (id) => {
+    const r = rows.get(id);
+    if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: { ...Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])), ...(isGround(r) ? { [F_TILES]: true } : {}) } });
+    return seen.get(id);
+  };
+  return {
+    all: { get: rowAt, * [Symbol.iterator]() { for (const id of rows.keys()) yield [id, rowAt(id)]; } },
+    entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]],
+    lift: async () => (await liftOf()).lift,
+  };
+}
+
+/** soulsimulation/soulsimulation#9634: what `batch`'s moves leave in the air beside what they stood on: `{ off_top, off_top_more }`;
+ *  and soulsimulation/soulsimulation#11684: what they put where another building's or the ground's things stand (`off_floor`).
+ *  `{}` for nothing, and for words that cannot be made. */
 async function offTopOf(batch) {
   try {
     const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
     if (!list.some((o) => o.op === 'move')) return {};
-    const rows = rowsOf(copy), kinds = heldKinds(), seen = new Map();
-    const rowAt = (id) => {
-      const r = rows.get(id);
-      if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: { ...Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])), ...(isGround(r) ? { [F_TILES]: true } : {}) } });
-      return seen.get(id);
-    };
-    const held = {
-      all: { get: rowAt, * [Symbol.iterator]() { for (const id of rows.keys()) yield [id, rowAt(id)]; } },
-      entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]],
-      lift: async () => (await liftOf()).lift,
-    };
-    const { things, more } = await offTop(list, held), beside = await offFloor(list, held);
-    return { ...(things.length ? { off_top: things, ...(more ? { off_top_more: more } : {}) } : {}), ...(beside.things.length ? { off_floor: beside.things, ...(beside.more ? { off_floor_more: beside.more } : {}) } : {}) };
+    const held = heldThings(), { things, more } = await offTop(list, held), beside = await offFloor(list, { ...held, ...floorsHere() });
+    const lost = beside.things.filter((t) => !t.within);
+    return { ...(things.length ? { off_top: things, ...(more ? { off_top_more: more } : {}) } : {}), ...(lost.length ? { off_floor: lost, ...(beside.more ? { off_floor_more: beside.more } : {}) } : {}) };
+  } catch { return {}; }
+}
+
+/** soulsimulation/soulsimulation#11684: what the one thing that the request `of` moves would belong to where it goes, as the move
+ *  into it (`{ node, in, at, on_ground, yaw | orientation, where }`, mm); `{}` for one that stays with what it belongs to. */
+async function belongsOf(of) {
+  try {
+    const w = await batchFor(of), [op] = w.ops ?? [];
+    if (w.ok === false || w.ops?.length !== 1 || op.op !== 'move') return {};
+    const [o] = JSON.parse(batchOf(w.ops)), copied = floorsHere(), nodes = copied.nodes(), { things: [t] } = await offFloor([o], { ...heldThings(), ...copied, nodes: () => nodes });
+    if (!t) return {};
+    // a turn is given in the frame it stood in; with none it goes on facing as it did
+    const was = rowsOf(copy).get(t.id).rot ?? [2 ** 30, 0, 0, 0], turned = o.yaw !== undefined || o.orientation?.some((c, k) => Number(c) !== Number(was[k]));
+    const at = t.at.map((v) => Math.round(v * 1000));
+    return { node: t.id, in: t.in, at: at.length === 3 ? at : [at[0], 0, at[1]], ...(t.in === copied.ground && at.length === 2 ? { on_ground: true } : {}), ...(turned ? turnInto(nodes, copied.ground, t.of, t.in, o) : {}), where: t.where };
   } catch { return {}; }
 }
 
@@ -1527,6 +1552,11 @@ export async function creatorOp(req) {
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...crossesSaid(crossesOf(w.ops, kept.batch)) } : {};
       return closing({ ...namingThing(v, w), ...under, local: true, ...(v.ok ? standsSaid(w.stands) : {}), ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ...(w.varied ? { varied: w.varied } : {}), ops: w.ops } : {}) }, null, { now: true });
+    }
+    // soulsimulation/soulsimulation#11684: whether the one thing that `of`, an edit or a check, moves is to belong to another from there on
+    case 'belongs': {
+      await ageAfter({ now: true });
+      return closing({ ok: true, ...await belongsOf(req.of) }, null, { now: true });
     }
     case 'fields': {
       // #3701: a node's fields from its record in the copy (`ownFields`).

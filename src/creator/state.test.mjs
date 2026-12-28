@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FIX, requestOf } from './souls-god.mjs';
-import { placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
+import { movesOne, placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
 
 const entries = {
   'eden:candle': { format: 'souls-entry/1', kind: 'eden:candle', state: { lit: { n: 28, type: 'bool', default: false } } },
@@ -120,13 +120,26 @@ test('A3: move --in is one batch: the thing removed and placed again in the new 
   assert.deepEqual(ops, [
     { op: 'remove', node: 'aa-3' },
     { op: 'place', name: 1, kind: 'eden:table@1220ab', in: 'aa-2', at: [1000, 0, 2000], yaw: 90000, fields: {
-      4: { words: 'oak table' }, 101: { words: 'the big table' }, 106: { words: 'Scratched, and a little wobbly.' }, 28: false, 143: 'owner:god',
+      2: { hex: '00' }, 4: { words: 'oak table' }, 101: { words: 'the big table' }, 106: { words: 'Scratched, and a little wobbly.' }, 28: false, 143: 'owner:god',
     } },
-  ], 'its kind, title, aliases, description, its state (a bool as one) and its owner; not field 2');
+  ], 'its kind, title, aliases, description, its state (a bool as one), its owner and where it came from');
   assert.deepEqual(not_carried, []);
   assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no other relation/);
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'aa-1' }, world, entries)).code, 'usage', 'its own parent: move --at');
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
+});
+
+test('#11684: placed again, a thing keeps its colours, its size, its own boxes and where it came from; what cannot come along is named', () => {
+  const own = { 1: { hex: 'aa' }, 3: { hex: 'bb' }, 12: [[0, 0, 500, 500, 0, 0, 700]], 13: [[1, 0, 700, 0, 0]], 23: 500_000, 145: [['tint:whole', 0xff0000]] }, row = (fields) => ({ ...world, nodes: [...world.nodes.filter((n) => n.id !== 'aa-3'), { ...world.nodes[3], fields }] });
+  const again = (w, more = {}) => reparentOps({ node: 'aa-3', into: 'aa-2', at: [0, 0, 0], ...more }, w, entries);
+  assert.deepEqual(again(row(own)).ops[1].fields, own);
+  assert.deepEqual([again(row(own)).not_carried, again(row(own)).tied], [[], false]);
+  assert.deepEqual(again(row({ ...own, 113: [1], 161: [2] })).not_carried, [113], 'the walk the world leads it on stays behind; where a crew once found it is not missed');
+  assert.equal(again(row(own), { as: 'eden:chair' }).ops[1].fields, undefined, 'another kind in its place has its own');
+  const joint = { ...row(own), nodes: [...row(own).nodes, { id: 'aa-9', kind: 'eden:frame', parent: 'aa-1', fields: {}, links: [{ id: 'l-1', type: 'eden:joint@1', ends: ['aa-9', 'aa-3'], owner: 0 }] }] };
+  assert.equal(again(joint).tied, true);
+  const to = opsOf(['move', 'aa-3', '--at', '1,2']);
+  assert.deepEqual([{ op: 'edit', ops: to }, { op: 'check', world: { verb: 'move', refs: ['aa-3'] } }, { op: 'edit', ops: opsOf(['move', 'aa-3', '--in', 'aa-2', '--at', '1,2']) }, { op: 'edit', world: { verb: 'move', refs: ['aa-3', 'aa-4'] } }, { op: 'edit', ops: [...to, ...to] }, { op: 'undo' }].map(movesOne), [true, true, false, false, false, false]);
 });
 
 test('a lone move in a batch goes where it says: in its own parent it stays the same thing, in another it is placed at the µm, slot, turn and support given', () => {

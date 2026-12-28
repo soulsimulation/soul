@@ -159,6 +159,7 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
       // a line's own names (a row's, a grid's) counted on from the lines' before; an earlier line's are smaller, so kept
       const shifted = asked.req.ops.map((o) => (o.name === undefined ? o : { ...o, name: undefined, own: o.name }));
       const made = asked.relation ? resolve({ op: 'edit', ops: shifted }, asked.relation, { ...world, nodes, space }).ops : shifted;
+      if (made.some((o) => o.op === 'move' && o.in !== undefined)) throw refused('batch.line', 'a move into another parent makes a new thing: send this line by itself');
       for (const [k, o] of made.entries()) {
         const { own: _, name: __, ...op } = o;
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
@@ -224,7 +225,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     return a.ok === false && req.op === 'edit' && (a.code === 'edit.unanswered' || a.sent === true) ? { ...a, unsure: ls.map((l) => l.line) } : a;
   };
   const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}), ...(a.choices?.length ? { choices: a.choices.slice(0, 6) } : {}) }); };
-  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'crosses', 'no_way_in', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.no_way_in_more) beside.no_way_in_more = (beside.no_way_in_more ?? 0) + a.no_way_in_more; if (a.warning) said.push(a.warning); };
+  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'off_floor', 'crosses', 'no_way_in', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.no_way_in_more) beside.no_way_in_more = (beside.no_way_in_more ?? 0) + a.no_way_in_more; if (a.warning) said.push(a.warning); };
   const took = (ls, a, here) => {
     // held until a Soul has moved (--when-clear): nothing is made yet
     if (a.sent === false && a.held !== undefined) { held.push({ held: a.held, lines: [...new Set(ls)].map((l) => l.line), ...(a.say ? { say: a.say } : {}) }); return; }

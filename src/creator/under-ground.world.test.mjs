@@ -366,3 +366,43 @@ test('a thing put at a point in a room is the room\'s, whichever way the point w
   const [mx, mz] = space.toLocal(low.id, spot(low)), cups = god('scene', 'place', 'two-cups', '--at', space.pointOf(low.id, [mx, 0, mz - 3000]).map((v) => v.toFixed(2)).join(','));
   assert.deepEqual([cups.ok, cups.in], [true, low.id], JSON.stringify(cups));
 });
+
+// soulsimulation/soulsimulation#11684: a thing moved into a room was the lawn's still, and one moved out of it the room's.
+test('a thing moved to a point belongs to what is there: into a room, about in it, out of it, one undo; two at once are named', async () => {
+  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n])), space = copySpace(nodes);
+  const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
+  const up = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)).at(-1), [x, z] = space.planOf(up.id).centre; // over the stairs: the spots are beside them
+  const words = (p) => p.map((v) => v.toFixed(3)).join(','), inRoom = (p) => words(space.toLocal(up.id, p).map((v) => v / 1000)), parent = (id) => god('describe', id).in[0].id;
+  const like = async (id, turn) => assert.ok((await turnOf(id)).every((c, k) => Math.abs(c - turn[k]) <= 8), `${await turnOf(id)} is ${turn}`);
+  const cup = placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', '10,60', '--facing', 'e'))), east = await turnOf(cup);
+  const first = god('check', 'move', cup, '--at', words([x, z - 1.3]));
+  assert.match(first.moved?.where ?? '', / of "The Townhouse", 1 floor up$/, `a check says it first: ${JSON.stringify(first)}`);
+  const a = quiet(god('move', cup, '--at', words([x, z - 1.3]))), inside = a.moved.now;
+  assert.deepEqual([a.moved.was, a.moved.where, parent(inside), god('describe', inside).at[1]], [cup, first.moved.where, up.id, 0]);
+  const about = quiet(god('move', inside, '--at', inRoom([x + 0.2, z - 1.3])));
+  assert.deepEqual([about.moved, parent(inside)], [undefined, up.id], 'within its room it is the same thing');
+  const b = quiet(god('move', inside, '--at', inRoom([10, 62]))), outside = b.moved.now;
+  assert.deepEqual([b.moved.where, parent(outside)], ['on the open ground', ground]);
+  await onTheGround([outside], 'the cup out of the house');
+  await like(outside, east);
+  assert.equal(god('undo').ok, true);
+  await waitFor(() => { const d = god('describe', inside); return d.ok !== false && d.in[0].id === up.id; }, 10_000);
+  // several at once go as asked, each named with the command that gives it to the room
+  const two = ['12,60', '12.4,60'].map((at) => placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', at))));
+  const both = god('move', ...two, '--by', words([x - 0.8 - 12, z - 1.3 - 60]));
+  assert.deepEqual([both.ok, both.off_floor?.map((t) => [t.id, t.of, t.in])], [true, two.map((id) => [id, ground, up.id])], JSON.stringify(both));
+  assert.ok(both.warning.includes(both.off_floor[0].fix), both.warning);
+  for (const t of both.off_floor) assert.equal(parent(quiet(god(...wordsOf(t.fix))).moved.now), up.id);
+  // what holds a thing is moved as asked too, and the answer says what to take off it
+  const table = placed(quiet(god('place', 'eden:table', '--in', ground, '--at', '16,60'))), on = placed(quiet(god('place', 'eden:cup', '--in', table, '--at', '0,0')));
+  const full = god('check', 'move', table, '--at', words([x, z + 1.6]));
+  assert.deepEqual([full.moved, full.off_floor?.[0]?.holds], [undefined, [on]], JSON.stringify(full));
+});
+test('a bench moved off a pier onto the lawn is the lawn\'s, and the pier\'s again back on its planks', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#11070' }, async () => {
+  const nodes = god('describe').nodes, pier = nodes.find((n) => n.name === 'the long pier').id, deck = nodes.find((n) => n.parent === pier && n.kind.startsWith('eden:floor'));
+  const bench = placed(quiet(god('place', 'eden:bench', '--at', '-20,66'))), parent = (id) => god('describe', id).in[0].id;
+  const off = quiet(god('move', bench, '--by', '-8,0'));
+  assert.deepEqual([off.moved.where, parent(off.moved.now)], ['on the open ground', ground]);
+  const back = quiet(god('move', off.moved.now, '--by', '8,0'));
+  assert.deepEqual([back.moved.where, parent(back.moved.now)], ['on the deck of "the long pier"', deck.id]);
+});

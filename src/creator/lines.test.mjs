@@ -134,6 +134,14 @@ test('a line finds a thing where an earlier line puts it, and not where an earli
   assert.deepEqual(w.sent.at(-1).ops[1].at, [19000, 0, 20000]);
 });
 
+test('a line that would put a thing into what another belongs to goes alone; the rest is made (soulsimulation/soulsimulation#11684)', async () => {
+  const w = worldOf();
+  w.nodes.push({ id: 'g-8', kind: 'eden:cup@1', parent: 'g-7', at: [0, 700, 0] }, { id: 'g-9', kind: 'eden:cup@1', parent: 'g-1', at: [0, 0, 0] });
+  const a = await run('move g-9 --beside g-8 --dir w\nplace eden:chair --beside g-7 --dir w', w);
+  assert.deepEqual([a.made, a.refused.map((r) => [r.line, r.code])], [1, [[1, 'batch.line']]]);
+  assert.deepEqual(w.sent.filter((r) => r.op === 'edit').map((r) => r.ops.map((o) => o.op)), [['place']]);
+});
+
 test('of an edit nobody answered it is not said that it was not made; a line that needs one not made says so, in any edit after it', async () => {
   const pier = "place eden:pier --path '[[0,0],[0,9]]' --width 4 --title pier\nplace eden:lamp --in pier --at 0,2,0\nplace eden:cup --at 1,1", late = worldOf(), not = worldOf(), gone = worldOf(), half = worldOf();
   const asks = late.asks, no = not.asks, away = gone.asks;

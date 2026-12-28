@@ -19,6 +19,11 @@ import { conj, qmul, quatOfYaw, signed, unit } from './named.mjs';
 
 /** A node's words (`ABOUT` in souls-god.mjs: title, aliases, description, uses) and its owner and access marks. */
 const WORDS = [4, 101, 106, 109], MARKS = [143, 144];
+/** What a thing keeps wherever it stands, of its own and not of its kind: where it came from (1 to 3), its boxes, its places, its shape
+ *  written out, its size and its colours. A thing put there instead of it (`as`) has its own. */
+const OWN = [1, 2, 3, 12, 13, 19, 23, 145];
+/** What the world writes on a part a crew has moved, of where it lay before: nothing of one placed again. */
+const LAY = [161, 167];
 /** The numbers a kind's state fields take (souls-god.mjs FIX `kind.field-reserved`): 28 to 79. */
 const STATE_FIRST = 28, STATE_LAST = 79;
 
@@ -177,6 +182,11 @@ function keptTurn(nodes, n, into, entry) {
 /** Whether a move says where in its parent the thing goes: `at` (mm), `atUm` (µm) or a slot. */
 export const placeGiven = (o) => Boolean(o?.at ?? o?.atUm) || o?.slot !== undefined;
 
+/** Whether `req`, an edit or a check, moves one thing and nothing else, to a point and with no parent named (`--at`, `--by`,
+ *  `--near` and the rest). */
+export const movesOne = (req) => ['edit', 'check'].includes(req?.op) && (req.world ? req.world.verb === 'move' && req.world.refs?.length === 1
+  : req.ops?.length === 1 && req.ops[0].op === 'move' && req.ops[0].in === undefined && req.ops[0].slot === undefined && placeGiven(req.ops[0]));
+
 /** A batch's lone move `mv` that names in `in` the parent its thing has already, `parent`, and says where in it or how it
  *  is turned: the move without its `in`, by which the thing stays the same one. Null for any other. */
 export function plainMove(mv, parent) {
@@ -189,8 +199,8 @@ export function plainMove(mv, parent) {
  * `move <id> --in <parent> [--at x,y,z]` as one batch on the copy's export (`world`, souls-world/1): the thing removed
  * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
  * `on_ground`: no height given, so on the ground there when that is the open ground),
- * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried }`: the
- * field numbers whose values have no batch form. `as`: another kind to be there instead, where it stands (make.mjs).
+ * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried, tied }`: the field numbers
+ * that stay behind, and whether a link of the world's ends in the thing (a joint, a seat taken). `as`: another kind to be there instead, where it stands (make.mjs).
  * `atUm`, `slot`, `orientation` and `support`: the place as a batch may name it, taken as it is.
  */
 export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, as }, world, entries = {}) {
@@ -203,14 +213,17 @@ export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, 
   const state = Object.values(entryFor(entries, n.kind)?.state ?? {}), states = new Set(state.map((s) => s?.n));
   // The export writes a yes-or-no as 1 or 0 (genesis.mjs plainValue): a bool state goes back as one.
   const bools = new Set(state.filter((s) => s?.type === 'bool').map((s) => s.n));
-  const carried = (k) => WORDS.includes(k) || MARKS.includes(k) || states.has(k) || (k >= STATE_FIRST && k <= STATE_LAST);
+  const carried = (k) => WORDS.includes(k) || MARKS.includes(k) || states.has(k) || (k >= STATE_FIRST && k <= STATE_LAST) || OWN.includes(k);
   const fields = {}, not_carried = [];
   for (const [k, v] of Object.entries(n.fields ?? {})) {
-    if (!carried(Number(k))) continue;
+    if (as !== undefined && OWN.includes(Number(k)) || LAY.includes(Number(k))) continue;
+    if (!carried(Number(k))) { not_carried.push(Number(k)); continue; }
     const b = batchValue(v, SAME, world.words ?? {});
     if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
   const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
   const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
-  return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
+  // joined to something, sat on or taken part in: the ends of a link are of the thing that goes
+  const tied = nodes.some((x) => (x.links ?? []).some((l) => (l.ends ?? []).some((e) => String(e?.id ?? e) === n.id)));
+  return { ops: [{ op: 'remove', node: n.id }, place], not_carried, tied };
 }

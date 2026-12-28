@@ -31,23 +31,34 @@ const isRoom = (n) => /:room$/.test(String(n.kind).split('@')[0]);
  * `named`: it was put in the open ground by name. Then only a deck the world laid counts, and, with `rooms`, a floor of a
  * building that has rooms: its ground storey, or the one the height given is over; what lies under a floor stays there.
  */
-export function standsIn(nodes, ground, [x, y, z], { named = false, rooms = true, may = () => true } = {}) {
+export function standsIn(nodes, ground, point, how) {
+  const s = liesOn(nodes, ground, point, how);
+  return s && { in: s.in, at: s.at, on: s.on };
+}
+
+/**
+ * As `standsIn`, and which floor it is (`floor`) and how far over its surface the point is (`over`, µm; 0 on it).
+ * `level`: a thing that stands at `y` now and is moved to `x, z` with no height said. It stands on the floor there that is
+ * nearest to that height: its own storey's, a deck or a ground storey, and not what is over its head or under its feet.
+ */
+export function liesOn(nodes, ground, [x, y, z], { named = false, rooms = true, may = () => true, level = false } = {}) {
   const point = [x * 1000, z * 1000], h = y === undefined ? undefined : y * 1000, { byId, floors, open, housed } = readOf(nodes, ground);
   const fieldOf = (f, n) => byId.get(f.id).fields[n];
+  const far = (f) => Math.abs(h - f.y), reached = (f) => far(f) < STOREY_UM / 2 || fieldOf(f, F.LAID) !== undefined || !Number(fieldOf(f, F.LEVEL) ?? 0);
   const counts = (f) => !named || fieldOf(f, F.LAID) !== undefined || (rooms && housed.has(f.of) && (h === undefined ? !Number(fieldOf(f, F.LEVEL) ?? 0) : h - f.y >= -ON_UM));
   const storey = (f) => Math.abs(Number(fieldOf(f, F.LEVEL) ?? 0)); // the ground storey before a cellar
   const under = floors
-    .filter((f) => counts(f) && inside(point, f.ring) && (h === undefined || (h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
-    .sort((a, b) => (h === undefined ? storey(a) - storey(b) || a.y - b.y : b.y - a.y));
+    .filter((f) => counts(f) && inside(point, f.ring) && (h === undefined || (level ? reached(f) : h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
+    .sort((a, b) => (level ? far(a) - far(b) : h === undefined ? storey(a) - storey(b) || a.y - b.y : b.y - a.y));
   for (const f of under) {
     const here = nodes.filter((n) => n.parent === f.id && isRoom(n) && Array.isArray(n.fields?.[F.OUTLINE]) && inside(local(open, n.id, point, f.y).slice(0, 2), n.fields[F.OUTLINE].map(([a, b]) => [Number(a) * 1000, Number(b) * 1000])));
-    if (h !== undefined && here.some((n) => n.fields[F.HEIGHT] !== undefined && h - f.y > Number(n.fields[F.HEIGHT]) * 1000)) continue;
+    if (h !== undefined && !level && here.some((n) => n.fields[F.HEIGHT] !== undefined && h - f.y > Number(n.fields[F.HEIGHT]) * 1000)) continue;
     const room = here.find((n) => may(n.id)), into = room ?? byId.get(f.id);
     if (!room && !may(f.id)) continue;
     const [lx, lz, floor] = local(open, into.id, point, f.y);
     // on the surface itself, which is not the floor's zero (a pier's planks lie over it); a lamp hung over it stays so high
-    const over = h === undefined || h - f.y <= ON_UM ? 0 : h - f.y;
-    return { in: into.id, at: [lx, floor + over, lz].map((v) => Math.round(v / 1000) + 0), on: f.of };
+    const over = h === undefined || level || h - f.y <= ON_UM ? 0 : h - f.y;
+    return { in: into.id, at: [lx, floor + over, lz].map((v) => Math.round(v / 1000) + 0), on: f.of, floor: f.id, over };
   }
   return null;
 }
@@ -73,7 +84,7 @@ function local(open, id, [x, z], y) {
 }
 
 /** Where `s` (`standsIn`'s) is, in words: `in Kitchen of "The Townhouse", 1 floor up`. `called(id)`: a name for a sentence. */
-function inWords(nodes, ground, s, called) {
+export function inWords(nodes, ground, s, called) {
   const { byId } = readOf(nodes, ground), into = byId.get(s.in), floor = isRoom(into) ? byId.get(into.parent) : into, up = Number(floor.fields[F.LEVEL] ?? 0), n = Math.abs(up);
   if (floor.fields[F.LAID] !== undefined) return `on the deck of ${called(s.on)}`;
   return `${isRoom(into) ? `in ${called(into.id)}` : 'on the floor'} of ${called(s.on)}${n ? `, ${n} floor${n === 1 ? '' : 's'} ${up > 0 ? 'up' : 'down'}` : ''}`;
@@ -118,6 +129,12 @@ function turnIn(nodes, ground, id, o) {
   if (o.orientation !== undefined) return { orientation: signed(qmul(conj(q), unit(o.orientation.map(Number))).map((c) => Math.round(c * Q) || 0)) };
   const own = (2 * Math.atan2(q[2], q[0]) * 180_000) / Math.PI;
   return { yaw: ((Math.round(Number(o.yaw) - own) % 360_000) + 360_000) % 360_000 };
+}
+
+/** The turn that `o` gives in the frame of `from`, in the frame of `to`; either may be the ground itself. */
+export function turnInto(nodes, ground, from, to, o) {
+  const { q } = worldPose({ byId: readOf(nodes, ground).open }, from), own = (2 * Math.atan2(q[2], q[0]) * 180_000) / Math.PI;
+  return turnIn(nodes, ground, to, o.yaw !== undefined ? { yaw: Number(o.yaw) + own } : o.orientation ? { orientation: qmul(q, unit(o.orientation.map(Number))) } : {});
 }
 
 /** A thing put in a deck the world laid: given x,z it stands on the plank there, whose height is not the deck's zero;
