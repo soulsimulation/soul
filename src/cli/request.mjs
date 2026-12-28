@@ -558,9 +558,11 @@ export function requestOf(argv, env = process.env) {
   }
   // G3: `look set <preset | params file>` is the Soul's own `life:look`, waited for like `act --wait`.
   if (op === 'look' && rest[0] === 'set') {
-    const look = lookParams(rest[1]);
+    // soulsimulation#11615: `--rejoin` takes a worn body off for the look: the Soul leaves and joins again.
+    const words = rest.slice(1).filter((w) => w !== '--rejoin'), rejoin = words.length < rest.length - 1;
+    const look = lookParams(words[0]);
     if (look.refused) return look;
-    return { req: { op: 'look-set', params: look.params }, soul: opts.soul, wait: true };
+    return { req: { op: 'look-set', params: look.params, ...(rejoin ? { rejoin: true, as: words[0] } : {}) }, soul: opts.soul, wait: true };
   }
   if (op === 'look' && rest[0] !== undefined) req.this = rest[0]; // E303: `look <assembly id>`
   if (op === 'converse') {
@@ -722,7 +724,7 @@ const LOOK_MOST = 2048;
  * JSON object of core/humanoid@2 params, at most 2 KiB. A refusal by name otherwise, before anything is sent.
  */
 export function lookParams(arg, read = (f) => readFileSync(f, 'utf8')) {
-  const usage = { refused: 'look-set-usage', detail: `look set <${LOOK_PRESETS.join('|')} | a params .json file>; to make a look from words or a photo: \`help looks\`` };
+  const usage = { refused: 'look-set-usage', detail: `look set <${LOOK_PRESETS.join('|')} | a params .json file> [--rejoin]; to make a look from words or a photo: \`help looks\`` };
   if (!arg) return usage;
   if (LOOK_PRESETS.includes(arg)) return { params: JSON.stringify({ preset: arg }) };
   let text;

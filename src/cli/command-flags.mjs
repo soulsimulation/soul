@@ -47,7 +47,7 @@ export const FLAGS = rows({
   listen: '--follow',
   listening: '',
   look: READ,
-  'look set': '--wait',
+  'look set': '--rejoin --wait',
   memory: '',
   now: '--clear',
   object: '--for --key',

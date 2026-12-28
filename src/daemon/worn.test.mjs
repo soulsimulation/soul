@@ -18,7 +18,7 @@ test('a body wears a body, a look or nothing; a copy that may be old says neithe
 });
 
 test('a refused look or wear says what to do, any other refusal is left to the world', () => {
-  assert.match(wornRefused('look.wears-body'), /Nothing changed.*`wear <name>`/);
+  assert.match(wornRefused('look.wears-body'), /Nothing changed\. `look set <look> --rejoin` takes it off: you leave and come in again at the arrival place, as a person.*`wear <name>`/);
   assert.match(wornRefused('body-change-in-use'), /`act rise --wait`.*`leave`.*send the same again/);
   // the world says of this one itself what happened, and the next step is the client's for all that changed meanwhile
   const stale = { verbs: ['life:wear'], answers: [{ answer: 'refused', reason: 'body-change-stale' }] };

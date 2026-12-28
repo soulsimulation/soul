@@ -224,7 +224,8 @@ import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } fro
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { askOver, askedAsideKeeper, askedAsideOf, asideEndOf } from '../together/asked-aside.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
-import { wornOf, wornRefused } from './worn.mjs';
+import { outSaid, rejoinBusy, rejoinNext } from './rejoin.mjs';
+import { lookOf, wornOf, wornRefused } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
@@ -1769,6 +1770,7 @@ function syncAnswer(sock, n, refused, bytes) {
   note({ ...done, kind: 'synced', sync: done.kind }); // its own kind, which wakes no `wait`; `sync` is snapshot or resync
   firstSynced = true;
   arrive(true);
+  rejoinGo();
   current();
 }
 
@@ -1798,6 +1800,83 @@ function arrive(synced = false) {
   sendJoin(state, () => sendIntent(['life:join'], { words: name })); // it is written down as it is sent, whole
   joinedAt = performance.now();
   log(`arrived: life:join sent as ${JSON.stringify(name)}${again ? ', again' : ''}: the Soul had no body in the world`);
+}
+/** The Soul's way out of a worn body, as far as it is (`rejoin.mjs`): one step now, and again each REJOIN_EVERY_MS until its
+ *  end. What is under way is in the state, so a client started again goes on with it. → `{do}`, what it did or waits for. */
+const REJOIN_EVERY_MS = 250, REJOIN_ANSWER_MS = 20_000, rejoinSent = new Map();
+let rejoinTimer = null, rejoinEnded = null, rejoinWhy = null;
+function rejoinStep() {
+  const r = state.rejoin;
+  if (!r || !firstSynced || !signedIn) return { do: 'wait' };
+  const row = [...rowsOf(copy).values()].find((x) => x.soul === ME);
+  const answered = (n) => receipts.get(n)?.answers.at(-1);
+  const next = rejoinNext(r, { now: Date.now(), why: (n) => answered(n)?.reason ?? null,
+    body: row ? { id: row.id, worn: wornOf(row, true), look: lookOf(row) } : null,
+    stands: (n) => joinStands({ held: queued.some((q) => q.sequence === n), here: !!ws?.sent?.some((x) => x.sequence === n), answer: answered(n)?.answer,
+      ms: rejoinSent.has(n) ? performance.now() - rejoinSent.get(n) : null }) });
+  rejoinWhy = next.reason ?? null;
+  if (row?.id !== r.old) r.out = true;
+  if (next.do === 'end') {
+    delete state.rejoin;
+    rejoinEnded = next;
+    save();
+    log(`rejoin: ${next.ok ? 'in again as a person' : next.code}`);
+    return next;
+  }
+  if (next.do === 'wait') return next;
+  // Which number it has is written down with it, before it goes (as `sendJoin`): the state then never says less than was sent.
+  const was = { ...r };
+  Object.assign(r, { [next.do]: state.sequence + 1, at: Date.now() });
+  const name = givenName(), look = { 23: r.params }, basis = state.cursor;
+  const join = (params) => sendIntent(['life:join'], { ...(name ? { words: name } : {}), params });
+  try {
+    if (next.do === 'leave') sendIntent(['life:leave'], { basis });
+    else if (next.do === 'look') sendIntent(['life:look'], { words: r.params, basis });
+    else {
+      // "No body" is a parameter of no bytes, which a kit before this one's cannot write: without it only a Soul that the
+      // world itself names a body for comes back in that one, and is told so.
+      try { join({ 3: look, 4: { hex: '' } }); } catch (e) { if (!/param-unsupported/.test(e.message ?? e)) throw e; join({ 3: look }); }
+    }
+    rejoinSent.set(r[next.do], performance.now());
+    log(`rejoin: life:${next.do} sent`);
+  } catch (e) { state.rejoin = was; throw e; }
+  return next;
+}
+function rejoinGo() {
+  if (!state.rejoin || rejoinTimer || stopping) return;
+  const step = () => {
+    if (!state.rejoin || stopping) { clearInterval(rejoinTimer); rejoinTimer = null; return; }
+    try { rejoinStep(); } catch (e) { rejoinWhy = e.code ?? String(e.message ?? e).slice(0, 160); }
+  };
+  rejoinTimer = requestAuthority.exit(() => setInterval(step, REJOIN_EVERY_MS)); // the world's, not one away turn's
+  rejoinTimer.unref?.();
+}
+/** `look set <look> --rejoin`: begins it, or hurries the one under way, and answers when the Soul is in again; one that is
+ *  still outside after REJOIN_ANSWER_MS is told so, and its client goes on. */
+async function lookRejoin(params, as) {
+  const rows = rowsOf(copy), row = [...rows.values()].find((x) => x.soul === ME);
+  if (!signedIn || !firstSynced) return closing({ ok: false, code: 'rejoin-not-connected', sent: false, detail: 'not sent: your client has no connection to the world now, and does not take you out without one. Send it again when `status` says connected' }, null, { now: true });
+  let laid = [];
+  if (state.rejoin) Object.assign(state.rejoin, { params, as, at: 0, look: undefined });
+  else {
+    if (row && wornOf(row, true) !== 'body') return closing({ ok: false, code: 'rejoin-no-body-worn', sent: false, detail: `you wear none of this world's bodies: \`look set ${as}\` is enough. Nothing changed`, try: `look set ${as}` }, null, { now: true });
+    const own = mineIn(rows), on = row?.parent && inBodySlot(rows) ? row.parent : null;
+    const busy = row && rejoinBusy({ on, lying: state.seated === true, activity: [...rows.values()].find((x) => x.members?.some((m) => own.includes(m.body)))?.id ?? null, name: (id) => nameSaid(nameIn(rows, id, own), 'something') });
+    if (busy) return closing({ ok: false, code: 'rejoin-busy', sent: false, ...busy }, null, { now: true });
+    laid = (holdingOf(rows).holding ?? []).map((h) => ({ id: h.id, name: h.name }));
+    state.rejoin = { params, as, old: row?.id ?? null, ...(row ? {} : { out: true }), at: 0 };
+  }
+  rejoinEnded = null;
+  try { rejoinStep(); } catch (e) { if (!state.rejoin?.out && state.rejoin?.leave === undefined) delete state.rejoin; throw e; }
+  rejoinGo();
+  for (const until = performance.now() + REJOIN_ANSWER_MS; state.rejoin && !stopping && performance.now() < until;) await new Promise((ok) => setTimeout(ok, 50));
+  const down = laid.length ? { laid_down: laid } : {};
+  if (rejoinEnded) {
+    const { do: _do, ...end } = rejoinEnded;
+    return closing({ ...end, ...(end.ok ? { phase: 'done', rejoined: true, detail: 'you are in again as a person, at the arrival place, in this look' } : {}), ...down }, null, { now: true });
+  }
+  const out = !hasBody();
+  return closing({ ok: false, code: out ? 'rejoin-out' : 'rejoin-going', stillRunning: true, detail: out ? outSaid({ as, reason: rejoinWhy }) : 'not over yet: your client goes on by itself. `status` says where you are', try: out ? `look set ${as} --rejoin` : 'status', ...down }, null, { now: true });
 }
 /** How this client's own join stands (`joinStands`), while nothing else ever went for the Soul and it has no body; else null. */
 const ownJoin = () => (state.arrival && state.sequence === state.arrival && !hasBody() ? joinStands({
@@ -1855,6 +1934,7 @@ function nameFirst(unsaid) {
 /** Where this Soul stands, in plain words, while it has no body here: null once it stands in the world. */
 function arrival() {
   if (seat.grant.actor === 'creator' || hasBody()) { joinedAt = null; return null; }
+  if (state.rejoin) return { in_world: false, say: outSaid({ as: state.rejoin.as, reason: rejoinWhy }) };
   if (!firstSynced) return { in_world: false, say: 'Approved: your Soul is arriving. The client is getting the world; it stands in it within seconds. Look again.' };
   if (['held', 'going', 'lost'].includes(ownJoin()) || (state.arrival && state.sequence > state.arrival && joinedAt !== null && performance.now() - joinedAt < ARRIVES_MS)) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
   if (!state.arrived && !givenName()) return { in_world: false, say: 'Your Soul is not in the world yet: it needs a name first. Ask your owner what to call it (or choose one), then run: profile name "<Name>". It arrives at once.' };
@@ -4199,6 +4279,7 @@ async function answer(req, conn = null) {
       const lasts = repeatsFor(keep[0]);
       // A plain `act life:join`: while the client's own arrival join is on its way it is that join (one birth), and
       // otherwise it carries the Soul's given name, so no join of this client births a nameless body.
+      if (state.rejoin && keep.some((c) => c.verb === 'life:leave')) delete state.rejoin; // it wants to be out now
       const plainJoin = keep.length === 1 && keep[0].verb === 'life:join' && !args && !params && !target;
       if (plainJoin && ['held', 'going'].includes(ownJoin())) return closing({ ok: true, sequence: state.arrival, sent: true, arriving: true, basis: sequenceOf(basis) }, null, { now: true });
       const words = plainJoin ? givenName() ?? undefined : undefined;
@@ -4324,6 +4405,7 @@ async function answer(req, conn = null) {
       if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
       const unnamedYet = await notBorn([]);
       if (unnamedYet) return unnamedYet;
+      if (req.rejoin === true) return lookRejoin(params, String(req.as ?? '<look>'));
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
