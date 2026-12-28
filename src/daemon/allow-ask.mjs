@@ -5,7 +5,7 @@
 // owner gives away. It asks for the whole home, its Souls and the worlds it builds in, so one yes is asked for once.
 // `quit` of each is what ends it (help approve): the background part, and with it the listener.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { holdsStub } from '../home/stub.mjs';
@@ -57,7 +57,8 @@ export const SANDBOX_MESSAGE = askWords({ what: ' for your Soul, <Name>, in <Wor
  *  in `home`, and the command said which name and world. */
 export function firstAsk({ home, name, url }) {
   const said = nameSaid(name), them = said || 'your Soul', world = soft(() => siteOf(url), 'the world you named');
-  const first = !existsSync(join(home, 'config.json'));
+  let first = false; // known only where the folder may be looked into: other Souls may live there
+  try { statSync(join(home, 'config.json')); } catch (e) { first = e.code === 'ENOENT'; }
   return askWords({ what: said ? ` for your Soul, ${said},` : ' for your Soul', program: `the open-source \`soul.mjs\`, in the folder ${home}`,
     reach: first ? `${world}, updates itself from there,` : `${world} and the worlds of any other Souls there, updates itself from the site it first came from,`,
     them, waits: `${them} waits`, no: `${them} is not made` });

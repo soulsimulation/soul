@@ -8,7 +8,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { SANDBOX_MESSAGE } from '../daemon/allow-ask.mjs';
+import { SANDBOX_MESSAGE, firstAsk } from '../daemon/allow-ask.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { firstInstall } from '../upgrade/served.mjs';
 import { pairAddress } from './address.mjs';
@@ -111,4 +111,11 @@ test('without a name, and in a home that has other Souls, the question says so',
   mkdirSync(home); writeFileSync(join(home, 'config.json'), '{}');
   const { ask } = await keptOut(await thrown(() => pairAddress(url, noWay(failed('connect', 'EPERM')))), { home, url });
   assert.match(ask, /^May I run one program for your Soul outside .*the worlds of any other Souls there, updates itself from the site it first came from,.*your Soul is not made\.$/);
+});
+
+test('a folder that may not be looked into: the question speaks of other Souls there, as nobody can say there are none', { skip: skip || process.getuid?.() === 0 }, (t) => {
+  const home = homeAt('unseen');
+  mkdirSync(home, { mode: 0o000 });
+  t.after(() => chmodSync(home, 0o700));
+  assert.match(firstAsk({ home, name: 'Fern', url }), /the worlds of any other Souls there/);
 });

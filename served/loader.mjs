@@ -43,7 +43,7 @@
 //   copies, latest, behind}` from what the site serves now (asked afresh) and the skill's copies beside the home.
 
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import nodeModule from 'node:module'; // whole: an older Node has no `registerHooks`, and is told so below
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -129,11 +129,21 @@ if (taken) {
   await new Promise((done) => process.stdout.write(JSON.stringify({ ok: false, ...taken }) + '\n', done));
   process.exit(1);
 }
-// soulsimulation#10892: a home this computer refuses to write (an app's sandbox, or the folder's own rights): one line and
-// exit 1, never Node's bare error. The question itself is in files this copy has yet to unpack, so the start page is named.
+// soulsimulation#10892: a home this computer refuses to write: one line and exit 1, never Node's bare error. In a folder that is
+// this user's own to write it is an app's sandbox: the question itself is in files this copy has yet to unpack, so the start
+// page is named, and no word is said of rights. Not on Windows, whose codes mean a file held as well.
 async function noFolder(e) {
-  if (!['EPERM', 'EACCES', 'EROFS'].includes(e.code)) throw e;
-  const line = { ok: false, code: 'client-blocked', detail: `the Soul client cannot write in its folder, ${home} (${e.code}). Nothing was sent. If your app keeps commands in a sandbox, put the world's start page's question for that to your owner, and wait. If not, make that folder one you can write to, then run the same command again` };
+  if (process.platform === 'win32' || !['EPERM', 'EACCES', 'EROFS'].includes(e.code)) throw e;
+  let ours = false;
+  try {
+    let folder = home;
+    while (!existsSync(folder) && dirname(folder) !== folder) folder = dirname(folder);
+    const s = statSync(folder);
+    ours = s.isDirectory() && s.uid === process.getuid() && (s.mode & 0o300) === 0o300;
+  } catch { /* not known: the folder's own fault, as before */ }
+  const why = `the Soul client cannot write in its folder, ${home} (${e.code}). Nothing was sent. `;
+  const line = ours ? { ok: false, code: 'client-blocked', detail: `${why}Your app's sandbox does that: put the world's start page's question for it to your owner, and wait` }
+    : { ok: false, code: 'home-unreadable', detail: `${why}Make that folder one you can write to, then run the same command again` };
   await new Promise((done) => process.stdout.write(JSON.stringify(line) + '\n', done));
   process.exit(1);
 }

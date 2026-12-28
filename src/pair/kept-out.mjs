@@ -44,6 +44,6 @@ async function ruleOf(e) {
 export async function keptOut(e, { home, name, url }) {
   const { rule, unsure } = await ruleOf(e);
   if (rule) return blocked(rule, firstAsk({ home, name, url }));
-  if (unsure) e.message += '. If your app runs commands in a sandbox, that is likely why: ask your owner first, as the start page says';
+  if (unsure) e.message += '. If your app runs commands in a sandbox, that is likely why: put the start page\'s question for that to your owner, and wait';
   return e;
 }
