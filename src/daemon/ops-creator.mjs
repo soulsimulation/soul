@@ -82,6 +82,8 @@ function heldEdits() {
  *  and what the world left open at its start (soulsimulation/soulsimulation#11141). */
 export const heldStatus = () => (seat?.grant?.actor === 'creator' ? { ...heldEdits().status(), ...leftOpen(rowsOf(copy)) } : {});
 
+/** What asks only how it is now (`weather` alone), or finds it done already, as an answer: nothing is sent. */
+const asNow = ({ now: _, says, ops: _none, ...more }) => ({ ok: true, sent: false, ...more, says });
 /** `place|move|remove|batch ... --when-clear [--within m]`: sent now when no Soul is in the way, else held. */
 async function holdEdit(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
@@ -92,6 +94,7 @@ async function holdEdit(req) {
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
   const w = await batchFor(edit);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
+  if (w.now) return closing(asNow(w), null, { age });
   if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select alone changes nothing, so there is nothing to hold' }, null, { age });
   const v = checkOn(w.ops, edit.claim);
   if (!v.ok) return closing({ ...v, sent: false, local: true }, null, { age });
@@ -436,6 +439,7 @@ async function editOn(req, held) {
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
+  if (w.now) return closing(asNow(w), null, { age });
   if (w.list) return closing({ ok: true, sent: false, selected: w.count, ...(w.count > w.list.length ? { more: w.count - w.list.length, say: `the first ${w.list.length} of ${w.count}: a narrower filter lists the rest` } : {}), ...(w.area ? { area: w.area } : {}), things: w.list }, null, { age });
   // K3: a definition whose look is an uploaded model names an allowed upload of this world, else nothing is sent
   if (!undo) {
@@ -1093,12 +1097,13 @@ const metresPair = (v) => (v === undefined ? undefined : String(v).split(',').ma
 /** #3728: `move <id>... --by dx,dz [--yaw r]` on the copy (`creator/things.mjs`). */
 async function moveBatch(w) {
   const by = metresPair(w.by);
-  if (!by || by.length !== 2 || by.some((n) => !Number.isFinite(n))) return { ok: false, code: 'move.by', detail: `--by dx,dz in metres, not ${w.by}` };
+  if (!by || ![2, 3].includes(by.length) || by.some((n) => !Number.isFinite(n))) return { ok: false, code: 'move.by', detail: `--by dx,dz (or dx,dy,dz) in metres, not ${w.by}` };
+  const up = by.length === 3 ? by.splice(1, 1)[0] : 0;
   const yaw = w.yaw === undefined ? undefined : Number(w.yaw);
   if (yaw !== undefined && !Number.isFinite(yaw)) return { ok: false, code: 'move.by', detail: `--yaw r in radians, not ${w.yaw}` };
   const lifted = await liftOf();
   if (lifted.ok === false) return lifted;
-  return moveByOps(viewOf(copy).nodes, w.refs ?? [], by, { yaw, ...lifted });
+  return moveByOps(viewOf(copy).nodes, w.refs ?? [], by, { yaw, up, ...lifted });
 }
 
 const ROOMS = new Set(['place', 'building']);
@@ -1484,6 +1489,7 @@ export async function creatorOp(req) {
       // a check changes nothing, so it needs no count said first: its answer is the count
       const w = await batchFor(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
+      if (w.now) return closing(asNow(w), null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.count, ...(w.count > w.list.length ? { more: w.count - w.list.length, say: `the first ${w.list.length} of ${w.count}: a narrower filter lists the rest` } : {}), ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch), ...throughWallOf(w.ops, kept.batch) } : {};
       return closing({ ...namingThing(v, w), ...under, local: true, ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });

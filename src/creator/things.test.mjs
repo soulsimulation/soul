@@ -25,6 +25,10 @@ test('move --by keeps facing, support and height over the ground; what is inside
   assert.deepEqual(out.ops[0], { op: 'move', node: 'b', atUm: [13_000_000, 2_003_000, 4_000_000], orientation: [1_000_000, 0, 0, 0], support: { which: 1, node: 'g', height: 0 } });
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { yaw: Math.PI, ground: 'g', lift }).ops[0].orientation[2], 1 << 30);
   assert.deepEqual([[1, 0], [0, 0]].map((by) => moveByOps(nodes, ['b'], by, { yaw: 1, ground: 'g', lift }).says), ['moved 1 by (1, 0) m, and turned', 'turned 1'], 'a turn is not told as a move of 0 m');
+  // #11607: higher, or lower: it rests on nothing then
+  const up = moveByOps(nodes, ['b'], [0, 0], { up: 1.5, ground: 'g', lift }), flat = moveByOps(nodes, ['b'], [0, 0], { ground: 'g', lift });
+  assert.deepEqual([up.ops[0].atUm[1] - flat.ops[0].atUm[1], up.ops[0].support, up.says], [1_500_000, { which: 0 }, 'moved 1 1.5 m up']);
+  assert.equal(moveByOps(nodes, ['b'], [1, 0], { up: -0.2, ground: 'g', lift }).says, 'moved 1 by (1, 0) m and 0.2 m down');
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { ground: 'g', lift: () => null }).code, 'move.off-the-ground');
   assert.equal(moveByOps(nodes, ['nope'], [1, 0], {}).code, 'move.where');
   assert.deepEqual(moveByOps(nodes, ['p'], [1, 2], {}).ops, [{ op: 'set', node: 'p', field: 11, value: [[1000, 2000], [2000, 2000], [2000, 3000]] }]);

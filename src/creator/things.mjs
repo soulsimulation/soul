@@ -110,8 +110,9 @@ const turnedAbout = (pts, c, yaw) => pts.map(([x, z]) => { const p = put({ x: c[
  * `ground` (its id). A ref under another ref rides with it. Gives { ops, says } or a refusal by name.
  * #11583: a shape is turned by `yaw` round its own middle, for it has no facing to be set to; and what moves in a turned
  * house goes along that house's own sides, so the answer says which way that is on the map.
+ * #11607: `up` metres higher too (lower below 0), then resting on nothing; a shape lies on the ground and stays there.
  */
-export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) => id } = {}) {
+export function moveByOps(nodes, refs, by, { yaw, up = 0, ground, lift, called = (id) => id } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const missing = refs.filter((r) => !byId.has(r));
   if (!refs.length || missing.length) return no('move.where', `move <id> --by dx,dz: no ${missing.join(', ') || 'id'} in this world`);
@@ -128,6 +129,7 @@ export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) =>
     // A shape (a footpath, a lawn, a place) stands at its parent's origin and draws its points: they move, not it.
     const shape = [F.OUTLINE, F.LINE].filter((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
     if (shape.length) {
+      if (up) return no('move.by', `${called(id)} lies on the ground: it has no height to change`);
       const spin = typeof yaw === 'number' ? yaw : 0, c = middleOf(n.fields[shape[0]]);
       for (const f of shape) ops.push({ op: 'set', node: id, field: f, value: shifted(spin ? turnedAbout(n.fields[f], c, spin) : n.fields[f], dx, dz) });
       if (spin) shapes += 1;
@@ -142,17 +144,19 @@ export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) =>
       if (h1 === null) return no('move.off-the-ground', `${called(id)} would be off the world's ground at ${nx / 1e6}, ${nz / 1e6}`);
       ny = y + (h1 - (h0 ?? h1));
     }
+    ny += Math.round(up * 1e6);
     went.push(put({ x: 0, z: 0, yaw: frame(byId.get(n.parent)).yaw }, dx / 1000, dz / 1000));
     ops.push({
       op: 'move', node: id, atUm: [nx, ny, nz], orientation: turn === undefined ? n.pose.orientation.map(um) : quatOf(turn),
-      ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
+      ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(up ? null : n.pose.support),
     });
   }
-  const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1];
+  const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1], lifted = up ? `${Math.abs(up)} m ${up > 0 ? 'up' : 'down'}` : '';
   const cm = (p) => `(${[p.x, p.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')})`, ways = typeof by === 'function' || still ? [] : [...new Set(went.map(cm))];
   const onMap = ways.length > 1 ? `, each along the sides of what it is in: on the map ${ways.slice(0, 3).join(', ')}${ways.length > 3 ? ' and more' : ''}` : ways.length && ways[0] !== cm({ x: by[0], z: by[1] }) ? `, along the sides of what it is in: on the map that is ${ways[0]} m` : '';
   const turned = yaw === undefined ? '' : !shapes ? 'turned' : shapes === many ? 'turned round its own middle' : `turned, ${shapes} of them round ${shapes === 1 ? 'its' : 'their'} own middle`;
-  return { ops, says: still && turned ? `turned ${many}${turned.slice(6)}` : `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${onMap}${turned ? `, and ${turned}` : ''}`}` };
+  if (still && (lifted || turned)) return { ops, says: [lifted && `moved ${many} ${lifted}`, turned && `turned ${many}${turned.slice(6)}`].filter(Boolean).join('; ') };
+  return { ops, says: `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${onMap}${lifted ? ` and ${lifted}` : ''}${turned ? `, and ${turned}` : ''}`}` };
 }
 
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
