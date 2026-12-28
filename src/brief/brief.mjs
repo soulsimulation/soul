@@ -279,8 +279,8 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const things = inRoom.filter((r) => !BODY.test(r.kind)).sort((a, b) => far(a) - far(b) || byName(a.name, b.name));
   const shownAs = (r) => (away.get(r.id) === undefined ? r.name : `${r.name} (${r.id}, ${metresText(away.get(r.id), metres.dir?.(r))})`);
   const parent = room.parent ? rows.get(room.parent) : null;
-  // The Souls near by name (whom to ask or offer a crew), nearest first: `souls` is [{name, m, dir}], m metres.
-  const near = souls.filter((s) => s.m <= SOULS_NEAR_M).slice(0, SOULS_SHOWN).map((s) => `${s.name} (${metresText(s.m, s.dir)})`);
+  // The Souls near by name (whom to ask or offer a crew), nearest first: `souls` is [{name, m, dir, asleep}], m metres; one that sleeps says since when.
+  const near = souls.filter((s) => s.m <= SOULS_NEAR_M).slice(0, SOULS_SHOWN).map((s) => `${s.name} (${metresText(s.m, s.dir)}${s.asleep ? `, ${s.asleep}` : ''})`);
   const cards = [parent, ...[...rows.values()].filter((r) => parent && r.parent === parent.id && r.id !== room.id && r.children > 0)]
     .filter(Boolean).slice(0, CARDS_SHOWN).map((r) => ({ name: r.name, kind: r.kind }));
   // K16: the named places that hold my body by their outlines (nearest first), and the others around it, as cards.

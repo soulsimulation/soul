@@ -192,6 +192,8 @@ export function lineOf(e, ctx = {}) {
     case 'creator': return creatorLine(e);
     // soulsimulation#8470: a world's restart held this Soul in a place it cannot rise from, or let it out of one
     case 'restarted': return { kind: 'restarted', what: e.what, note: e.note, ...TRY(e.next) };
+    // soulsimulation#11528: the world walked this Soul aside in its sleep: news, with no `try`, so it wakes no agent
+    case 'moved-asleep': return { kind: 'moved-asleep', note: e.note };
     default:
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),

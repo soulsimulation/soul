@@ -13,7 +13,8 @@
 // #6456: a Soul's body also has what it is doing, as the copy says it: what it sits or lies on (`on`, its parent when
 // that is a thing, with the posture its slots give), what it holds (`holding`, its children that are things), the
 // activities whose members name it (`activity`, by `activityWord`, with the other members' names), and `alone`: no
-// other body within `ALONE_M` and no activity. No `since`: the copy does not hold it.
+// other body within `ALONE_M` and no activity. No `since`: the copy does not hold it. One that sleeps (`asleep`,
+// soulsimulation/soulsimulation#11676) says so, and since when.
 //
 // Its words are plain readings of those facts: a bool field's name when true ("lit", "open") and, for the three whose
 // opposite is a plain word, that word when false ("closed", "off", "unlocked"); an enum's value ("silent", "waiting");
@@ -23,6 +24,7 @@
 import { activityWord } from '../together/members.mjs';
 import { placeOf } from '../daemon/reads.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { asleepAt, asleepSaid } from './asleep.mjs';
 
 /** A field the copy holds by number, or by number as a big integer. */
 const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
@@ -60,8 +62,9 @@ export function stateOf(row, defs, rows = null, around = null) {
 export const ALONE_M = 5;
 const ONE_M = 1e6; // a position is held in micrometres (`placeOf`)
 /** What `soulOf` reads besides a body's own row, once a find: the bodies (`souls`), the activity rows (`acts`), a row's
- *  children (`kids(id)`), the kind entries (`kinds`), the asking Soul (`self`, named `you`), and positions kept once. */
-export function aroundOf(rows, { kinds = null, self = null, souls, acts, kids } = {}) {
+ *  children (`kids(id)`), the kind entries (`kinds`), the asking Soul (`self`, named `you`), a world time's hour
+ *  (`hour(us)`, `asleep.mjs`), and positions kept once. */
+export function aroundOf(rows, { kinds = null, self = null, hour = null, souls, acts, kids } = {}) {
   if (!souls || !acts || !kids) {
     const by = new Map();
     souls = []; acts = [];
@@ -72,7 +75,7 @@ export function aroundOf(rows, { kinds = null, self = null, souls, acts, kids } 
     }
     kids = (id) => by.get(id) ?? [];
   }
-  return { kinds, self, souls, acts, kids, memo: new Map() };
+  return { kinds, self, hour, souls, acts, kids, memo: new Map() };
 }
 /** A body's posture when its record holds none but stand: the one its seat's body slots all give (as `check/state.mjs`). */
 const slotPosture = (entry) => {
@@ -82,6 +85,8 @@ const slotPosture = (entry) => {
 /** A Soul's body's facts of what it is doing (#6456), each only when the copy says it. */
 function soulOf(row, rows, around, posture) {
   const out = {}, { kinds, self, memo } = around, entryOf = (r) => kinds?.[r.entry ?? r.kind];
+  const asleep = asleepSaid(asleepAt(row), around.hour);
+  if (asleep) out.asleep = asleep;
   const parent = row.parent != null ? rows.get(row.parent) : null;
   if (parent && (parent.scale === 'thing' || parent.scale === 'part')) {
     const p = posture && posture !== 'stand' ? posture : slotPosture(entryOf(parent));
@@ -106,10 +111,11 @@ function soulOf(row, rows, around, posture) {
   return out;
 }
 
-/** A Soul's `doing` as `find` shows it (#6456): `sitting on <name>`, `holding <names>`, `in a <word> with <names>`,
+/** A Soul's `doing` as `find` shows it (#6456): `asleep since <hour>`, `sitting on <name>`, `holding <names>`, `in a <word> with <names>`,
  *  each only when its fact is there, joined by `; `; null for none. */
 export function doingOf(s) {
   const out = [];
+  if (s.asleep) out.push(s.asleep);
   if (s.on) out.push(`${POSTURE[s.on.posture] ? `${POSTURE[s.on.posture]} ` : ''}on ${nameSaid(s.on.name)}`);
   if (s.holding) out.push(`holding ${s.holding.map((h) => nameSaid(h.name)).join(', ')}`);
   for (const a of s.activity ?? []) out.push(`in ${/^[aeiou]/.test(a.word) ? 'an' : 'a'} ${a.word}${a.with.length ? ` with ${a.with.map((n) => nameSaid(n)).join(', ')}` : ''}`);
@@ -133,6 +139,7 @@ export function stateWordsOf(s) {
     else if (name === 'on') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${nameSaid(v.name)}` }); }
     else if (name === 'holding') { const said = `holding ${v.map((h) => nameSaid(h.name)).join(', ')}`; out.push({ word: 'holding', said }, { word: 'carrying', said }); }
     else if (name === 'activity') continue;
+    else if (name === 'asleep') out.push({ word: 'asleep', said: v }, { word: 'sleeping', said: v });
     else if (name === 'alone') out.push({ word: 'alone', said: `alone (no one within ${ALONE_M} m, in no activity)` });
     else if (v === true) out.push({ word: name, said: name });
     else if (v === false) { if (OPPOSITE[name]) out.push({ word: OPPOSITE[name], said: `${OPPOSITE[name]} (${name}: no)` }); }
