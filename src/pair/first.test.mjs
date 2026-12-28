@@ -24,7 +24,7 @@ function world(name, edit = (_req, a) => a) {
   const ask = async (req) => {
     asked.push(req);
     const { quiet, ...read } = req; // the same read, only not told as one by the agent
-    void quiet;
+    assert.equal(quiet, req.op === 'look' ? true : undefined);
     const a = by.get(JSON.stringify(read));
     // a read the recording did not make: what the copy would say of it (a can it cannot judge, a thing it lacks)
     const got = a ? copy(a) : req.op === 'can' ? { ok: true, can: 'unknown' } : { ok: false, code: 'not-recorded' };
@@ -254,7 +254,7 @@ test('souls#7324, souls#7327: an owner\'s ask with no one end gets a new list, i
 
 test('the pairing answer: the walk and the opt-out come first in say; a failing walk still answers, with no walk', async () => {
   const soul = 's_abababababababababababababababab-0', recorded = world('empty3').ask;
-  const ask = (req, ms) => (req.op === 'look' && req.fresh ? recorded({ op: 'look' }, ms) : recorded(req, ms));
+  const ask = (req, ms) => (req.op === 'look' && req.fresh ? recorded({ op: 'look', quiet: req.quiet }, ms) : recorded(req, ms));
   const home = join(dir, 'paired', '.souls');
   mkdirSync(home, { recursive: true });
   const a = await startedAnswer(home, { soul, name: 'Wren', world: 'w', within: 1000, ask });

@@ -263,7 +263,8 @@ import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
 import { missedInPause, pausedDue } from '../schedule/paused.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue, worldTimeOf } from '../schedule/world.mjs';
+import { rulesIn, rulesLine, rulesNews } from '../soul/world-rules.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { flushed } from '../home/flushed.mjs';
@@ -418,6 +419,19 @@ function readState(file) {
   recovered.set('status', said).set('look', said);
   return {};
 }
+/** The rules of its own the copy's world goes by, null while the copy holds no world; and a world time's date there. */
+const ownRules = (rows) => { const root = [...rows.values()].find((r) => r.parent === null); return root ? rulesIn(root.fields) : null; };
+const dateThere = (us) => worldTimeOf(calendarOf(copy), us)?.date ?? null;
+/** What a look says of them: at the Soul's first look here, and when they are others than it was told. A look the client asks
+ *  for itself and does not hand on (`quiet`) says nothing and counts as nothing told. */
+const rulesTold = (quiet) => {
+  const rules = quiet ? null : ownRules(rowsOf(copy));
+  if (!rules) return {};
+  const news = rulesNews(rules, state.rulesTold, dateThere);
+  if (news.say === undefined) return {};
+  state.rulesTold = news.told; save();
+  return { world_rules: news.say };
+};
 /** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
 const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
 /** When the process before this one last wrote its state, ms: its last sign of life where it kept no `heardAt` (a client before 0.6.37). */
@@ -3916,6 +3930,7 @@ async function answer(req, conn = null) {
         hearing: ws?.hearing ?? null, viewGrants, viewKinds: [...viewKinds],
         // The Soul's own body in the copy, once born (a joined body is minted, not the Soul's id): `act wave:<body>`.
         body, ...(gathering ? { gathering } : {}),
+        ...((line) => (line ? { world_rules: line } : {}))(rulesLine(ownRules(rows) ?? [], dateThere)),
         ...((req.cast === true || arrive(), arrival()) ?? { in_world: seat.grant.actor !== 'creator' }), // `cast` sends nothing
         listener: listenerOf(), // #5921: a live `stream` holding the owner's presence, and their answer to it
         rssBytes: rss, heapBytes: heapUsed,
@@ -3949,7 +3964,7 @@ async function answer(req, conn = null) {
       const apart = card && takeDownLine(rows, row, mine, runCtx()); // the one place, with `inspect <id>`, that says how it is taken down
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(apart ? { take_down: apart } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
-    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
+    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld(), ...rulesTold(req.quiet === true) }, lookRecovered = req.quiet === true ? {} : recoveredOnce('look');
     const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy))), lookWeather = { ...(weather ? { weather } : {}), ...tellCustoms(customsOf(rowsOf(copy)), Boolean(req.away), req.quiet === true) }; // soulsimulation/soulsimulation#11526, #11545
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (Object.keys(lookWeather).length ? Buffer.byteLength(JSON.stringify(lookWeather)) - 1 : 0) - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra, ...lookWeather }, (rows, changes) => {
