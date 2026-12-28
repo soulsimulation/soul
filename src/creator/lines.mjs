@@ -102,7 +102,7 @@ export function withEarlier(words, idFor) {
 
 /** Whether what a line asks can go in an edit with others: `edit`, or alone in its turn: `alone`; else why not. */
 export function sortOf(asked) {
-  const { req, relation, creator: _, ...more } = asked;
+  const { req, relation, creator: _, read: __, ...more } = asked;
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
   if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };
   if (req.world) return req.world.each === undefined && req.world.scatter === undefined && req.world.land !== 'bridge' ? { alone: true } : { no: 'it chooses its own spots' };
@@ -156,11 +156,14 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
     if (l.dropped) { if (title !== undefined) gone.push({ title, line: l.line }); continue; }
     try {
       const asked = requestOf(withEarlier(l.words, idFor));
+      l.read = asked.read; // a record's numbers and boxes read otherwise than written (record-read.mjs)
       // a line's own names (a row's, a grid's) counted on from the lines' before; an earlier line's are smaller, so kept
       const shifted = asked.req.ops.map((o) => (o.name === undefined ? o : { ...o, name: undefined, own: o.name }));
       const made = asked.relation ? resolve({ op: 'edit', ops: shifted }, asked.relation, { ...world, nodes, space }).ops : shifted;
       for (const [k, o] of made.entries()) {
         const { own: _, name: __, ...op } = o;
+        // a record has a number of its own too, or it takes the first place's, and the world refuses one placed twice
+        if (o.op === 'define') { ops.push({ ...op, name: ++last }); by.push(l); continue; }
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
         if (l.shifted) op.at = [l.shifted.to[0], op.at[1], l.shifted.to[1]];
@@ -211,6 +214,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
   readable(lines, requestOf);
   if (verb === 'check' && lines.some((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone)) throw refused('usage', 'check batch takes no line laid along a path or over an area: check that one by itself');
   const done = new Map(), ids = {}, no = [], beside = {}, said = [], held = [];
+  const there = []; // lines whose record the world has already
   let made = 0, edits = 0;
   /** Refuses line `l`, which names the title `t` of a line before it that was not made; nothing for any other word. */
   const needs = (t, l) => {
@@ -228,7 +232,11 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
   const took = (ls, a, here) => {
     // held until a Soul has moved (--when-clear): nothing is made yet
     if (a.sent === false && a.held !== undefined) { held.push({ held: a.held, lines: [...new Set(ls)].map((l) => l.line), ...(a.say ? { say: a.say } : {}) }); return; }
-    edits++; made += new Set(ls).size; keep(a);
+    // a record is a line of its own, and the world had it already
+    const out = a.left_out ?? (a.already ? [{ op: 0, kind: a.defines[0] }] : []), kept = new Set(ls);
+    for (const x of out) { there.push({ line: ls[x.op].line, kind: x.kind }); kept.delete(ls[x.op]); }
+    if (kept.size) edits++;
+    made += kept.size; keep(a);
     for (const [title, name] of here) if (a.names?.[name] !== undefined) { done.set(title, a.names[name]); ids[title] = a.names[name]; }
   };
   /** The first of `live` with which the operations cannot be finished (a state its kind has not, a join nobody declares). */
@@ -265,7 +273,11 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       // after a refusal the copy is asked first, which takes no time, until it finds no more: then the world once
       const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...more }, live) : null;
       const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...more }, live);
-      if (a.ok !== false) { took(g.by, a, g.here); return null; }
+      if (a.ok !== false) {
+        // `finish` may have made more operations of one: the records are the ones it was given
+        took(g.by, a.left_out ? { ...a, left_out: a.left_out.map((x) => ({ ...x, op: g.ops.indexOf(ops[x.op]) })) } : a, g.here);
+        return null;
+      }
       if (a.unsure || tries >= REFUSED_MOST) return a;
       const of = ops.length === g.ops.length && Number.isInteger(a.op) && g.by[a.op] ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
       if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops[a.op], ops.filter((_, i) => g.by[i] === of[0]).length, at.ground)) continue;
@@ -297,12 +309,14 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     beside.stands_in = [...per.values()];
   }
   const aside = lines.filter((l) => l.shifted && !l.dropped).map((l) => ({ line: l.line, said: l.words.join(' ').slice(0, 160), at: l.shifted.to.map((v) => v / 1000), by_m: Math.round(l.shifted.by / 10) / 100 }));
-  const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - no.length - unsure.length - waits;
+  const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - there.length - no.length - unsure.length - waits;
   const open = unsure.length ? `; nobody knows whether line${unsure.length > 1 ? 's' : ''} ${unsure[0]}${unsure.length > 1 ? ` to ${unsure.at(-1)}` : ''} ${unsure.length > 1 ? 'were' : 'was'} made: \`describe\` before you send ${unsure.length > 1 ? 'them' : 'it'} again` : '';
   return {
-    ok: made + waits > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
-    ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${open}${left ? `; ${left} lines not made` : ''}`, ...(unsure.length ? { unsure } : {}) } : made + waits ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
+    ok: made + waits + there.length > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
+    ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${open}${left ? `; ${left} lines not made` : ''}`, ...(unsure.length ? { unsure } : {}) } : made + waits + there.length ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
     ...(aside.length ? { shifted: aside } : {}),
+    ...(lines.some((l) => l.read && !l.dropped) ? { read: lines.filter((l) => l.read && !l.dropped).map((l) => ({ line: l.line, ...l.read })) } : {}),
+    ...(there.length ? { already: there } : {}),
     ...(no.length ? { refused: no } : {}),
     ...(verb === 'check' || !Object.keys(ids).length ? {} : { ids }),
     ...beside, ...(held.length ? { held } : {}), ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),

@@ -40,6 +40,45 @@ export function putOf(words) {
 /** The full name of what this record is in the world: the one just defined, or the one the refusal says is there. */
 const revisionOf = (answer, kind) => answer.defines?.[0] ?? /^(\S+@\S+) is defined already/.exec(answer.detail ?? '')?.[1] ?? kind;
 
+/** The full name of the kind a refusal says is defined already, or undefined for any other answer. */
+const thereIn = (answer) => (answer?.ok === false && answer.code === 'kind.collision' ? /^(\S+@\S+) is defined already/.exec(answer.detail ?? '')?.[1] : undefined);
+
+/** soulsimulation/soulsimulation#11484: a define or a check of the very same record is no refusal: the world has what was asked for. The name
+ *  told is this record's own, as the plain one means the newest. Every other answer is given back untouched. */
+export function thereAlready(answer) {
+  const full = thereIn(answer);
+  if (!full) return answer;
+  const { ok: _, code: __, op: ___, detail: ____, ...rest } = answer;
+  return { ...rest, ok: true, sent: false, defines: [full], already: `the very same record is defined here already, so nothing was sent: place ${full}` };
+}
+
+/** Whether `o` names the operation `name` as a thing: what goes in it, hangs on it or is tied to it. */
+const names = (o, name) => [o.in, o.node, o.support?.node, ...(Array.isArray(o.ends) ? o.ends : [])].includes(name);
+
+/**
+ * The edit or check `req` asked without the records the world has already, so a house is not refused for its lamp. `ask(req)`
+ * sends one; the world refuses an edit whole, so nothing of a refused one was made. What was to be made of such a kind is made
+ * of the one that is there. The answer names those left out, `left_out: [{ op, kind }]` by their place in `req`, and counts a refused
+ * operation (`op`) as `req` does.
+ */
+export async function askedPastThere(req, ask) {
+  if (!['edit', 'check'].includes(req?.op) || !Array.isArray(req.ops) || !req.ops.some((o) => o?.op === 'define')) return ask(req);
+  let left = req.ops.map((o, op) => ({ o, op }));
+  const out = [];
+  for (;;) {
+    const answer = await ask({ ...req, ops: left.map((x) => x.o) }), full = thereIn(answer), at = left[answer.op];
+    const name = at?.o.name ?? 1, more = left.filter((x) => x !== at);
+    if (!full || at?.o.op !== 'define' || more.some((x) => names(x.o, name))) {
+      const op = at === undefined ? {} : { op: at.op };
+      if (answer.ok === false || !out.length) return { ...answer, ...op };
+      return { ...answer, left_out: out, already: `${out.length === 1 ? 'one record is' : `${out.length} records are`} defined here already, the very same: left out, the rest ${req.op === 'check' ? 'can be made' : answer.held === undefined ? 'was made' : 'waits'}` };
+    }
+    out.push({ op: at.op, kind: full });
+    if (!more.length) return req.ops.length === 1 ? thereAlready(answer) : { ...thereAlready(answer), defines: out.map((x) => x.kind), left_out: out, already: 'every one of these records is defined here already, the very same: nothing was sent' };
+    left = more.map((x) => (x.o.kind && typeof x.o.kind === 'object' && x.o.kind.defined === name ? { ...x, o: { ...x.o, kind: full } } : x));
+  }
+}
+
 /** The answer to a define with a place asked: the define's own, and `placed`, the place's; `place(kind, where)` puts it. */
 export async function definedAndPlaced(answer, kind, where, place) {
   const there = answer.code === 'kind.collision';

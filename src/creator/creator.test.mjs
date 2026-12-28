@@ -1144,11 +1144,18 @@ test('#3697: a creator defines a kind and a kit of its own, places one and is re
   const bell = await god('define', record);
   assert.equal(bell.ok, true, JSON.stringify(bell));
   assert.match(bell.defines[0], /^garden:bell@/);
-  // Each refusal by name: the copy refuses what it can see, before anything is sent.
+  // The very same record again is there already: no refusal, and nothing sent; as a batch of it alone too.
   const again = await god('define-kit', kit, '--ns', 'garden');
-  assert.equal(again.code, 'kind.collision');
-  assert.equal(again.sent, false);
-  assert.match(again.fix, /defined already/);
+  assert.deepEqual([again.ok, again.sent, again.defines, again.code], [true, false, [full], undefined], JSON.stringify(again));
+  assert.ok((await god('describe')).kinds[full], 'and it is the one the world has');
+  const inBatch = await god('batch', JSON.stringify([{ op: 'define', name: 1, entry: readFileSync(record, 'utf8') }]));
+  assert.deepEqual([inBatch.ok, inBatch.code, inBatch.sent], [true, undefined, false], JSON.stringify(inBatch));
+  // beside other operations it is left out, and what is made of it is made of the one there
+  const withMore = await god('batch', JSON.stringify([{ op: 'define', name: 1, entry: readFileSync(record, 'utf8') }, { op: 'place', name: 2, kind: { defined: 1 }, in: roomId, at: [1, 0, 2] }]));
+  assert.deepEqual([withMore.ok, withMore.left_out], [true, [{ op: 0, kind: bell.defines[0] }]], JSON.stringify(withMore));
+  assert.equal((await god('describe')).nodes.find((n) => n.id === withMore.names['2'])?.kind, 'garden:bell');
+  assert.equal((await god('remove', withMore.names['2'])).ok, true);
+  // Each refusal by name: the copy refuses what it can see, before anything is sent.
   const theirs = await god('define-kit', kit, '--ns', 'eden');
   assert.equal(theirs.code, 'kind.namespace');
   const inUse = await god('remove', kindNode.id);

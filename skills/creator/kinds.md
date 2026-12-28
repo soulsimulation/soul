@@ -19,7 +19,7 @@ When: shapes of your own (a kit); the library's.
   fields and what a page draws: `help shapes`. It does nothing: `actions`, `components`, `state` are not carried (`not_carried`).
 - **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:
   a whole one to copy, and where the format is written, in `help acts`. Whole numbers (mm, millidegrees,
-  permille). Its `forms` pass the world's checks; a `create` names the made kind's full name
+  permille); `solids_mm: []` is walked through. Its `forms` pass the world's checks; a `create` names the made kind's full name
   (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
 - **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old, unless you
