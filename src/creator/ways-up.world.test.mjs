@@ -142,19 +142,19 @@ test('a ship nobody can board: told at check and at define, and with the rows it
   const stage = placed(cli(GOD, godHome, ['place', 'ways:stage', '--in', ground.id, '--at', '14,0,-6']));
   await climbs(stage, bodyId, 2, [0, 0], [2, 2]);
 
-  // a floor just under two steps is told without a ladder, named as a place and stepped onto; one at two steps is told with one, and climbed
+  // the highest floor told without a ladder is named as a place and stepped onto; one at two steps is told with a ladder, and climbed
   const low = (mm) => ({ ...SHIP, kind: `ways:low${mm}`, geometry: { bounds_mm: [4000, mm, 4000], solids_mm: [[0, 0, 2000, 2000, 0, 0, mm]] }, looks: { shape: { palette: { hull: '#1d3557' }, shapes: [{ kind: 'box', at: [0, mm / 2, 0], size: [4000, mm, 4000], tint: 'hull' }] } } });
   const built = (mm, x) => {
     const said = cli(GOD, godHome, ['check', 'define', fileOf(`low${mm}`, low(mm))]).use.up, floor = JSON.parse(`{${said.slice(said.indexOf('"floors"'))}}`);
-    assert.deepEqual([floor.floors[0].top_mm, floor.ladders?.length], [mm, mm < 440 ? undefined : 1], said);
+    assert.deepEqual([floor.floors[0].top_mm, floor.ladders?.length], [mm, mm <= 430 ? undefined : 1], said);
     assert.equal(cli(GOD, godHome, ['define', fileOf(`low${mm}-up`, { ...low(mm), geometry: { ...low(mm).geometry, ...floor } })]).ok, true);
     const tried = [[x, -6], [x, 16], [x, -16], [24, x]].map((p) => () => cli(GOD, godHome, ['place', `ways:low${mm}`, '--in', ground.id, '--at', p.join(',')]));
     let put; for (const go of tried) if ((put = go()).ok) break;
     return placed(put);
   };
-  const step = built(438, 4), seen = await waitFor(() => { const o = cli(SOULS, soulHome, ['object', step]); return o.places?.length ? o : null; }, 20_000);
+  const step = built(430, 4), seen = await waitFor(() => { const o = cli(SOULS, soulHome, ['object', step]); return o.places?.length ? o : null; }, 20_000);
   const onto = cli(SOULS, soulHome, ['act', seen.places[0].id, '--wait']), now = () => cli(GOD, godHome, ['describe', bodyId]);
   assert.equal(onto.phase ?? onto.final ?? onto.result, 'done', JSON.stringify(onto));
-  await waitFor(() => { const b = now(); return b.in?.some((p) => p.id === step) && Math.abs(b.at[1] - 0.438) <= 0.005; }, 20_000).catch(() => assert.fail(`the Soul is not on it, 0.438 m up: ${JSON.stringify(now())}`));
+  await waitFor(() => { const b = now(); return b.in?.some((p) => p.id === step) && Math.abs(b.at[1] - 0.43) <= 0.005; }, 20_000).catch(() => assert.fail(`the Soul is not on it, 0.43 m up: ${JSON.stringify(now())}`));
   await climbs(built(440, -6), bodyId, 0.44, [0, 0], [2, 2]);
 });

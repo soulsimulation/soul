@@ -17,7 +17,7 @@ frame (`y` 0 the ground, `+z` the front), inside `bounds_mm`:
   floor's edge lies at most 0.65 m behind that side of the bounds; further in, only stairs reach it.
 - `stairs` instead: `[{"from_mm": [x, z], "to_mm": [x, z], "bottom_mm": 0, "top_mm": 3000, "width_mm": 1200}]`, a flight or
   a gangway from its foot to the floor's edge. No box of `solids_mm` where one walks.
-- Neither is drawn by itself: put rungs, steps and the floor in `looks`. A floor lower than 0.44 m needs no way up.
+- Neither is drawn by itself: put rungs, steps and the floor in `looks`. A floor up to 0.43 m high needs no way up.
 - To be gone into: its boxes are its walls, a gap 0.9 m wide or more is the door. One box over all of it lets nobody in.
 - A leaning top is no floor: make a level one over it. An uploaded model's own level tops: `god define <file> --tops`.
 
