@@ -150,7 +150,11 @@ function namedThere(verb, words, ctx) {
     const shut = unreachedForms(ctx.unreached, r.id), hand = ctx.hands?.[form] ?? form;
     return (verbsOf(ctx.kinds[r.entry ?? r.kind]).includes(form) && !shut.has(form)) || (onAnyThing(form, ctx) && !shut.has(hand) && canBeDone(form, r, ctx));
   };
-  const some = at.things ?? at.away, rows = some.map((r) => {
+  const some = at.things ?? at.away;
+  // "hang the coat on the hook": the act is the place's, and the thing is what it takes: the words are read as a whole
+  const takes = (r) => { const f = ctx.kinds[r.entry ?? r.kind]?.forms?.[form]; return Boolean(f?.takes && Object.keys(f.takes).length); };
+  if (at.at?.some(takes) && !onAnyThing(form, ctx) && !some.some(can)) return null;
+  const rows = some.map((r) => {
     const { metres, dir, in: inIt } = (some.length <= NEAREST_OF && ctx.findOne(r.id, null)?.found?.[0]) || {};
     return { id: r.id, name: r.name ?? r.page, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(inIt ? { in: inIt } : {}), can: can(r) };
   }).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity));
@@ -416,7 +420,7 @@ function notThere(verb, words, rows) {
 function namedCannot(verb, words, named, ctx) {
   const can = named.filter((r) => r.can).slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres, dir: r.dir }));
   if (can.length) return Object.assign(helped('act-needs-an-id', `${verb}:${words} names ${can.length} things, so nothing was sent; send one: ${line(can)}`, can, 'intent.not-a-form-on-a-node'), { named: true });
-  const [{ id, name }] = named, row = ctx.rows.get(id), entry = ctx.kinds[row.entry ?? row.kind];
+  const [{ id, name }] = named, row = ctx.rows.get(id), entry = ctx.kinds[row?.entry ?? row?.kind];
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const its = tokensOf(words), other = offeringIt(words, snakeOf(verb), ctx).find((r) => r.soul === undefined && (ctx.rows.get(r.id)?.parent === id || its.every((w) => hit(w, tokensOf(r.name)))));
   const also = other ? [{ act: `${verb}:${other.id}`, name: other.name }] : [];

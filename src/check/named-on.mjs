@@ -34,7 +34,7 @@ function splits(words) {
  * name nothing here (a word of a description then finds its thing, as before). Else `{ things }`: the rows so named at that place,
  * by their whole name, else by words of what they are called; or `{ wrong }`, the sentence of an id said with the name that is
  * not its own; or `{ away }`, the rows so named, none of which is known to be there. An id said for the thing is that thing,
- * wherever it is by now. Of a place whose name several bear, a thing on any of them is there.
+ * wherever it is by now. `at`: the rows the place may be. Of a place whose name several bear, a thing on any of them is there.
  * `ctx`: `rows` by id, `findOne(words, null)` (find's answer, with `exact`), `me`.
  */
 export function namedOn(words, ctx) {
@@ -46,7 +46,7 @@ export function namedOn(words, ctx) {
   const known = new Map(), called = (text) => { if (!known.has(text)) known.set(text, look(text)); return known.get(text); };
   const look = (text) => {
     const a = /[0-9a-f]{32}-\d/.test(text) ? ctx.findOne(text, null) : null;
-    if (a) return a.wrong_id || !a.found?.length ? { wrong: a.wrong_id ?? `nothing here goes by ${text}` } : { one: rows.get(a.found[0].id) };
+    if (a) return a.wrong_id || !a.found?.length ? { wrong: a.wrong_id ?? `nothing here goes by ${text}` } : { one: rows.get(a.found[0].id) ?? a.found[0] }; // a named place may be found and be no row of the copy
     const whole = (ctx.findOne(text, null)?.exact ?? []).map((r) => rows.get(r.id)).filter(Boolean), want = tokensOf(text), some = [];
     if (want.length) for (const r of rows.values()) {
       if (/(^|:)kind$/.test(String(r.kind))) continue;
@@ -79,9 +79,9 @@ export function namedOn(words, ctx) {
     const places = placesOf(place), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
     const holds = (r, p) => { const ids = new Set(p.map((x) => x.id)), seen = new Set([r.id]); for (let at = r.parent; at && !seen.has(at); at = rows.get(at)?.parent) { if (ids.has(at)) return true; seen.add(at); } return false; };
-    for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there }; }
+    for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, at: places[0] }; }
     const loose = !places || NEAR.has(where) || places.some((p) => p.some((r) => PLACE.test(String(r.kind))));
-    return { away: tiers[0], also: new Set(tiers.flat().map((r) => r.id)), loose };
+    return { away: tiers[0], also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [] };
   }
   return null;
 }
