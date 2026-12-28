@@ -354,3 +354,18 @@ test('of two rooms of one name the one the Soul is in is meant; "something to ea
   k.ctx.metres = (r) => ({ [id(173)]: 8, [id(10)]: 1 })[r.id];
   assert.equal(k.does('something to eat on the table'), null, 'the apple is on the other table');
 });
+
+test('"at", "near" and "by" a counter or a table, several known: never what stands on another one than the one at hand; its act is said', () => {
+  kinds['my:chair'] = { motion: { how: 'one_hand' }, slots: { seat: { posture: 'sit', admits: 'body' } }, forms: { sit: {}, take: {} } };
+  const house = { ...thing(270, 'House', 'room', 0), scale: 'building', parent: null }, places = [house, thing(271, 'cafe-counter', 'hook', 3), thing(272, 'house-counter', 'hook', 270), thing(273, 'cafe-table', 'table', 3), thing(274, 'house-table', 'table', 270)];
+  const NEARLY = ['at', 'near', 'by', 'next to', 'beside'], at = (metres, more) => { const k = kitchen([...places, ...more]); k.ctx.metres = (r) => metres[Number(r.id.split('-')[1])]; return k; };
+  for (const [what, kind, verb] of [['cup', 'mug', 'take'], ['chair', 'chair', 'sit'], ['chair', 'chair', 'take'], ['lamp', 'lamp', 'take']]) for (const [place, here, there] of [['counter', 271, 272], ['table', 273, 274]]) {
+    const on = (n, p) => thing(n, `${what} ${n}`, kind, p, { aliases: [what] }), cafe = { [here]: 1, [there]: 41, 10: 9 }, home = { [here]: 41, [there]: 1, 10: 42 }, street = { [here]: 9, [there]: 41, 10: 9 };
+    for (const w of NEARLY) {
+      const said = `the ${what} ${w} the ${place}`;
+      for (const stand of [cafe, street, {}]) assert.equal(at(stand, [on(280, there)]).does(said, verb), null, `${verb} ${said}, on the other one`);
+      assert.equal(at(home, [on(280, there)]).does(said, verb), `${verb}:${id(280)}`, `${verb} ${said}, on the one at hand`);
+      assert.match(at(cafe, [on(280, there)]).says(said, verb).message, new RegExp(`^nothing was sent: .*${verb}:${id(280)}`), 'the answer has the act on it');
+    }
+  }
+});

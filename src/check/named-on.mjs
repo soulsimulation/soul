@@ -89,9 +89,9 @@ export function namedOn(words, ctx) {
     return c?.some?.filter((r) => thing(r) && endsOn(rest.join(' '))(r) && places.every((p) => holds(r, p))) ?? [];
   };
   /** `{ places, which, others }`: the places `text` ends on, the first cut to the one at hand of several called so (`others`: all of these). */
-  const placed = (text, where) => {
+  const placed = (text) => {
     const places = placesOf(text);
-    if (!places || NEAR.has(where) || places.some((p) => p.wrong) || places[0].length < 2) return { places };
+    if (!places || places.some((p) => p.wrong) || places[0].length < 2) return { places };
     const [first, ...outer] = places, inIt = first.filter((r) => outer.every((p) => holds(r, p))), such = inIt.filter(endsOn(outer.length ? text.split(WHERE)[0] : text));
     const all = (such.length ? such : inIt).map((row) => ({ row, metres: ctx.metres?.(row) })).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity));
     const near = all.filter(({ row, metres }) => metres <= AT_HAND_M || (me && holds(me, [row])));
@@ -108,20 +108,20 @@ export function namedOn(words, ctx) {
     // "the guitar in the studio" is the guitar, not the guitar stand beside it: what the name ends on is what it is
     const tiers = [c.whole.filter(thing), c.some.filter((r) => thing(r) && ends(r)), c.some.filter(thing)].filter((t) => t.length);
     if (!tiers.length) {
-      const { places: at, which, others } = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placed(place, where) : {};
+      const { places: at, which, others } = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placed(place) : {};
       const so = at && !at.some((p) => p.wrong) ? besideItsPlace(what, at) : [];
       if (so.length) return { things: so, what, where, at: at[0], which };
       if (at && !at.some((p) => p.wrong)) none = { none: what, where, at: at[0], which, others }; // the last way has the fewest words for the thing
       continue;
     }
     if (placeWords(String(words)) > PLACES_MOST) return { wrong: `more than ${PLACES_MOST} places are named: say the thing and where it is, or its id` };
-    const { places, which, others } = placed(place, where), bad = places?.find((p) => p.wrong);
+    const { places, which, others } = placed(place), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
     for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, what, where, at: places[0], which: itsOwn(there) ? undefined : which }; }
     const so = besideItsPlace(what, places);
     if (so.length) return { things: so, what, where, at: places[0], which };
-    // in the other kitchen, not in the one the Soul is in
-    const loose = !places || NEAR.has(where) || (!(others && tiers[0].some((r) => holds(r, others.map((p) => p.row)))) && places.some((p) => p.some((r) => PLACE.test(String(r.kind)))));
+    // in the other kitchen, not in the one the Soul is in; a cup on the other counter is not the one near this
+    const loose = !places || (!(others && tiers[0].some((r) => holds(r, others.map((p) => p.row)))) && (NEAR.has(where) || places.some((p) => p.some((r) => PLACE.test(String(r.kind))))));
     return { away: tiers[0], what, where, also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [], which };
   }
   return none;
