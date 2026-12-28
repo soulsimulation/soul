@@ -234,7 +234,7 @@ import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne, sameKinds } from '../check/kept.mjs';
 import { actWords, drivenOf, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
-import { Habits, habitAct, shownHabit, whoOf } from '../reflex/habit.mjs';
+import { Habits, habitAct, habitAgain, shownHabit, whoOf } from '../reflex/habit.mjs';
 import { Table } from '../reflex/reflex.mjs';
 import { STATE_CHANGED, Wakes, addressedWords, ruleMaker, saysName } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
@@ -245,6 +245,7 @@ import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/chang
 import { stateNeedsOnly } from '../check/state-fix.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
+import { ownActEnded } from '../memory/own-act.mjs';
 import { NEAR_METRES } from '../soul/memory.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { holdPast, holdSaid } from '../carry/hold-words.mjs';
@@ -2442,6 +2443,7 @@ function memoryFeeder() {
   return feeder ??= feederFor(home, soul, {
     world: seat.world, name: givenName(), textOf: (ref) => heardWords.get(ref) ?? null, mine: (id) => mineIn(rowsOf(copy)).includes(id),
     placeOf: (id) => { const r = namedRows(rowsOf(copy)).get(id); return r ? r.page ?? r.name ?? null : null; },
+    actOf: () => ownActEnded(receipts.values(), Date.now()),
   });
 }
 /** `named`: the entries hold a line someone said, so this Soul's name, which says whom it was for, is read as it is now. */
@@ -4458,10 +4460,10 @@ async function answer(req, conn = null) {
     // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
     case 'habit': {
       const now = Date.now();
-      let ended;
+      let ended, back;
       if (req.do === 'add' || req.do === 'remove') {
         if (req.away != null) return { ok: false, code: 'habit-owner-only', detail: 'a habit is your owner\'s yes: an away turn neither adds nor ends one. Ask your owner in a chat' };
-        if (req.do === 'remove') ended = habits.remove(req.id).id;
+        if (req.do === 'remove') { const was = habits.remove(req.id); ended = was.id; back = habitAgain(was); }
         else {
           const body = myBody(rowsOf(copy)), act = String(req.rule?.act ?? '');
           if (!body) return noCopyYet();
@@ -4471,7 +4473,7 @@ async function answer(req, conn = null) {
         }
         await kept(saveHabits());
       }
-      return { ok: true, ...(ended ? { [req.do === 'add' ? 'added' : 'removed']: ended } : {}), habits: habits.rules.map((h) => shownHabit(h, now)),
+      return { ok: true, ...(ended ? { [req.do === 'add' ? 'added' : 'removed']: ended } : {}), ...(back ? { back } : {}), habits: habits.rules.map((h) => shownHabit(h, now)),
         ...(req.do === 'add' ? { then: 'end your turn: your client does it by itself. `rule` shows what it did, `rule remove <id>` ends it' } : {}) };
     }
     case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }

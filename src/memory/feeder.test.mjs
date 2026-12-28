@@ -33,6 +33,22 @@ test('the engine\'s own run ends are remembered where they ended; another Soul\'
   openMemoryFolder(soulDirOf(home, SOUL), { logs: join('memory', 'log'), personFiles: false, budgets: PROJECTION_BUDGETS }).known();
 });
 
+test('an act of its own is remembered by its name where the client knows which it was', () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'own-act-')));
+  let act = 'wave_at';
+  const feeder = feederFor(home, SOUL, { world: 'dev', actOf: () => act });
+  const ended = (sequence, name) => ({ sequence, at: sequence, actor: SOUL, events: [{ name, fields: { 1: 'ab-1', 2: hex('done'), 3: '831a0001', 4: 'cd-1' } }] });
+  feeder.feed([ended(3, 'souls:act-ended'), ended(4, 'souls:move-ended')]);
+  act = null;
+  feeder.feed([ended(5, 'souls:act-ended')]);
+  act = 'clap';
+  const told = ended(6, 'souls:act-ended');
+  told.events[0].fields[12] = hex('souls:bow_to');   // the world's own word for it comes first
+  feeder.feed([told]);
+  assert.deepEqual(readLog(soulDirOf(home, SOUL)).map((r) => r.value).filter((v) => v.type === 'outcome').map((v) => [v.act, v.summary]),
+    [['wave_at', 'wave_at completed.'], ['walk', 'walk completed.'], ['act', 'act completed.'], ['bow_to', 'bow_to completed.']]);
+});
+
 // K56 (souls#6208): the world names a Soul's own line by its body's id, not its Soul's. Kept as heard, the day read
 // "Mira: Heard Mira speak."; it is the Soul's own, said.
 test('a Soul\'s own line, named by its body\'s id, is kept as said; another\'s as heard', () => {

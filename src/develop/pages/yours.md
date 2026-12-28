@@ -8,7 +8,7 @@ it, and it can't come over. Try it at home, then give it to their Soul or their 
 - **A habit,** what a Soul does by itself. No file, nothing built.
   Whenever something happens: `<f>/soul rule add "soul-arrives" act wave:them --yes`. At a time of the world: `<f>/soul rule add "every day 08:00" act walk:<id>`.
   To see it, let a second Soul walk up (`develop guide bench`, More Souls). What can be a habit: `<f>/soul help habits`.
-  Their own Soul: the same words after `node ~/.souls/soul.mjs <name>`, first without `--yes`: put its `ask` to your owner,
+  Their own Soul: the habit's `again` in `<f>/soul rule`, after `node ~/.souls/soul.mjs <name>`, first without `--yes`: put its `ask` to your owner,
   and only on their yes run it again with `--yes`. A timed act has no `ask`: ask your
   owner before you set it. Ids are other ones there.
 - **A thing, a corner, an activity:** `<f>/god pack save <name> --around <id> --what '<one line>'`; an activity goes with the thing

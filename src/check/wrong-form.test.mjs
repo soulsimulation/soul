@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { answerOf, CODES, isActWord, missingColon, nearestOf, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from './wrong-form.mjs';
+import { bodyChoices, answerOf, CODES, isActWord, missingColon, nearestOf, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from './wrong-form.mjs';
 import { joinOfAct } from '../together/join.mjs';
 
 const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
@@ -206,6 +206,16 @@ test('souls#6429: a Soul\'s name walks to them; sit on a Soul is refused, and it
   assert.equal(oneMatch('sit', 'Ada', named), null);
   const e = needsAnId('sit', 'Ada', named);
   assert.deepEqual(e.try, { act: `walk:${ada.id}`, name: 'Ada', checked: 'unknown' });
+});
+
+test('a gesture at a Soul by name is refused with the gesture that is made at somebody, not with a walk', () => {
+  const at = { takes: { toward: { type: 'thing' } } }, forms = { ...named.kinds['eden:humanoid']?.forms, wave: {}, wave_at: at, bow: {}, bow_to: at, clap: {} };
+  const own = { ...named, me, kinds: { ...named.kinds, 'eden:humanoid': { ...named.kinds['eden:humanoid'], forms } } };
+  assert.equal(needsAnId('wave', 'Ada', own).try.act, `wave_at:${ada.id}`);
+  assert.equal(needsAnId('bow', 'Ada', own).try.act, `bow_to:${ada.id}`);
+  assert.equal(bodyChoices('wave', 'Ada', own)[0].act, `wave_at:${ada.id}`, 'as the daemon asks it');
+  assert.equal(bodyChoices('clap', 'Ada', own), null);
+  assert.equal(needsAnId('clap', 'Ada', own).try.act, `walk:${ada.id}`, 'nothing of the kind is made at somebody');
 });
 
 // souls#7288: `walk:windmill` on Eden, as find answered it: two windmills fit "windmill" equally, in two places
