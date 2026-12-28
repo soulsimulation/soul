@@ -56,12 +56,12 @@ const sequenceOf = (s) => JSON.parse(readFileSync(s.rt.state, 'utf8')).sequence;
 const habitOf = (s) => cli(s, 'rule').rules.find((r) => r.do === 'habit');
 
 before(async () => {
-  const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
+  const made = await run(bin('testworld'), ['--seed', '1', '--things', '60', '--out', dir]);
   assert.equal(made.code, 0, made.out);
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [f, k] of [['body-humanoid.json', 'body/humanoid.json'], ['seating-stump.json', 'seating/stump.json']]) writeFileSync(join(entries, f), readFileSync(join(KINDS, k)));
-  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', String(COUNT), '--at', '5,5', '--entries', entries]);
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t60.facts.json'), '--dir', folder, '--souls', String(COUNT), '--at', '5,5', '--entries', entries]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
@@ -155,7 +155,7 @@ test('an ended habit does nothing more', async () => {
 test('a walk habit never gets a Soul up from the ground, and goes once it stands', async () => {
   const [a, b, c] = souls, id = cli(a, 'rule', 'add', '{"event":"souls:said"}', 'act', 'walk:them', '--every', '1h', '--yes').added;
   const now = () => cli(a, 'rule').rules.find((r) => r.id === id);
-  const sat = cli(a, 'act', 'sit_down', '--wait');
+  const sat = cli(a, 'act', 'sit_down', '--wait'); // beside the nearest of the world's small boxes
   assert.equal(sat.ok, true, JSON.stringify(sat));
   assert.equal(cli(b, 'say', 'come here').ok, true);
   const h = await waitFor(() => { const x = now(); return x.left >= 1 && x; });
