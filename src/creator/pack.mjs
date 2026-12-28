@@ -48,6 +48,7 @@ import { F_TINT } from './recolor.mjs';
 import { byPiece, eldestFirst, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
 import { checkScene, leftOf, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
 import { sameName } from './same-name.mjs';
+import { notYetDrawn } from './whole-kit.mjs';
 import { copySpace } from './space.mjs';
 import { bringModels, uploadHash } from './uploads.mjs';
 
@@ -435,7 +436,7 @@ async function namedPart(v, e, ask) {
   return { ok: false, code: 'pack.refused', why: v.code, ...(part ? { part } : {}), detail: `${part ? `${part}: ` : ''}the world says ${quoted(why.detail ?? why.code, DETAIL_MOST)}, which may repeat words of the pack. Nothing was changed`, sent: false };
 }
 
-async function addOnce(a, ask, { entries = {}, mine, helper }) {
+async function addOnce(a, ask, { entries = {}, mine, helper, world = async () => ({}) }) {
   const { pack: p, mark: file } = readPack(a.pack, mine), all = inIt(p), up = await askedAsCreator(ask, helper), holds = new Map((up.uploads ?? []).map((u) => [u.hash, u]));
   const d = sure(await ask({ op: 'describe' })), mark = markOf(p);
   // its place put down before, by the mark its things carry
@@ -462,8 +463,8 @@ async function addOnce(a, ask, { entries = {}, mine, helper }) {
   // a kind's full name is its record's own: one changed in the file is another kind, which nothing of the pack names
   const changed = e.kinds.find((k) => !(v.defines ?? []).includes(k.fields[1]));
   if (changed) throw refused('pack.format', `the kind ${said(changed.fields[1])}: its record was changed after the pack was saved. Nothing was changed`, { part: `the kind ${said(changed.fields[1])}` });
-  const sent = new Set(e.kinds.map((k) => k.fields[1])), had = p.kinds.filter((k) => !sent.has(k.fields[1])).length, same = await sameName(ask, d, [...sent]);
-  const comes = { kinds: all.kinds.filter((_, i) => sent.has(p.kinds[i].fields[1])), ...(same.length ? { same_name: same } : {}), ...(had ? { kinds_here: had } : {}), models: lacks.length, models_bytes: bytes, things: e.place?.things.length ?? 0, ...(e.place ? { at: e.place.said.at, in: e.place.said.in } : {}), ...placeSaid };
+  const sent = new Set(e.kinds.map((k) => k.fields[1])), had = p.kinds.filter((k) => !sent.has(k.fields[1])).length, same = await sameName(ask, d, [...sent]), page = await notYetDrawn(e.kinds.map(recordOf), world);
+  const comes = { kinds: all.kinds.filter((_, i) => sent.has(p.kinds[i].fields[1])), ...(same.length ? { same_name: same } : {}), ...(page ? { page } : {}), ...(had ? { kinds_here: had } : {}), models: lacks.length, models_bytes: bytes, things: e.place?.things.length ?? 0, ...(e.place ? { at: e.place.said.at, in: e.place.said.in } : {}), ...placeSaid };
   if (a.yes !== file) {
     // the mark and what to do come first: an answer this long may be cut where it is read
     const texts = textsOf(p).map((t) => ({ of: t.of, text: quoted(t.text), ...(t.unseen ? { unseen: 'it holds characters nobody sees, and they go in with it' } : {}) })), characters = texts.reduce((n, t) => n + t.text.length - 2, 0);

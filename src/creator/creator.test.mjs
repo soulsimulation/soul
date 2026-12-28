@@ -1155,6 +1155,12 @@ test('#3697: a creator defines a kind and a kit of its own, places one and is re
   const bell = await god('define', record);
   assert.equal(bell.ok, true, JSON.stringify(bell));
   assert.match(bell.defines[0], /^garden:bell@/);
+  // soulsimulation/soulsimulation#11577: the boat of `help kinds` is taken as it is written there: a loft, a hole, planks, a name
+  const boat = join(dir, 'boat.kit.json');
+  writeFileSync(boat, /```json\n([\s\S]*?)```/.exec(readFileSync(new URL('../../skills/creator/kinds.md', import.meta.url), 'utf8'))[1]);
+  const hull = await god('define-kit', boat, '--ns', 'garden');
+  assert.equal(hull.ok, true, JSON.stringify(hull));
+  assert.match(hull.defines[0], /^garden:boat@/);
   // The very same record again is there already: no refusal, and nothing sent; as a batch of it alone too.
   const again = await god('define-kit', kit, '--ns', 'garden');
   assert.deepEqual([again.ok, again.sent, again.defines, again.code], [true, false, [full], undefined], JSON.stringify(again));
@@ -1172,8 +1178,18 @@ test('#3697: a creator defines a kind and a kit of its own, places one and is re
   const inUse = await god('remove', kindNode.id);
   assert.equal(inUse.code, 'kind.in-use');
   const program = join(dir, 'row.kit.json');
-  writeFileSync(program, JSON.stringify({ name: 'row', shapes: [{ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], repeat: { n: 3, step: [2, 0, 0] } }] }));
-  assert.equal((await god('define-kit', program)).code, 'kit.program');
+  const row = (more) => writeFileSync(program, JSON.stringify({ name: 'row', shapes: [{ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], ...more }] }));
+  row({ radial: { n: 3 } });
+  const other = await god('define-kit', program, '--ns', 'garden');
+  assert.deepEqual([other.code, /help repeat/.test(other.fix)], ['kit.program', true], JSON.stringify(other));
+  // soulsimulation/soulsimulation#11652: `repeat` is one such program that is taken: the world holds each box by itself, and no repeat
+  row({ repeat: { n: 3, step: [2, 0, 0] } });
+  const three = await god('define-kit', program, '--ns', 'garden'), held = join(dir, 'row.souls.json');
+  assert.equal(three.ok, true, JSON.stringify(three));
+  assert.match(three.shapes, /^1 written, 3 sent/);
+  assert.equal((await god('export', held)).ok, true);
+  const kept = JSON.parse(readFileSync(held, 'utf8')).nodes.find((n) => n.fields?.[1] === three.defines[0]);
+  assert.deepEqual(JSON.parse(Buffer.from(kept.fields[2].hex, 'hex').toString('utf8')).geometry.parts.map((p) => [p.at, p.repeat]), [[[0, 500, 0], undefined], [[2000, 500, 0], undefined], [[4000, 500, 0], undefined]]);
   // Removing the thing and its kind together is fine.
   const both = await god('batch', JSON.stringify([{ op: 'remove', node: bathId }, { op: 'remove', node: kindNode.id }]));
   assert.equal(both.ok, true, JSON.stringify(both));

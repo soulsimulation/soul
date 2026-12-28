@@ -59,7 +59,7 @@ Does it go with something there? `free 14x14 --near <its id>`: the nearest free 
 **3. Two or three passes**, each one seen: what makes it what it is (the dish's ribs, a mast, a ladder); colour, material,
 detail (`help shapes`, `help model`); what it does (`help acts`). Send the whole kit again, finer, same name, with
 `--instead <id>` for `--place`: it stands where the rough one stood (`now`: its id).
-What people come close to often looks better as a model with surfaces (`help model`) than in plain shapes.
+Seen close up, a model with surfaces often looks better: `help model`.
 
 **4. The ground around it** is part of the wish: as if it had always stood there. What leads to it, lies at its foot,
 what grows there, what has it changed? The telescope: a track to its door, a fence, spare panels in the grass. A few
@@ -102,6 +102,7 @@ things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: 
 - `model`: any shape, written by code.
 - `kinds`: plain shapes of your own (a kit).
 - `shapes`: every shape and its fields.
+- `repeat`: one shape in rows, rings.
 - `acts`: what moves, glows, does something.
 - `own-things`: a fan, a platform, a stand to copy.
 - `activities`: from a short file.

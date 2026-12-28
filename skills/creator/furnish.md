@@ -13,7 +13,7 @@ When: buildings, roads, placing beside, on, in rows.
   `clear <x,z or name> --size WxD` (`blocked_by`), `free WxD --near <x,z or name>`
   (the nearest, its ground in words; `--most 5 --within 200`: several, off paths). A name with its place, edits too: `"wardrobe in Rosa's house"`, `"sofa near 12,40"`. Several fit:
   `name-ambiguous`, nothing sent; `choices`; `try`: your command with the first.
-- `place <kind> --at x,z` stands on what lies there: a room's floor, a deck (pier, bridge; under it: x,y,z), the ground.
+- `place <kind> --at x,z` stands on what lies there: a floor, a deck, the ground, a canal's bed; over, under it: x,y,z.
   By relation, as `move`: `--beside <id> [--dir n|ne|e|...] [--dist m]` (east; 1 m or clear of it;
   north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
   `--against <id>` (a seat faces it; a room's id: its wall), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.

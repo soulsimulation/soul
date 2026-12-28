@@ -6,7 +6,7 @@
 // answer to a define, and a picture shows neither: who wrote `per_s` for `rate`, or a part no shape has, found out by
 // taking pictures. All of it is read from the record: its rows, its fields and its forms' effects.
 import { cleanName } from '../soul/clean.mjs';
-import { PART_NAMES } from './kit.mjs';
+import { PLAIN_ROLES } from './whole-kit.mjs';
 
 /** The newest release whose page is known neither to draw a creator's own thing while a value of it changes by itself nor
  *  to move parts of any name (soulsimulation/soulsimulation#11571, #11653). Of a later one this client promises nothing. */
@@ -117,8 +117,8 @@ export function movesSaid(e, release = null) {
   let open = false;
   if (!all.length) return {};
   const said = all.map(({ line, rows, itself }) => {
-    open ||= !still && rows.some((r) => has.has(r.part) && (itself || !PART_NAMES.has(r.part)));
-    const parts = [...new Set(rows.map((r) => r.part))], none = parts.filter((p) => !has.has(p)), own = parts.filter((p) => has.has(p) && !PART_NAMES.has(p));
+    open ||= !still && rows.some((r) => has.has(r.part) && (itself || !PLAIN_ROLES.has(r.part)));
+    const parts = [...new Set(rows.map((r) => r.part))], none = parts.filter((p) => !has.has(p)), own = parts.filter((p) => has.has(p) && !PLAIN_ROLES.has(p));
     return [line, ...(none.length ? [none.length === parts.length ? 'Nothing of it is seen: no shape has that name as its `role`' : `Not seen: ${and(none.map(tick))}, for no shape has that name as its \`role\``] : []),
       ...(itself && still ? [`The page of this world (release ${release}) does not draw it: whoever looks sees it stand still`] : []),
       ...(!itself && own.length && still ? [`The page of this world (release ${release}) moves no part named ${and(own.map(tick))}`] : [])].join('. ');
@@ -126,6 +126,12 @@ export function movesSaid(e, release = null) {
   const more = said.length - MOVES_MOST;
   return { moves: [...said.slice(0, MOVES_MOST), ...(more > 0 ? [`and ${more} more`] : []),
     ...(open ? [NOT_EVERY_PAGE] : [])] };
+}
+
+/** The parts `movesSaid` says of the record `e` that nothing of them is seen. */
+export function unseenTold(e) {
+  const shapes = list(e?.looks?.shape?.shapes), has = new Set(shapes.map((s) => s?.role));
+  return new Set(shapes.length ? movesOf(e).slice(0, MOVES_MOST).flatMap((m) => m.rows.map((r) => r.part)).filter((p) => !has.has(p)) : []);
 }
 
 /** `movesSaid` of every kind the batch `ops` defines, each line under its kind's name when there are several. `releaseOf()`: the world's release. */

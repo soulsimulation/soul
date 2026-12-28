@@ -39,7 +39,7 @@ test('every position in an example is metres, not millimetres', () => {
   // A kind's record (`souls-entry/1`, help acts) is the one thing in millimetres: a block that is one is passed over.
   const isRecord = (text) => { try { return JSON.parse(withoutNotes(text)).format === 'souls-entry/1'; } catch { return false; } };
   const far = [], guide = GUIDE.replace(/```json\n([\s\S]*?)```/g, (block, text) => (isRecord(text) ? '' : block));
-  assert.ok(guide.length < GUIDE.length && guide.includes('"birdbath"'), 'the record is passed over, the kit is read');
+  assert.ok(guide.length < GUIDE.length && guide.includes('"boat"'), 'the record is passed over, the kit is read');
   for (const c of code(guide)) {
     const at = [...c.matchAll(/--at\s+(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+)/g),
       ...c.matchAll(/"at"\s*:\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]/g)];

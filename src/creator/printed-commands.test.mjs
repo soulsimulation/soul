@@ -58,7 +58,6 @@ const NAMES = new Map([
   ['scene place', 'a command by its name, in a sentence that says what it reads'],
   ['pack save', 'a command by its name, in a sentence that says what makes such a file'],
   ['check batch', 'a command by its name: `batch` stands before it with its words'],
-  ['place garden:birdbath', 'said beside the command that has `--at`, for what is left out without `--place`'],
   ['place <kind> --state weaving=true', 'the option is what is told; where it goes is any place'],
   ['place eden:pond', 'its `--at x,z` follows after the other waters in brackets'],
   ['about <id>', 'said beside its own line, which has what it changes'],

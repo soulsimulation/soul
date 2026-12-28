@@ -426,9 +426,10 @@ import { leadOn } from './lead-on.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
-import { CHECK_WITHIN_MS, readConfig, releaseKept, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
+import { CHECK_WITHIN_MS, readConfig, releaseKept, servedBy, servedIsNewer, siteOf, worldConfig } from '../upgrade/served.mjs';
 import { fromAnywhereNote } from './from-anywhere.mjs';
-import { drawable, kitEntry } from './kit.mjs';
+import { forPage, worldSays } from './whole-kit.mjs';
+import { drawnOut, idleRows, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
@@ -451,7 +452,7 @@ import { exported, insteadOps, makeOf, runMake } from './make.mjs';
 import { definedInstead } from './define-instead.mjs';
 import { askedPastThere, definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recordRead } from './record-read.mjs';
-import { movesOfDefines } from './moves-said.mjs';
+import { movesOfDefines, unseenTold } from './moves-said.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -466,6 +467,7 @@ import { withCrosses } from './crosses.mjs';
 import { askAside, choseNow } from './free-place.mjs';
 import { buildNamed, isMany, leftSaid, placeWhatFits } from './many-edits.mjs';
 import { withThroughWall } from './through-wall.mjs';
+import { withInWater } from './in-water.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { nearLevel, withNoWayIn } from './way-in.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
@@ -631,7 +633,7 @@ export const FIX = {
   'on.out-of-reach': 'put it lower, or, only to look at, give its spot: --in <id> --at x,y,z',
   'on.no-room': 'take something off it, use a smaller thing, or give its spot: --in <id> --at x,y,z',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
-  'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
+  'kit.program': 'say how often a shape repeats with "repeat" (`god help repeat`), or write each one out: radial, mirror, outline and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
   'edit.child-not-admitted-slot': 'that slot (its number is in the detail) does not take this: describe <id of what it goes into> lists its slots by number, each with what it admits (of one not placed yet, describe <its kind> gives them by name), and place <kind> --in <id> with no --slot takes the first free one that does',
   'edit.node-missing': 'that id is not there now: describe again and use an id it lists',
@@ -967,6 +969,14 @@ const turnGiven = (r) => {
   return ((t.mdeg % 360_000) + 360_000) % 360_000;
 };
 
+/** On a `define`: what was written out of its repeats (soulsimulation/soulsimulation#11652), for the answer. A symbol: it is never sent. */
+const WRITTEN = Symbol('written out');
+/** A batch's `define` with its record's repeats written out; the operation itself when it has none. */
+function definedOut(o) {
+  const { record, said } = drawnOut(recordIn(o.entry));
+  return said ? { ...o, entry: typeof o.entry === 'string' ? JSON.stringify(record) : record, [WRITTEN]: said } : o;
+}
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false, turned = false } = {}) {
   const args = [...words];
@@ -978,7 +988,7 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     // the two somebody means degrees, which is refused, as nothing else would turn it as they think.
     const metresAt = (o) => ({ ...o, ...(Array.isArray(o.at) ? o.at.length === 2 && o.at.every(Number.isFinite) ? placeAt(o.at.join(',')) : { at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : {}),
       ...(typeof o.yaw === 'string' || (Number.isFinite(o.yaw) && Math.abs(o.yaw) <= 360) ? { yaw: turnGiven(o.yaw) } : {}) });
-    if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
+    if (Array.isArray(ops)) ops = ops.map((o) => (o?.op === 'define' ? definedOut(o) : o));
     return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? metresAt(o) : o)) : ops;
   }
   if (verb === 'place') {
@@ -1041,7 +1051,10 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     if (!args.every((w) => /^[0-9a-f]+-\d+$/.test(w))) noMore(args, 1, 'remove <id> [<id> ...] [--owned]; many at once: select <filter> --remove');
     return [...new Set(args)].map((id) => ({ op: 'remove', node: node(id) }));
   }
-  if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
+  if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') {
+    const { entry, said } = definitionOf(verb, args);
+    return [{ op: 'define', name: 1, entry, ...(said ? { [WRITTEN]: said } : {}) }];
+  }
   throw usage(`check tries place, move, remove, set, define, batch, make, scene and the world's own (land, weather, select, clone ...), and own, access, zone, event, announce, recolor, adopt, import and undo, and sends nothing; it does not try ${verb}`);
 }
 
@@ -1052,7 +1065,7 @@ function keptRecord(name) {
   return existsSync(file) ? file : name;
 }
 
-/** #3697: the record a define or define-kit sends, read from its file, and what a kit did not carry. */
+/** #3697: the record a define or define-kit sends, read from its file, what a kit did not carry, and what was written out (`said`). */
 export function definitionOf(verb, words) {
   const args = [...words];
   const ns = takeOpt(args, '--ns');
@@ -1067,10 +1080,10 @@ export function definitionOf(verb, words) {
   let json;
   text = withoutNotes(text); // #11484: its `//` lines
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
-  if (verb === 'define') { drawable(json); return { entry: text }; }
-  if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
-  const { entry, not_carried, size_m, notes } = kitEntry(json, ns ? { ns } : {});
-  return { entry: JSON.stringify(entry), size_m, ...(notes.length ? { notes } : {}), ...(not_carried.length ? { not_carried } : {}) };
+  if (verb === 'define') { const { record, said } = drawnOut(json); return said ? { entry: JSON.stringify(record), said } : { entry: text }; }
+  if (verb === 'define-activity') { const { record, said } = drawnOut(activityRecord(text, args[0], ns)); return { entry: JSON.stringify(record), ...(said ? { said } : {}) }; }
+  const { entry, not_carried, size_m, notes, said } = kitEntry(json, ns ? { ns } : {});
+  return { entry: JSON.stringify(entry), size_m, ...(notes.length ? { notes } : {}), ...(not_carried.length ? { not_carried } : {}), ...(said ? { said } : {}) };
 }
 
 /** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
@@ -2405,7 +2418,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await askAside(ask, req, { exact: where.exact, hint: where.exact !== undefined, turned: facesThing(p.relation) ? (op) => faced(op, p.relation, d) : undefined });
-  return { ...withCrosses(withThroughWall(withOffFloor(withOffTop(withUnderGround(answer, creator), creator), creator), creator), creator), ...choseNow(chose, answer) };
+  return { ...withCrosses(withThroughWall(withOffFloor(withOffTop(withInWater(withUnderGround(answer, creator), creator), creator), creator), creator), creator), ...choseNow(chose, answer) };
 }
 
 /**
@@ -2623,9 +2636,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'own-things', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'repeat', 'acts', 'own-things', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', radial: 'repeat', ring: 'repeat', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
@@ -2825,7 +2838,11 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask: sent, missed, went, inBuild, building } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, asked.land && ['edit', 'check'].includes(req.op) ? { ...req, land: asked.land } : req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : req.op === 'edit' || ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
+    // soulsimulation/soulsimulation#11577: a definition is written for the page its world has; the world is asked only when the thing has what older pages don't draw
+    const plainer = new Set(), page = pageOfWorld(home, answersFor ?? worldsOf(home, creator)[0] ?? '');
+    const fitting = { world: worldSays(() => worldConfig(siteOf(page), 3 * CHECK_WITHIN_MS)), say: (t) => plainer.add(t) };
+    const { ask: sent, missed: notSaid, went, inBuild, building } = askInSession(sessions, async (req, ms = 60_000) => call(home, creator, await forPage(asked.land && ['edit', 'check'].includes(req.op) ? { ...req, land: asked.land } : req, fitting), { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : req.op === 'edit' || ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
+    const missed = () => ({ ...notSaid(), ...(plainer.size ? { plainer: [...plainer].join(' ') } : {}) });
     const ask = asked.check ? onlyChecks(sent) : sent;
     if (asked.check && asked.req?.op === 'edit') asked.req = { ...asked.req, op: 'check' };
     asking = ask;
@@ -2854,7 +2871,7 @@ if (isMain(import.meta.url)) {
         },
       });
       const housed = await withNoWayIn(said, asked.creator, levelNear);
-      out(withFix({ ...withThroughWall(withCrosses(withOffFloor(withOffTop(withUnderGround(housed, asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withThroughWall(withCrosses(withOffFloor(withOffTop(withInWater(withUnderGround(housed, asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2890,6 +2907,11 @@ if (isMain(import.meta.url)) {
       req = { ...req, ops: req.ops.map((o) => { if (o?.op !== 'define') return o; const t = withKeptTops(o, home); said.push(t.say); return t.op; }) };
       asked.say = { ...asked.say, ...said[0] };
     }
+    // soulsimulation/soulsimulation#11572: a looks row that names no part of the thing changes nothing, and nobody would say so
+    const idle = Array.isArray(req?.ops) ? req.ops.filter((o) => o?.op === 'define').map((o) => { const e = recordIn(o.entry); return idleRows(e, unseenTold(e)); }).filter(Boolean) : [];
+    if (idle.length) asked.say = { ...asked.say, looks: idle.join(' ') };
+    const written = Array.isArray(req?.ops) ? req.ops.map((o) => o?.[WRITTEN]).filter(Boolean) : [];
+    if (written.length) asked.say = { ...asked.say, shapes: written.join(' ') };
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
     let moved = null, left = null;
@@ -2987,7 +3009,7 @@ if (isMain(import.meta.url)) {
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
       const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: (kinds) => kindsNamed(kindsDir(home, creator && worldsOf(home, creator)[0]), kinds), mine: homeScenes(home) });
-      out(withFix({ ...withThroughWall(withCrosses(withOffFloor(withOffTop(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withThroughWall(withCrosses(withOffFloor(withOffTop(withInWater(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2995,7 +3017,7 @@ if (isMain(import.meta.url)) {
       // soulsimulation/soulsimulation#10890: `list` reads the copy of every world this home is the creator of, each by its own seat
       withScenes();
       const to = (id) => (r, ms = 120_000) => call(home, id, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }), worldOf = (id) => worldsOf(home, id)[0];
-      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
+      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), world: fitting.world, helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
         worlds: asked.pack.act === 'list' ? godSeats(home).map((id) => ({ world: worldOf(id), ask: to(id) })) : [] });
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
@@ -3116,7 +3138,7 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#11484: what a refusal advises works as it is said
     if (req?.op === 'edit' || req?.op === 'check') answer = await leadOn(answer, { words: process.argv.slice(2), prefix: `${commandPrefix()} god `, ops: req.ops, kind: asked.put?.kind, ask: (r, ms) => ask(r, ms) });
     const said = await withNoWayIn(answer, asked.creator, levelNear);
-    const answered = { ...withThroughWall(withCrosses(withOffFloor(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator, loses), asked.creator), asked.creator), ...(asked.say ?? {}) }; // its warnings are kept beside the one of `fromAnywhereNote`
+    const answered = { ...withThroughWall(withCrosses(withOffFloor(withOffTop(withInWater(withUnderGround(said, asked.creator), asked.creator), asked.creator), asked.creator, loses), asked.creator), asked.creator), ...(asked.say ?? {}) }; // its warnings are kept beside the one of `fromAnywhereNote`
     out(withFix({ ...answered, ...choseNow(asked.say?.chose, answer), ...(asked.check && answer.ok !== false ? { sent: false } : {}), ...(answer.ok === false ? {} : { ...undrawnNote(req, kindsHere, answer), ...movesOfDefines(req?.ops, () => releaseKept(home, readConfig(home).worlds?.[worldsOf(home, creator)[0]])), ...fromAnywhereNote(req, answered) }), ...(answer.build === undefined ? went() : {}) }, { undo: !!asked.several || ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
