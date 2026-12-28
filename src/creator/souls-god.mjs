@@ -387,6 +387,7 @@ import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
+import { printWhole } from '../cli/whole.mjs';
 import { withOffTop } from './off-top.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
@@ -2291,7 +2292,7 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
   let operator = null; // the world's operator home, when the command says --as-operator: every answer says so first
-  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
+  const out = (v) => printWhole(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
   try {
     const words = process.argv.slice(2), inOperators = words.indexOf('--as-operator'), as = inOperators < 0 ? undefined : takeOpt(words, '--as');
     if (inOperators >= 0) words.splice(words.indexOf('--as-operator'), 1);
@@ -2302,7 +2303,7 @@ if (isMain(import.meta.url)) {
       const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : null);
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
       else if (text === null) { out({ ok: false, code: 'help-topics', detail: `no page ${JSON.stringify(asked.help)}`, topics: creatorIndex() }); process.exit(1); }
-      else process.stdout.write(inShape(text));
+      else printWhole(inShape(text));
       process.exit(0);
     }
     // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
@@ -2321,7 +2322,7 @@ if (isMain(import.meta.url)) {
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
-      const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => process.stderr.write(t),
+      const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => printWhole(t, process.stderr),
         pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }),
         ask: (id, req, ms) => call(home, id, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) });
       out(withFix(answer));
@@ -2329,7 +2330,7 @@ if (isMain(import.meta.url)) {
     }
     if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
     if (asked.start) {
-      const waiting = godWaiting(home), tell = (t) => process.stderr.write(t);
+      const waiting = godWaiting(home), tell = (t) => printWhole(t, process.stderr);
       // approved in one of this home's several worlds: the answer names it, and the next command chooses it
       const placed = (a, world) => (a.step === 'approved' && severalWorlds(home) ? { ...a, world, say: `${a.say?.replace('god status', `god status${inWorldOf(home, a.soul)}`) ?? ''}${nowHolds(home, a.soul)}` } : a);
       if (waiting.length <= 1) {
@@ -2379,7 +2380,7 @@ if (isMain(import.meta.url)) {
     const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsOf(home, creator); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
-      if (typeof said === 'string') process.stdout.write(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
+      if (typeof said === 'string') printWhole(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2398,8 +2399,8 @@ if (isMain(import.meta.url)) {
       for (;;) {
         const got = await call(home, creator, { op: 'wait', seconds }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: seconds * 1000 + 5000 });
         if (got.ok === false) { out(withFix(got)); process.exitCode = 1; break; }
-        if (!follow || !got.timedOut) out(got);
-        if (!follow) break;
+        const read = follow && got.timedOut ? true : out(got);
+        if (!follow || !read) break; // whoever read it has gone
       }
       process.exit();
     }
@@ -2551,8 +2552,8 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     if (asked.names?.todo) {
-      const said = await namesTodo(asked.names, ask, (t) => process.stdout.write(t));
-      if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(answersFor ? { ...said, world: answersFor } : said)}\n`);
+      const said = await namesTodo(asked.names, ask, (t) => printWhole(t));
+      if (said.ok === false || asked.names.out) out(withFix(said)); else printWhole(`${JSON.stringify(answersFor ? { ...said, world: answersFor } : said)}\n`, process.stderr);
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
