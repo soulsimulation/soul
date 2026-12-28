@@ -43,7 +43,7 @@ export function unfinished([asked]) {
     if (obj?.userData?.fills) return true; if (make?.kind !== 'mesh') return false;
     const kids = obj?.children ?? [], waits = kids.some((o) => o.name === 'asset frame hook'), stage = stages[make.asset];
     if (kids.some((o) => /^lod[01]$/.test(o.name)) || (make.lod1 && waits)) return !obj.userData.lodAsset;
-    return stage ? stage !== 'done' && !blank(obj) : waits;
+    return !blank(obj) && (stage ? stage !== 'done' : waits);
   };
   const things = [], looks = [], unlisted = [], blocks = [], people = e.scene?.getObjectByName?.('engine humans')?.children ?? null;
   // until a figure is made a plain capsule stands where the body is, in a group of its own
