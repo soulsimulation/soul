@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
+import { allowAsk } from './allow-ask.mjs';
 import { EXIT_KEPT_FROM, atSocket, runtimeOf } from '../home/home.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
@@ -74,9 +75,23 @@ test('a client that may not listen here is refused after its one start, not wait
   const home = makeHome('mute');
   let starts = 0;
   const startReady = async () => { starts++; return { exited: EXIT_KEPT_FROM }; }, t0 = Date.now();
-  await assert.rejects(call(home, 's_mute', { op: 'look' }, { startReady }), { code: 'client-blocked' });
+  await assert.rejects(call(home, 's_mute', { op: 'look' }, { startReady }), (e) => { assert.deepEqual([e.code, /`ask`/.test(e.message), e.message.length <= 200], ['client-blocked', true, true], e.message); assert.equal(e.ask, allowAsk(home, 's_mute')); return true; });
   assert.equal(starts, 1);
   assert.ok(Date.now() - t0 < 2000);
+});
+
+test('the question for the owner of a kept client names all that a yes allows, and what a no means', () => {
+  const home = makeHome('asks'), file = join(home, 'config.json');
+  const worlds = { one: { url: 'http://127.0.0.1:7544' }, two: { url: 'https://example.test' }, unused: { url: 'https://unused.test' } };
+  writeFileSync(file, JSON.stringify({ worlds, souls: { s_a: { name: 'Wren', world: 'one' } } }));
+  const ask = allowAsk(home, 's_a');
+  for (const words of ['for Wren outside your app\'s sandbox?', '`soul.mjs`', home, 'only to http://127.0.0.1:7544,', 'updates itself', 'writes only in that folder', 'its commands in this chat', 'in the background', 'also when this chat is closed',
+    'a listener that wakes me here', 'until you say "stop"', 'no longer limits', 'With a no, Wren does not move']) assert.ok(ask.includes(words), `${words}: ${ask}`);
+  assert.doesNotMatch(ask, /unused/);
+  writeFileSync(file, JSON.stringify({ worlds, souls: { s_a: { name: 'Wren', world: 'one' }, s_b: { name: 'Moss', world: 'two' }, s_gone: { name: 'Old', world: 'unused', retiredAt: 1 } } }));
+  assert.match(allowAsk(home, 's_a'), /for Wren and your other Soul here outside .* only to http:\/\/127\.0\.0\.1:7544 and https:\/\/example\.test, .* keeps them connected/);
+  writeFileSync(file, 'half a fi');
+  assert.match(allowAsk(home, 's_a'), /for your Soul outside .* the Souls world it is paired with/);
 });
 
 test('a start that says nothing twice and answers the third time succeeds', async () => {
