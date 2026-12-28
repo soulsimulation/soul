@@ -22,6 +22,7 @@ import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
+import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -164,19 +165,34 @@ export function copySpace(nodes) {
     if (line) return alongLine(line, lengthOf(line) / 2).p;
     return o ? [o.reduce((s, p) => s + p[0], 0) / o.length, o.reduce((s, p) => s + p[1], 0) / o.length] : inWorld(String(n.id), [0, 0, 0]);
   };
-  /** A node by id (`.n` or `-n`), else by its name or an alias (any case), else the one name holding the words. */
-  const find = (asked) => {
-    const want = String(asked).trim(), low = want.toLowerCase();
-    const hit = byId.get(want) ?? byId.get(want.replace(/\.(\d+)$/, '-$1'));
-    if (hit) return hit;
+  /** The nodes `asked` names: by id (`.n` or `-n`), else by name or an alias (any case, `exact`), else those whose name holds the words. */
+  const called = (asked) => {
+    const want = String(asked).trim(), low = want.toLowerCase(), hit = byId.get(want) ?? byId.get(want.replace(/\.(\d+)$/, '-$1'));
+    if (hit) return { list: [hit], exact: true };
     const exact = nodes.filter((n) => answersTo(n, low));
-    const part = exact.length ? exact : nodes.filter((n) => String(n.name ?? '').toLowerCase().includes(low));
-    if (part.length > 1) {
-      const e = fail('name-ambiguous', `${part.length} things are called "${want}": give one of their ids`);
-      e.choices = part.slice(0, 8).map((n) => ({ id: n.id, name: n.name }));
+    return exact.length ? { list: exact, exact: true } : { list: low ? nodes.filter((n) => String(n.name ?? '').toLowerCase().includes(low)) : [], exact: false };
+  };
+  const floorOf = (n) => { let up = n; for (let k = 0; up && k < 64 && plainKind(up.kind) !== 'eden:floor'; k++) up = byId.get(String(up.parent)); return up ?? null; };
+  /** Whether `n` is in `place`: under it, or its middle inside the place's outline (a named area, a room). */
+  const holdsIn = (place, n) => {
+    for (let up = byId.get(String(n.parent)), k = 0; up && k < 64; up = byId.get(String(up.parent)), k++) if (up === place) return true;
+    const ring = outlineOf(place);
+    // storeys lie over each other in plan: a room holds what is on its own floor
+    return !!ring && (plainKind(place.kind) !== 'eden:room' || floorOf(n) === floorOf(place)) && inside(ring, centre(n));
+  };
+  /** The house a thing is in, by its floor, and the side of it the thing is on; none out of doors. */
+  const sideIn = (n) => {
+    const up = floorOf(n), house = up && byId.get(String(up.parent)), rings = house ? (under.get(String(up.id)) ?? []).map(outlineOf).filter(Boolean).flat() : [];
+    if (!rings.length) return {};
+    const mid = (k) => (Math.min(...rings.map((p) => p[k])) + Math.max(...rings.map((p) => p[k]))) / 2, side = sideOf(centre(n), [mid(0), mid(1)]);
+    return side ? { side } : {};
+  };
+  // The one a name means, said with its place or not; of several, `name-ambiguous` (which-one.mjs, soulsimulation/soulsimulation#11580).
+  const find = (asked, how) => {
+    try { return theOne({ called, at: centre, holds: holdsIn }, asked, how); } catch (e) {
+      if (e.some) e.some = e.some.map((r) => ({ ...r, ...sideIn(byId.get(r.id)) }));
       throw e;
     }
-    return part[0] ?? null;
   };
   return {
     find,
@@ -818,6 +834,8 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
 const answerOf = (verb, o, input) => (verb === 'where' ? whereOf(input) : verb === 'clear' ? clearOf(input, o.size) : freeOf(input, o.size));
 const reachOf = (verb) => (verb === 'free' ? GATHER_M + FREE_M : GATHER_M);
 
+/** The plan of the creator's copy, for a name in an edit (`meantIds`). */
+export const planOfCopy = async (ask) => (await copyOf(ask)).space;
 /** The creator's copy as `copySpace` reads it, from the daemon (`ask`); throws the daemon's refusal. */
 async function copyOf(ask) {
   const d = await ask({ op: 'space', written: true });
@@ -884,6 +902,8 @@ async function messageAbout(id, ask) {
  */
 export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null } = {}) {
   const o = parseShoot(message === null ? args : [`message-${message.slice(0, 12)}`, ...args]);
+  // a name said with its place is found on the copy: the page knows names alone (soulsimulation/soulsimulation#11580)
+  if (message === null && ask && o.name && !XZ.test(o.name) && saidWith(o.name).length) { const n = (await copyOf(ask).catch(() => null))?.space.find(o.name); if (n) o.name = String(n.id); }
   let about;
   if (message !== null) {
     const said = await messageAbout(message, ask);
