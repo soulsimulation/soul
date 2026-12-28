@@ -420,3 +420,10 @@ test('what a Soul\'s client did by itself, told once with the act, is still in t
   const sent = { ok: true, sequence: 7, sent: true, changed: { names: ['Ada'], habits: [{ habit: 'h1' }], reflexes: [{ reflex: 'r1' }] } };
   assert.deepEqual((await actEnd(ask, sent, { sleep: async () => {} })).changed, { names: ['Bo'], reflexes: [{ reflex: 'r1' }], habits: [{ habit: 'h1' }, { habit: 'h2' }] });
 });
+
+test('an act that moved an amount says it on the waited row too, and one without says nothing of it', async () => {
+  const amounts = { moved: '1,200 g of water from "butt" (b) into "can" (c)', now: [{ id: 'c', name: 'can', field: 'water', amount: 3700, unit: 'g' }] };
+  const row = (receipt) => actEnd(async () => ({ ok: true, receipt: { ...seen({ answer: 'receipt' }).receipt, ...receipt } }), known, { sleep: async () => {} });
+  assert.deepEqual((await row({ amounts })).amounts, amounts);
+  assert.equal('amounts' in (await row({})), false);
+});

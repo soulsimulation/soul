@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { amountsNow, amountsSaid } from './amounts.mjs';
+import { amountsNow, amountsSaid, movedOf, movesAmount } from './amounts.mjs';
 
 const open = { audience: { rule: 'everyone' } };
 const kinds = {
@@ -44,4 +44,38 @@ test('nothing is guessed: an end not named, a field not held, not public or priv
   assert.deepEqual(short(amountsNow('fill', 'can', { from: 'butt' }, { ...world(can, ['butt', 'butt', [[7, 9]]]), hidden: (id) => id === 'butt' })), ['the can 100g/5000 water']);
   assert.equal(amountsSaid(amountsNow('take', 'can', {}, world(can))), null);
   assert.equal(amountsSaid(amountsNow('fill', 'gone', {}, world(can))), null);
+});
+
+/** A plain value in the world's bytes, as hex: whole numbers, words as bytes, lists and numbered maps. */
+const head = (major, n) => (n < 24 ? [major * 32 + n] : n < 256 ? [major * 32 + 24, n] : n < 65536 ? [major * 32 + 25, n >> 8, n & 255] : [major * 32 + 26, ...[24, 16, 8, 0].map((b) => (n >>> b) & 255)]);
+const cbor = (v) => (typeof v === 'number' ? head(0, v) : typeof v === 'string' ? [...head(2, Buffer.byteLength(v)), ...Buffer.from(v)] : v instanceof Uint8Array ? [...head(2, v.length), ...v]
+  : Array.isArray(v) ? [...head(4, v.length), ...v.flatMap(cbor)] : [...head(5, Object.keys(v).length), ...Object.entries(v).flatMap(([k, x]) => [...head(0, Number(k)), ...cbor(x)])]);
+const scope = new Uint8Array(16).fill(7), id = (n) => `${'07'.repeat(16)}-${n}`;
+const ended = (body, moved) => ({ name: 'souls:act-ended', fields: { 1: body, 2: '44646f6e65', ...(moved ? { 14: Buffer.from(cbor(moved)).toString('hex') } : {}) } });
+const fill = (g) => ({ 1: [scope, 3], 2: [scope, 4], 3: 'water', 4: g, 5: 'g' });
+
+test('what the world says an act moved is read whole, of an own act alone, or not at all', () => {
+  assert.deepEqual(movedOf(ended('b-1', [fill(1200)]), ['s-1', 'b-1']), [{ from: id(3), into: id(4), field: 'water', amount: 1200, unit: 'g' }]);
+  assert.equal(movedOf(ended('b-2', [fill(1200)]), ['s-1', 'b-1']), null, 'another body\'s');
+  assert.equal(movedOf(ended('b-1', null), ['b-1']), null, 'an older world, or one that may not say');
+  assert.equal(movedOf(ended('b-1', [fill(1200), { 1: [scope, 3], 4: 5 }]), ['b-1']), null, 'a part is not told as the whole');
+  assert.equal(movedOf({ name: 'souls:act-ended', fields: { 1: 'b-1', 14: 'ff' } }, ['b-1']), null, 'no value of the world\'s');
+});
+
+test('the amount moved is said beside what each holds now; without it, only what they hold', () => {
+  const names = { [id(3)]: 'the butt', [id(4)]: 'the can' }, now = [{ id: id(4), name: 'the can', field: 'water', amount: 3700, unit: 'g' }];
+  const said = (moved, of = now) => amountsSaid(of, movedOf(ended('b-1', moved), ['b-1']), (x) => names[x] ?? null);
+  assert.deepEqual(said([fill(1200)]), { moved: `1,200 g of water from "the butt" (${id(3)}) into "the can" (${id(4)})`, now });
+  assert.equal(said([fill(0)]).moved, `0 g of water from "the butt" (${id(3)}) into "the can" (${id(4)})`);
+  assert.equal(said([{ ...fill(1234567), 5: 'mg', 6: 'soil_water' }], []).moved, `1,234,567 mg of water from "the butt" (${id(3)}) into "the can" (${id(4)}), there as "soil water"`);
+  assert.equal(said([{ 1: [scope, 4], 2: [scope, 4], 3: 'green', 4: 2, 5: 'count', 6: 'well' }]).moved, `2 of green into well, both of "the can" (${id(4)})`);
+  assert.equal(said([fill(5), { ...fill(7), 1: [scope, 9] }]).moved, `5 g of water from "the butt" (${id(3)}) into "the can" (${id(4)}); 7 g of water from something (${id(9)}) into "the can" (${id(4)})`);
+  assert.equal(said([{ ...fill(3), 3: 'rain_water', 5: 'big cups' }]).moved, `3 "big cups" of "rain water" from "the butt" (${id(3)}) into "the can" (${id(4)})`, 'words of whoever made the kind');
+  assert.match(said(null).moved, /^not told/);
+});
+
+test('an act that moves an amount is known by its kind', () => {
+  const w = world(['can', 'can', [[28, 100]]]);
+  assert.deepEqual(['fill', 'take', 'none'].map((f) => movesAmount(f, 'can', w)), [true, false, false]);
+  assert.equal(movesAmount('fill', 'gone', w), false);
 });

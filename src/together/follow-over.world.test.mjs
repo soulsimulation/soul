@@ -122,3 +122,11 @@ test('after a stop nobody follows on: the one followed walks away and the other 
   assert.ok(apart(at(bo), stood) > 5);
   assert.equal(saysFollow(ada), false);
 });
+
+test('each one followed was told when it began and when it ended, in a world that tells them, and nobody else was', async () => {
+  const told = async (s) => (await request(s.rt.socket, { op: 'events', since: 0 })).events.filter((e) => e.kind === 'followed' && e.who).map((e) => `${e.what} ${e.who === ada.body}`);
+  const got = [await told(ada), await told(bo), await told(cy)], once = ['follows true', 'stopped true'];
+  console.log(`told: ${JSON.stringify(got)}`);
+  // (a world from before soulsimulation/soulsimulation#11754 tells only the follower)
+  assert.deepEqual(got, got[1].length ? [[], [...once, ...once, ...once], once] : [[], [], []]);
+});

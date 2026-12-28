@@ -1,6 +1,6 @@
 // An act that moves an amount, on a real local world: a can filled from a water butt that holds too little, from the
 // same one now empty, from a second one until the can is full, then poured on a planter, whose water is kept in a finer
-// unit. Each is "done"; the receipt says what each thing holds now, and that this is not what was moved.
+// unit. Each is "done"; the receipt says what each thing holds now, and how much was moved, or that the world does not say it.
 // Run with a world: WORLDD, GATEWAYD and TESTWORLD naming its programs (`node v2/tools/dev/engine-build.mjs` in
 // soulsimulation/soulsimulation, or the kit's). Fake minds; its own folder under the OS temp dir.
 
@@ -93,12 +93,13 @@ after(async () => {
 
 const idOf = (name) => ok(ada, 'find', name).found.find((f) => f.name === name).id;
 
-test('partly, dry, full and poured out: each receipt says what both hold now, and never as what was moved', () => {
+test('partly, dry, full and poured out: each receipt says what both hold now, and never calls that what was moved', () => {
   const [can, butt, two, bed] = ['tin-can', 'butt-east', 'butt-west', 'flower-bed'].map(idOf);
+  const moved = []; // as the world said it; one before soulsimulation/soulsimulation#11753 does not
   const amounts = (...a) => {
     const r = ok(ada, 'act', ...a, '--wait');
     assert.equal(r.phase, 'done');
-    assert.match(r.receipt.amounts.moved, /^not told/);
+    moved.push(r.receipt.amounts.moved);
     assert.deepEqual(r.amounts, r.receipt.amounts, 'on the waited row too');
     return Object.fromEntries(r.receipt.amounts.now.map((n) => [n.name, [n.amount, n.unit, n.most]]));
   };
@@ -111,4 +112,9 @@ test('partly, dry, full and poured out: each receipt says what both hold now, an
   assert.equal(poured['flower-bed'][1], 'mg');
   assert.ok(poured['flower-bed'][0] > 3_999_000 && poured['flower-bed'][0] <= 4_000_000, `the bed is full and dries slowly: ${poured['flower-bed'][0]}`);
   assert.equal(cli(ada, 'receipt').receipt.amounts.now.length, 2, 'asked again later, as of then');
+  console.log(moved.join('\n'));
+  if (!moved.every((m) => m.startsWith('not told'))) {
+    const said = (n, from) => `${n} g of water from "${from}" (`;
+    [said('1,200', 'butt-east'), said('0', 'butt-east'), said('800', 'butt-west'), said('4,000', 'tin-can')].forEach((m, i) => assert.ok(moved[i].startsWith(m), `${moved[i]} is not ${m}...`));
+  }
 });

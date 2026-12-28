@@ -294,12 +294,12 @@ import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './op
 import { historyAnswer, inspect, noneNamed, privateToOther, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
-import { followNotes, followSaid } from '../together/follow.mjs';
+import { followNotes, followSaid, followsOver } from '../together/follow.mjs';
 import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, linesOf, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
-import { amountsNow, amountsSaid } from '../check/amounts.mjs';
+import { amountsNow, amountsSaid, movedOf, movesAmount } from '../check/amounts.mjs';
 import { openOrders } from './open-orders.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -2608,6 +2608,8 @@ const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 const afarEnded = [];
 /** #5152 follow-up: my sits by kind's ends from the open ground, naming the place of the seat, newest last ({sequence, words}). */
 const satEnded = [];
+/** soulsimulation/soulsimulation#11753: my acts' ends that say how much they moved, newest last ({sequence, words: `movedOf`'s}). */
+const movedEnded = [];
 /** soulsimulation#8470: the world's restart that left this Soul's body held in a place it cannot rise from (`restartedOf`),
  *  for the brief while it is held there; and the restart entries already noted, by sequence, so each is said once. */
 let restartBoxed = null;
@@ -2693,6 +2695,8 @@ function onEntry(e, raw = null) {
     if (words) { afarEnded.push({ sequence: Number(e.sequence), words }); if (afarEnded.length > 20) afarEnded.shift(); }
     const sat = ev.fields?.[8] != null ? satInOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
     if (sat) { satEnded.push({ sequence: Number(e.sequence), words: sat }); if (satEnded.length > 20) satEnded.shift(); }
+    const moved = ev.fields?.[14] != null ? movedOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
+    if (moved) { movedEnded.push({ sequence: Number(e.sequence), words: moved }); if (movedEnded.length > 20) movedEnded.shift(); }
   }
   // a gesture made toward this Soul, told in the next answer
   if (e.actor !== ME && events.some((ev) => ev.name === ACT_ENDED_ENTRY)) {
@@ -4716,10 +4720,13 @@ async function answer(req, conn = null) {
       // place of the seat it took and how far it was, from its end's entry, which can trail the receipt too
       const byKind = done && String(r.target ?? '').includes('@') && r.verbs.some((v) => /:sit$/.test(v));
       const satIn = () => afarFor(satEnded, after, before);
+      // how much an act moved of an amount stands on its end's entry too; its effect may be the copy's before that entry comes
+      const verbSent = String(r.verbs[0] ?? '').replace(/^.*:/, ''), moves = done && r.verbs.length === 1 && movesAmount(verbSent, String(r.target ?? ''), { rows: rowsOf(copy), kinds: heldKinds() });
+      const movedBy = () => afarFor(movedEnded, after, before);
       // where a thing set down rests on a top: as the copy shows it, which can trail the receipt too
       const [put, by] = done && r.verbs.includes('hands:set-down') ? [String(r.target ?? ''), r.command?.split(' ')[3] ?? null] : [];
       const rests = () => (put ? restsOn(rowsOf(copy), heldKinds(), put, by) : null);
-      for (const until = Date.now() + 1000; ((walked && !endOf()) || (aimed && !afar()) || (byKind && !satIn()) || (put && !rests())) && keeper.entrySeq < before - 1 && Date.now() < until;) {
+      for (const until = Date.now() + 1000; ((walked && !endOf()) || (aimed && !afar()) || (byKind && !satIn()) || (put && !rests()) || (moves && !movedBy())) && keeper.entrySeq < before - 1 && Date.now() < until;) {
         await new Promise((ok) => { const t = setTimeout(ok, Math.max(until - Date.now(), 0)); entryWaiters.push(() => { clearTimeout(t); ok(); }); });
       }
       const away = walked ? endOf() : null;
@@ -4763,9 +4770,10 @@ async function answer(req, conn = null) {
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
         const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
-        // an act that moves an amount is done with nothing moved too: what each thing of it holds, once the copy has its end
-        const amounts = done && r.verbs.length === 1 && one.length === 1 && atNow() >= before
-          ? amountsSaid(amountsNow(verb, one[0], r.args, { rows, kinds: heldKinds(), now: worldNowOrReal(), hidden: (id) => privateToOther(rows, id) })) : null;
+        // an act that moves an amount is done with nothing moved too: how much it moved, where the world says, and what each
+        // thing of it holds, once the copy has its end
+        const amounts = moves && one.length === 1 && atNow() >= before
+          ? amountsSaid(amountsNow(verb, one[0], r.args, { rows, kinds: heldKinds(), now: worldNowOrReal(), hidden: (id) => privateToOther(rows, id) }), movedBy(), (id) => rows.get(id)?.name) : null;
         const more = { ...(amounts ? { amounts } : {}), ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(stands ? { stands } : {}), ...(aboard && done ? { aboard } : {}), ...(off ? { off } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
@@ -5205,6 +5213,11 @@ function beat() {
   stateWakes();
   if (signedIn && !syncing && copyVersion !== null) { try { driving.look(); rideSeen(now); } catch (e) { log(`drive: ${String(e?.message ?? e).slice(0, 200)}`); } }
   if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
+  // soulsimulation/soulsimulation#11754: one who follows this Soul and went where it can't see them, or whose follow ran out
+  if (signedIn && !syncing && copyVersion !== null && follows.size) {
+    const rows = rowsOf(copy), mine = mineIn(rows);
+    if (mine.length > 1) for (const n of followsOver(follows, mine, (id) => rows.has(id), worldNowOrReal())) note({ kind: 'followed', ...followSaid(n, namesNow) });
+  }
   // #8450: an event this Soul said it will come to, or stands at, begun: its join
   if (signedIn && !syncing && copyVersion !== null) invitesSeen().catch(invitesFailed);
   if (signedIn && !syncing && copyVersion !== null) { try { startsSeen(); } catch (e) { log(`calendar starts: ${String(e?.message ?? e).slice(0, 200)}`); } }
