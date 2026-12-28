@@ -63,7 +63,7 @@ test('a kit too; a check reads the record and places nothing; a plain define is 
   const k = requestOf(['define-kit', kit, '--ns', 'garden', '--place', '--at', '1,2']);
   assert.deepEqual([k.put.kind, k.put.where], ['garden:birdbath', { at: [1, 2] }]);
   const f = file('b.json', TEXT), c = requestOf(['check', 'define', f, '--place', '--at', '1,2']);
-  assert.deepEqual([c.req.op, c.put], ['check', undefined]);
+  assert.deepEqual([c.req.op, c.put, c.say], ['check', undefined, { note: 'the record alone was checked, not the place' }]);
   assert.equal(requestOf(['define', f]).put, undefined);
 });
 

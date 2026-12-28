@@ -1614,7 +1614,7 @@ export function requestOf(argv) {
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
   const put = ['define', 'define-kit'].includes(verb === 'check' ? rest[0] : verb) ? putOf(rest) : null;
-  const putAs = (ops) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put } } : {});
+  const putAs = (ops) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
   if (verb === 'define-kit') {
     const { not_carried } = definitionOf(verb, rest), ops = opsOf(verb, rest);
     return { req: { op: 'edit', ops, ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}), ...putAs(ops) };
