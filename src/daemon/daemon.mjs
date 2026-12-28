@@ -2448,7 +2448,7 @@ const satEnded = [];
 /** soulsimulation#8470: the world's restart that left this Soul's body held in a place it cannot rise from (`restartedOf`),
  *  for the brief while it is held there; and the restart entries already noted, by sequence, so each is said once. */
 let restartBoxed = null;
-const restartsNoted = new Set();
+const restartsNoted = new Set(), movedNoted = new Set();
 /** The brief's `held_in_place` while a restart's hold of my body in a place it cannot rise from lasts (`boxedFact`). */
 function boxedIn(b, rows) {
   const body = [...rows.values()].find((x) => x.soul === ME), f = boxedFact(restartBoxed, rows, body);
@@ -2586,7 +2586,10 @@ function onEntry(e, raw = null) {
     }
     // soulsimulation/soulsimulation#11528: the world walked this Soul aside in its sleep: told at the next reading, it calls nobody
     const moved = movedAsleepOf(ev, mine);
-    if (moved) { const n = movedAsleepNote(moved, rows, e.sequence); quietly.add(n); note(n); continue; }
+    if (moved) {
+      if (!movedNoted.has(e.sequence)) { movedNoted.add(e.sequence); const n = movedAsleepNote(moved, rows, e.sequence); quietly.add(n); note(n); } // once, however often the entry comes
+      continue;
+    }
     if (buildAsks(ev, mine, rows, e.sequence)) continue;
     const m = makeWayOf(ev, mine);
     if (m) makeWay.told(m, { ...makeWayCtx(), sequence: e.sequence });
@@ -4274,7 +4277,7 @@ async function answer(req, conn = null) {
       if (told) Object.assign(toward, toldOf(heard, toward.id));
       // soulsimulation/soulsimulation#11676: one who sleeps answers nothing now; what becomes of the words is said
       const sleeper = rowsOf(copy).get(toward?.id ?? (req.op === 'whisper' ? f.target : null)), asleep = asleepNow(sleeper);
-      const waits = asleep && heard !== false ? { note: wordsWait(asleep, realDeadline(clockOf(copy), asleepAt(sleeper))) } : {};
+      const waits = asleep && heard !== false ? { note: wordsWait(asleep, realDeadline(clockOf(copy), asleepAt(sleeper)), Date.now(), (req.op === 'whisper' ? sent : heard) === true) } : {};
       if (asleep && toward) Object.assign(toward, { asleep, ...waits });
       return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}), ...(asleep && !toward ? { asleep, ...waits } : {}) }, null, { now: true });
     }

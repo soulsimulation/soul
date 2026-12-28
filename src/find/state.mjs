@@ -139,7 +139,7 @@ export function stateWordsOf(s) {
     else if (name === 'on') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${nameSaid(v.name)}` }); }
     else if (name === 'holding') { const said = `holding ${v.map((h) => nameSaid(h.name)).join(', ')}`; out.push({ word: 'holding', said }, { word: 'carrying', said }); }
     else if (name === 'activity') continue;
-    else if (name === 'asleep') out.push({ word: 'asleep', said: v }, { word: 'sleeping', said: v });
+    else if (name === 'asleep') out.push({ word: 'asleep', said: v }); // not `sleeping`: "a sleeping place" is a mat, not whoever sleeps
     else if (name === 'alone') out.push({ word: 'alone', said: `alone (no one within ${ALONE_M} m, in no activity)` });
     else if (v === true) out.push({ word: name, said: name });
     else if (v === false) { if (OPPOSITE[name]) out.push({ word: OPPOSITE[name], said: `${OPPOSITE[name]} (${name}: no)` }); }

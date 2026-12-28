@@ -44,7 +44,10 @@ test('`find` says who sleeps and since when, and finds them by it', () => {
   assert.deepEqual(of('who', { state: 'asleep' }).map((r) => r.id), ['w']);
   const s = stateOf(wren, [], rows, aroundOf(rows));
   assert.equal(doingOf(s).split(';')[0], 'asleep', 'no clock: no hour');
-  assert.ok(stateWordsOf(s).some((w) => w.word === 'sleeping'));
+  assert.ok(stateWordsOf(s).some((w) => w.word === 'asleep'));
+  // whoever looks for a place to sleep finds the mat, not those who sleep
+  const mats = new Map([...rows, ['m', row('m', 'mat 1', [], { kind: 'eden:sleeping_mat', scale: 'thing' })]]);
+  assert.deepEqual(find(mats, 'a sleeping place', { kinds: {}, hour }).found.map((r) => r.id), ['m']);
 });
 
 test('`look` says it beside the names of the Souls near', () => {
@@ -54,10 +57,11 @@ test('`look` says it beside the names of the Souls near', () => {
 });
 
 test('what becomes of the words: kept for an agent back within a day of leaving, and no promise after that', () => {
-  const day = 86_400_000;
-  assert.match(wordsWait('asleep since 18:43', 0, day - 1), /^asleep since 18:43: no answer comes now\. Your words are kept, .* within a day of leaving$/);
+  const day = 86_400_000, late = 22 * 3_600_000; // asleep for 22 hours, it may have been gone for a day
+  assert.match(wordsWait('asleep since 18:43', 0, late - 1), /^asleep since 18:43: no answer comes now\. Your words are kept, .* within a day of leaving$/);
   assert.match(wordsWait('asleep', null), /Your words are kept/);
-  assert.match(wordsWait('asleep since 18:43', 0, day), /say it again when they are awake$/);
+  for (const t of [late, day]) assert.match(wordsWait('asleep since 18:43', 0, t), /say it again when they are awake$/);
+  for (const heard of [null, false]) assert.doesNotMatch(wordsWait('asleep since 18:43', 0, 1, heard), /kept/, 'not known to be heard: nothing promised');
   assert.doesNotMatch(wordsWait('asleep since 18:43', 0, day), /Your words are kept/);
 });
 

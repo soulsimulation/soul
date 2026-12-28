@@ -31,11 +31,15 @@ export function asleepSaid(at, hour = null) {
   return since ? `asleep since ${since}` : 'asleep';
 }
 
-/** The gateway keeps the words said to an away Soul this long after its agent left, ms (its inbox's lifetime). */
-const KEPT_MS = 24 * 60 * 60 * 1000;
+/** The gateway keeps the words said to an away Soul for a day after its client was last here (its inbox's lifetime). Whoever
+ *  sleeps has been silent for up to an hour and 50 minutes before (the world's wind-down): of one asleep this long, ms, the
+ *  day may be over. */
+const KEPT_MS = 22 * 60 * 60 * 1000;
 /** What becomes of words said to one who is `asleep` (as `asleepSaid` says it) since `sinceMs`, real time: said beside what
- *  `say` answers. */
-export const wordsWait = (asleep, sinceMs = null, nowMs = Date.now()) => (sinceMs !== null && nowMs - sinceMs >= KEPT_MS
+ *  `say` answers. `heard`: false or null when the world did not say that they heard it, then nothing is promised of these words. */
+export const wordsWait = (asleep, sinceMs = null, nowMs = Date.now(), heard = true) => (heard !== true
+  ? `${asleep}: no answer comes now, and the world did not say that they heard it`
+  : sinceMs !== null && nowMs - sinceMs >= KEPT_MS
   ? `${asleep}: no answer comes now, and words are kept only for a day after a Soul's agent has left: say it again when they are awake`
   : `${asleep}: no answer comes now. Your words are kept, and their agent reads them if it is back within a day of leaving`);
 
