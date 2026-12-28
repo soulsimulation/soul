@@ -15,6 +15,8 @@ const STEP_UM = STEP_MM * 1000, Q = 2 ** 30;
 const BODY_UM = 1_800_000;
 /** A height this far under a floor's is meant for the floor, µm (0 in its frame, one read off a picture), and so near over it. */
 const UNDER_UM = 300_000, ON_UM = 50_000;
+/** As near a low floor's top as a thing that stands on it is, µm: the commands put it there to the micrometre. */
+export const RESTS_UM = 2_000;
 const plain = (n) => String(n?.kind).split('@')[0];
 const isFloor = (n) => plain(n).endsWith(':floor'), isRoom = (n) => plain(n).endsWith(':room');
 const given = (v) => v !== undefined && v !== null;
@@ -23,9 +25,11 @@ const given = (v) => v !== undefined && v !== null;
  * The floors of `nodes` (the copy's, `{ id, kind, parent, fields, pose }`) that are walked as the open ground `ground`;
  * `lift(xUm, zUm)`: the ground's own height there in µm, null off it, or none for ground that has no heights.
  * `is(id)`: whether a floor is one. `top(x, z, self)`: the highest at a point, `{ id, of: its thing, y }` or null, `y` the height
- * walked there, the ground's where that is higher; a thing that is moved, `self`, never stands on its own floor. `lies([x, z], y)`: the same, but null where another floor is what lies
- * there (a room's, a deck's) for a thing put at the height `y`, or given none. `nodes`: the nodes without these surfaces;
- * `size`: how many such floors there are.
+ * walked there, the ground's where that is higher; a thing that is moved, `self`, never
+ * stands on its own floor, nor on one that stands on it. `lies([x, z], y)`: the same, but null where another floor is what
+ * lies there (a room's, a deck's) for a thing put at the height `y`, or given none. `restsOn(id)`: the thing on whose low
+ * floor a thing of the open ground stands, or undefined. `covers`: their surfaces, as `floorsOn` gives them. `nodes`: the
+ * nodes without these surfaces; `size`: how many such floors there are.
  */
 export function lowFloors(nodes, ground, lift) {
   const byId = new Map(nodes.map((n) => [n.id, n])), roomed = new Set(nodes.filter(isRoom).map((n) => n.parent)), sheets = new Map();
@@ -43,9 +47,18 @@ export function lowFloors(nodes, ground, lift) {
     return isFloor(n) && !given(n.fields[F.LAID]) && !roomed.has(id) && all.every(near) && !onAnother(n);
   }).map(([id]) => id));
   const all = [...sheets.values()].flat(), covers = all.filter((s) => low.has(s.id)), others = all.filter((s) => !low.has(s.id));
+  const over = (y, x, z) => Math.round(Math.max(y, lift?.(x, z) ?? -Infinity)), rests = new Map();
+  const restsOn = (id) => {
+    if (!rests.has(id)) {
+      const n = byId.get(id), [x, y, z] = n?.parent === ground && n.pose ? n.pose.at.map(Number) : [];
+      rests.set(id, y === undefined ? undefined : covers.find((c) => c.of !== id && y - c.y >= -RESTS_UM && inside([x, z], c.ring) && Math.abs(over(c.y, x, z) - y) <= RESTS_UM)?.of);
+    }
+    return rests.get(id);
+  };
+  const isOf = (self, of) => { for (const seen = new Set(); of !== undefined && !seen.has(of); of = restsOn(of)) { if (of === self) return true; seen.add(of); } return false; };
   const top = (x, z, self) => {
-    const s = covers.reduce((best, c) => (c.of !== self && (!best || c.y > best.y) && inside([x, z], c.ring) ? c : best), null);
-    return s && { id: s.id, of: s.of, y: Math.round(Math.max(s.y, lift?.(x, z) ?? -Infinity)) };
+    const s = covers.reduce((best, c) => (!(self && isOf(self, c.of)) && (!best || c.y > best.y) && inside([x, z], c.ring) ? c : best), null);
+    return s && { id: s.id, of: s.of, y: over(s.y, x, z) };
   };
   const lies = ([x, z], y) => {
     const c = top(x, z);
@@ -53,7 +66,7 @@ export function lowFloors(nodes, ground, lift) {
     const other = (s) => s.y > c.y - STEP_UM && (y === undefined ? s.y - c.y < BODY_UM : y - s.y >= -UNDER_UM) && inside([x, z], s.ring);
     return others.some(other) ? null : c;
   };
-  return { size: low.size, is, top, lies, nodes: low.size ? nodes.map((n) => (low.has(n.id) ? { ...n, fields: { ...n.fields, [F.SURFACES]: undefined } } : n)) : nodes };
+  return { size: low.size, is, top, lies, restsOn, covers, nodes: low.size ? nodes.map((n) => (low.has(n.id) ? { ...n, fields: { ...n.fields, [F.SURFACES]: undefined } } : n)) : nodes };
 }
 
 /** The ground's height with the low floors on it, as Souls walk it: what stands on the ground stands on these. */
