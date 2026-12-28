@@ -189,6 +189,23 @@ export function habitSaid(r, now) {
   return said.join(' ');
 }
 
+/** What may stand in a printed command as it is; anything else, words somebody chose for instance, is not printed in one. */
+const BARE = /^[A-Za-z0-9][A-Za-z0-9_:.-]*$/, PATTERN = /^[A-Za-z0-9_:.,{}"[\] -]+$/;
+/**
+ * The command that adds habit `r` once more: for the same Soul after `rule remove`, or for a friend's. Without `--yes`,
+ * so that whoever runs it is given the question for their own owner. Null where a word of it is not plainly printable.
+ */
+export function habitAgain(r) {
+  const { event, from, toMe, fields } = r.when, few = event.length === 1 && !toMe, minutes = Number(fields?.[1]) / 60;
+  const when = few && event[0] === ARRIVED && !fields && (from?.length ?? 0) <= 1 ? ['soul-arrives', ...(from ?? [])].join(' ')
+    : few && event[0] === IDLE && !from && Object.keys(fields ?? {}).join() === '1' && Number.isInteger(minutes) ? `idle ${minutes}`
+      : JSON.stringify(event.length === 1 ? { ...r.when, event: event[0] } : r.when);
+  if (!BARE.test(r.act) || !PATTERN.test(when)) return null;
+  // `--every` always for words said: without a habit's flag they are heard once (cli/rule.mjs)
+  return ['rule add', when.startsWith('{') ? `'${when}'` : `"${when}"`, 'act', r.act, ...(r.every !== EVERY_LEAST_MS || event.includes('souls:said') ? ['--every', lengthSaid(r.every)] : []),
+    ...(r.within && r.within !== WITHIN_M ? ['--within', `${r.within}m`] : [])].join(' ');
+}
+
 /** A habit as `rule` lists it. */
 export const shownHabit = (r, now) => ({ id: r.id, says: habitSaid(r, now), when: r.when, do: 'habit', act: r.act, every: lengthSaid(r.every),
-  ...(r.within ? { within_m: r.within } : {}), done: r.done, left: r.left, ...(r.no ? { refused: r.no.reason, ...(r.no.detail ? { detail: r.no.detail } : {}) } : {}) });
+  ...(habitAgain(r) ? { again: habitAgain(r) } : {}), ...(r.within ? { within_m: r.within } : {}), done: r.done, left: r.left, ...(r.no ? { refused: r.no.reason, ...(r.no.detail ? { detail: r.no.detail } : {}) } : {}) });

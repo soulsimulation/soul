@@ -32,10 +32,11 @@ const str = (v) => (typeof v === 'string' && v ? v : null);
 /**
  * A feeder for Soul `soul` in the home `home`, in the world the home calls `world`. `realOf(entry)` gives the real
  * time an entry was seen (ms), `textOf(ref)` a reference's words, `mine(id)` whether an id is this Soul's own body's,
- * `placeOf(id)` a place's or thing's name in the world's copy (null when the copy has none). Returns
+ * `placeOf(id)` a place's or thing's name in the world's copy (null when the copy has none), `actOf()` the name of this
+ * Soul's act that just ended (null when that is not known: an end names none). Returns
  * `feed(entries)`, the number of entries it read; a record already in the log is not written again.
  */
-export function feederFor(home, soul, { world, name = null, textOf = () => null, realOf = () => Date.now(), mine = () => false, placeOf = () => null, now } = {}) {
+export function feederFor(home, soul, { world, name = null, textOf = () => null, realOf = () => Date.now(), mine = () => false, placeOf = () => null, actOf = () => null, now } = {}) {
   const aliases = readAliases(home);
   // A new id with an alias is written as its old one: whoever and wherever this Soul knew before keeps one file.
   const old = (id) => (str(id) ? aliases.toOld.get(id) ?? id : null);
@@ -63,7 +64,7 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
           if (ev.name === MOVE_ENDED) going = null;
           if (!how) return null;
           const phase = how === 'done' ? 'completed' : /^replaced/.test(how) ? 'replaced' : 'failed', at = (phase === 'completed' && to) || str(f[4]);
-          return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
+          return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : str(actOf()) ?? 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
             ...(at ? { endedAt: { place: old(at), placePath: [named(at)] } } : {}) } };
         }
         if (ev.name !== ENDED || !me || !str(f[1]) || !PHASES.has(f[3])) return null;

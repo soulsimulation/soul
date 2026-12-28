@@ -17,7 +17,7 @@ const flat = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').tr
 const clip = (t, n = SAID_WORDS) => { const w = flat(t).split(' '); return w.length > n ? `${w.slice(0, n).join(' ')}…` : w.join(' '); };
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '');
 /** An act as the owner reads it: its verb (`sit:e_12` is "sit", `cook-together:…` "cook together"). */
-const actWord = (act) => flat(act).split(':')[0].replace(/-/g, ' ') || 'act';
+const actWord = (act) => flat(act).split(':')[0].replace(/[-_]/g, ' ') || 'act';
 // Moves are told by arrivals; turning to face someone is the client's own reflex. Neither is a thing done.
 const MINOR = /^(?:walk|go|run|jog|stroll|hang out|approach|follow|fly|ride|turn|face|stand|stop)\b/;
 const PASSING_MS = 60_000;   // an arrival left again this soon was a place passed through on the way

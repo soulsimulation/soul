@@ -371,7 +371,7 @@ function savedHistory() {
 export async function historyAnswer(req) {
   // souls#6346: a seat read before `doctor --fix` (or `upgrade`) filled the world's history reads it once more here.
   const base = seat.history || savedHistory();
-  if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it` };
+  if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it, once. If it says the world publishes none, nothing past can be read there` };
   const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
   if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();

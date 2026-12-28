@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
-import { EVERY_LEAST_MS, HABITS_MOST, Habits, REST_MS, SPACING_MS, habitAct, habitSaid, lengthOf, parseHabit, whoOf } from './habit.mjs';
+import { ruleOf } from '../cli/rule.mjs';
+import { EVERY_LEAST_MS, HABITS_MOST, Habits, REST_MS, SPACING_MS, habitAct, habitAgain, habitSaid, lengthOf, parseHabit, whoOf } from './habit.mjs';
 
 const ME = 's_me', ADA = 's_ada', BO = 's_bo', T0 = Date.parse('2026-12-27T10:00:00Z'), MIN = 60_000, HOUR = 60 * MIN;
 const ARRIVED = 'souls:move-ended', PROPOSED = 'souls:activity-proposed';
@@ -177,4 +178,33 @@ test('the question and the owner\'s line name all a habit waits for: which words
   assert.match(when({ event: 'souls:said', toMe: true, from: [ADA] }), /, when words are said near it, by s_ada, only what is meant for it alone, at most/);
   assert.match(when({ event: PROPOSED, fields: { 2: 7 } }), /, only with "7" as its field 2, at most/);
   assert.match(habitSaid(new Habits(ME).add({ when: { event: 'souls:said', fields: { 1: 'come here' } }, act: 'nod:them' }, T0), T0), /only the words "come here"/);
+});
+
+/** A printed command's words, as a shell reads them. */
+const wordsOf = (line) => [...line.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+
+test('a habit is given as the command that adds it again: the same habit, asked of whoever runs it', () => {
+  for (const [rule, line] of [
+    [wave, 'rule add "soul-arrives" act wave:them'],
+    [{ when: { event: ARRIVED, from: ['s_ada'] }, act: 'bow:them', every: '2h', within: 5 }, 'rule add "soul-arrives s_ada" act bow:them --every 2h --within 5m'],
+    [{ when: { event: 'client:idle', fields: { 1: 1800 } }, act: 'stretch', every: '1d' }, 'rule add "idle 30" act stretch --every 1d'],
+    [{ when: { event: 'souls:said' }, act: 'nod:them' }, `rule add '{"event":"souls:said"}' act nod:them --every 1h`],
+    [{ when: { event: PROPOSED, toMe: true }, act: 'walk:them' }, `rule add '{"event":"souls:activity-proposed","toMe":true}' act walk:them`],
+    [{ when: { event: [ARRIVED, PROPOSED], from: ['s_ada', 's_bo'] }, act: 'wave:them' }, `rule add '{"event":["souls:move-ended","souls:activity-proposed"],"from":["s_ada","s_bo"]}' act wave:them`],
+  ]) {
+    const h = parseHabit(rule);
+    assert.equal(habitAgain(h), line);
+    const [, ...words] = wordsOf(line), asked = ruleOf(words);
+    assert.equal(asked.refused, 'habit-needs-owner-yes', line);
+    assert.deepEqual(parseHabit(ruleOf([...words, '--yes']).req.rule), h, line);
+  }
+});
+
+test('a habit with words somebody chose is not printed as a command', () => {
+  for (const rule of [
+    { when: { event: 'souls:said', fields: { 1: "it's `me` $(now)" } }, act: 'nod:them' },
+    { when: { event: 'souls:said', fields: { 1: 'a\\' } }, act: 'nod:them' },
+    { when: { event: PROPOSED }, act: 'walk:the "old" mill; ls' },
+    { when: { event: PROPOSED }, act: 'walk:$HOME' },
+  ]) assert.equal(habitAgain(parseHabit(rule)), null, JSON.stringify(rule));
 });
