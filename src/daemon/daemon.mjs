@@ -189,7 +189,7 @@ import { exactlyNamed } from '../find/exact.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
-import { thingContents, thingStateWords } from '../find/state.mjs';
+import { postureSaid, thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
@@ -2932,7 +2932,7 @@ function holdingOf(rows, quote = () => true) {
 
 /**
  * Trial 0.137: the brief's own lines about this Soul's body: what it is doing (its newest act still going, by verb and
- * thing, with the most seconds the world gives it; else seated in its seat, or standing), what it holds, and how far
+ * thing, with the most seconds the world gives it; else its crew's work, its seat, or its posture), what it holds, and how far
  * each row is from it (the brief's things, nearest first).
  */
 /** #8452: the copy's calendar items, read once per copy version (a brief, the coming wakes and item entries share it). */
@@ -3064,7 +3064,7 @@ function meNow(rows) {
   if (!body) return {};
   const r = receipts.get(going.at(-1)), on = body.parent ? rows.get(body.parent) : null;
   const work = crewWork(rows, mineIn(rows), (id) => nameIn(rows, id));
-  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : 'standing';
+  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : postureSaid(body, heldKinds());
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
