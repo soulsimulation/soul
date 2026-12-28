@@ -191,10 +191,10 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   return soulClient;
 }
 
-/** souls#6421: the start of creator.md, which stands alone: up to the end of its "Read when needed" paragraph. */
+/** souls#6421: the start of creator.md, which stands alone: up to the part about a wish. */
 export function creatorStart(text) {
-  const k = text.indexOf('**Read when needed.**');
-  return k < 0 ? null : text.slice(0, text.indexOf('\n\n', k) + 1);
+  const k = text.indexOf('\n## A wish');
+  return k < 0 ? null : text.slice(0, k);
 }
 
 if (isMain(import.meta.url)) {
