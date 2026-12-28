@@ -115,7 +115,7 @@ export function landSaid(a, rim) {
       return shape(name);
     }
     if (['flatten', 'fill'].includes(name) && a.level === undefined && a.height !== undefined) words.level = a.height;
-    if (at.path !== undefined) { set({ path: at.path }); if (name === 'lower') words.depth = words.amount; return shape({ raise: 'raise-along', lower: 'ditch' }[name] ?? 'grade'); }
+    if (at.path !== undefined) { set({ path: at.path }); if (name === 'lower') words.depth = words.amount ?? 3; /* as deep as at a spot */ return shape({ raise: 'raise-along', lower: 'ditch' }[name] ?? 'grade'); }
     // over an area, all of it: not less and less from its middle. A hole is filled whole, level with the ground at its edge
     if (name === 'fill' && !box) { const [c, r] = at.round ?? [at.at, half() ?? 12]; at.ring = roundRing(c, r, r); }
     if (at.ring && name !== 'smooth') {

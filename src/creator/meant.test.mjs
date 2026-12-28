@@ -41,6 +41,8 @@ test('what is no command names one, not all; an unclear word takes nothing away'
   no('raise a-1', 'usage', /`?move a-1 --up <metres>/);
   no('scale a-1 2', 'unknown-command', /`make --name my:<name> --like <kind or id> --width <m>`/);
   no('place eden:bench --at 1,2 --scale 2', 'usage', /a size is the kind's/);
+  no('place eden:oak_tree --at 1,0,1 --size 8', 'usage', /a size is the kind's.* takes both its sides: --size <w>x<d>/);
+  for (const [land, size] of [['eden:pond', '8'], ['lake', '20m'], ['eden:hill', '30']]) assert.equal(requestOf(['place', land, '--at', '1,2', '--size', size]).req.world.verb, 'land', `${land}: one number is a size`);
   no('select bench --remove', 'usage', /--name 'bench' --remove those of that name\. Nothing changed/);
   no('rotate a-1', 'usage', /move <id> --turn 90deg/);
   // what stands is not made again by moving it, and a world is not made wider by a word for smaller

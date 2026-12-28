@@ -1426,6 +1426,7 @@ export function worldVerbOf(verb, words) {
     if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(shape)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
     if (shape === 'water' && args[0] !== undefined) out.ref = args.shift();
     else if (out.at === undefined && args[0] !== undefined && /,/.test(args[0])) out.at = args.shift();
+    else if (out.at === undefined && out.in === undefined && args[0] !== undefined && /^[0-9a-f]+-\d+$/.test(args[0])) out.in = args.shift(); // `fill <id>`: that place
     else if (out.at === undefined && args.length === 2 && args.every((w) => /^-?\d+(?:\.\d+)?$/.test(w))) out.at = args.splice(0).join(',');
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);

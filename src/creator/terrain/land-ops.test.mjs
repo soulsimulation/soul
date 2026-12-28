@@ -324,10 +324,12 @@ test('#11609: every shape takes every way of saying where, and another word for 
   assert.match(says('Trench', '--path', '[[10,20],[40,20]]', '--height', '2'), /^Trench as ditch: a ditch 2 m deep and 30 m long, /);
   assert.match(says('raise', '--at', '20,20', '--height', '5'), /^the ground is raised by 5 m at 20,20, /);
   assert.match(says('lower', '--path', '[[10,20],[40,20]]', '--amount', '2'), /^a ditch 2 m deep/);
+  assert.deepEqual([/lowered by 3 m/.test(says('lower', '--at', '20,20')), /^a ditch 3 m deep/.test(says('lower', '--path', '[[10,20],[40,20]]'))], [true, true], 'as deep along a path as at a spot');
   // a size its name does not go: made, and what it is by its size
   assert.match(says('hill', '--at', '20,20', '--radius', '8', '--height', '3'), /^a hill, by its size a knoll, 3 m high and 16 m across, /);
   assert.match(says('hill', '--at', '20,20', '--height', '3'), /^a hill, by its size a knoll, 3 m high and 19\.2 m across, /, 'as wide as a hill of its height');
   assert.match(says('hill', '--at', '20,20', '--height', '20'), /^a hill 20 m high and 160 m across, /, 'one within its sizes as before');
+  for (const [h, name] of [['15', 'a hill, by its size a knoll,'], ['16', 'a hill'], ['60', 'a hill']]) assert.ok(says('hill', '--at', '20,20', '--radius', '5', '--height', h).startsWith(`${name} ${h} m high and 10 m across, `), `${h} m high, 10 across`);
   // over an area all of it goes up, with a slope at its edge
   assert.match(says('raise', '--rect', '20,20,40,24', '--amount', '2'), /^the ground is raised by 2 m over 40 by 24 m, its outer 4 m a slope; the ground itself rises 2 m at most: /);
   assert.match(says('hill', '--rect', '20,20,60,12', '--height', '4'), /^a ridge along it, for the area is long: a ridge, for a hill, by its size a knoll, 4 m high, 48 m long and 12 m across/);
@@ -354,6 +356,24 @@ test('#11609: a landform is named, goes beside a thing or over a place, and grou
   for (const w of [['place', 'eden:pond', '--near', cup.id, '--size', '6x6'], ['place', 'eden:hill', '--beside', cup.id, '--radius', '5', '--height', '2'], ['land', 'pond', '--near', cup.id, '--size', '6x6']]) assert.match(god(copy, ...w).says ?? JSON.stringify(god(copy, ...w)), /^beside /, w.join(' '));
   assert.equal(god(copy, 'land', 'knoll', '--near', `${S}-9999`).code, 'land.near');
   assert.equal(god(copy, 'land', 'mountain', '--near', cup.id).code, 'land.things-there', 'no room for 400 m');
+  // what changes the ground there is means the place it is near; a new shape, and what is near a thing, goes beside it
+  const water = `${S}-93`, tri = [[50, 50], [60, 50], [55, 60]];
+  for (const [land, ...more] of [['fill', '--level', '1'], ['flatten', '--level', '1'], ['raise', '--amount', '2'], ['lower']]) {
+    const it = god(copy, 'land', land, '--near', water, ...more);
+    assert.deepEqual([outline(it), it.says.startsWith(`over ${water} itself: `)], [tri, true], land);
+  }
+  assert.match(god(copy, 'land', 'smooth', '--near', water).says, new RegExp(`^over ${water} itself: the ground is evened out by 50% at 55,55, `));
+  assert.match(god(copy, 'land', 'fill', '--near', water, '--radius', '9', '--level', '1').says, new RegExp(`^round the middle of ${water}: the ground is levelled to 1 m over 18 by 18 m`));
+  assert.deepEqual(outline(god(copy, 'fill', water, '--level', '1')), tri, '`fill <id>` is over that place');
+  assert.match(god(copy, 'land', 'flatten', '--near', cup.id, '--radius', '3').says, /^beside /);
+  assert.match(god(copy, 'land', 'knoll', '--near', water, '--radius', '5', '--height', '2').says, /^beside /);
+  // a water stays where the ground goes over it: said, with what takes it away
+  const gone = new RegExp(`; water ${water} is still there, under the ground: .remove ${water}. takes it away`), part = new RegExp(`; water ${water} is still there, seen over \\d+% of where it was: `);
+  assert.match(god(copy, 'land', 'fill', '--near', water, '--level', '1').says, gone);
+  assert.match(god(copy, 'land', 'hill', '--at', '55,55', '--height', '20', '--radius', '40').says, gone);
+  assert.match(god(copy, 'land', 'raise', '--at', '50,50', '--radius', '6', '--amount', '4').says, part);
+  for (const w of [['flatten', '--rect', '20,20,10,10'], ['lower', '--near', water, '--amount', '2']]) assert.doesNotMatch(god(copy, 'land', ...w).says, /still there/, w.join(' '));
+  assert.match(god(copy, 'land', 'bridge', '--near', cup.id).detail, /is no water: a bridge goes --near <id of a water>/);
   // over a place, or at a spot in it; another thing is no ground
   assert.match(god(copy, 'land', 'knoll', '--in', `${S}-94`, '--at', '10,-20', '--radius', '5').says, /^a knoll /, 'a place that is no water');
   assert.deepEqual(outline(god(copy, 'land', 'raise', '--in', `${S}-93`, '--amount', '1')), [[50, 50], [60, 50], [55, 60]]);
