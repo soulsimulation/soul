@@ -268,7 +268,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
         if (many && !edits && verb === 'edit' && more.build === undefined) more = { ...more, build: many, step: 'lines' };
         // more than one edit holds: the first half, then the rest on the world as it is then
         const half = Math.ceil(live.length / 2);
-        if (live.length === 1) { refuse(live[0], { code: 'edit.ops-count', detail: `it alone is ${size} operations; an edit holds ${OPS_MOST}` }); return null; }
+        if (live.length === 1) { refuse(live[0], { code: 'edit.ops-count', detail: `it alone is ${size} operations, a thing and its colour one each; an edit holds ${OPS_MOST}. Send it by itself: it goes as several` }); return null; }
         return (await together(live.slice(0, half))) ?? together(live.slice(half));
       }
       let ops;

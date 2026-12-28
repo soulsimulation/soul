@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { stepAside } from './free-place.mjs';
 import { lineFrom, singles, linesOf, readable, runLines, wordsOf } from './lines.mjs';
 import { asMeant } from './meant.mjs';
+import { paintedOps, painting } from './painted.mjs';
 import { flagsApart } from './said.mjs';
 import { requestOf, resolve } from './souls-god.mjs';
 
@@ -249,4 +250,16 @@ test('a street whose stalls each need their third spot is still made: those trie
   };
   const a = await run(Array.from({ length: 25 }, (_, k) => `place eden:stall --at ${k * 3},0`).join('\n'), w);
   assert.deepEqual([a.ok, a.made, a.refused], [true, 25, undefined], JSON.stringify(a).slice(0, 300));
+});
+
+test('a line that colours a part its thing has not is left out by its number, and the rest is made as one edit', async () => {
+  const w = worldOf(), put = (ops, id) => ops.find((o) => o.op === 'place' && o.name === id);
+  // as the daemon finishes a batch (`batchFor`): the colours of what it places, then the parts the page paints
+  const ask = async (req) => { const { ops } = painting(req.ops, undefined, () => undefined), p = paintedOps(ops, { kindOf: (id) => put(ops, id)?.kind }); return p.ok === false ? { ...p, sent: false, local: true } : w.asks({ ...req, ops: p.ops }); };
+  const a = await run(Array.from({ length: 25 }, (_, k) => `place eden:stool --at ${k},1 --colour ${k === 12 ? 'door=red' : 'red'}`).join('\n'), w, { ask });
+  assert.deepEqual([a.ok, a.made, a.edits], [true, 24, 1], JSON.stringify(a));
+  assert.deepEqual(a.refused.map((r) => [r.line, r.code]), [[13, 'recolor.no-part']]);
+  assert.match(a.refused[0].detail, /^eden:stool has no part door .*it has seat, wood/, 'no number that nobody gave it');
+  const row = await run('place eden:stool --at 0,0 --row 200 --gap 1 --colour red\nplace eden:cup --at 1,5', worldOf(), { ask });
+  assert.match(row.refused[0].detail, /400 operations.*Send it by itself/);
 });
