@@ -21,6 +21,7 @@ test('a sky takes any of its colours and strengths, and keeps what is not named'
   assert.deepEqual([...named.keys()], [SKY.PALETTE, F_MOOD], 'a palette and a colour are one edit');
   assert.deepEqual(setsOf(skyOps(held, asked(['sky', '--clear']))).get(F_MOOD), []);
   assert.equal(skyOps(world(), asked(['sky', '--clear'])).code, 'mood.none');
+  assert.deepEqual([...setsOf(skyOps(world(), { palette: 'mars-desert', clear: true }))], [[SKY.PALETTE, 'souls:mars-desert'], [F_MOOD, []]], 'with a palette, nothing to clear is no refusal');
 });
 
 test('what the world would refuse is refused or lifted here, and said', () => {
@@ -42,6 +43,10 @@ test('a ground takes one colour or four, for the whole of it or for one place', 
   assert.deepEqual([...red.keys()], [103, F_GROUND_COLOURS]);
   assert.deepEqual(red.get(F_GROUND_COLOURS).map(([n]) => n), ['ground:low', 'ground:base', 'ground:high']);
   assert.equal(red.get(F_GROUND_COLOURS)[1][1], 0x9c3b22);
+  assert.deepEqual([...setsOf(groundOps(ground, { palette: 'snow', clear: true }))], [[103, 'souls:snow'], [F_GROUND_COLOURS, []]]);
+  const black = groundOps(ground, { color: '#000000' });
+  assert.match(black.says, /#000000 for --color is too dark to see by: #1e1e1e/);
+  assert.doesNotMatch(black.says, /--low|--base/, 'only what was given is named');
   assert.match(groundOps(ground, { palette: 'lava' }).detail, /ground --color '#/);
   assert.deepEqual(groundRows([['ground:rock', 0x808080]], { base: '#402010' }).rows, [['ground:base', 0x402010], ['ground:rock', 0x808080]]);
 
@@ -75,10 +80,14 @@ test('a weather has as much fog as asked and holds until it is changed', () => {
   const now = new Map([...sets, [79, UNTIL_CHANGED]]);
   assert.equal(weatherText(weatherOfFields(now), null, 0), 'cloudy (fog 70%) until its creator changes it');
   const held = { id: 'w1', fields: now };
+  const wild = { id: 'w1', fields: new Map([[SKY.WEATHER, 'souls:rain'], [SKY.CLOUD, 95], [SKY.RAIN, 100], [SKY.WIND, 40], [SKY.WEATHER_NEXT, 9_000_000]]) };
+  assert.deepEqual([...setsOf(weatherOps(wild, { fog: '0.2', until: 'changed' }, 5)).values()], ['souls:rain', 95, 100, 40, UNTIL_CHANGED, [20, UNTIL_CHANGED]], 'what is not named stays');
+  assert.deepEqual(setsOf(weatherOps(held, { wind: '0.5' }, 0)).get(F_FOG), [70, 3_600_000_000], 'the fog too');
+  assert.equal(setsOf(weatherOps(wild, { kind: 'rain' }, 0)).get(SKY.RAIN), 60, 'a kind asked for is that kind');
   const rain = setsOf(weatherOps(held, { kind: 'rain', until: 'changed' }, 6_000_000));
   assert.deepEqual([rain.get(SKY.WEATHER_UNTIL), rain.get(F_FOG)], [UNTIL_CHANGED, []], 'an earlier fog does not come back with a later weather');
   const back = setsOf(weatherOps(held, asked(['weather', '--clear']), 7_000_000));
-  assert.deepEqual([...back], [[SKY.WEATHER, 'souls:cloudy'], [SKY.CLOUD, 75], [SKY.RAIN, 0], [SKY.WIND, 20], [SKY.WEATHER_UNTIL, 12_000_000]]);
+  assert.deepEqual([...back], [[SKY.WEATHER, 'souls:cloudy'], [SKY.CLOUD, 75], [SKY.RAIN, 0], [SKY.WIND, 20], [SKY.WEATHER_UNTIL, 22_000_000]]);
   assert.equal(weatherOps(world(), { clear: true }, 7).code, 'weather.none');
   assert.equal(weatherOps(held, { clear: true, kind: 'rain' }, 7).code, 'weather.clear');
   assert.match(weatherOps(world(), { kind: 'snow' }, 0).detail, /ground --palette snow/);

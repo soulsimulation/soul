@@ -56,7 +56,7 @@ of the index below: stop here; come back for what a task needs.
 - Metres everywhere (`--at x,y,z`, a batch's `at`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
   A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them exactly from `describe` or an answer.
 - Use a kind the world has that does what Souls should do; else `help make`. A short
-  name works only when it names one kind; else copy the full name.
+  name works when it names one kind only.
 
 ## The first hour's verbs
 
@@ -86,7 +86,7 @@ of the index below: stop here; come back for what a task needs.
 - Build a room with its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe`: is each id where you meant? Report kinds and ids.
-- Names: `help names`; `names check <file>`.
+- Names: `names check <file>`.
 
 ## Pages
 
@@ -98,14 +98,14 @@ of the index below: stop here; come back for what a task needs.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.
-- `scenes`: working places in one verb, saving your own, day at night, events.
+- `scenes`: working places in one verb, saving your own, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file; a reviewed batch; a naming pass.
 - `import`: an export into a world.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, water, hours, owners, arrival, welcome.
-- `mood`: weather, fog, night, colours of sky, light and ground.
+- `mood`: weather, fog, night, colours of sky and ground.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
 - `many`: swap, line up, place many.

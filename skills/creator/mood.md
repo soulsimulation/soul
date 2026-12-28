@@ -1,5 +1,5 @@
 # god help mood
-When: weather, fog, night, an evening, a season, a planet: colours of sky, light, haze and ground.
+When: weather, fog, night, colours of sky and ground.
 
 One edit and one `undo` each, for all who watch, until you change it. What you don't name stays.
 

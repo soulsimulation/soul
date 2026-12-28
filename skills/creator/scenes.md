@@ -1,5 +1,5 @@
 # god help scenes
-When: working places in one verb, saving your own, day at night, events.
+When: working places in one verb, saving your own, events.
 
 - `node ~/.souls/soul.mjs god scene list`: working places (a cafe, a market stall, a town square) with footprints.
 - `node ~/.souls/soul.mjs god scene place <name> --at x,z` or `--in <room or named place>` [`--yaw r`] puts one down,

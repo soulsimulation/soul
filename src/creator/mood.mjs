@@ -40,6 +40,8 @@ export function lifted(rgb, floor) {
 /** A field's rows as `{ name: number }`, those that read as rows. */
 const heldRows = (v) => new Map((Array.isArray(v) ? v : []).filter((r) => Array.isArray(r) && r.length === 2).map(([n, x]) => [String(n), Number(x)]));
 
+const tooDark = (c, flag, up) => `${hex(c)} for --${flag} is too dark to see by: ${hex(up)}, the darkest of its tone, is taken`;
+
 /** The rows `held` with what `a` gives of `parts`, in the parts' order, and what was lifted; or a refusal. */
 function withParts(held, a, parts, verb) {
   const rows = heldRows(held), lift = [];
@@ -49,7 +51,7 @@ function withParts(held, a, parts, verb) {
       const c = colourOf(a[flag]);
       if (c === null) return no('mood.colour', `--${flag} is a colour, '#rrggbb', not ${a[flag]}`);
       const up = lifted(c, is.floor);
-      if (up !== c) lift.push(`${hex(c)} for --${flag} is too dark to see by: ${hex(up)}, the darkest of its tone, is taken`);
+      if (up !== c) lift.push(tooDark(c, flag, up));
       rows.set(name, up);
     } else {
       const x = Number(a[flag]);
@@ -78,7 +80,7 @@ export function moodOps(world, a) {
   const held = world.fields.get(F_MOOD);
   if (a.clear) {
     if (SKY_FLAGS.some((k) => a[k] !== undefined)) return no('mood.clear', 'sky --clear takes every colour and strength of its own away: give none beside it');
-    if (!heldRows(held).size) return no('mood.none', 'the sky has no colours of its own to take away');
+    if (!heldRows(held).size && a.palette === undefined) return no('mood.none', 'the sky has no colours of its own to take away');
     return { ops: [{ op: 'set', node: world.id, field: F_MOOD, value: [] }], says: 'the sky, its light and its haze are as ever' };
   }
   const w = withParts(held, a, SKY_PARTS, 'sky');
@@ -93,15 +95,17 @@ const spread = (rgb) => { const c = channels(rgb); return { low: hex(of(c.map((x
 export function groundRows(held, a) {
   if (a.clear) {
     if (GROUND_FLAGS.some((k) => a[k] !== undefined)) return no('mood.clear', 'ground --clear takes every colour of its own away: give none beside it');
-    return heldRows(held).size ? { rows: [], says: 'the colours of its palette again' } : no('mood.none', 'that ground has no colours of its own to take away');
+    return heldRows(held).size || a.palette !== undefined ? { rows: [], says: 'the colours of its palette again' } : no('mood.none', 'that ground has no colours of its own to take away');
   }
-  let all = a;
+  let all = a, dark = [];
   if (a.color !== undefined) {
     const c = colourOf(a.color);
     if (c === null) return no('mood.colour', `--color is a colour, '#rrggbb', not ${a.color}`);
-    all = { ...spread(c), ...Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined)) };
+    const up = lifted(c, GROUND_PARTS.base[1].floor * 1.25); // so that the low ground, a fifth darker, is not too dark either
+    if (up !== c) dark = [tooDark(c, 'color', up)];
+    all = { ...spread(up), ...Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined)) };
   }
   const w = withParts(held, all, GROUND_PARTS, 'ground');
   if (w.ok === false) return w;
-  return { rows: w.rows, says: [said(w.rows, GROUND_PARTS), ...w.lift].join('. ') };
+  return { rows: w.rows, says: [said(w.rows, GROUND_PARTS), ...dark, ...w.lift].join('. ') };
 }
