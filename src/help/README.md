@@ -52,7 +52,7 @@ Soul, a harness) is in a page.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (second level) must be named by an indexed page's `See also:`: `carry`, `build`,
    `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `develop` by `safety`; `away`, `director-turn` by `awake`; `away-turn`, `habits`, `wakes` by `time`; `director-together`, `scene` by `director`; `director-notes` by `memory`. `start` (the core's line)
-   counts as indexed: it names `approve`, `away-setup`. An app's page (`harness.mjs`) is
+   is indexed too: it names `approve`, `away-setup`. An app's page (`harness.mjs`) is
    one further, by `help harness`; each names `harnesses`.
    `help automation`, `help listening`: other names of `awake`.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, the world's words: it is

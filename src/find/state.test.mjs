@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { find } from './find.mjs';
-import { aroundOf, doingOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
+import { aroundOf, doingOf, postureWord, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 const everyone = { rule: 'everyone' };
 const kinds = {
@@ -113,4 +113,8 @@ test('#6456: a Soul\'s body as facts: what it sits on, holds and takes part in, 
   assert.equal(doingOf(of('bo')), 'sitting on "north bench"; in a conversation with you');
   assert.equal(doingOf({}), null);
   assert.deepEqual(stateOf(people.get('ada'), null, people), {}, 'without what is around it, nothing of the sort');
+});
+
+test('how a body holds itself, in one word: sitting on the ground is not standing', () => {
+  assert.deepEqual(['sit', 'lie', 'kneel', 'lean', 'stand', undefined].map(postureWord), ['sitting', 'lying', 'kneeling', 'leaning', 'standing', 'standing']);
 });
