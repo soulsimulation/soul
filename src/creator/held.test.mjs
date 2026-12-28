@@ -148,6 +148,20 @@ test('soulsimulation/soulsimulation#11633: a lake waits for the Soul its refusal
   assert.match(t.notes.at(-1).say, /land lake\) was sent and done$/);
 });
 
+test('soulsimulation/soulsimulation#11633: a Soul the world still has where it stood, named as a thing to be moved with the ground, is one in the way; a chair named so is not', async () => {
+  const said = (id) => ({ ok: false, code: 'edit.terrain-unsettled', detail: `Ada (${id}) rests where the ground changes; the batch must move it to y = -0.03 m` });
+  const t = made({ answers: [said(ADA), { ok: true }, said('0a'.repeat(16) + '-99')] });
+  t.rows.set(ADA, { ...t.rows.get('b-1'), id: ADA, pos: [20 * M, 0, 5 * M] }); t.rows.delete('b-1');
+  t.held.hold(LAKE, null, namedIn(t.rows, ADA), 10, 'edit.body-stale');
+  t.now += 2_000; await t.held.tick();
+  assert.deepEqual([t.sent.length, t.held.list()[0]?.last_refused, t.held.list()[0]?.in_the_way.map((s) => s.name)], [1, 'edit.terrain-unsettled', ['Ada']]);
+  t.now += 2_000; await t.held.tick();
+  assert.deepEqual([t.sent.length, t.held.done[0].answer.ok], [2, true], 'tried again by itself');
+  t.held.hold(LAKE, null, [], 10, 'edit.body-stale');
+  t.now += 2_000; await t.held.tick();
+  assert.deepEqual([t.held.list().length, t.held.done.at(-1).answer.code], [0, 'edit.terrain-unsettled'], 'the edit forgot a thing: said, not waited for');
+});
+
 test('soulsimulation/soulsimulation#11633: one that names nobody is tried again by itself; one refused for another reason ends, and says so', async () => {
   const t = made({ answers: [{ ok: false, code: 'edit.in-use' }, { ok: false, code: 'select.nothing' }] });
   t.held.hold({ op: 'edit', world: { verb: 'select' } }, null, [], 10, 'edit.body-stale');

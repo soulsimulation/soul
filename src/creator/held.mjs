@@ -25,6 +25,13 @@ export const PAD_MM = 500, HALF_MM = 500;
  * soulsimulation/soulsimulation#6894): a held edit refused so stays held, sent again once a Soul has moved.
  */
 export const IN_THE_WAY = new Set(['edit.would-bury', 'edit.in-use', 'edit.would-cut-off', 'edit.terrain-under-soul', 'edit.body-stale']);
+/** What the world calls a Soul that its own record still has where the ground changes, though it has walked on: a thing that the edit
+ *  must move with the ground. It is one in the way as well, when the refusal names a Soul (soulsimulation/soulsimulation#11633). */
+const WALKED_ON = 'edit.terrain-unsettled';
+/** The refusals of a Soul that was still walking: nothing has to be seen to move before the next try. */
+const WALKING = new Set(['edit.body-stale', WALKED_ON]);
+/** Whether `a` is the world's refusal because of a Soul in the way, on a copy with `rows`. */
+export const forASoul = (rows, a) => a?.ok === false && (IN_THE_WAY.has(a.code) || (a.code === WALKED_ON && namedIn(rows, a.detail).length > 0));
 /** How many finished held edits `held --done` keeps; how often the held edits are looked at, ms. */
 export const DONE_KEPT = 50, TICK_MS = 500;
 /** How long between two tries of an edit that is worked out anew each time, ms: a Soul walks a while where a lake is to be. */
@@ -185,8 +192,8 @@ export class Held {
   /** Where the Souls stand whose moving lets an edit be tried again: those the refusal of one without a box named, else all. */
   where(souls, box) { return bodiesNow(this.rows(), !box && souls.length ? new Set(souls.map((s) => s.body)) : null); }
 
-  /** What an edit refused with `code` waits to see change; null: nothing, the Soul was still walking (`edit.body-stale`). */
-  triedAt(code, souls, box) { return !code || (!box && code === 'edit.body-stale') ? null : this.where(souls, box); }
+  /** What an edit refused with `code` waits to see change; null: nothing, the Soul was still walking. */
+  triedAt(code, souls, box) { return !code || (!box && WALKING.has(code)) ? null : this.where(souls, box); }
 
   list() { return this.held.map((h) => this.shown(h)); }
 
@@ -264,7 +271,7 @@ export class Held {
         h.sending = true;
         let a;
         try { a = await this.send(h.req); } finally { h.sending = false; }
-        if (a?.ok === false && IN_THE_WAY.has(a.code) && this.now() < h.until) {
+        if (forASoul(this.rows(), a) && this.now() < h.until) {
           h.last = a.code;
           if (!h.box) { h.souls = namedIn(this.rows(), a.detail); h.tried = this.triedAt(a.code, h.souls, null); }
           this.save();

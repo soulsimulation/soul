@@ -37,7 +37,7 @@ import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
-import { Held, IN_THE_WAY, isAnew, namedIn, withinOf } from '../creator/held.mjs';
+import { forASoul, Held, IN_THE_WAY, isAnew, namedIn, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { paintedOps } from '../creator/painted.mjs';
@@ -89,7 +89,7 @@ async function holdEdit(req) {
   if (isAnew(edit)) {
     // soulsimulation/soulsimulation#11633: worked out from the world each time it is sent, so its refusal says who is in the way
     const a = await editOnce(edit);
-    return a.ok !== false || !IN_THE_WAY.has(a.code) ? a : heldSaid(edit, null, namedIn(rowsOf(copy), a.detail), within, a.code);
+    return !forASoul(rowsOf(copy), a) ? a : heldSaid(edit, null, namedIn(rowsOf(copy), a.detail), within, a.code);
   }
   const age = await ageAfter();
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
@@ -104,7 +104,7 @@ async function holdEdit(req) {
     // No Soul in the way on the copy: sent now, as without the flag; a refusal that one is (the copy a moment behind
     // the world, or a Soul cut off from outside the box) holds it all the same.
     const a = await editOnce(edit);
-    if (a.ok !== false || !IN_THE_WAY.has(a.code)) return a;
+    if (!forASoul(rowsOf(copy), a)) return a;
     refused = a.code;
   }
   return heldSaid(edit, box, souls, within, refused);
