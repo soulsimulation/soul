@@ -1451,7 +1451,7 @@ async function batchFor(req) {
   // soulsimulation/soulsimulation#11583: a flag the verb never looked at is refused, not passed over
   const asked = req.world ? reading(req.world) : null, w = coloured(await worldBatch(asked ? { ...req, world: asked.words } : req), req.world?.colour === undefined ? undefined : asked.words.colour);
   if (w.ok === false || !Array.isArray(w.ops)) return w;
-  if (asked?.words.through) w.ops = meantThrough(w.ops);
+  if (asked?.words.verb === 'move' && asked.words.through) w.ops = meantThrough(w.ops);
   const idle = asked?.unread();
   if (idle) return idle;
   const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);

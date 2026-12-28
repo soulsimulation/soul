@@ -69,13 +69,14 @@ function spotOf(s) {
   return { op, ...(parent === undefined ? {} : { in: parent }), atUm: at };
 }
 /** soulsimulation/soulsimulation#11654: what the same field says of a thing that may stand through another on purpose:
- *  `{ op }` (its key 11), and `into: { in, atUm, turn }` when it stands on the floors of a building it is not in: where it is in that one
- *  (7 to 9, and 10, the turn, ×2^30). Null for a refusal that no such word would change. */
+ *  `{ op }`, the operation to say it of (its key 11); or, once that is said, `{ op, into: { in, atUm, turn } }` when it stands on the
+ *  floors of a building it is not in: the operation and where it is in that one (7 to 9, and 10, the turn, ×2^30; the world leaves 11
+ *  out then). Null for a refusal that no such word would change. */
 export function answerMeant(code, bytes) {
   let frame;
   if (Number(code) !== 2) return null;
   try { frame = decode(bytes); } catch { return null; }
-  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null, op = s instanceof Map ? num(s.get(11)) : undefined;
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null, op = s instanceof Map ? num(s.get(s.has(10) && !s.has(11) ? 7 : 11)) : undefined;
   if (!Number.isSafeInteger(op) || op < 0) return null;
   const spot = s.has(10) ? spotOf(s) : null, turn = s.has(10) && Array.isArray(s.get(10)) ? s.get(10).map(num) : [];
   const { in: into, atUm } = spot ?? {};

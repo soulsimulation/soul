@@ -43,7 +43,7 @@ test('the refusal\'s fact: it may be meant so, and where the thing is in the bui
   const spot = [[7, 1], [8, id(BUILDING)], [9, AT]];
   assert.deepEqual(answerMeant(2, answerFrame(2, [[11, 1]])), { op: 1 });
   assert.deepEqual(answerMeant(2, answerFrame(2, [...spot, [11, 1]])), { op: 1 }, 'a free spot beside it is no building');
-  assert.deepEqual(answerMeant(2, answerFrame(2, [...spot, [10, TURN], [11, 1]])), { op: 1, into: { in: text(BUILDING), atUm: AT, turn: TURN } });
+  assert.deepEqual(answerMeant(2, answerFrame(2, [...spot, [10, TURN]])), { op: 1, into: { in: text(BUILDING), atUm: AT, turn: TURN } }, 'as the world says it once the word is there: without 11');
   assert.deepEqual([answerFree(2, answerFrame(2, [...spot, [11, 1]]))?.op, answerFree(2, answerFrame(2, [...spot, [10, TURN], [11, 1]]))], [1, null], 'nor is that place a free spot');
   for (const f of [null, spot, [[11, -1]]]) assert.equal(answerMeant(2, answerFrame(2, f)), null);
   assert.equal(answerMeant(1, answerFrame(1, [[11, 1]])), null);
