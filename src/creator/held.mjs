@@ -30,13 +30,15 @@ export const IN_THE_WAY = new Set(['edit.would-bury', 'edit.in-use', 'edit.would
 const WALKED_ON = 'edit.terrain-unsettled';
 /** The refusals of a Soul that was still walking: nothing has to be seen to move before the next try. */
 const WALKING = new Set(['edit.body-stale', WALKED_ON]);
-/** Whether `a` is the world's refusal because of a Soul in the way, on a copy with `rows`. */
-export const forASoul = (rows, a) => a?.ok === false && (IN_THE_WAY.has(a.code) || (a.code === WALKED_ON && namedIn(rows, a.detail).length > 0));
+/** Whether `a` is the world's refusal because of a Soul in the way, on a copy with `rows`. Not when it went as several edits
+ *  (many-edits.mjs) and the first of them (`edits`) are made: sent again whole, it would move those twice. */
+export const forASoul = (rows, a) => a?.ok === false && !a.edits && (IN_THE_WAY.has(a.code) || (a.code === WALKED_ON && namedIn(rows, a.detail).length > 0));
 /** How many finished held edits `held --done` keeps; how often the held edits are looked at, ms. */
 export const DONE_KEPT = 50, TICK_MS = 500;
 /** How long between two tries of an edit that is worked out anew each time, ms: a Soul walks a while where a lake is to be. */
 export const ANEW_MS = 2_000;
-/** And how long one waits at most though nobody has moved since: the copy may have been ahead of the refusal, ms. */
+/** And how long one waits at most though nobody has moved since: the copy may have been ahead of the refusal, ms. Each
+ *  time nobody has, twice as long: a lake is megabytes, and a Soul may sleep where it is to be. */
 const STILL_MS = 15_000;
 const ANEW = new Set(['land', 'expand', 'furnish', 'select']);
 /** Whether an edit is worked out anew each time it is sent, so that only its refusal says whether a Soul is in the way. */
@@ -257,11 +259,12 @@ export class Held {
         if (h.box) h.souls = inTheWay(this.rows(), h.box);
         if (h.box && h.souls.length) continue;
         const where = this.where(h.souls, h.box);
-        const since = this.now() - h.sentAt;
-        if (h.tried === where && (h.box || since < STILL_MS)) continue;
-        if (!h.box && since < ANEW_MS) continue;
+        const since = this.now() - h.sentAt, still = h.tried === where, begun = this.now();
+        if (still && (h.box || since < (h.still ?? STILL_MS))) continue;
+        // since its last answer, and longer after a slow one: a large edit is not sent back to back while a Soul walks
+        if (!h.box && since < Math.max(ANEW_MS, 2 * (h.took ?? 0))) continue;
+        h.still = still ? 2 * (h.still ?? STILL_MS) : STILL_MS;
         h.tried = where;
-        h.sentAt = this.now();
         const v = h.box ? await this.check(h.req) : null; // one without a box is checked as it is sent
         if (v?.ok === false) {
           const row = this.finish(h, { outcome: 'refused', sent: false, answer: v });
@@ -270,7 +273,7 @@ export class Held {
         }
         h.sending = true;
         let a;
-        try { a = await this.send(h.req); } finally { h.sending = false; }
+        try { a = await this.send(h.req); } finally { h.sending = false; h.sentAt = this.now(); h.took = h.sentAt - begun; }
         if (forASoul(this.rows(), a) && this.now() < h.until) {
           h.last = a.code;
           if (!h.box) { h.souls = namedIn(this.rows(), a.detail); h.tried = this.triedAt(a.code, h.souls, null); }
@@ -278,7 +281,7 @@ export class Held {
           continue;
         }
         const row = this.finish(h, { outcome: 'sent', sent: true, answer: a });
-        this.note({ kind: 'held', ...row, say: a?.ok === false ? `held edit ${h.n} (${h.what}) was sent and refused: ${a.code}` : `held edit ${h.n} (${h.what}) was sent and done${a?.note ? `; ${a.note}` : ''}` });
+        this.note({ kind: 'held', ...row, say: a?.ok === false ? `held edit ${h.n} (${h.what}) was sent and ${a.edits ? `stopped half way: ${a.detail}` : `refused: ${a.code}`}` : `held edit ${h.n} (${h.what}) was sent and done${a?.note ? `; ${a.note}` : ''}` });
       }
     } finally { this.busy = false; }
   }
