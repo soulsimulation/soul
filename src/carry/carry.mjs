@@ -630,10 +630,19 @@ export function clearStart(ctx, crew, goal) {
 export async function goOn(answer, ask) {
   if (!answer || typeof answer !== 'object' || !answer.then) return answer;
   const { then, via, clear, ...first } = answer;
-  // refused, still going after the command's wait (the asked walk would replace the step), or a keyed command's kept
-  // answer (its second step was sent with the first): the first answer as it is
-  if (first.ok !== true || first.stillRunning || first.repeat) return first;
-  const on = await ask(then);
+  if (first.ok !== true || first.stillRunning) return first;
+  // The caller's key keeps only the sidestep. Its receipt cannot tell us how the destination walk ended,
+  // or whether it was sent. Never send it again or present the sidestep's in_place as arrival.
+  if (first.repeat || first.phase !== 'done' || first.sent === false || first.in_place === false) {
+    const { next, ...step } = first;
+    return { ok: false, phase: 'not-known', code: 'carry-destination-unknown',
+      ...(first.repeat ? { repeat: true, sent: false } : {}), sidestep: { ...step, via, ...clear },
+      detail: 'Only the first step of this carry is known. Check where the crew and load are before moving again.' };
+  }
+  // #11786: a continuation from the daemon can still have the first walk's transport name. Let the
+  // client name the new walk once for all its retries, or the cache will return the first answer.
+  const { asked, ...walk } = then;
+  const on = await ask(walk);
   return on && typeof on === 'object' ? { ...on, cleared: { via, ...(clear ?? {}) } } : on;
 }
 

@@ -724,7 +724,7 @@ test('#5501: a post in the back carrier\'s first metre steps the crew square to 
   assert.equal(carryIntents({ do: 'to', crew: CREW, where: '4.35,0', via: 'west' }, ctx).code, 'carry-usage');
   // The command sends the second step once the first has ended; a first step refused is the answer.
   const asked = [];
-  const done = await goOn({ ok: true, to: [1.35, -0.5], then: out.then, via: out.via, clear: out.clear }, async (r) => { asked.push(r); return { ok: true, phase: 'done' }; });
+  const done = await goOn({ ok: true, phase: 'done', to: [1.35, -0.5], then: out.then, via: out.via, clear: out.clear }, async (r) => { asked.push(r); return { ok: true, phase: 'done' }; });
   assert.deepEqual(asked, [out.then]);
   assert.deepEqual(done, { ok: true, phase: 'done', cleared: { via: [1.35, -0.5], carrier: BACK, thing: POST } });
   assert.deepEqual(await goOn({ ok: false, code: 'souls:crew-held-up', then: out.then }, () => assert.fail('not sent')), { ok: false, code: 'souls:crew-held-up' });
