@@ -231,10 +231,12 @@ test('soulsimulation#8122: the command printed is the step the world names: a ri
       mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map(() => ({ verdict: 'yes' })) };
     bind(d); bindTogether(d); bindIntents(d);
   };
-  const said = (verb, reason, detail) => { const r = refused(verb, id(8), reason); r.answers[0].detail = detail; return suggestionFor(r); };
+  const said = (verb, reason, detail, args) => { const r = refused(verb, id(8), reason, args); r.answers[0].detail = detail; return suggestionFor(r); };
   at('boat', boat);
   const rise = said('eden:ride', 'resource-held', `you are lying in canal-narrowboat-1 (${id(8)}), which holds your legs; next: rise, then ask again`);
   assert.deepEqual([rise.act, rise.then], ['eden:rise', `ride:${id(8)}`]);
+  const named = (args) => { const step = said('eden:ride', 'resource-held', 'your legs are held; next: rise, then ask again', args); return [step.then, /with all you gave it$/.test(step.why)]; };
+  assert.deepEqual([named({ seat: 'left' }), named({ words: { 23: 'see you at nine' } })], [[`ride:${id(8)} seat=left`, false], [`ride:${id(8)}`, true]], 'what it was given goes with it, or is said');
   at('full', kettle);
   const down = said('eden:take', 'no_free_hand', 'it takes a free hand; you have none; next: put down what you hold');
   assert.deepEqual([down.command, down.then], [`set-down ${id(5)} here`, `take:${id(8)}`]);
@@ -373,5 +375,10 @@ test('a named seat held by another act: the step offered asks for that seat agai
   }
   const long = suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { words: { 23: 'see you at nine' } }));
   assert.deepEqual([long?.act, /with all you gave it$/.test(long?.why)], [`deal:${id(3)}`, true]);
+  // a step is run as it is offered: a word with signs a command line reads for itself is said, never offered
+  for (const word of ['$(id)', '`id`', "don't", 'a;b', 'a&b', '>out', '*']) {
+    const step = suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { seat: 'left', words: { 23: word } }));
+    assert.deepEqual([step?.act, /with all you gave it$/.test(step?.why)], [`deal:${id(3)}`, true], word);
+  }
   assert.equal(suggestionFor(refused('eden:deal', id(3), 'thing-reserved'))?.act, `deal:${id(3)}`);
 });

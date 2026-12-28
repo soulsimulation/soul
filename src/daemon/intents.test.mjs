@@ -269,6 +269,10 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     assert.equal(e.try.act, `steer:${id(2)} toward=${id(5)}`);
     return actsOf(e.try.act.split(' '), { resolve: true })[0].drive.id === id(5);
   });
+  assert.throws(() => actsOf([`steer:${id(2)}`, 'toward=9,5', 'x=1'], { resolve: true }), (e) => {
+    assert.equal(e.try.act, `steer:${id(2)} toward=9,5`);
+    return actsOf(e.try.act.split(' '), { resolve: true })[0].drive.at.join() === '9,5';
+  });
   // toward another cart: a drive to where it stands, not a seat in it
   assert.deepEqual(actsOf([`steer:${id(2)}`, `toward=${id(5)}`], { resolve: true }).map((c) => [c.verb, c.this, c.drive.id]), [['carrier:steer', id(2), id(5)]]);
   cart.vehicle.steer = 'turn_wheel'; cart.forms.turn_wheel = {};
