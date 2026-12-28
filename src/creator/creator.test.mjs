@@ -265,9 +265,11 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
   }
   assert.equal((await god('check', 'sky', '--palette', 'eden-summer')).ok, true);
-  const dusk = await god('sky', '--palette', 'dusk'); // soulsimulation/soulsimulation#11318: an hour, no colour
-  assert.equal(dusk.code, 'sky.palette-hour', JSON.stringify(dusk));
-  assert.match(dusk.detail, /time 18:45/); assert.match(dusk.fix, /time <HH:MM>/);
+  // soulsimulation/soulsimulation#11318: dusk is an hour, no colour. Refused with `time 18:45` until #11607; now that is what it does, and says
+  const dusk = await god('sky', '--palette', 'dusk');
+  assert.equal(dusk.ok, true, JSON.stringify(dusk));
+  assert.match(dusk.did, /^dusk is an hour: the sky is shown at 18:45, and stays there until time live/);
+  assert.equal((await god('time', 'live')).ok, true);
   const sky = await god('sky', '--palette', 'mars-desert');
   assert.equal(sky.ok, true, JSON.stringify(sky));
   assert.equal((await god('sky', '--palette', 'purple')).code, 'sky.palette-unknown');
@@ -353,7 +355,9 @@ test('time stages the hour the page shows; the page source reads it; the world c
   assert.equal(staged.ok, true, JSON.stringify(staged));
   const shown = await settled((r) => r?.skyHour === 18.5 * 3_600_000_000);
   assert.equal(clockOf(shown.fields), clockOf(before.fields), 'the calendar and the world clock\'s mapping are unchanged');
-  for (const [args, code] of [[['time', '25:00'], 'time.form'], [['time'], 'time.form'], [['time', '--speed', '2'], 'time.never-stops'], [['time', '--pause'], 'time.never-stops']]) {
+  const alone = await god('time'); // soulsimulation/soulsimulation#11607: with nothing after it, the hour as it is
+  assert.deepEqual([alone.ok, alone.sent, alone.shown], [true, false, '18:30'], JSON.stringify(alone));
+  for (const [args, code] of [[['time', '25:00'], 'time.form'], [['time', '--speed', '2'], 'time.never-stops'], [['time', '--pause'], 'time.never-stops']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix, 'a refusal says what to do');
@@ -367,7 +371,7 @@ test('time stages the hour the page shows; the page source reads it; the world c
   assert.equal(t.ok, true, JSON.stringify(t));
   assert.deepEqual(t.rows.map((r) => [r.verb, r.ok, r.code ?? null]), [
     ['time', true, null], ['time', false, 'time.never-stops'], ['time', false, 'time.never-stops'], ['time', false, 'time.form'],
-    ['time', false, 'time.form'], ['time', true, null], ['check time', true, null],
+    ['time', true, null], ['time', true, null], ['check time', true, null],
   ]);
   assert.ok(t.rows.every((r) => !Number.isNaN(Date.parse(r.at))), 'each row has its time');
   assert.match(t.rows[3].detail, /time <HH:MM \| live>/, 'a refusal keeps its reason');
