@@ -47,7 +47,7 @@ Serve each (`pending`, `owner` in answers) first, one call:
 
 ## Refused
 
-`ok: false`: say its `code` (`detail`: why). `try` would work: take it only if it serves the ask, saying what differs; else stop. Timeout: `receipt`; resend only if `act.not-done`. `not-connected`: resend once, then say so.
+`ok: false`: say its `code` (`detail`: why). `try` would work: take it only if it serves the ask, saying what differs; else stop. Timeout: its `try`; resend only if `act.not-done`. `not-connected`: resend once, then say so.
 
 ## Help pages
 
