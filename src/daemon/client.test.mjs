@@ -154,6 +154,7 @@ test('three silences: the command says which Soul is down and the last line of i
     assert.equal(e.code, 'daemon-not-started');
     assert.equal(e.soul, 's_quiet');
     assert.match(e.message, /^Quill \(s_quiet\) is down after 3 starts \(it said nothing in time\): syncing the copy$/);
+    assert.match(e.say, /^Quill's client had not finished starting\. Run the same command again\.$/);
     return true;
   });
   assert.equal(tries, START_TRIES);

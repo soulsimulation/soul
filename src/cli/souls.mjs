@@ -733,7 +733,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
 }
 
 /** Why a start gave no answer: the client did not start, or it runs and is slow to answer. */
-const notUp = (e) => `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}.`;
+const notUp = (e) => `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 320)}.${typeof e.say === 'string' ? ` ${e.say}` : ''}`;
 
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
 async function startSoul(home, { soul, name }, again) {
