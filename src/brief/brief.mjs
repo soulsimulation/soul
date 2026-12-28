@@ -268,9 +268,10 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     const part = rows.get(p.of);
     if (part && p.id !== at?.body.parent && (roomIds.has(part.id) || roomIds.has(part.parent))) inRoom.push({ ...rows.get(p.id), name: p.name });
   }
-  // Who sits or lies here is here as who stands is: each held body by the room it would find itself in (`whereOf`).
-  const held = [...rows.values()].filter((r) => BODY.test(r.kind) && r.id !== mine && !ROOMLIKE.test(rows.get(r.parent)?.kind) && whereOf(rows, r.id)?.room === room);
-  const bodies = inRoom.filter((r) => BODY.test(r.kind)).length + held.length;
+  // Who is here: indoors, each other body that would find itself in this same room (`whereOf`), standing, sitting or lying: so
+  // of two people each counts the other, or neither does. On open ground, whoever stands on it, as before.
+  const indoors = /:(room|floor)$/.test(room.kind) && at?.room === room;
+  const bodies = (indoors ? [...rows.values()].filter((r) => BODY.test(r.kind) && r.id !== mine && whereOf(rows, r.id)?.room === room) : inRoom.filter((r) => BODY.test(r.kind))).length;
   // Nearest first where the copy places them (a world's open ground holds thousands: what is near is what matters),
   // then by name; with no distances, by name alone.
   const away = new Map(metres ? inRoom.map((r) => [r.id, metres(r)]) : []);

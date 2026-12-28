@@ -19,7 +19,7 @@ function house(more = {}) {
     { id: 'stool', kind: 'eden:stool', parent: 'low', pos: at(0, 1) }, { id: 'sofa', kind: 'eden:sofa', parent: 'low', pos: at(0, -1) },
     { id: 'cushion', kind: 'eden:cushion', parent: 'sofa', pos: at(0) }, { id: 'hallchair', kind: 'eden:chair', parent: 'hall', pos: at(0) },
     { id: 'hallstool', kind: 'eden:stool', parent: 'low', pos: at(6) }, { id: 'loftbed', kind: 'eden:bed', parent: 'loft', pos: at(0) },
-    { id: 'bench', kind: 'eden:bench', parent: 'g', pos: at(0) },
+    { id: 'bench', kind: 'eden:bench', parent: 'g', pos: at(2000) },
     { id: 'me', kind: 'souls:body', soul: 'soul-me', parent: 'low', pos: at(0.5) }, { id: 'bo', kind: 'souls:body', soul: 'soul-bo', parent: 'low', pos: at(-0.5) },
   ].map((r) => ({ name: r.id, path: [], children: 0, ...r, ...more[r.id] }));
   return new Map(rows.map((r) => [r.id, r]));
@@ -64,9 +64,25 @@ test('on a chair set down on the floor I am in the room the chair stands in, and
   assert.equal(whereOf(rows, 'soul-me').room.id, 'low');
 });
 
-test('out of doors one who sits counts as one who stands', () => {
-  const rows = house({ me: { parent: 'g', pos: [0, 0, 0] }, bo: { parent: 'g', pos: [1e6, 0, 0] } }), standing = look(rows).bodies;
+test('of two people each counts the other or neither does: along a room\'s wall, in its doorway, on the landing, standing or seated', () => {
+  let together = 0, apart = 0;
+  for (const mine of [...HERE, 'hallstool', 'loftbed']) for (const his of ['low', 'stool']) for (let x = 0; x <= 9; x += 0.25) {
+    const spot = [x * 1e6, 0, 0], rows = house({ me: { parent: mine, pos: [0, 0, 0] }, ...(his === 'low' ? { bo: { parent: 'low', pos: spot } } : { stool: { pos: spot }, bo: { parent: 'stool', pos: [0, 0, 0] } }) });
+    const [a, b] = [look(rows).bodies, look(rows, 'soul-bo').bodies];
+    assert.equal(a, b, `I in ${mine}, Bo in ${his} at ${x} m`);
+    if (a) together++; else apart++;
+  }
+  assert.ok(together > 50 && apart > 50);
+  // On the landing nobody in a room is counted; who else is on the landing is.
+  const rows = house({ me: { parent: 'low', pos: [0, 0, 9e6] } });
+  assert.equal(look(rows).bodies, 0);
+  rows.get('bo').pos = [1e6, 0, 9e6];
+  assert.equal(look(rows).bodies, 1);
+});
+
+test('open ground is as it was: who stands on it counts, and one on a far bench is not told of', () => {
+  const rows = house({ me: { parent: 'g', pos: [0, 0, 0] }, bo: { parent: 'g', pos: [1e6, 0, 0] } });
+  assert.equal(look(rows).bodies, 1);
   rows.set('bo', { ...rows.get('bo'), parent: 'bench', pos: [0, 0, 0] });
-  assert.equal(standing, 1);
-  assert.equal(look(rows).bodies, standing);
+  assert.equal(look(rows).bodies, 0);
 });
