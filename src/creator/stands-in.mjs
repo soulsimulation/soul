@@ -3,10 +3,14 @@
 // the world laid a deck (a pier, a bridge, a raised path) stands on that deck, not on the ground under it: there nobody
 // could reach it, sit on it or take from it (soulsimulation/soulsimulation#11484).
 //
+// A low floor with no room on it is no parent: it is walked as the open ground, and what lies on it stands in the ground
+// at its height (`low-floor.mjs`, soulsimulation/soulsimulation#11699).
+//
 // It is read from the walked surfaces of the copy's floors and from no list of kinds.
 
 import { floorsOn, inside, turn } from './under-ground.mjs';
 import { conj, qmul, signed, unit, worldPose } from './named.mjs';
+import { lowFloors, onTop } from './low-floor.mjs';
 
 /** Fields of a node: its outline, a floor's walked surfaces, and the mark on a floor the world laid itself. */
 const F = { OUTLINE: 11, SURFACES: 14, LAID: 173 };
@@ -54,18 +58,25 @@ function local(byId, ground, id, [x, z], y) {
  * is. `nodes()` is the copy's, asked for once and only when an operation needs it; `laid(id)` whether that is a deck the
  * world laid; `may(parent id, kind)` whether that
  * parent takes that kind. A turn its creator gave is one on the ground, and is written in the new parent's frame; with
- * none it stands as that parent does. Gives `{ ops, stands: [{ name, in, on, under_m? }] }`, `under_m` how far down in a
+ * none it stands as that parent does. `low()`: the copy's low
+ * floors (`lowFloors`), read from `nodes` on flat ground when none are given. Gives `{ ops, stands: [{ name, in, on, under_m? }] }`, `under_m` how far down in a
  * deck's planks a thing was put by the height given.
  */
-export function withParents(ops, { ground, nodes, may = () => true, laid }) {
+export function withParents(ops, { ground, nodes, may = () => true, laid, low }) {
   const stands = [];
-  let all;
+  let all, floors;
+  low ??= () => (floors ??= lowFloors(all ??= nodes(), String(ground)));
   laid ??= (id) => (all ??= nodes()).some((n) => n.id === id && n.fields?.[F.LAID] !== undefined);
   const out = ops.map((o) => {
     if (o?.op !== 'place' || !Array.isArray(o.at) || o.slot !== undefined && o.slot !== null || !ground) return o;
     const named = o.in !== undefined && o.in !== null;
     if (named && String(o.in) !== String(ground)) return laid(String(o.in)) ? onPlanks(o, all ??= nodes(), stands) : o;
-    const s = standsIn(all ??= nodes(), String(ground), o.on_ground ? [Number(o.at[0]), undefined, Number(o.at[2])] : o.at.map(Number), { laid: named, may: (id) => may(id, o.kind) });
+    const [x, y, z] = o.at.map(Number), c = named ? null : low().lies([x * 1000, z * 1000], o.on_ground ? undefined : y * 1000);
+    if (c) {
+      stands.push({ name: o.name ?? 1, in: ground, on: c.of, low: true });
+      return { ...o, in: ground, at: o.on_ground ? o.at : [x, onTop(y * 1000, c.y) / 1000, z] };
+    }
+    const s = standsIn(low().nodes, String(ground), o.on_ground ? [Number(o.at[0]), undefined, Number(o.at[2])] : o.at.map(Number), { laid: named, may: (id) => may(id, o.kind) });
     if (!s) return named ? o : { ...o, in: ground };
     const { on_ground: _, ...rest } = o;
     stands.push({ name: o.name ?? 1, in: s.in, on: s.on });
