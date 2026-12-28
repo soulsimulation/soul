@@ -2,6 +2,7 @@
 // the program it starts gives way (exit 3). It then starts one of its own once that lock is free, in a second or two;
 // before, it asked for 60 s and started nothing. No world is needed: the gateway refuses, and the program runs all the same.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

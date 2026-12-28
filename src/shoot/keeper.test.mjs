@@ -1,4 +1,5 @@
 // The page kept open between looks (soulsimulation/soulsimulation#11473): one for many looks, and who ends it and when. The browser is a stand-in.
+import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';

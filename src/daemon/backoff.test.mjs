@@ -1,6 +1,7 @@
 // souls#6351 A2, A3: a daemon whose gateway refuses every connection backs off, writes each repeated line once, and
 // dials at once when its agent asks for something (`status` and `stop` excepted). No world program: a server that
 // refuses each upgrade stands for a world that has gone.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
