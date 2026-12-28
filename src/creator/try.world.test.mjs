@@ -30,7 +30,7 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 const dir = mkdtempSync(join(tmpdir(), 'souls-11555-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['repair-repairable_bench.json', 'repair/repairable_bench.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -150,4 +150,11 @@ test('an act no Soul can ever do is named as the kind is defined', () => {
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.deepEqual(a.never?.map((n) => n.act), ['open']);
   assert.match(a.warning, /no Soul can ever do open/);
+});
+
+test('who puts down a bench to be repaired reads the command that cracks it, and the command works', () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const a = cli(GOD, godHome, ['place', 'eden:repairable_bench', '--in', ground.id, '--at', '12,0,7']), id = placed(a);
+  assert.deepEqual(a.waits, [`nobody can repair the repairable bench until its condition is cracked: \`god set ${id} condition cracked\``]);
+  assert.equal(cli(GOD, godHome, ['set', id, 'condition', 'cracked']).ok, true);
 });
