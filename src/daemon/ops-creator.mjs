@@ -43,6 +43,7 @@ import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs'
 import { throughWall } from '../creator/through-wall.mjs';
 import { boxesOf, underGround } from '../creator/under-ground.mjs';
 import { reading } from '../creator/unread.mjs';
+import { inWater } from '../creator/in-water.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { lowFloors, lowSaid, offLowFloors, walkedLift } from '../creator/low-floor.mjs';
 import { floorEdits, floorEditsSaid, movesFloor, READ as READ_ON } from '../creator/low-floor-moves.mjs';
@@ -1277,9 +1278,12 @@ async function onGround(ops) {
 
 /** A floor's walked surfaces (`v2/tools/import-eden`). */
 const F_SURFACES = 14;
+/** A water's level, mm. */
+const F_LEVEL = 18;
 /** soulsimulation/soulsimulation#9581: what the edit's `ops` (`batch`: as the library read them) put wholly under the
- *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), a placed thing by its new id (`names`), and the houses
- *  nobody can walk into, as `{ no_way_in }` (`creator/way-in.mjs`, soulsimulation/soulsimulation#11591); `{}` for nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
+ *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), what stands on the bed of a water, as `{ in_water }` (`creator/in-water.mjs`),
+ *  a placed thing by its new id (`names`), and the houses nobody can walk into, as `{ no_way_in }` (`creator/way-in.mjs`, soulsimulation/soulsimulation#11591);
+ *  `{}` for nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
 async function underGroundOf(ops, batch, names = {}) {
   try {
     const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
@@ -1296,8 +1300,10 @@ async function underGroundOf(ops, batch, names = {}) {
       rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, fields: Object.fromEntries(fieldsOf(r)) }; },
       // from the rows the daemon holds already: an export of the copy would read every record again
       nodes: () => [...rows.values()].map((r) => ({ id: r.id, parent: r.parent, fields: { [F_SURFACES]: r.fields?.get(F_SURFACES) ?? r.fields?.get(BigInt(F_SURFACES)) }, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
-    }, found = underGround(list, about), shut = noWayIn(list, about);
-    return { ...(shut.length ? { no_way_in: shut.slice(0, SHUT_NAMED).map(({ name, ...h }) => (names[name] === undefined ? h : { ...h, id: names[name] })), ...(shut.length > SHUT_NAMED ? { no_way_in_more: shut.length - SHUT_NAMED } : {}) } : {}), ...(found.things.length ? { under_ground: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { under_ground_more: found.more } : {}) } : {}) };
+      waters: () => [...rows.values()].filter((r) => r.parent === lifted.ground && r.fields && [F_LEVEL, BigInt(F_LEVEL)].some((f) => r.fields.has(f))).map((r) => Object.fromEntries(fieldsOf(r))),
+    }, shut = noWayIn(list, about);
+    const told = (key, { things, more }) => (things.length ? { [key]: things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(more ? { [`${key}_more`]: more } : {}) } : {});
+    return { ...(shut.length ? { no_way_in: shut.slice(0, SHUT_NAMED).map(({ name, ...h }) => (names[name] === undefined ? h : { ...h, id: names[name] })), ...(shut.length > SHUT_NAMED ? { no_way_in_more: shut.length - SHUT_NAMED } : {}) } : {}), ...told('under_ground', underGround(list, about)), ...told('in_water', inWater(list, about)) };
   } catch { return {}; }
 }
 

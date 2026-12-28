@@ -26,7 +26,8 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
 - `material`: wood, stone, plaster, brick, glass, metal, fabric, thatch, tile, ceramic, grass, water, sand, gravel,
   asphalt, cobble, dirt, rock, moss, mud, snow, leaf, bark, fur, feather, paint, plastic, paper, rubber, emissive;
   never a colour's name. `glow` 0 to 1.
-- `segments` 3 to 32; 2 to 64 points; at most 512 shapes. No `repeat`, `mirror` or `$params`.
+- `segments` 3 to 32; 2 to 64 points; at most 512 shapes. No `mirror` or `$params`.
+- Many of one (stones, pickets, columns, spokes, steps): `repeat`, `help repeat`.
 - A gap (a window, a ring, a grate): `holes`; `pitch` -1.5708 stands an extrude up.
 - One outline growing into another (a hull, a hopper): `loft`.
 - Boards, blocks, tiles (a deck, a wall, a roof): one shape with `pattern` planks, ashlar, shingles, marble or stripes.

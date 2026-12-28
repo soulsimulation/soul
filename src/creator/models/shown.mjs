@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { cleanName } from '../../soul/clean.mjs';
-import { kitEntry } from '../kit.mjs';
+import { drawnOut, kitEntry } from '../kit.mjs';
 import { areaOf, sideOf } from '../whole-kit.mjs';
 import { drawn } from './draw.mjs';
 import { ball, box, extrude, Form, finished, join, lathe, loft, rod, tube } from './forms.mjs';
@@ -51,9 +51,11 @@ function shape(s, colourOf) {
   return all.scale(...(s.scale ?? [1000, 1000, 1000]).map((x) => x / 1000)).turn((s.yaw ?? 0) / 1000, (s.pitch ?? 0) / 1000, (s.roll ?? 0) / 1000).at(...(s.at ?? [0, 0, 0]).map((x) => x / 1000));
 }
 const OWN = { wood: '#9a6b43', stone: '#b9b3a6', plaster: '#e3dccb', brick: '#a65a44', glass: '#cfe3e6', metal: '#9aa0a6', fabric: '#b8a68c', emissive: '#ffd890', leaf: '#5f8a45', water: '#4f86a0' };
+/** A kit's or record's file as a record with its repeats written out, and what was (`said`). */
+const recordOf = (json) => { if (!Array.isArray(json?.shapes)) return json && typeof json === 'object' ? drawnOut(json) : { record: json }; const { entry, said } = kitEntry(json, { ns: 'mine' }); return { record: entry, said }; };
 /** The kit's or record's shapes as a form. */
 export function formOf(json) {
-  const record = Array.isArray(json?.shapes) ? kitEntry(json, { ns: 'mine' }).entry : json, parts = record?.looks?.shape?.shapes ?? record?.geometry?.parts, palette = json?.palette ?? record?.looks?.shape?.palette ?? record?.geometry?.palette ?? {};
+  const record = recordOf(json).record, parts = record?.looks?.shape?.shapes ?? record?.geometry?.parts, palette = json?.palette ?? record?.looks?.shape?.palette ?? record?.geometry?.palette ?? {};
   if (!Array.isArray(parts) || !parts.length) throw refused('look.no-shapes', 'the file has no shapes of its own: a kit {"name", "shapes"}, a record with looks.shape.shapes or geometry.parts, or a model file');
   return join(parts.map((s) => shape(s, (q) => palette[q.tint] ?? OWN[q.material] ?? '#b0aaa0')));
 }
