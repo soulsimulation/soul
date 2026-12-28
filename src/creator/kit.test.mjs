@@ -93,6 +93,14 @@ test('soulsimulation/soulsimulation#11032: what a page takes and does not draw i
   assert.equal(record({ kind: 'torus', r2: 20, h: undefined, arc: 90000 }).includes('arc'), false);
 });
 
+test('a kit is as wide as its numbers say and as high as it is drawn, and the drawn edge never makes a slab one that blocks the way', () => {
+  const slab = (more) => kitEntry({ name: 'slab', shapes: [{ kind: 'extrude', at: [0, 0, 0], polygon: [[-1, -1], [1, -1], [1, 1], [-1, 1]], ...more }] }).entry.geometry.bounds_mm;
+  assert.deepEqual(slab({ h: 0.6 }), [2000, 630, 2000], 'what is put on it stands at 630');
+  // a world has bodies walk round what is 220 mm high or more
+  assert.deepEqual([slab({}), slab({ h: 0.2 }), slab({ h: 0.219 }), slab({ h: 0.22 }), slab({ h: 0.1 })].map((b) => b[1]), [219, 219, 219, 250, 130]);
+  assert.deepEqual(slab({ h: 0.2, round: 0 }), [2000, 200, 2000]);
+});
+
 test('a looks row that names no part of the thing is told to its maker, and only that', () => {
   const row = (part, more = {}) => ({ part, field: 'lit', do: 'glow', at: { true: 900, false: 0 }, ...more }), shape = (role) => ({ kind: 'box', at: [0, 0, 0], size: [10, 10, 10], ...(role ? { role } : {}) });
   const looks = (table, shapes, more = {}) => ({ looks: { table, ...(shapes ? { shape: { shapes } } : {}), ...more } });

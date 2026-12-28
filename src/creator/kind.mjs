@@ -46,6 +46,16 @@ const ROUND = 40;
  */
 const over = (s, round) => { const r = Number(s.round ?? round); return (s.kind === 'extrude' || s.kind === 'wedge') && r > 5 ? Math.min(r, 30) : 0; };
 
+/** One shape's box by its own numbers, without that edge: how wide a kind's size (`geometry.bounds_mm`) is, so slabs written 2 m wide lie 2 m apart. */
+export const writtenBox = (s) => boxOf({ ...s, round: 0 });
+/** From this height on a thing is a box that bodies walk round, lower ones they walk over (the world's `FLAT`, v2/crates/replica/src/kinds/place.rs), mm. */
+const BLOCKS = 220;
+/** How high a kind's size says these shapes are, mm: as they are drawn, since things stand on that. The edge alone never makes a low slab one that blocks the way. */
+export function heightOf(shapes, round = ROUND) {
+  const most = (box) => Math.max(...shapes.map((s) => box(s).hi[1])), drawn = most((s) => boxOf(s, round));
+  return most(writtenBox) < BLOCKS ? Math.min(drawn, BLOCKS - 1) : drawn;
+}
+
 /** One shape's box in the kind's frame before its own turn, mm, about its `at`: `[[x0, x1], [y0, y1], [z0, z1]]`. */
 function bare(s) {
   const r = s.r ?? 500, h = s.h ?? 1000, wide = Math.max(r, s.r2 ?? 0);
@@ -107,7 +117,7 @@ export function topOf(e) {
   const shapes = shapesOf(e).filter((s) => shownAtFirst(e, s)), found = [], round = roundOf(e);
   for (const s of shapes) {
     if (!['box', 'rbox', 'extrude', 'cyl', 'loft'].includes(s.kind) || Math.abs(s.pitch ?? 0) > LEVEL || Math.abs(s.roll ?? 0) > LEVEL || s.arc || s.holes) continue;
-    const { lo, hi } = boxOf({ ...s, round: 0 }), t = { y: Math.round(boxOf(s, round).hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
+    const { lo, hi } = writtenBox(s), t = { y: Math.round(boxOf(s, round).hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
     if ((t.x[1] - t.x[0]) < 80 || (t.z[1] - t.z[0]) < 80) continue;
     // boards of one height side by side are one face
     const same = found.find((f) => Math.abs(f.y - t.y) <= 5 && f.x[0] - 60 <= t.x[1] && t.x[0] <= f.x[1] + 60 && f.z[0] - 60 <= t.z[1] && t.z[0] <= f.z[1] + 60);
