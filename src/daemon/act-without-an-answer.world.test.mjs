@@ -1,12 +1,13 @@
 // #851 on a real local world: the world is killed in the middle of a payment and started again from its folder, as a crash
 // and its restart are. Whatever moment it comes at, what the Soul is told of the act is what the purse says: "done" when
 // three coins are gone, "not done" when none are, and "not known, look" is allowed for both. A Soul that pays again only
-// when it is told nothing was done has never paid twice. The purse and the stall are those of `help coins`.
+// when it is told nothing was done has never paid twice. Then only the line is cut, while a walk goes on. The purse and the stall are those of `help coins`.
 // WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG name a build. Fake minds; its own folder under the OS temp dir.
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -24,7 +25,7 @@ const SOULS = join(here, '../cli/souls.mjs'), GOD = join(here, '../creator/souls
 const KILLED_AFTER = [0, 60, 150, 300, 600, 1200];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('the world killed in the middle of a payment: the Soul is told what the purse says, and never pays twice', { timeout: 600_000 }, async (t) => {
+test('the world killed in the middle of a payment: the Soul is told what the purse says, and never pays twice; a line cut in the middle of a walk: she is told she arrived', { timeout: 600_000 }, async (t) => {
   for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first`);
   const dir = mkdtempSync(join(tmpdir(), 'souls-851-')), procs = [], runtimes = [];
   t.after(async () => {
@@ -62,10 +63,17 @@ test('the world killed in the middle of a payment: the Soul is told what the pur
   const serve = async () => (await run(bin('worldd'), ['serve', '--dir', folder], /listening /)).p;
   let world = await serve();
   const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
+  // the Soul's and the creator's line to the gateway, which can be cut and opened again
+  const lines = new Set(), [ip, port] = m[1].split(':'), wire = createServer((near) => {
+    const far = createConnection(Number(port), ip);
+    for (const [a, b] of [[near, far], [far, near]]) { lines.add(a); a.pipe(b); a.on('error', () => {}); a.on('close', () => { lines.delete(a); b.destroy(); }); }
+  });
+  await new Promise((ok) => wire.listen(0, '127.0.0.1', ok));
+  t.after(() => { for (const l of lines) l.destroy(); wire.close(); });
   const homeOf = (name, id, token) => {
     const home = join(dir, name, '.souls');
     mkdirSync(join(home, 'kinds'), { recursive: true });
-    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${m[1]}/v2/ws` } }, ...(name === 'soul' ? { souls: { [id]: { name: 'Wren', world: 'local' } } } : {}) }));
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${wire.address().port}/v2/ws` } }, ...(name === 'soul' ? { souls: { [id]: { name: 'Wren', world: 'local' } } } : {}) }));
     writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
     copyFileSync(body, join(home, 'kinds', 'body-humanoid.json'));
     runtimes.push(runtimeOf(home, id));
@@ -134,4 +142,16 @@ test('the world killed in the middle of a payment: the Soul is told what the pur
   // and the world takes the next payment as before
   assert.equal((await soul('act', `buy:${shop}`, '--wait')).phase, 'done');
   await until('the last payment', async () => (await coins()) === has - 3);
+
+  // a walk goes on in the world while the line is cut: it is waited for, and never said to be unknown
+  const far = await placed('town:stall', '10,0,-24');
+  for (const cutAfter of [1500, 4000]) {
+    const goal = cutAfter === 1500 ? far : shop, walk = soul('act', `walk:${goal}`, '--wait');
+    await sleep(cutAfter);
+    for (const l of lines) l.destroy();
+    const told = await walk, line = JSON.stringify({ cutAfter, phase: told.phase, code: told.code, detail: told.detail, metres: told.metres });
+    console.log(line);
+    assert.equal(told.phase, 'done', line);
+    assert.ok((await soul('inspect', goal)).metres < 3, `she stands there: ${line}`);
+  }
 });

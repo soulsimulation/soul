@@ -15,7 +15,7 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { actAsks, ASKED_AGAIN, ASKED_AT_ONCE, notAskedSaid, notKnownSaid, REPLAYED_WITHIN, SAID_WITHIN } from './act-asks.mjs';
+import { actAsks, ASKED_AGAIN, ASKED_AT_ONCE, notAskedSaid, notKnownSaid, REPLAYED_WITHIN, SAID_WITHIN, underWay } from './act-asks.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
@@ -180,7 +180,7 @@ test('a client started again asks after an act it had no answer for', async (t) 
 function asking() {
   const said = [], timers = new Map();
   let k = 0;
-  const a = actAsks({ ask: (s) => { said.push(`ask ${s}`); return a.up; }, cancels: (s) => s === 9, never: (s) => said.push(`never ${s}`), lost: (s, why) => said.push(`lost ${s} ${why}`), open: (s) => said.push(`open ${s}`),
+  const a = actAsks({ ask: (s) => { said.push(`ask ${s}`); return a.up; }, cancels: (s) => s === 9, going: (s) => s === a.walk, never: (s) => said.push(`never ${s}`), lost: (s, why) => said.push(`lost ${s} ${why}`), open: (s) => said.push(`open ${s}`),
     later: (f, ms, s) => { timers.set(++k, [f, ms, s]); return k; }, stop: (t) => timers.delete(t) });
   return Object.assign(a, { up: true, said, tick(ms) { for (const [t, [f, at, s]] of [...timers]) if (at === ms) { timers.delete(t); f(s); } } });
 }
@@ -211,6 +211,28 @@ test('an act that may be done in part is never said not to be done', () => {
   a.read(9, LATE);
   assert.equal(a.read(9, no('order-not-open')), false, 'a cancel\'s own refusal');
   assert.ok(!a.said.some((x) => x.startsWith('never')));
+});
+
+test('a walk under way when the connection drops goes on: never "not known" while its time is not over, and its own end is told', () => {
+  for (const [reason, gateway] of [['intent.under-way', 'which waits for its answer'], ['intent.seq-in-use', 'from before the question']]) {
+    const a = Object.assign(asking(), { walk: 7 });
+    a.back([7], () => true);
+    a.tick(REPLAYED_WITHIN);
+    for (let k = 0; k < 4; k++) { a.read(7, { kind: 2, reason, version: null }); a.tick(ASKED_AGAIN); }
+    a.gone();
+    assert.ok(a.said.every((x) => x === 'ask 7'), `a gateway ${gateway}: ${a.said}`);
+    assert.equal(a.read(7, { kind: 1, version: '08' }), false, 'its own end');
+  }
+  // its time over, a gateway from before the question: not known, and the answer that comes after all is not kept back
+  const b = asking();
+  b.read(8, LATE);
+  b.read(8, no('intent.seq-in-use'));
+  b.tick(ASKED_AGAIN);
+  b.read(8, no('intent.seq-in-use'));
+  assert.equal(b.said.at(-1), 'lost 8 intent.seq-in-use');
+  assert.equal(b.read(8, { kind: 1, version: '08' }), false);
+  const r = (answer, ends) => ({ answers: [{ answer, ends_by: new Date(ends).toISOString() }] });
+  assert.deepEqual([underWay(r('accepted', 60_000), 0), underWay(r('accepted', 0), SAID_WITHIN), underWay(r('receipt', 60_000), 0), underWay({ answers: [] }, 0), underWay(undefined, 0)], [true, false, false, false, false]);
 });
 
 test('not known yet: asked again after a while, and at the next sign-in', () => {

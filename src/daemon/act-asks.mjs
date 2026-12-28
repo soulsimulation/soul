@@ -28,11 +28,15 @@ export const notKnownSaid = (reason) => `${reason === 'intent-key-reused' ? 'the
   : reason === 'intent.stale-seq' ? 'the world has answered newer acts of yours since and keeps this one\'s answer no longer' : 'this world can\'t be asked what became of it'}. ${LOOK}`;
 export const notYetSaid = (sequence) => `it is not known yet whether it was done: the world has not said. Don't send it again: \`receipt ${sequence}\` asks the world what became of it`;
 
+/** Whether the world has said of the act of this receipt that it is under way, and the time it named for its end is not over. */
+export const underWay = (r, now = Date.now()) => r?.answers.at(-1)?.answer === 'accepted' && Date.parse(r.answers.at(-1).ends_by) + SAID_WITHIN > now;
+
 /**
  * `ask(s)` sends the question for the act `s`, and says whether it went; `cancels(s)`: the act is a cancel itself;
- * `never(s)`: it was never done; `lost(s, why)`: nobody can say any more; `open(s)`: not known yet.
+ * `never(s)`: it was never done; `lost(s, why)`: nobody can say any more; `open(s)`: not known yet;
+ * `going(s)`: known to be under way (`underWay`), so a question that comes to nothing changes nothing.
  */
-export function actAsks({ ask, cancels, never, lost, open, later = setTimeout, stop = clearTimeout }) {
+export function actAsks({ ask, cancels, never, lost, open, going = () => false, later = setTimeout, stop = clearTimeout }) {
   const acts = new Map(), over = new Set(); // act → its question; acts whose end came while a question was out
   const wake = (o) => { for (const ok of o.waiters.splice(0)) ok(); };
   const at = (s, ms, f) => { const o = acts.get(s); stop(o.timer); o.timer = later(f, ms, s); o.timer?.unref?.(); };
@@ -40,16 +44,17 @@ export function actAsks({ ask, cancels, never, lost, open, later = setTimeout, s
     const o = acts.get(s) ?? { waiters: [], timer: null, out: false, used: 0 };
     acts.set(s, o);
     if (o.out) return;
-    if (!ask(s)) { open(s); wake(o); return; } // no connection: asked at the next sign-in (`back`)
+    if (!ask(s)) { unsaid(s); wake(o); return; } // no connection: asked at the next sign-in (`back`)
     o.out = true;
     at(s, SAID_WITHIN, lapse);
   }
+  const unsaid = (s) => { if (!going(s)) open(s); };
   /** The question came to nothing: not known yet, and asked again. */
   function lapse(s) {
     const o = acts.get(s);
     o.out = false;
     at(s, ASKED_AGAIN, about);
-    open(s);
+    unsaid(s);
     wake(o);
   }
   /** What was asked is answered; `ends`: with the act's end, which the question may be answered with once more. */
@@ -73,8 +78,8 @@ export function actAsks({ ask, cancels, never, lost, open, later = setTimeout, s
       if (late || (kind === 2 && NOT_NOW.has(reason))) { if (o.out) lapse(s); return true; }
       if (kind === 2 && reason === 'order-not-open' && !cancels(s)) { settle(s); never(s); return true; }
       // a gateway from before the question takes it for another intent; the act's own answer may still come
-      if (kind === 2 && reason === 'intent.seq-in-use' && o.used++ === 0) { if (o.out) lapse(s); return true; }
-      if (kind === 2 && ['intent.seq-in-use', 'intent.stale-seq', 'intent-key-reused'].includes(reason)) { settle(s); lost(s, reason); return true; }
+      if (kind === 2 && reason === 'intent.seq-in-use' && (going(s) || o.used++ === 0)) { if (o.out) lapse(s); return true; }
+      if (kind === 2 && ['intent.seq-in-use', 'intent.stale-seq', 'intent-key-reused'].includes(reason)) { settle(s, reason !== 'intent.seq-in-use'); lost(s, reason); return true; }
       settle(s, kind !== 3);
       return false;
     },
@@ -93,6 +98,6 @@ export function actAsks({ ask, cancels, never, lost, open, later = setTimeout, s
       if (o?.out) await new Promise((ok) => o.waiters.push(ok));
     },
     /** Its socket is gone: a question on it is answered by nobody. */
-    gone() { for (const [s, o] of acts) { stop(o.timer); if (o.out) { o.out = false; open(s); } wake(o); } },
+    gone() { for (const [s, o] of acts) { stop(o.timer); if (o.out) { o.out = false; unsaid(s); } wake(o); } },
   };
 }

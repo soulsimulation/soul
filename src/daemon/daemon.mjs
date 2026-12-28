@@ -276,7 +276,7 @@ import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
-import { actAsks, NOT_DONE, NOT_DONE_SAID, NOT_KNOWN, notAskedSaid, notKnownSaid, notYetSaid, SAID_WITHIN } from './act-asks.mjs';
+import { actAsks, NOT_DONE, NOT_DONE_SAID, NOT_KNOWN, notAskedSaid, notKnownSaid, notYetSaid, SAID_WITHIN, underWay } from './act-asks.mjs';
 import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, lastTouched, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -1313,6 +1313,7 @@ const asks = actAsks({
     return true;
   },
   cancels: (s) => receipts.get(s)?.verbs[0] === 'souls:cancel',
+  going: (s) => underWay(receipts.get(s)),
   never(s) { refusedHere(s, NOT_DONE, worldOf(s), NOT_DONE_SAID); awayControl.received(s, { phase: 'refused', code: NOT_DONE }); },
   lost(s, why) {
     const k = state.unanswered.indexOf(s);
