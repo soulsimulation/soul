@@ -108,6 +108,21 @@ test('events at one place more than two minutes apart are two rows; --day and --
   assert.ok(momentsOf(home, souls(home), { days: 1 }).every((r) => r.day === '2026-12-04'));
 });
 
+test('a Soul may be named with a command of the home\'s: its own moments, told whole under the same ids; news and what pictures need answer as without it', async () => {
+  const home = homeWith(), all = momentsOf(home, souls(home)), of = async (...args) => (await homeCommand(home, 'moments', ['--json', ...args])).moments;
+  const his = await of('--soul', BO);
+  assert.deepEqual(his.map((r) => r.id), all.filter((r) => r.souls.some((s) => s.id === BO)).map((r) => r.id));
+  assert.deepEqual(his.map((r) => r.place.name), ['Gate', 'Music hall']);
+  assert.deepEqual(his[1].souls.map((s) => s.name).sort(), ['Bo', 'Mira'], 'who else was there is told too');
+  assert.deepEqual((await of('--soul', 'mira')).map((r) => r.place.name), ['Yard', 'Music hall', 'The pond'], 'by its name too');
+  await assert.rejects(of('--soul', 'Cy'), { code: 'no-such-soul' });
+  await assert.rejects(of('--soul'), { code: 'moments-usage' });
+  const plain = async (command, ...args) => homeCommand(home, command, args).catch((e) => ({ refused: e.code }));
+  assert.deepEqual(await plain('news', '--soul', BO), await plain('news'));
+  assert.deepEqual(await plain('recordings', 'setup', '--soul', BO), await plain('recordings', 'setup'));
+  assert.notEqual((await plain('recordings', 'setup')).code, 'usage');
+});
+
 test('the answer fits 2,000 characters with the rest counted; --json gives all; a world that no longer serves the day says so', async () => {
   const many = { [MIRA]: Array.from({ length: 40 }, (_, k) => arrive(`arrival:garden:${k}:p`, `${String(8 + Math.floor(k / 6)).padStart(2, '0')}:${String((k % 6) * 10).padStart(2, '0')}:00`, `garden-${k}`, `Place number ${k} with a long name`)) };
   const home = homeWith(many);
