@@ -769,10 +769,16 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   const tiles = Array.from({ length: 100 }, (_, k) => [k % 10, Math.floor(k / 10), new Uint8Array(new Int32Array(81).fill(3200).buffer), new Uint8Array(64)]);
   const hill = (things) => Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [put(new Map([[1, id(2)], [2, 'eden:ground@1220cc'], [3, id(1)], [6, new Map([[24, 24_000], [25, tiles]])], [10, things]]))]]]))).toString('hex');
   root = hill([thing(4, 'eden:shed@1220aa', 50, 50, { kids: [thing(40, 'eden:floor@1220aa', 0, 0, { parent: 4, kids: [low] })] }), desk]);
-  assert.deepEqual(await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ' in 4e:41')), { op: 0, from: [-1000, 0, 0], to: [-1400, 0, 0], by_mm: 400 }, 'in a room');
-  assert.match((await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ' in 4e:4'))).no, /not in the same place/);
+  const { next, ...inHall } = await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ' in 4e:41'));
+  assert.deepEqual(inHall, { op: 0, from: [-1000, 0, 0], to: [-1400, 0, 0], by_mm: 400 }, 'in a room');
+  assert.ok(next.length === 2 && next.every((s) => s.by_mm <= 500), `others to ask about after it: ${JSON.stringify(next)}`);
+  assert.deepEqual((await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ` in room 41 (${text(41)})`))).to, [-1400, 0, 0], 'the room as the client names it');
+  const kept = await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ' in 4e:4'));
+  assert.deepEqual([kept.no, kept.by_mm <= 500], [undefined, true], `a spot in another room is not asked about, one in this room is: ${JSON.stringify(kept)}`);
   assert.equal(await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0)), undefined, 'out on the open ground');
-  assert.deepEqual(await aside({ in: text(2), at: [10_000, 0, 4000], on_ground: true }, spot(10.4, 3.2, 4)), { op: 0, from: [10_000, 3200, 4000], to: [10_400, 3200, 4000], by_mm: 400 }, 'on a hill');
+  const { next: more, ...hilly } = await aside({ in: text(2), at: [10_000, 0, 4000], on_ground: true }, spot(10.4, 3.2, 4));
+  assert.deepEqual(hilly, { op: 0, from: [10_000, 3200, 4000], to: [10_400, 3200, 4000], by_mm: 400 }, 'on a hill');
+  assert.ok(more.length && more.every((s) => s.to[1] === 3200), JSON.stringify(more));
   // the world's spot is at the same height, whatever is under it: on the desk yes, beside it no
   for (const [at, parent, where] of [[[800, 800, 0], text(41), ' in 4e:41'], [[199_800, 4000, 200_000], text(2), '']]) {
     const [x, y, z] = at.map((v) => v / 1000);

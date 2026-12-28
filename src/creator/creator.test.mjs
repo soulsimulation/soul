@@ -196,7 +196,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(opsOf('place', ['lamp', '--in', 'aa-0', '--at', '0,0,0', '--row', '2', '--gap', '1', '--along', 'z']).map((o) => o.at), [[0, 0, -500], [0, 0, 500]]);
   assert.deepEqual(opsOf('place', ['lamp', '--in', 'aa-0', '--at', '0,0,0', '--grid', '2x2', '--gap', '1,3']).map((o) => o.at),
     [[-500, 0, -1500], [500, 0, -1500], [-500, 0, 1500], [500, 0, 1500]]);
-  for (const bad of [['--row', '3'], ['--row', '3', '--gap', '0', '--at', '0,0,0'], ['--grid', '9x9', '--gap', '1', '--at', '0,0,0'], ['--row', '3', '--grid', '2x2', '--gap', '0.001', '--at', '0,0,0'], ['--grid', '2x2', '--gap', '1', '--along', 'z', '--at', '0,0,0']])
+  for (const bad of [['--row', '3'], ['--row', '3', '--gap', '0', '--at', '0,0,0'], ['--grid', '17x17', '--gap', '1', '--at', '0,0,0'], ['--row', '3', '--grid', '2x2', '--gap', '0.001', '--at', '0,0,0'], ['--grid', '2x2', '--gap', '1', '--along', 'z', '--at', '0,0,0']])
     assert.throws(() => opsOf('place', ['lamp', '--in', 'aa-0', ...bad]), (e) => e.code === 'usage', bad.join(' '));
   assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }], taking: { owned: false, waits: false } });
   assert.throws(() => opsOf('move', ['aa-3']), /move <id> --at/);
@@ -1317,7 +1317,7 @@ test('R8a: a row and a grid are one edit each, all or none, centred on --at; a g
   assert.deepEqual(lamps.map((x) => x.at).sort((a, b) => a[0] - b[0]), [[2.4, 0, 3], [3, 0, 3], [3.6, 0, 3]], 'the row, centred on --at');
   assert.equal(items.length, 4, 'four items in the copy');
   // too many for one edit: refused by the command, nothing sent
-  const most = await god('place', 'lamp', '--in', roomId, '--at', '0,0,0', '--grid', '9x9', '--gap', '0.5');
+  const most = await god('place', 'lamp', '--in', roomId, '--at', '0,0,0', '--grid', '17x17', '--gap', '0.5');
   assert.equal(most.code, 'usage', JSON.stringify(most));
 });
 

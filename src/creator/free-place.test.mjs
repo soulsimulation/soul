@@ -2,7 +2,7 @@
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { askAside, asideSaid, freeIn, heldSaid, offSpot, solidsOf, stepAside, TAKEN } from './free-place.mjs';
+import { askAside, asideSaid, freeIn, heldSaid, inTurn, offSpot, solidsOf, spotsRound, stepAside, TAKEN } from './free-place.mjs';
 import { requestOf } from './souls-god.mjs';
 import { copySpace } from './space.mjs';
 
@@ -28,6 +28,7 @@ test('up to 2 m on the open ground, 0.5 m in a room or by the thing it was put b
   assert.equal(stepAside(op(), no(3.2, 4), room), null, 'words that name no parent: the open ground');
   const words = (where) => no(0, 0, { detail: `the edit's place 1 would stand through 4e:7 at (3.00, 0.00, 4.00) m; free spot: (3.20, 0.00, 4.00) m in ${where}` }), hall = { parent: '4e4e4e4e-5', indoors: true };
   assert.deepEqual(stepAside(op(), words('4e:5'), hall), { to: [3200, 0, 4000], by_mm: 200 }, 'the world\'s words for a room');
+  assert.equal(freeIn({ detail: 'the edit\'s chair 1 would stand through chair 4 (1097fa99efd1cc1cc34ea996f7157200-4) at (0, 0, 0) m; free spot: (-1.00, 0.00, 0.00) m in room 1529 (1097fa99efd1cc1cc34ea996f7157200-1529)' }).parent, '1097fa99efd1cc1cc34ea996f7157200-1529', 'and as the client gives them');
   for (const other of ['4e:55', '4f:5']) assert.match(stepAside(op(), words(other), hall).no, /not in the same place/, other);
 });
 
@@ -75,6 +76,33 @@ test('what keeps it off a spot: its room\'s outline, the way through a doorway, 
   assert.equal(offSpot(copySpace(nodes), () => 'road', chair, { parent: '1', indoors: false, from: [0, 0, 0] })([1000, 0, 0]), 'road');
 });
 
+test('two benches: the world names the spot before the first one\'s seats, so another is asked about first, that one last', () => {
+  const Q = [2 ** 30, 0, 0, 0], node = (id, kind, parent, x, z, more = {}) => ({ id, kind, parent, pos: [x * 1e6, 0, z * 1e6], rot: Q, ...more });
+  // a bench as the kit has it: where one stands before each seat, 0.3 m from its front edge
+  const stand = (x) => ({ role: 'stand', at_mm: [x, 0, 574] }), seat = (x, at) => ({ admits: 'body', stand: at, at_mm: [x, 465, 20] });
+  const entry = { geometry: { bounds_mm: [1600, 871, 549] }, points: { left: stand(-400), right: stand(400) }, slots: { a: seat(-400, 'left'), b: seat(400, 'right') } };
+  const bench = { kind: 'eden:bench', solids: solidsOf(entry), rot: Q }, entryOf = (k) => (String(k).startsWith('eden:bench') ? entry : undefined), from = [5000, 0, 5000];
+  const world = (...more) => copySpace([node('1', 'eden:ground@1', null, 0, 0), node('2', 'eden:bench@1', '1', 5, 5, { solids: bench.solids }), ...more]);
+  const round = (space, more = {}) => spotsRound(space, bench, { parent: '1', indoors: false, from, entryOf, ...more });
+  const its = { to: [5000, 0, 5600], by_mm: 600 }, one = round(world()), near = one.near(2000);
+  assert.equal(one.reachable(its.to), false, 'right before its seats');
+  assert.equal(one.reachable([5000, 0, 4400]), false, 'behind it nobody could walk up to the new one\'s own seats');
+  assert.equal(near.length, 2);
+  for (const { to: [x, , z], by_mm } of near) assert.ok(by_mm <= 2000 && one.reachable([x, 0, z]) && Math.hypot(x - 5000, z - 5000) >= 1100, `${x},${z}`);
+  assert.deepEqual(near.map((s) => s.by_mm), near.map((s) => s.by_mm).sort((a, b) => a - b), 'nearest first');
+  assert.deepEqual(inTurn(its, one, () => near), { ...near[0], next: [near[1], its] }, 'the world is still asked about its own');
+  assert.deepEqual(inTurn({ ...its, no: 'it is on a way' }, one, () => []), { ...its, no: 'it is on a way' });
+  assert.deepEqual(inTurn({ ...its, no: 'it is on a way' }, one, () => near), { ...near[0], next: [near[1]] });
+  assert.deepEqual(round(world()).near(2000, () => 'road'), [], 'what keeps the thing itself off keeps it off these too');
+  assert.deepEqual(round(world(), { lift: () => null }).near(2000), [], 'off the ground\'s edge');
+  assert.ok(round(world(), { lift: () => 120 }).near(2000).every((s) => s.to[1] === 120), 'as high as the ground is there');
+  // things all round leave no spot, and the one moved is not in its own way
+  const posts = Array.from({ length: 169 }, (_, k) => node(`p${k}`, 'eden:post@1', '1', 2 + (k % 13) / 2, 2 + Math.floor(k / 13) / 2, { solids: [[0, 0, 100, 100, 0, 0, 1000]] }));
+  assert.deepEqual(round(world(...posts)).near(2000), []);
+  const space = world(), moved = spotsRound(space, { ...space.find('2') }, { parent: '1', indoors: false, from, entryOf });
+  assert.equal(moved.near(2000)[0].by_mm, 100);
+});
+
 /** What `askAside` makes of a daemon that answers `answers` in turn: its answer, and what it sent. */
 async function asked(answers, more = {}, req = { op: 'edit', ops: [op({ on_ground: true })] }) {
   const sent = [], left = [...answers];
@@ -97,6 +125,8 @@ test('--exact, a row, a refusal with a reason and a second refusal: nothing is m
   const exact = await asked([no(3.42, 4)], { exact: true });
   assert.deepEqual([exact.sent.length, exact.sent[0].aside, exact.said], [1, undefined, no(3.42, 4)]);
   assert.equal((await asked([no(3.42, 4)], {}, { op: 'edit', ops: [op(), op({ name: 2 })] })).sent[0].aside, undefined);
+  const later = await asked([{ ...no(3.42, 4), aside: { ...aside, next: [{ to: [3000, 700, 5000], by_mm: 1000 }] } }, no(9, 9, { code: 'edit.blocks' }), { ok: true }]);
+  assert.deepEqual([later.sent.length, later.sent[2].ops[0].at, later.said.shifted], [3, [3000, 0, 5000], { from: [3, 4], at: [3, 5], by_m: 1 }], 'the second free spot, when the world refuses the first');
   const held = await asked([{ ...no(3.42, 4), aside: { ...aside, no: 'it is on a way' } }]);
   assert.deepEqual([held.sent.length, held.said.aside], [1, undefined]);
   assert.match(held.said.detail, /free spot: .*Not taken by itself: it is on a way$/);

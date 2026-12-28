@@ -193,12 +193,13 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
 /** A line that puts its thing close to another: it steps aside less far. */
 const CLOSE = ['--beside', '--against', '--between'];
 /**
- * A thing whose spot is taken goes to the free spot beside it, once (`aside`, the daemon's word: free-place.mjs), and the
+ * A thing whose spot is taken goes to the free spot beside it, to the next one when the world refuses that (`aside`, the daemon's word: free-place.mjs), and the
  * answer says so (`shifted`): in the wishes of 27 Dec 2026 an agent laying 49 things in a market street wrote itself a
  * loop that did this, a refusal at a time. A row or a grid keeps its line, and `--exact` the spot itself.
  */
 function stepsAside(l, { aside, op }, places, exact) {
-  if (!aside || aside.no || aside.op !== op || l.shifted || places !== 1 || exact || l.words.includes('--exact')) return false;
+  if (l.shifted) { const [to, ...next] = l.shifted.next ?? []; if (to) l.shifted = { ...to, from: l.shifted.from, next }; return !!to; }
+  if (!aside || aside.no || aside.op !== op || places !== 1 || exact || l.words.includes('--exact')) return false;
   l.shifted = aside;
   return true;
 }

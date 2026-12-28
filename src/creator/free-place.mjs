@@ -8,7 +8,7 @@
 
 import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn, standsWords } from './in-own-thing.mjs';
 import { into, on } from './off-top.mjs';
-import { inside, overlap, reachAlong } from './space.mjs';
+import { blocking, GATHER_M, inside, overlap, reachAlong, STAND_KEEP_M, standsOf, WALK_CLEAR_M } from './space.mjs';
 
 /** The refusals that say a spot is taken. A spot in somebody else's claim or off the ground is another matter. */
 export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 'edit.place-in-passage', 'edit.would-bury', 'edit.would-cut-off']);
@@ -25,16 +25,19 @@ export const solidsOf = (entry) => {
 };
 const WAY = { water: 'in water', road: 'on a way', court: 'on a court or a bed', door: 'before a door', soul: 'where a Soul stands', claim: 'in another helper\'s area', edge: 'over the edge of the ground', steep: 'on a steep bank', room: 'out of its room', thing: 'where a Soul stands to use something', air: 'beside what it would stand on, in the air' };
 
+/** How many spots the world is asked about for one thing, and how far apart two of them are at least, mm. */
+export const SPOTS_MOST = 3;
+const APART_MM = 300;
 /** An id as the world's words have it: the first byte of its scope and its number, `aa:3`. */
 const shortOf = (id) => String(id).replace(/^([0-9a-f]{2})[0-9a-f]*-/, '$1:');
 /** The free spot a refusal names, `{ parent?, at: [x, y, z] mm }`, or null: the world's fact (`answer.free`: `in`, null here
  *  when it is left out, the open ground; `atUm`), else its words, `free spot: (3.40, 0.00, 4.00) m in aa:5`, which name
- *  every parent but the open ground, short. */
+ *  every parent but the open ground, short; the client gives the short one its name and its whole id, `m in room 5 (aa..-5)`. */
 export function freeIn(answer) {
   const f = answer?.free;
   if (Array.isArray(f?.atUm) && f.atUm.length === 3) return { parent: f.in === undefined ? null : String(f.in), at: f.atUm.map((v) => Math.round(Number(v) / 1000)) };
-  const m = /free spot: \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)(?: m in ([0-9a-f]{2}:\d+))?/.exec(String(answer?.detail ?? ''));
-  return m ? { ...(m[4] === undefined ? {} : { parent: m[4] }), at: m.slice(1, 4).map((v) => Math.round(Number(v) * 1000)) } : null;
+  const m = /free spot: \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)(?: m in (?:([0-9a-f]{2}:\d+)|[^;]*?\(([0-9a-f]{32}-\d+)\)))?/.exec(String(answer?.detail ?? ''));
+  return m ? { ...((m[4] ?? m[5]) === undefined ? {} : { parent: m[4] ?? m[5] }), at: m.slice(1, 4).map((v) => Math.round(Number(v) * 1000)) } : null;
 }
 
 /**
@@ -73,6 +76,48 @@ export function offSpot(space, guard, t, { parent, indoors, from }) {
   };
 }
 
+/**
+ * The spots round `from` (mm in `parent`) for thing `t`, nearest first: `{ reachable(to), near(most mm, no(to) => word) }`. The world's own
+ * free spot is one where nothing stands through another thing; beside a bench it is right before its seats, and the world then
+ * refuses it for that. So a spot here is also clear of where Souls stand to use what is there, and one can walk up to its own seats.
+ * `lift(x, z)`: how much higher the ground is there than at `from`, mm. `entryOf(kind)`: a kind's record.
+ */
+export function spotsRound(space, t, { parent, indoors, from, entryOf, lift = () => 0 }) {
+  const mid = space.pointOf(parent, from), floors = new Map(), floorOf = (id) => { if (!floors.has(id)) floors.set(id, space.aboveOf(id, 'eden:floor')); return floors.get(id); };
+  const floor = indoors ? (/:floor$/.test(String(space.planOf(parent)?.kind).split('@')[0]) ? String(parent) : floorOf(String(parent))) : null, house = floor ? String(space.planOf(floor)?.parent) : null;
+  // a building's storeys stand over each other in plan: only this one's things count
+  const here = (id) => id !== house && (floor === null || [null, floor].includes(floorOf(String(id)))), own = t.id === undefined ? new Set() : new Set([String(t.id), ...space.within(t.id)]);
+  const g = space.gather(mid.map((v) => v.toFixed(6)).join(','), GATHER_M), fills = g.fills.filter((f) => !own.has(String(f.id)) && (f.poly || String(f.id) !== house) && here(String(f.id)));
+  const near = [...g.things, ...space.outlinedNear(mid, GATHER_M)].filter((x) => !x.soul && !own.has(String(x.id)) && here(String(x.id)));
+  const stands = near.flatMap((x) => { const e = entryOf(space.planOf(x.id)?.kind); return standsOf(e).map((st) => { const [a, b] = space.standAt(String(x.id), e, st), k = STAND_KEEP_M; return { id: String(x.id), stand: st, poly: [[a - k, b - k], [a + k, b - k], [a + k, b + k], [a - k, b + k]] }; }); });
+  const solid = { point: mid, named: null, fills, rooms: indoors ? [] : g.rooms }, all = { ...solid, fills: [...fills, ...stands] }, seats = { ...solid, fills: stands.filter((s) => s.stand.slots.length), rooms: [] }, entry = entryOf(t.kind);
+  let n = 0;
+  const at = (to) => { const id = `round-${++n}`; space.add({ ...t, id, parent, pos: to.map((v) => v * 1000) }); const { centre, half, yaw } = space.planOf(id); return { id, centre, size: [[1, 0], [0, 1]].map((u) => 2 * reachAlong(half, yaw, u)) }; };
+  const usable = (id) => standsOf(entry).filter((st) => st.slots.length).every((st) => !blocking(solid, space.standAt(id, entry, st), [1.5 * WALK_CLEAR_M, 1.5 * WALK_CLEAR_M]).length);
+  return {
+    reachable(to) { const { id, centre, size } = at(to); return !blocking(seats, centre, size).length && usable(id); },
+    near(most, no = () => null, had = []) {
+      const out = [];
+      for (let r = 100; r <= most && out.length < SPOTS_MOST - 1; r += r < 1000 ? 100 : 250) {
+        for (let k = 0; k < 16 && out.length < SPOTS_MOST - 1; k++) {
+          const a = (k * Math.PI) / 8, x = Math.round((from[0] + r * Math.cos(a)) / 10) * 10, z = Math.round((from[2] + r * Math.sin(a)) / 10) * 10, up = lift(x, z);
+          if (up === null || Math.abs(up) > SLOPE_MM || [...had, ...out].some((o) => Math.hypot(o.to[0] - x, o.to[2] - z) < APART_MM)) continue;
+          const to = [x, from[1] + Math.round(up), z], { id, centre, size } = at(to), by_mm = Math.round(Math.hypot(x - from[0], z - from[2]));
+          if (by_mm <= most && !blocking(all, centre, size).length && usable(id) && !no(to)) out.push({ to, by_mm });
+        }
+      }
+      return out;
+    },
+  };
+}
+
+/** The spots to ask the world about in turn: its own (`step`, `stepAside`'s) first where one can still get to every seat, the nearest others,
+ *  and its own last where one can't: it is the judge of that. `{ ...first, next? }`, or `step` with why not. */
+export function inTurn(step, round, others) {
+  const its = step.no ? [] : [step], [first, ...next] = its.length && round.reachable(step.to) ? [...its, ...others()] : [...others(), ...its];
+  return first ? { ...first, ...(next.length ? { next: next.slice(0, SPOTS_MOST - 1) } : {}) } : step;
+}
+
 /** Whether one of `things` (`{ at µm, q, boxes, scale }` in one frame, boxes as under-ground.mjs `boxesOf` has them) holds a thing up
  *  at `p`, µm: on its top, or on a board within it. The world names a free spot at the same height, whatever is under it. */
 export const heldUp = (things, p) => things.some(({ at, q, boxes, scale }) => on(boxes, scale, into({ at, q }, p), true));
@@ -98,11 +143,16 @@ async function askOnce(ask, req, put, { exact, close, hint, turned }) {
   const { aside, ...a } = await ask({ ...req, ...asideAsked(close ? [put] : []) });
   if (a.ok !== false || !aside || aside.op !== put) return a;
   if (aside.no) return { ...a, detail: heldSaid(a.detail, aside) };
-  let ops;
-  try { ops = req.ops.map((o, k) => (k === put ? turned(putAside(o, aside)) : o)); } catch { return a; }
-  const b = await ask({ ...req, ops });
-  if (b.ok !== false) return { ok: true, says: asideSaid(aside.from, aside, { would: notYet(req, b), hint }), ...b, shifted: shiftedSaid(aside) };
-  return unsure(b) ? b : { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused that too: ${b.detail ?? b.code}` }) };
+  let b;
+  for (const spot of [aside, ...(aside.next ?? [])]) {
+    const to = { ...spot, from: aside.from };
+    let ops;
+    try { ops = req.ops.map((o, k) => (k === put ? turned(putAside(o, to)) : o)); } catch { return a; }
+    b = await ask({ ...req, ops });
+    if (b.ok !== false) return { ok: true, says: asideSaid(to.from, to, { would: notYet(req, b), hint }), ...b, shifted: shiftedSaid(to) };
+    if (unsure(b)) return b;
+  }
+  return { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused ${aside.next ? `the ${1 + aside.next.length} free spots nearest to it` : 'that'} too: ${b.detail ?? b.code}` }) };
 }
 /** Only looked at, or held until a Soul has moved (--when-clear): nothing stands there yet. */
 const notYet = (req, a) => req.op === 'check' || a.held !== undefined;
@@ -111,7 +161,7 @@ const unsure = (a) => a.code === 'edit.unanswered' || a.sent === true;
 
 /**
  * Sends `req`, an edit or a check that puts one thing at one spot; where that is taken, the thing goes to the free spot beside
- * it, once, and where it was put in a thing that takes none, it stands at that spot beside the holder (in-own-thing.mjs).
+ * it, one of at most SPOTS_MOST, and where it was put in a thing that takes none, it stands at that spot beside the holder (in-own-thing.mjs).
  * `exact`: it does not step aside. `close`: it was put beside or against something. `turned(op)`: the operation again at
  * its new spot, for one that faces a thing. `hint`: whether its command has `--exact`. `plan()`: the copy's plan (`space`).
  */
