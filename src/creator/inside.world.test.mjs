@@ -60,7 +60,7 @@ const cli = (path, home, args) => {
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, ...(id.startsWith('s_') ? { souls: { [id]: { name: 'Wren', world: 'local' } } } : {}) })); // a Soul comes in once it has a name
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   // the world's entries, as a pairing keeps them (`<home>/kinds/*.json`)
@@ -150,7 +150,8 @@ test('soulsimulation/soulsimulation#11537: the building given to a Soul, by the 
   const building = cli(GOD, godHome, ['describe']).nodes.find((n) => /:building/.test(n.kind));
   const floor = cli(GOD, godHome, ['describe']).nodes.find((n) => n.parent === building.id && /:floor/.test(n.kind));
   const door = placed(cli(GOD, godHome, ['place', 'eden:door', '--in', floor.id, '--at', '0,0,0', '--title', 'the side door']));
-  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  const came = cli(SOULS, soulHome, ['act', 'life:join']);
+  assert.equal(came.ok, true, JSON.stringify(came));
   const soul = await waitFor(() => cli(GOD, godHome, ['who']).souls[0]);
   const given = cli(GOD, godHome, ['own', building.id, soul.id]);
   assert.equal(given.ok, true, JSON.stringify(given));
