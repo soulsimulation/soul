@@ -75,7 +75,7 @@ before(async () => {
     const s = { id, name, home, rt: runtimeOf(home, id) };
     souls.push(s);
     cli(s, 'status');
-    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
+    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status', peek: true }); return r.connected && !r.syncing; });
     assert.equal(cli(s, 'act', 'life:join').ok, true);
     s.body = await waitFor(() => cli(s, 'status').body, 20_000);
   }
@@ -103,12 +103,14 @@ test('each waves once at the one who comes, and nobody at a wave', async () => {
   assert.deepEqual(souls.map((s) => habitOf(s).done), [0, ...others.map(() => 1)]);
   // now one of those who waved comes itself: the first waves back at it, once, the rest too, and it is quiet again
   const [b, ...rest] = others;
-  assert.equal(cli(b, 'act', 'walk:4,6', '--wait').ok, true);
+  const came = cli(b, 'act', 'walk:4,6', '--wait');
+  assert.equal(came.ok, true);
+  // the first answer after its own wave says so, also one that waited for its act
+  assert.deepEqual(came.changed?.habits?.map((x) => [x.habit, x.act, x.refused]), [['h1', 'wave:them', undefined]], JSON.stringify(came.changed));
   await waitFor(() => habitOf(a).done === 1 && rest.every((s) => habitOf(s).done === 2));
   await sleep(25_000);
   assert.deepEqual(souls.map((s) => habitOf(s).done), [1, 1, ...rest.map(() => 2)]);
-  const said = cli(b, 'look').changed?.habits;
-  assert.deepEqual(said?.map((x) => [x.habit, x.act, x.refused]), [['h1', 'wave:them', undefined]], JSON.stringify(said));
+  assert.equal(cli(b, 'look').changed?.habits, undefined, 'told once');
 });
 
 test('a Soul in the middle of something leaves it out and says so', async () => {

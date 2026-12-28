@@ -414,3 +414,9 @@ test('soulsimulation#9559: a leave that waits comes back as waiting, with why; i
   assert.deepEqual([left.ok, left.left, left.pending], [true, false, true]);
   assert.match(left.next, /`receipt 9 --wait`/);
 });
+
+test('what a Soul\'s client did by itself, told once with the act, is still in the answer after the wait', async () => {
+  const ask = async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'receipt' }] }, ...(r.quiet ? {} : { changed: { names: ['Bo'], habits: [{ habit: 'h2' }] } }) });
+  const sent = { ok: true, sequence: 7, sent: true, changed: { names: ['Ada'], habits: [{ habit: 'h1' }], reflexes: [{ reflex: 'r1' }] } };
+  assert.deepEqual((await actEnd(ask, sent, { sleep: async () => {} })).changed, { names: ['Bo'], reflexes: [{ reflex: 'r1' }], habits: [{ habit: 'h1' }, { habit: 'h2' }] });
+});

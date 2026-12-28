@@ -4706,7 +4706,8 @@ const server = createServer((c) => {
           const check = op === 'bind-acts' || op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
           // souls#7257: the turn-end hook's `status` with `keep` (a turn it may let end) takes nothing handed once
           // either, so that is served at the next turn's start or by the listener; the owner's words still ride in it.
-          const takes = !check && !(op === 'status' && asked?.keep === true);
+          // Nor does a poll of a waiting act's (`quiet`), of which nothing is printed.
+          const takes = !check && !(op === 'status' && asked?.keep === true) && !(op === 'receipt' && asked?.quiet === true);
           saveWakesIfChanged();
           if (typeof asked?.asked === 'string' && op !== 'receipt') askedAnswered(asked.asked, out);
           // R9: the reflexes that fired since the answer before, in this one's `changed`.

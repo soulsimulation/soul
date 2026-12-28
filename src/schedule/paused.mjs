@@ -29,7 +29,7 @@ const eventOf = (w) => (w ? [w.event ?? (w.find || w.filter ? 'what a find finds
 /** Everything of a Soul's (`soul`, a row of the automation view) that acts or wakes with no turn asked for, a line each. */
 export const runsByItself = (soul) => [
   ...soul.habits.map((h) => `${h.id}: ${h.does}`),
-  ...soul.schedule.map((e) => `${e.id}: ${whenOf(e)}, ${e.wake ? `wake: ${e.wake}` : e.acts ? e.acts.join(' ') : `${e.name ?? 'its steps'}: ${e.plan.join('; ')}`}`),
+  ...soul.schedule.map((e) => `${e.id}: ${whenOf(e)}, ${e.wake ? `wake: ${e.wake}` : e.acts ? e.acts.join(' ') : `${e.name ?? 'its steps'}: ${(e.steps ?? e.plan).join('; ')}`}`),
   ...(soul.plan && soul.plan.status === 'running' ? [`${soul.plan.id}: its plan${soul.plan.step ? `, at step ${soul.plan.step} of ${soul.plan.of}` : ''}`] : []),
   ...soul.reflexes.map((r) => `${r.id}: ${r.send?.verb ?? 'an answer'} on ${eventOf(r.when)}`),
   ...soul.wakeRules.map((w) => `${w.id}: wake: ${w.why ?? eventOf(w.when)}`),

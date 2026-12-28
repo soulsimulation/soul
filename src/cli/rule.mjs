@@ -210,7 +210,7 @@ function saysOf(r) {
   const at = r.item ? 'when the calendar item starts' : r.every ? `every ${r.every}` : r.world ? `at ${r.world} in the world` : r.at ? `at ${r.at}` : r.when?.filter ? 'when what it looks for changes'
     : r.when?.thing ? 'when a thing changes' : r.when?.event ? `when ${[].concat(r.when.event).join(' or ')} happens` : 'when it is due';
   if (r.do === 'acts') return `By itself, ${at}: ${r.acts.join(', else ')}.`;
-  if (r.do === 'steps') return `By itself, ${at}: ${r.plan.join(', then ')}.`;
+  if (r.do === 'steps') return `By itself, ${at}: ${(r.steps ?? r.plan).join(', then ')}.`;
   if (r.do === 'wake') return `Its agent is woken ${at}${r.why ?? r.wake ? `: ${r.why ?? r.wake}` : ''}.`;
   return `By itself, it accepts ${r.when?.fields?.[2] ?? 'any'} offers${r.when?.from ? ` from ${r.when.from.join(', ')}` : ''}, ${r.fired} of ${r.max} times so far, until ${r.expiresAt}.`;
 }
