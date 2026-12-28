@@ -124,6 +124,14 @@ test('a thing with a deck of its own offers the climb to it, from whichever side
   }
   assert.deepEqual(climbOffers(ship({ stairs: [{ from_mm: [-6000, 0], to_mm: [-4600, 0], bottom_mm: 0, top_mm: 3000 }] })).map((o) => o.place), ['w-22']);
   assert.deepEqual(climbOffers(ship({})), []);
+  // Named, never offered, where the world joins the way's top to no floor: it is carried 1 m on at most, clear of the floor's edge.
+  const ladder = { face: 'front', at_mm: -2000, bottom_mm: 0, top_mm: 3000 }, back = (mm) => ship({ bounds_mm: [9000, 6000, 4000 + 2 * mm], ladders: [ladder] });
+  assert.deepEqual(climbOffers(back(659)), climb);
+  for (const [what, w] of [['760 mm behind', back(760)], ['a ladder beside its deck', ship({ ladders: [{ ...ladder, at_mm: 3000 }] })]]) {
+    assert.deepEqual([w.places.map((p) => p.id), w.ways.map((x) => x.to), climbOffers(w)], [['w-22'], ['w-22'], []], what);
+  }
+  const rows = bay();
+  assert.deepEqual(climbOffers(waysOf(rows, rows.get('t-12'), FLIGHT)), [], 'a flight\'s own top is too small to stand on');
 });
 
 // N14: the 12 ft frame as its kind now declares it, ladders only (no standing place of its own), in a deck bay whose

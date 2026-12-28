@@ -139,16 +139,23 @@ export function waysOf(rows, part, entry, kids = kidsOf(rows), kinds = null) {
     const face = faceOf(z);
     const name = f.while_joined ? `standing place, ${metres(f.top_mm)}, ${face ? `${face} face of ${part.name}` : `on ${part.name}`}`
       : tops.has(f.top_mm) ? `top of ${part.name}` : `deck of ${part.name}`;
-    places.push({ id: node.id, name, point: [x * 1000, f.top_mm * 1000, z * 1000], standing: Boolean(f.while_joined), of: part.id, top_mm: f.top_mm, z });
+    places.push({ id: node.id, name, point: [x * 1000, f.top_mm * 1000, z * 1000], standing: Boolean(f.while_joined), of: part.id, top_mm: f.top_mm, z, plan: [x, z, ...(f.size_mm ?? [0, 0])] });
   });
   // A way up reaches the place at its top's height nearest its top (import-eden's `level_at`): a ladder's on its face.
   const reach = (top, z) => places.filter((p) => p.top_mm === top).sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z))[0];
+  // Its own deck is climbed onto only where the world carries a way's end onto its floor (`sim::links` `apron`): within 1 m
+  // on from the way's top `[x, z]` along `[dx, dz]`, clear of the floor's edge. One further back, beside it, or too small to
+  // stand on (a flight's own top) is `link-end-off-ground` there: named, never offered.
+  const climbed = new Set(), meets = ({ id, plan: [cx, cz, w, d] }, [x, z], [dx, dz]) => { for (let k = 0; k <= APRON_UM / 1000; k += 10) if (Math.abs(x + dx * k - cx) <= w / 2 - CLEAR_UM / 1000 && Math.abs(z + dz * k - cz) <= d / 2 - CLEAR_UM / 1000) return void climbed.add(id); };
   const ways = [], reached = [];
   const half = (entry.geometry?.bounds_mm?.[2] ?? 0) / 2;
   for (const l of d.ladders) {
     const to = reach(l.top_mm, l.face === 'back' ? -1e9 : 1e9);
     // A deck of its own is reached from any side; a standing place only from its own face.
-    if (to && !to.standing) ways.push({ name: `ladder up ${part.name}'s ${l.face} face, to ${to.name}`, kind: 'ladder', to: to.id });
+    if (to && !to.standing) {
+      ways.push({ name: `ladder up ${part.name}'s ${l.face} face, to ${to.name}`, kind: 'ladder', to: to.id });
+      meets(to, [l.at_mm ?? 0, l.face === 'back' ? -half : half], [0, l.face === 'back' ? 1 : -1]);
+    }
     else if (to && faceOf(to.z) === l.face) ways.push({ name: `ladder up ${part.name}'s ${l.face} face, to its ${metres(l.top_mm)} standing place`, kind: 'ladder', to: to.id });
     // A ladder up to a standing place of its own that is not there now leads nowhere (the world's `link-end-off-ground`).
     else if (!to && part.parent && !d.floors.some((f) => f.top_mm === l.top_mm)) {
@@ -163,9 +170,12 @@ export function waysOf(rows, part, entry, kids = kidsOf(rows), kinds = null) {
   }
   for (const s of d.stairs) {
     const to = reach(s.top_mm, s.to_mm?.[1] ?? 0);
-    if (to) ways.push({ name: `stair up ${part.name}, to ${to.name}`, kind: 'stair', to: to.id });
+    if (!to) continue;
+    ways.push({ name: `stair up ${part.name}, to ${to.name}`, kind: 'stair', to: to.id });
+    const [x0, z0] = s.from_mm ?? [0, 0], [x1, z1] = s.to_mm ?? [0, 0], run = Math.hypot(x1 - x0, z1 - z0) || 1;
+    meets(to, [x1, z1], [(x1 - x0) / run, (z1 - z0) / run]);
   }
-  return { places: places.map(({ top_mm: _t, z: _z, ...p }) => p), ways, reached, ladders: d.ladders.length };
+  return { places: places.map(({ top_mm: _t, z: _z, plan: _p, ...p }) => p), ways, reached, climbed: [...climbed], ladders: d.ladders.length };
 }
 
 /** Every place of a part in the copy that exists now, by id, with the ways up to it (`ways`: their names). */
@@ -201,7 +211,7 @@ export function rowsWithPlaces(rows, kinds) {
 /** `object <part>`'s offers for its standing places, its own floors a ladder or stair of its leads to (a ship's deck),
  *  and the places its ladders lead onto (a frame's: the deck): `climb to <place>`, sent as a walk to the place. */
 export function climbOffers(w) {
-  return [...(w?.places ?? []).filter((p) => p.standing || w.ways.some((x) => x.to === p.id)), ...(w?.reached ?? [])].map((p) => ({ name: `climb to ${p.name}`, act: `walk:${p.id}`, place: p.id, usage: `act ${p.id}` }));
+  return [...(w?.places ?? []).filter((p) => p.standing || w.climbed.includes(p.id)), ...(w?.reached ?? [])].map((p) => ({ name: `climb to ${p.name}`, act: `walk:${p.id}`, place: p.id, usage: `act ${p.id}` }));
 }
 
 /** Why `object <part> climb ...` is refused when the part has ladders and nothing to stand on at their tops (N14: a
