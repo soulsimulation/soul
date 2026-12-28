@@ -198,7 +198,7 @@ export function plainMove(mv, parent) {
  * field numbers whose values have no batch form or that go with the old place, `lost` all that did not go along, in words. `as`: another kind to be there instead, where it stands (make.mjs).
  * `atUm`, `slot`, `orientation` and `support`: the place as a batch may name it, taken as it is.
  */
-export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, as }, world, entries = {}) {
+export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, through, as }, world, entries = {}) {
   const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
   if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
   if (!nodes.some((x) => x.id === String(into))) throw refused('edit.node-missing', `${into} is not in the copy`);
@@ -220,7 +220,7 @@ export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, 
     if (b === null) { not_carried.push(Number(k)); lost.push(OWN_WORDS[k] ?? `field ${k}`); } else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
   const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
-  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
+  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(through ? { through } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
   // a link names the thing by its id, which ends: an event held at it, a joint
   const links = nodes.flatMap((x) => (x.links ?? []).filter((l) => l.ends?.includes(n.id)).map((l) => plainOf(l.type)));
   if (links.length) lost.push(`${links.length === 1 ? 'its link' : `its ${links.length} links`} (${[...new Set(links)].join(', ')})`);

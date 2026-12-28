@@ -15,6 +15,7 @@ import { putOf } from './define-place.mjs';
 import { askAside } from './free-place.mjs';
 import { makeOf } from './make.mjs';
 import { requestOf } from './souls-god.mjs';
+import { reparentOps } from './state.mjs';
 import { movedInto, saysThrough, THROUGH_FIX, withKeepsOpen } from './through.mjs';
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
@@ -90,7 +91,11 @@ test('what stands on a building\'s floor is put into that building, at the same 
   assert.deepEqual([no.ok, w.sent.length], [false, 4], 'the second refusal stands');
   // a thing that is there already gets a new id by it: the command does that (movedInto), a batch is told how
   const m = world(t, [again]), moved = await m.ask([{ op: 'move', node: text(3), at: [19_000, 0, 22_000], through: true }]);
-  assert.match(moved.fix, new RegExp(`god move ${text(3)} --in ${text(BUILDING)} --at -1,0,2 --through$`));
+  assert.match(moved.fix, new RegExp(`god move ${text(3)} --in ${text(BUILDING)} --at -1,0,2 --yaw 90deg --through$`));
+  // and that command keeps the word on its way: the thing is placed again with it
+  const [mv] = requestOf(moved.fix.split(' god ')[1].split(' ')).req.ops, still = { at: [0, 0, 0], orientation: TURN };
+  const nodes = [{ id: text(2), kind: 'eden:ground', parent: null }, { id: text(3), kind: 'eden:bench', parent: text(2), pose: still }, { id: text(BUILDING), kind: 'eden:house', parent: text(2), pose: still }];
+  assert.deepEqual(reparentOps({ ...mv, into: mv.in }, { nodes }).ops.map((o) => [o.op, o.in, o.through, o.yaw]), [['remove', undefined, undefined, undefined], ['place', text(BUILDING), true, 90_000]]);
   const req = { op: 'edit', ops: [{ op: 'move', node: text(3), through: true }] }, its = { op: 'move', node: text(3), into: text(BUILDING), atUm: AT, orientation: into.turn };
   assert.deepEqual([movedInto(req, moved), movedInto({ op: 'edit', world: { verb: 'move', refs: [text(3)], by: '1,0', through: true } }, moved)], [its, its]);
   assert.deepEqual([movedInto({ op: 'edit', ops: [{ op: 'move', node: text(3) }] }, moved), movedInto({ op: 'edit', world: { verb: 'move', refs: [text(3)], by: '1,0' } }, moved), movedInto(req, { ok: true })], [null, null, null]);

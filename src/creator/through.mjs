@@ -50,7 +50,9 @@ export function withKeepsOpen(answer, creator) {
   if (!Array.isArray(all) || !all.length) return answer;
   return { ...answer, keeps_open: all.map(({ through, ...r }) => ({ ...r, fix: `${commandPrefix()} god move ${r.id} --at ${r.at.join(',')}${through ? ' --through' : ''}${creator ? ` --creator ${creator}` : ''}` })) };
 }
-/** The command that puts `node` into the building whose floors it stands on. */
-export const intoFix = (node, into) => `put it in that building, by a command of its own: ${commandPrefix()} god move ${node} --in ${into.in} --at ${into.atUm.map((v) => Math.round(v / 1000) / 1000 + 0).join(',')} --through`;
+/** The turn `[w, x, y, z]` as a command's words, for one that stands upright. */
+const turned = ([w, x, y, z]) => (Math.abs(x) + Math.abs(z) > 0 ? '' : ` --yaw ${Math.round((Math.atan2(y, w) * 360_000) / Math.PI) / 1000 + 0}deg`);
+/** The command that puts `node` into the building whose floors it stands on, turned as the edit would have it. */
+export const intoFix = (node, into) => `put it in that building, by a command of its own: ${commandPrefix()} god move ${node} --in ${into.in} --at ${into.atUm.map((v) => Math.round(v / 1000) / 1000 + 0).join(',')}${turned(into.turn)} --through`;
 /** What a refusal says of one that may be meant so. */
 export const THROUGH_FIX = 'if it is meant to stand through that, send the same again with --through';
