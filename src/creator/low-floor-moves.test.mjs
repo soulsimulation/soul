@@ -37,6 +37,15 @@ test('a low floor that is moved takes along what stands wholly on it; what reach
   assert.deepEqual(edit(nodes, [move('deck', 0)]).ops.length, 1, 'moved to where it is: nothing else moves');
 });
 
+test('only things go along or are set down: no Soul, whatever its body is, nothing Souls do together, nothing of the world\'s own, and nothing without a place', () => {
+  const nodes = things(['deck', 0, 0, 0, 3, 150], ['chair', 1, 0.15, 2, 0.3], ...['souls:body', 'eden:carry_activity', 'eden:chess_activity', 'souls:conversation', 'eden:calendar_entry'].map((kind, k) => [kind, k / 2 - 2, 0.15, 0, 0, undefined, `${kind}@1`]));
+  nodes.push({ ...nodes.find((n) => n.id === 'chair'), id: 'bea', kind: 'eden:humanoid@1', soul: 's-1' }, { ...nodes.find((n) => n.id === 'chair'), id: 'nowhere', unplaced: true });
+  for (const op of [move('deck', 10), { op: 'remove', node: 'deck' }]) {
+    const { ops, found } = edit(nodes, [op]);
+    assert.deepEqual([ops.map((o) => o.node), found.went, found.stay, found.gone], [['deck', 'chair'], ...(op.op === 'move' ? [['chair'], [], []] : [[], [], ['chair']])]);
+  }
+});
+
 test('it turns with the floor, and rises and falls with it on a slope', () => {
   const nodes = things(['deck', 0, 0, 0, 3, 150], ['chair', 1, 0.15, 2, 0.3]), { at, ops } = edit(nodes, [move('deck', 10, 0, { yaw: 90_000 })], (x) => x / 20);
   assert.deepEqual([at.deck, at.chair], [[10, 0.5, 0], [12, 0.65, -1]]);

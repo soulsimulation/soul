@@ -149,6 +149,11 @@ test('soulsimulation/soulsimulation#11699: a deck with more on it than one edit 
   assert.deepEqual([once(gone.sent, 'remove'), once(gone.sent, 'move'), gone.sent.length], [[text(100)], ids, 2]);
   assert.ok(gone.sent.flat().every((o) => o.op === 'remove' || o.at[1] === 0), 'on the ground there');
   assert.match(gone.out.did, /300 things on it stand on the ground there now/);
+  // read from the copy: a body by its Soul, whatever its kind, and a node with no place, on a deck whose top is at height 0
+  const flat = [100, 'own:deck@1', { at: [0, 0, 0], under: [[101, 'eden:floor@1', { at: [0, 0, 0], fields: [[14, [[0, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]]]] }]] }];
+  const few = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { at: [0, 0, 0], under: [flat, [41, 'eden:cup@1', { at: [1, 0, 0] }], [42, 'eden:humanoid@1', { at: [2, 0, 0], soul: SOUL }], [43, 'eden:cup@1']] }]] }]);
+  assert.equal((await creatorOp({ op: 'edit', ops: [{ op: 'move', node: text(100), at: [100_000, 0, 0], on_ground: true }] })).ok, true);
+  assert.deepEqual(few.sent.flat().map((o) => o.node), [text(100), text(41)]);
   // the few on a small deck in a long list of other things
   const long = await go([{ op: 'move', node: text(100), at: [100_000, 0, 0], on_ground: true }, ...ids.slice(0, 280).map((node, k) => ({ op: 'move', node, at: [(k % 20) * 1000, 0, 50_000 + Math.floor(k / 20) * 1000], on_ground: true }))]);
   assert.deepEqual(once(long.sent, 'move'), [text(100), ...ids].sort());

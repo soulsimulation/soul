@@ -1213,7 +1213,7 @@ function lowAfter(ops, lift) {
   const low = lowHere(lift), ground = groundRow()?.id, rows = [...rowsOf(copy).values()];
   const fieldsOf = (r, list) => { const out = {}; for (const f of list) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'move' || o?.op === 'remove') || !movesFloor(ops, rows.map((r) => ({ id: r.id, parent: r.parent, fields: fieldsOf(r, [F_SURFACES]) })), ground)) return { low };
-  const nodes = rows.map((r) => ({ id: r.id, kind: r.kind, entry: r.entry, parent: r.parent, fields: fieldsOf(r, new Set([...READ, ...READ_ON])), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })), kinds = heldKinds();
+  const nodes = rows.map((r) => ({ id: r.id, kind: r.kind, entry: r.entry, parent: r.parent, soul: r.soul, unplaced: !r.pos, fields: fieldsOf(r, new Set([...READ, ...READ_ON])), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })), kinds = heldKinds();
   return floorEdits(ops, { nodes, ground, lift, low, entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]] }) ?? { low };
 }
 

@@ -3,7 +3,8 @@
 // A low floor (`low-floor.mjs`: a deck, a terrace, a lawn, at most a step high and with no room) is walked as the open
 // ground, so what was put on it stands in the ground beside it, not in it. When its creator moves the floor, what stands
 // wholly on it goes along; what reaches past its edge stays where it is. When the floor is removed, everything on it stays.
-// What stays and has lost its floor is set down on what is under it now. A Soul is never moved by this.
+// What stays and has lost its floor is set down on what is under it now. A Soul that stands on the
+// floor stays too; one that sits on a chair there goes with the chair.
 //
 // The rest of the edit is read with the floors where the edit leaves them, whatever the order of its lines: a chair placed
 // at a point a deck is moved to stands on the deck, one placed where the deck was stands on the ground.
@@ -19,8 +20,9 @@ import { boxesOf, floorsOn, inside, plus, rows, turn, yawQ } from './under-groun
 const F = { OUTLINE: 11, SOLIDS: 12, SURFACES: 14, LINE: 16, SCALE: 23, COURSE: 80, IN: 107 };
 /** Those of them that are read of the copy's nodes here. */
 export const READ = Object.values(F);
-/** The kinds of nodes that are no thing standing on something. */
-const PLAIN = /:(ground|floor|room|window|place|part|door|doorway|body)$/;
+/** The kinds of nodes that are no thing standing on something, as `space.mjs` has them: a building's parts, what Souls do
+ *  together, and all of the world's own. */
+const PLAIN = /^souls:|_activity$|:(world|ground|floor|room|window|place|part|door|doorway|body|calendar_entry)$/;
 /** An outline flush with the floor's edge is on the floor, µm; and a thing's foot is what of it is under this height, mm. */
 const EDGE_UM = 10_000, FOOT_MM = 500;
 const Q = 2 ** 30, SAID_MOST = 8;
@@ -45,7 +47,8 @@ function holdersOf(all, byId, ground, is) {
 }
 
 /**
- * The low floors as the edit `ops` leaves them, on `nodes` (the copy's: `{ id, kind, entry, parent, fields, pose }`, µm)
+ * The low floors as the edit `ops` leaves them, on `nodes` (the copy's: `{ id, kind, entry, parent, fields, pose, soul,
+ * unplaced }`, µm; `soul`: whose body it is, `unplaced`: it has no place of its own)
  * with the open ground `ground`, its height `lift` and the low floors `low` as they are now; `entryOf(kind)`: a kind's
  * record. Null where the edit moves and removes none. Gives `{ low, settled, ops, went, stay, gone }`: `settled`, each
  * move of a floor's thing with the place it comes to, by its operation; `ops`, the moves to add, of what goes along and of
@@ -130,7 +133,7 @@ function standing(low, now, on, { ground, own, holds, entryOf }) {
     });
   };
   for (const n of now.values()) {
-    if (n.parent !== ground || !n.pose || PLAIN.test(String(n.kind).split('@')[0]) || [F.OUTLINE, F.LINE, F.COURSE, F.IN].some((f) => given(n.fields?.[f]))) continue;
+    if (n.parent !== ground || !n.pose || n.unplaced || n.soul || PLAIN.test(String(n.kind).split('@')[0]) || [F.OUTLINE, F.LINE, F.COURSE, F.IN].some((f) => given(n.fields?.[f]))) continue;
     find(n.id);
   }
   found.delete(on);
