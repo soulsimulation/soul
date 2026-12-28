@@ -121,3 +121,14 @@ test('where the first choice finds no place the room is still what its name says
   const { living } = furnished({ size: [9, 7], storeys: [['living room', 'kitchen', 'dining room'], ['bedroom', 'bedroom', 'bath']] }).rooms;
   assert.ok(living.pieces.some((p) => /^(sofa|bench_seat)$/.test(p.kind))); has(living, 'round_table', 'armchair', 'bookshelf');
 });
+
+test('soulsimulation/soulsimulation#11667: before each way in that is said wall by wall, a door or an open one, a body has room', () => {
+  for (const openings of [{ east: [{ way: 1.6 }], north: [] }, { west: [{ way: 2.5, at: 'left' }], south: [{ window: 2.8, sill: 0.3 }] }, { south: [{ door: 1.2, at: 'right' }], north: [{ way: 1.2, at: 'kitchen' }] }]) {
+    const { section, rooms } = furnished({ size: [10, 8], storeys: [['kitchen', 'hall', 'living room']], openings }), boxes = Object.values(rooms).flatMap((r) => r.pieces.filter((p) => all[`eden:${p.kind}`].geometry.bounds_mm[1] >= 60).map((p) => ({ kind: p.kind, ring: cornersOf(p) })));
+    assert.ok(boxes.length > 12);
+    for (const o of section.openings.filter((o) => o.to === 'outside')) for (let d = 100; d <= 700; d += 100) for (const e of [-340, 0, 340]) {
+      const a = (o.yaw / 180_000) * Math.PI, room = section.rooms.find((r) => r.id === o.from).pose, p = turn([e, -d], a), at = [o.at[0] + p[0], o.at[1] + p[1]];
+      for (const b of boxes.filter((b) => rooms[o.from].pieces.some((q) => q.kind === b.kind))) assert.ok(!inside(b.ring, [at[0] - room[0], at[1] - room[2]]), `${JSON.stringify(openings)}: ${b.kind} stands ${d} mm behind ${o.id}`);
+    }
+  }
+});

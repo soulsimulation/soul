@@ -27,6 +27,8 @@ const NEEDS = [
   [/./, { like: 12, least: 5, narrow: 2, through: 3 }],
 ];
 const needsOf = (name) => (NEEDS.find(([word]) => word.test(name.toLowerCase())) ?? NEEDS.at(-1))[1];
+/** How little one wants to walk through the room `name` to another. */
+export const walked = (name) => needsOf(name).through;
 /** Which of a storey's rooms its stairs and its entrance are in: the hall, or the one best walked through. */
 const mainOf = (names) => names.reduce((a, n, i) => (needsOf(n).through < needsOf(names[a]).through ? i : a), 0);
 
@@ -114,9 +116,10 @@ const chance = (seed) => () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_
 /**
  * Plans of a storey, the best first: `ground` (boxes, half an inner wall into the outer ones) divided among `names`. `main`
  * is the room of the stairs; `over`, what a flight from below comes up through and the floor one steps off on, lies in it;
- * `door`, how wide a way in it takes in its front wall; `climbs`, whether a flight goes up in it. `small` counts the rooms that came out too small.
+ * `door`, how wide a way in it takes in its front wall; `climbs`, whether a flight goes up in it;
+ * `takes(rooms)`, whether the openings somebody said find their place. `small` counts the rooms that came out too small.
  */
-function plans(ground, names, main, { over, door, climbs, stair }, some, small) {
+function plans(ground, names, main, { over, door, climbs, stair, takes }, some, small) {
   const needs = names.map(needsOf), all = round(ground), found = [], kept = new Set(), area = (rs) => rs.reduce((s, r) => s + m2(r), 0);
   const cutAt = (rs, k, at) => [rs.filter((r) => r[k] < at).map((r) => (k ? [r[0], r[1], r[2], Math.min(r[3], at)] : [r[0], r[1], Math.min(r[2], at), r[3]])), rs.filter((r) => r[k + 2] > at).map((r) => (k ? [r[0], Math.max(r[1], at), r[2], r[3]] : [Math.max(r[0], at), r[1], r[2], r[3]]))];
   const best = shares(needs.map((n, i) => (climbs && i === main ? { ...n, like: n.like + 6 } : n)), area(ground));
@@ -168,7 +171,7 @@ function plans(ground, names, main, { over, door, climbs, stair }, some, small) 
       open.delete(a);
       for (const c of open) { const s = span(rooms[a], rooms[c]), far = cost[a] + needs[a].through + 0.1; if (s && far < cost[c]) { cost[c] = far; by[c] = { from: a, to: c, ...s }; } }
     }
-    if (open.size) continue;
+    if (open.size || (takes && !takes(rooms))) continue;
     rooms.forEach((l, i) => {
       const x = round(l);
       const long = Math.max(wide(x), deep(x)) / Math.min(wide(x), deep(x)), out = [0, 1].some((k) => x[k] - all[k] < THIN || all[k + 2] - x[k + 2] < THIN) || ground.length > 1;
@@ -210,11 +213,12 @@ function reached(on, solid, from) {
  * on along its walls: `{ all, over, path, foot, head, low, rails(home) }` (how long the walls are, the boxes it is open over, its
  * way, the parts of that on which a body meets the rails of the storey it leaves and of the one it comes to, its steps a
  * body on the floor meets, the rails round the opening in the box `home` upstairs), or null where it does not fit there;
- * `stair` its width.
- * Gives each storey's `{ rooms: [[box]], ways: [{ from, to, at, k, up }], ins: [{ door, room, at, k, up }], over, flight }`;
+ * `stair` its width; `fit(k, rooms, main)`, where the openings somebody said stand in that plan of storey `k`, `{ ins, panes, said }`, or null (openings.mjs):
+ * `doors` with an `item` are set by it.
+ * Gives each storey's `{ rooms: [[box]], ways: [{ from, to, at, k, up }], ins: [{ door, room, at, k, up }], over, flight, said }`;
  * or, where nothing fits, `{ no, storey, room }`: the storey it failed at, and the room that most often came out too small.
  */
-export function divided(inner, storeys, doors, climb, stair, seed = 11_620) {
+export function divided(inner, storeys, doors, climb, stair, fit = null, seed = 11_620) {
   const some = chance(seed), net = boxesIn(inner), ground = net.length === 1 ? [grown(net[0], THIN / 2)] : boxesIn(moved(inner, THIN / 2)), all = round(ground), up = storeys.length - 1;
   const small = storeys.map(() => new Map()); let looked = 0, planned = 0, deepest = 0;
   const wall = (rooms, gaps) => boxes(squares(ground, [...rooms, ...gaps])).map((r) => [...[(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], wide(r) / 2, deep(r) / 2]);
@@ -223,17 +227,19 @@ export function divided(inner, storeys, doors, climb, stair, seed = 11_620) {
   const place = (k, below) => {
     deepest = Math.max(deepest, k); planned++; let best = null;
     const { rooms: names } = storeys[k], main = mainOf(names), off = below?.path.at(-1), over = below ? round([...below.over, grown([...off, ...off], BODY)]) : null; // and where one steps off
-    for (const plan of plans(ground, names, main, { over, door: k ? 0 : Math.max(...doors.filter((d) => d.side === 'front').map((d) => d.wide), 0), climbs: k < up, stair }, some, small[k])) {
+    for (const plan of plans(ground, names, main, { over, door: k ? 0 : Math.max(...doors.filter((d) => !d.item && d.side === 'front').map((d) => d.wide), 0), climbs: k < up, stair, takes: fit && ((rooms) => fit(k, rooms, main)) }, some, small[k])) {
       const { rooms } = plan, home = round(rooms[main]), floor = rooms.flat();
       // the ways in: the main room's where it has that wall, else the room's best walked through
       const ins = [];
-      for (const d of k ? [] : doors) {
+      for (const d of k ? [] : doors.filter((d) => !d.item)) {
         const [axis, far] = { front: [1, 1], back: [1, 0], right: [0, 1], left: [0, 0] }[d.side], o = 1 - axis, side = axis + 2 * far;
         const long = (r) => r[o + 2] - r[o], fits = rooms.flatMap((l, i) => l.map((r) => ({ r, i, last: i === main ? -1 : needsOf(names[i]).through }))).filter(({ r }) => Math.abs(r[side] - all[side]) < THIN && long(r) >= d.wide + 2 * CORNER);
         const best = fits.sort((a, b) => a.last - b.last || long(b.r) - long(a.r))[0];
         if (!best) break;
         ins.push({ door: d, room: best.i, k: axis, up: far ? 1 : -1, line: best.r[side], at: Math.round((best.r[o] + best.r[o + 2]) / 2) });
       }
+      const said = fit?.(k, rooms, main);
+      for (const { item, room, k: axis, up: u, line, at } of said?.ins ?? []) ins.push({ door: item.door, room, k: axis, up: u, line, at });
       if (!k && ins.length < doors.length) continue;
       const inside = (w, d = 600) => (w.k ? [w.at, w.line - w.up * d] : [w.line - w.up * d, w.at]), start = below ? below.path.at(-1) : inside(ins[0]);
       const shut = [...(below?.over ?? []), ...ins.map((w) => { const p = inside(w), h = w.door.wide / 2; return w.k ? [w.at - h, Math.min(w.line, p[1]), w.at + h, Math.max(w.line, p[1])] : [Math.min(w.line, p[0]), w.at - h, Math.max(w.line, p[0]), w.at + h]; })];
@@ -254,7 +260,7 @@ export function divided(inner, storeys, doors, climb, stair, seed = 11_620) {
         const gaps = ways.map((w) => gapOf(w)), solid = [...wall(floor, gaps), ...rails, ...(flight?.low ?? []).map((r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, wide(r) / 2, deep(r) / 2])];
         const { there, share } = reached([...landed, ...gaps], solid, start), goals = [...ins.map((w) => inside(w)), ...ways.flatMap((w) => [1, -1].map((s) => inside({ ...w, up: s }, 700))), ...(flight ? [flight.path[0]] : [])];
         if (!goals.every(there) || !rooms.every((l) => share(l) >= MOST)) continue;
-        const mine = { rooms, home, ways, ins, over: below?.over ?? [], flight }, rest = k < up ? place(k + 1, flight) : { score: 0, made: [] };
+        const mine = { rooms, home, ways, ins, over: below?.over ?? [], flight, said }, rest = k < up ? place(k + 1, flight) : { score: 0, made: [] };
         if (rest && (!best || plan.score + rest.score < best.score)) best = { score: plan.score + rest.score, made: [mine, ...rest.made] };
         if (best && (k === up || planned > ABOVE)) return best;
         if (++taken === 4) break; // another plan may do better

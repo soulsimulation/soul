@@ -79,4 +79,13 @@ test('a roof said as a terrace is a floor one gets up to, with a wall as high as
   }
   assert.match(said(() => building({ size: [8, 8], storeys: Array.from({ length: 16 }, () => 'hall'), roof: 'terrace' })), /16 storeys at most, its terrace one of them/);
   assert.match(said(() => building({ size: [9.5, 7.1], storeys: [{ rooms: ['hall', 'bath', 'store'], high: 4.2 }], roof: 'terrace' })), /^kit\.building no room for the stairs up to its terrace in size \[9\.5,7\.1\]: .*or a lower storey below/);
+  // with walls said one by one: the rail stays whole over the glass, and nothing opens in it
+  for (const storeys of [['studio', 'library'], [['hall', 'kitchen', 'living room'], ['bedroom', 'bath']]]) {
+    const it = { size: [9, 7], storeys, roof: 'terrace', openings: { south: ['door', { window: 2, sill: 0.4 }], '2 south': [{ window: 3 }], north: [], '2 east': ['window'] } }, made = building(it), y = made.section.floors.find((f) => f.level === 2).y;
+    assert.deepEqual(wrong(it), []);
+    assert.equal(made.section.openings.filter((o) => o.level === 2).length, 0);
+    assert.equal(Math.max(...made.solids.map((x) => x[6])), y + 1_000);
+    for (const [cx, cz] of [[0, 3_400], [0, -3_400], [4_400, 0], [-4_400, 0]]) for (let t = -0.95; t < 1; t += 0.05) { const p = cx ? [cx, 3_400 * t] : [4_400 * t, cz]; assert.ok(made.solids.some((x) => x[5] <= y + 1 && x[6] === y + 1_000 && apart(x, p) < 15), `a gap in the rail at ${p}`); }
+    for (const key of ['terrace south', '3 south']) assert.match(said(() => building({ ...it, openings: { [key]: ['window'] } })), /the terrace is open to the sky with a rail round it, no wall for a window/);
+  }
 });
