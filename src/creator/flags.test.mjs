@@ -107,12 +107,18 @@ test('#9873: every creator command that changes something refuses a word or a fl
 test('#9873: the refusal names the word and the form', () => {
   refused(['remove', 'a:1', 'b:1'], /^b:1: not a word it knows.*select <filter> --remove/);
   refused(['move', 'a:1', 'b:1', '--at', '1,2'], /move <id> <id> --by/);
-  refused(['move', 'a:1', '--by', '1,0', '--turn', '2'], /^--turn: /);
+  refused(['move', 'a:1', '--by', '1,0', '--spin', '2'], /^--spin: /);
 });
 
-test('#9873: --yaw on a move to a spot says what turns a thing, and that command is sent', () => {
+test('#9873: --yaw beside a relation says what turns a thing; with a spot, or alone, it is the way a moved thing faces (#11607)', () => {
   const says = /^--yaw: .*nothing was sent\. `--facing <id\|n\|e\|s\|w>` turns it/;
-  for (const words of [['move', 'a:1', '--at', '1,2'], ['move', 'a:1', '--in', 'g'], ['move', 'a:1']]) refused([...words, '--yaw', '1.5'], says);
+  refused(['place', 'eden:bench', '--near', 'a:1', '--yaw', '1.5'], /^--yaw goes with --at, --in, --on or --beside; --near chooses a spot .* say --facing/);
+  assert.equal(requestOf(['place', 'eden:bench', '--in', 'g', '--at', '1,2', '--yaw', '90']).req.ops[0].yaw, 90_000, 'a new thing at a spot faces as it is said');
+  refused(['move', 'a:1', '--near', 'a:2', '--yaw', '1.5'], /a relation turns the thing by --facing/);
+  refused(['move', 'a:1', '--at', '1,2', '--facing', 'n', '--yaw', '1.5'], /--facing or --yaw, not both/);
+  assert.deepEqual(requestOf(['move', 'a:1', '--at', '1,2', '--yaw', '90']).req.ops, [{ op: 'move', node: 'a:1', at: [1000, 0, 2000], on_ground: true, yaw: 90_000 }]);
+  assert.deepEqual(requestOf(['move', 'a:1', '--in', 'g', '--yaw', '-90']).req.ops, [{ op: 'move', node: 'a:1', in: 'g', yaw: 270_000 }]);
+  assert.deepEqual(requestOf(['move', 'a:1', '--yaw', '1.5']).req.world, { verb: 'move', by: '0,0', yaw: '1.5', refs: ['a:1'] });
   assert.equal(requestOf(['place', 'eden:bench', '--in', 'g', '--at', '1,2', '--facing', 'n']).relation.facing, 'n');
   assert.equal(requestOf(['move', 'a:1', '--facing', 'n']).relation.facing, 'n');
   assert.deepEqual(requestOf(['move', 'a:1', '--by', '0,0', '--yaw', '1.5']).req.world, { verb: 'move', by: '0,0', yaw: '1.5', refs: ['a:1'] });

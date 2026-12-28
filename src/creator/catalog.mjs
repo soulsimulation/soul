@@ -17,7 +17,7 @@
 // shipped one of its name) when its name or its one line fits the words, by the same word matching: per word (and its
 // singular), a name token 40, a name substring 14, a word of its line 8, a substring of it 2; it fits at 12 or more.
 //
-// A kind whose entry has no `looks` is not drawn: the page shows a placed one as a plain box (#6474). `catalog`,
+// A kind whose entry has no `looks` is not drawn: the page shows nothing of a placed one (#6474, soulsimulation/soulsimulation#11627). `catalog`,
 // `find` and `recommend` leave such kinds out and say how many (`left_out`); `--undrawn` keeps them, each marked
 // `drawn: false`.
 
@@ -59,6 +59,8 @@ export function libraryOf(home, world) {
 
 /** Whether the page draws the kind: its entry has a `looks` section. */
 export const drawn = (e) => e?.looks != null;
+/** The tags of a kind's drawing, in small letters. */
+const tagsOf = (e) => (e?.looks?.shape?.tags ?? e?.looks?.tags ?? []).map((t) => String(t).toLowerCase());
 
 /** One kind as a row: what `catalog` and `find` print, and what `--json` gives. */
 export function rowOf(e) {
@@ -129,7 +131,7 @@ function ranked(entries, q, { category, has }) {
     const row = rowOf(e), name = row.name, ntoks = name.split(/[-._]+/);
     const syns = (e.card?.synonyms ?? []).flatMap((s) => [s, said(e, s)]).map((s) => s.toLowerCase().replace(/[\s-]+/g, '_'));
     const does = Object.keys(e.forms ?? {}).map((f) => f.toLowerCase());
-    const tags = (e.looks?.shape?.tags ?? e.looks?.tags ?? []).map((t) => String(t).toLowerCase());
+    const tags = tagsOf(e);
     const cat = e.card?.category ? [e.card.category, said(e, e.card.category)].map((c) => c.toLowerCase()) : [];
     const card = row.card.toLowerCase(), cwords = new Set(words(card).map(singular));
     const why = []; let score = 0, matched = 0;
@@ -253,16 +255,56 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
   return { intent, ...(scene ? { scene } : {}), needs, example: ops, ...(dig.length ? { dig } : {}), unmatched, left_out: left.size };
 }
 
-/** What a place of a kind the page does not draw carries: a note, after the one its `answer` has already, if any. A kind
- *  with no entry in `kindsOf()` has none. */
-export function undrawnNote(req, kindsOf, answer = {}) {
-  const placed = [...(req?.ops ?? []).filter((o) => o?.op === 'place').map((o) => o.kind), ...(req?.world?.verb === 'place' ? [req.world.kind] : [])];
+/** The fields that lay a thing over an area or along a line: its outline, its line. */
+const OVER = [11, 16];
+/** A building plan (a rack's bay, a deck): its marks are for its builders, and it shows as its parts are built. */
+export const isPlan = (e) => tagsOf(e).includes('plan') || e?.children?.build !== undefined;
+/** Something Souls do together (a handshake, push-ups): its entry says who does what in it, and there is nothing of it to see. */
+const isDone = (e) => e?.roles !== undefined;
+/** The drawn kind that comes nearest to `e`, of its own sort: one whose whole name, or an other name no second has, is a word of
+ *  its (a tool library's timber bookshelf: a bookshelf); else the best match of its name or another name of it with a word of it
+ *  in its own names (a drying line: a laundry line). One that is its sort by its last word (a beach sign: a sign) is looked for
+ *  under every sort. Undefined where none has, and for what Souls do. */
+export function nearestDrawn(entries, e) {
+  if (isDone(e)) return undefined;
+  const said_ = rowOf(e), like = entries.filter((o) => drawn(o) && !isPlan(o) && !isDone(o) && o.owner === e.owner), others = said_.category === null ? [] : like.filter((o) => o.card?.category === said_.category);
+  const split = (s) => String(s).toLowerCase().split(/[-_\s]+/), its = (row) => [row.name, ...(row.synonyms ?? [])].flatMap(split);
+  const called = (from, w) => {
+    const rows = from.map(rowOf), by = rows.filter((r) => (r.synonyms ?? []).some((s) => String(s).toLowerCase() === w)), named = by.filter((r) => split(r.name).at(-1) === w);
+    return rows.find((r) => r.name === w) ?? (by.length === 1 ? by[0] : named.length === 1 ? named[0] : undefined);
+  };
+  const parts = split(said_.name), sort = said_.category;
+  const same = parts.length < 2 ? undefined : (parts.at(-1) === sort ? called(like, sort) : undefined) ?? parts.toReversed().filter((w) => w.length > 2 && w !== sort).map((w) => called(others, w)).find(Boolean);
+  if (same) return same.kind;
+  for (const q of [said_.name, ...(said_.synonyms ?? [])]) {
+    const said = split(q), own = said.filter((w) => w.length > 2 && w !== sort), hit = ranked(others, said.join(' '), {}).find((h) => own.some((w) => its(h.row).includes(w)));
+    if (hit) return hit.row.kind;
+  }
+}
+/** What a place of a kind whose entry gives it no shape carries (soulsimulation/soulsimulation#11627): a note, after the one its
+ *  `answer` has already, if any. A thing: most likely nobody sees it, how to look, and the nearest kind that has a shape with the
+ *  command that puts it there. The page can draw one all the same (it may know a newer entry than this world has), so the note
+ *  says no more than the entry does. Ground at a point goes over an area; what is laid over one has no note. A
+ *  kind with no entry in `kindsOf()` has none. */
+export function undrawnNote(req, kindsOf, answer = {}, prefix = commandPrefix()) {
+  const w = req?.world?.verb === 'place' ? req.world : null, laid = w && ['area', 'rect', 'circle', 'path'].some((k) => w[k] !== undefined) && ['scatter', 'each', 'row'].every((k) => w[k] === undefined);
+  const placed = [...(req?.ops ?? []).filter((o) => o?.op === 'place' && !Object.keys(o.fields ?? {}).some((f) => OVER.includes(Number(f)))).map((o) => o.kind), ...(w && !laid ? [w.kind] : [])];
   if (!placed.length) return {};
   const kinds = kindsOf();
   const entryOf = (k) => kinds[k] ?? [Object.values(kinds).filter((e) => e.kind.split(':').pop() === k)].find((m) => m.length === 1)?.[0];
-  const bare = [...new Set(placed.filter((k) => typeof k === 'string' && entryOf(k) && !drawn(entryOf(k))))];
-  if (!bare.length) return {};
-  return noteOf([answer, { note: `drawn as a plain box: ${new Set(placed).size === 1 ? 'this kind has' : `${bare.join(', ')} have`} no shape yet` }]);
+  const held = [...new Set(placed.flatMap((k) => (typeof k === 'string' ? k.split(',') : [])))].filter(entryOf), one = held.length === 1, says = [];
+  const none = held.filter((k) => !drawn(entryOf(k)) && !isPlan(entryOf(k))), are = (list, single, several) => (one ? `this ${single}` : `${list.join(', ')} ${list.length === 1 ? single : several}`);
+  const done = none.filter((k) => isDone(entryOf(k))), ground = none.filter((k) => entryOf(k).owner === 'place'), bare = none.filter((k) => !done.includes(k) && !ground.includes(k));
+  if (bare.length) {
+    const near = nearestDrawn(Object.values(kinds), entryOf(bare[0])), ids = one ? Object.values(answer.names ?? {}).filter((id) => typeof id === 'string') : [];
+    const how = !near ? '' : ids.length ? `. If nothing is there: \`${prefix} god select --ids ${ids.join(',')} --replace ${near}\` puts ${near} there, which has one` : `. ${near} has one: \`${prefix} god place ${near}\`, with the same words`;
+    says.push(`${are(bare, 'has', 'have')} no shape in ${bare.length === 1 ? 'its entry' : 'their entries'}, so most likely nobody sees ${bare.length === 1 ? 'it' : 'them'}${ids.length ? `: \`${prefix} god look ${ids[0]}\` shows` : ''}${how}`);
+  }
+  if (ground.length) says.push(`${are(ground, 'is', 'are')} ground: nothing is seen of ${ground.length === 1 ? 'it' : 'them'} at a point; \`${prefix} god place ${ground[0]} --rect cx,cz,w,d\` lays it over an area`);
+  if (done.length) says.push(`${are(done, 'is', 'are')} something Souls do together: there is nothing to see of it`);
+  const plans = held.filter((k) => isPlan(entryOf(k)));
+  if (plans.length) says.push(`${are(plans, 'is', 'are')} ${plans.length === 1 || one ? 'a building plan: it shows as its' : 'building plans: they show as their'} parts are built`);
+  return says.length ? noteOf([answer, { note: says.join('. ') }]) : {};
 }
 
 /** Where to go when no kind is what the owner means: the words of `god model` (help model), for `words` the library has nothing for. */
@@ -293,7 +335,7 @@ const leftOut = (n) => (n ? ` (${n} not drawn left out; --undrawn shows them)` :
 const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')).join('x');
 /** Whether the command a kind is made by raises ground (#11240), and doesn't dig it. */
 const raises = (command) => / eden:(?:hill|mountain) /.test(command);
-const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` ${raises(r.dig) ? 'Raise it' : 'Dig it'}: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
+const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` ${raises(r.dig) ? 'Raise it' : 'Dig it'}: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: nobody sees it)' : ''}`;
 
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
 export function answer(verb, args, entries, { scenes = [] } = {}) {

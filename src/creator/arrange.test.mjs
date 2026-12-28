@@ -157,6 +157,7 @@ test('the words of select that arrange, count and take a Soul\'s own', () => {
   const w = (...words) => requestOf(['select', '--kind', 'eden:bench', ...words]).req.world;
   assert.deepEqual(w('--line-up', '--spread', '--gap', '2'), { verb: 'select', lineUp: true, spread: true, kind: 'eden:bench', gap: '2' });
   assert.deepEqual(w('--remove', '--expect', '57-ab12cd34', '--owned'), { verb: 'select', remove: true, owned: true, kind: 'eden:bench', expect: '57-ab12cd34' });
-  for (const bad of [['--gap', '2'], ['--between', '0,0,1,1', '--gap', '2'], ['--face', '0,0', '--yaw', '1'], ['--remove', '--expect', 'many'], ['--yaw', '1']]) assert.throws(() => w(...bad), (e) => e.code === 'usage', bad.join(' '));
+  for (const bad of [['--gap', '2'], ['--between', '0,0,1,1', '--gap', '2'], ['--face', '0,0', '--yaw', '1'], ['--remove', '--expect', 'many']]) assert.throws(() => w(...bad), (e) => e.code === 'usage', bad.join(' '));
   assert.throws(() => requestOf(['select', '--line-up']), /select --line-up needs a filter/);
+  assert.deepEqual(w('--yaw', '1'), { verb: 'select', kind: 'eden:bench', by: '0,0', yaw: '1' }, 'turned where they stand (#11607)');
 });

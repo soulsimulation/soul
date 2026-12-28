@@ -22,7 +22,9 @@ When: plain shapes of your own (a kit).
   (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - A kind's short name works when only one has it; else the full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
-- **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old.
+- **Revisions:** a changed record is a new revision, a new full name; what stands keeps the old, unless you
+  define with `--instead <id>`: it takes the place of that thing and all others of its revision; one `undo`.
+  `now`: its new id; `stayed`: what did not change, why. A building's part: only if none is built in.
   `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it.
 - **Removing:** `remove <its souls:kind id>` once none is left and no form creates it, or in the batch that removes
   the last (`kind.in-use`).

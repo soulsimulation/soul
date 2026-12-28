@@ -26,8 +26,6 @@ import { waysOf } from './ways.mjs';
 const FRONT_YAW = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 const ROOM = 'eden:room', FLOOR = 'eden:floor', WINDOW = 'eden:window', DOOR = 'eden:door';
 const Q = 1 << 30;
-/** The most operations one edit carries (`replica::edit::OPS_MOST`). */
-const OPS_MOST = 256;
 /** A recipe's double bed, and the single bed placed where it does not fit with room to reach it (#5006 row 22): the
  *  world's only bed one body wide (`eden:bunk`, 1.01 m; the double is 1.47 m). */
 const DOUBLE_BED = 'eden:bed', SINGLE_BED = 'core/bunk@1';
@@ -274,7 +272,6 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
       placed.push({ name, kind: plain(kind), room: origin });
     }
   }
-  if (ops.length > OPS_MOST) return no('furnish.too-many', `${ops.length} pieces; one edit places at most ${OPS_MOST}: furnish one room at a time`);
   const rooms = new Set(placed.map((p) => p.room)).size;
   return { ops, placed, dropped, notes, instead, says: `furnish ${building.id} (${st}, front ${front}): ${placed.length} pieces in ${rooms} rooms, ${dropped.length} dropped${swapped(instead, placed)}` };
 }

@@ -90,11 +90,14 @@ export function theOne(plan, asked, { sure = false } = {}) {
     : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, ...told(rows) });
 }
 
+/** What of a request the daemon makes its operations of may be a name (`land flatten --in Market`), by its verb. */
+const IN_WORLD = { land: ['in', 'near', 'ref'], place: ['in', 'near'], clone: ['ref'], move: ['refs'] };
 /** The words of an edit that may be names: its operations' nodes and parents, and what its relation is to. */
-function namesIn(ops, relation) {
+function namesIn(ops, relation, world) {
   const made = new Set((ops ?? []).map((o) => o?.name).filter((n) => typeof n === 'string')), out = [];
   const add = (holder, key) => { const v = holder?.[key]; if (typeof v === 'string' && v && !FULL_ID.test(v) && !XZ.test(v) && !made.has(v)) out.push({ holder, key, asked: v }); };
   for (const o of ops ?? []) for (const k of ['node', 'in']) add(o, k);
+  for (const k of IN_WORLD[world?.verb] ?? []) if (Array.isArray(world[k])) world[k].forEach((_, i) => add(world[k], i)); else add(world, k);
   if (relation) {
     for (const k of ['beside', 'on', 'near', 'inside', 'against', 'along', 'fill']) add(relation, k);
     if (!/^(n|ne|e|se|s|sw|w|nw)$/.test(relation.facing ?? 'n')) add(relation, 'facing');
@@ -108,8 +111,8 @@ function namesIn(ops, relation) {
  * plan's (`theOne`, sure), `plan()` reads it once and only when there is a name. What nothing is called stays as it is
  * and is refused as before. → `[{ asked, id }]`, what was taken for what.
  */
-export async function meantIds({ ops, relation }, plan) {
-  const words = namesIn(ops, relation), meant = [];
+export async function meantIds({ ops, relation, world }, plan) {
+  const words = namesIn(ops, relation, world), meant = [];
   if (!words.length) return meant;
   const space = await plan();
   for (const { holder, key, asked } of words) {

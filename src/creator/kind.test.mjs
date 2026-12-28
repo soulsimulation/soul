@@ -28,6 +28,8 @@ test('a kind says its size, parts, places, top and what its state takes', () => 
   assert.deepEqual(c.state.side, { takes: 'one of front, back', at_first: 'front' });
   assert.deepEqual([c.also, c.souls_can], [['writing desk'], ['write']]);
   assert.match(c.place, /god place r2:desk --in/);
+  // #11627: a kind without a shape says no more than its entry does
+  assert.deepEqual([c.drawn, ...[{}, { owner: 'place' }, { roles: {} }].map((more) => kindCard({ kind: 'r2:x', owner: 'thing', geometry: {}, ...more }).drawn)], [undefined, 'most likely not: its entry has no shape', 'as ground laid over an area; at a point nothing is seen of it', 'nothing: Souls do it together']);
 });
 
 test('a thing is put on the level top, clear of what rises from it and of what stands there', () => {

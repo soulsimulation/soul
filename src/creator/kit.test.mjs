@@ -99,3 +99,11 @@ test('every kind of the library passes the check a creator\'s kind is held to', 
   assert.deepEqual(entries.map((e, i) => [files[i], said(() => drawable(e))]).filter(([, why]) => why), []);
   assert.ok(entries.filter((e) => e.looks?.shape).length > 100, 'and there are shapes to check');
 });
+
+test('#11583: a kit says how large it came out, and what of it its maker may not have meant', () => {
+  const box = (at, size, more = {}) => ({ kind: 'box', at, size, ...more }), told = (kit) => { const { size_m, notes } = kitEntry({ name: 'post', ...kit }); return [size_m, notes]; };
+  assert.deepEqual(told({ shapes: [box([0, 1, 0], [1, 2, 1])] }), [[1, 2, 1], []]);
+  assert.deepEqual(told({ shapes: [box([0, 0, 0], [1, 2, 1])] }), [[1, 1, 1], ['one shape is partly under its own ground (y 0), down to 1 m']]);
+  assert.deepEqual(told({ shapes: [box([0, 1, 0], [1, 2, 1]), box([0, -1, 0], [1, 1, 1])] })[1], ['one shape is wholly under its own ground (y 0), where nobody sees it']);
+  assert.deepEqual(told({ box: [1, 1, 1], shapes: [box([0, 1, 0], [2, 2, 1], { glow: 4 })] }), [[1, 1, 1], ['its shapes reach 1 m past the box it was given, which is what the world keeps clear and finds it by', 'a glow above 1 is kept as 1, the most there is']]);
+});

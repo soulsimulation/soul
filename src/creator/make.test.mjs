@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { boxOf, shapesOf } from './kind.mjs';
+import { boxOf, shapesOf, topOf } from './kind.mjs';
 import { asOwn, insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
 
 const slat = (z) => ({ kind: 'extrude', at: [0, 433, z], polygon: [[-785, -50], [785, -50], [785, 50], [-785, 50]], h: 15, tint: 'wood' });
@@ -63,6 +63,10 @@ test('another kind\'s look is added as it is at first, its colours under names o
   assert.deepEqual([added.at, added.role, added.pivot, added.tint], [[500, 600, 0], undefined, undefined, 'iron_2']);
   assert.deepEqual([r.looks.shape.palette.iron, r.looks.shape.palette.iron_2], ['#2f3633', '#111111']);
   refused('make.unknown-kind', '--with', 'spaceship@0,1,0');
+  // #11583: with no spot it stands on the top, and the answer says where; a kind without a level top asks for one
+  const onTop = makeRecord(makeOf(['--name', 'mine:a', '--like', 'bench', '--with', 'lantern']), bench, { other });
+  assert.deepEqual([onTop.added, shapesOf(onTop.record).at(-1).at], [[{ kind: 'eden:lantern', at: onTop.added[0].at, on_top: true }], shapesOf(make('--with', `lantern@${onTop.added[0].at.join(',')}`)).at(-1).at]);
+  assert.equal(onTop.added[0].at[1], topOf(bench).y / 1000);
   assert.throws(() => makeRecord(makeOf(['--name', 'mine:a', '--like', 'bench', '--with', 'eden:lamp_pole@0,1,0']), bench, { other, near: (w) => [w] }), (e) => e.near[0] === 'lamp pole');
 });
 

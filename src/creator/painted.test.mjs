@@ -11,7 +11,7 @@ const lantern = { kind: 'me:lantern', geometry: { bounds_mm: [300, 500, 300] }, 
 test('a library kind takes the parts its picture has, and any other name is refused with them', () => {
   assert.deepEqual(on('eden:crate@1f', [['part:band', 5]]).ops, set([['part:band', 5]]));
   const no = on('eden:cottage', [['part:chimney', 5]]);
-  assert.deepEqual([no.ok, no.code, no.names], [false, 'recolor.no-part', ['walls', 'level-0', 'roof', 'slab-1']]);
+  assert.deepEqual([no.ok, no.code, no.names, no.op], [false, 'recolor.no-part', ['walls', 'level-0', 'roof', 'slab-1'], 0]);
   assert.match(no.detail, /eden:cottage \(a-1\) has no part chimney that can be painted; it has walls, level-0, roof, slab-1; nothing changed/);
   assert.match(on('eden:bugbot', [['part:shell', 5]]).detail, /only the whole of it: leave --part out/);
   assert.deepEqual(on('eden:bugbot', [[WHOLE, 5]]).ops, set([[WHOLE, 5]]));

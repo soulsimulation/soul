@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { stepAside } from './free-place.mjs';
 import { lineFrom, singles, linesOf, readable, runLines, wordsOf } from './lines.mjs';
+import { asMeant } from './meant.mjs';
+import { paintedOps, painting } from './painted.mjs';
+import { flagsApart } from './said.mjs';
 import { requestOf, resolve, withFix } from './souls-god.mjs';
 
 const refusal = (f) => { try { f(); } catch (e) { return e; } return null; };
@@ -17,7 +21,11 @@ function worldOf(not = () => null) {
       sent.push(req);
       if (req.world) return { ok: true, names: { 1: `g-${++n}` }, walked: [{ id: `g-${n}` }] };
       const at = req.ops.findIndex((o) => not(o));
-      if (at >= 0) return { ok: false, code: 'edit.overlaps-thing', op: at, detail: not(req.ops[at]) };
+      if (at >= 0) {
+        const op = req.ops[at], no = { ok: false, code: 'edit.overlaps-thing', op: at, detail: not(op) }, parent = String(op.in ?? op.node?.parent ?? 'g-1');
+        const step = req.aside && stepAside(op, no, { parent, indoors: parent !== 'g-1', close: req.aside.close.includes(at) }); // as the daemon answers
+        return { ...no, ...(step ? { aside: { op: at, from: op.at, ...step } } : {}) };
+      }
       return { ok: true, names: Object.fromEntries(req.ops.filter((o) => o.name !== undefined).map((o) => [o.name, `g-${++n}`])) };
     },
   };
@@ -51,6 +59,21 @@ test('many lines are one edit, each thing with a name of its own, a later one pl
   assert.deepEqual(ops.map((o) => [o.op, o.name]), [['place', 1], ['place', 2], ['place', 3], ['place', 4], ['place', 5], ['set', undefined], ['place', 6], ['remove', undefined]]);
   assert.deepEqual([ops[4].in, ops[5].node, ops[6].at], [1, 1, [0, 0, 2000]], 'the cup is in the bench of this edit, the sign a metre west of it');
   assert.ok(ops.every((o) => !('own' in o)));
+});
+
+test('a line is read as a command alone is: its words, its points, its colour; what a line removes is asked about first', async () => {
+  const w = worldOf(), a = await run("place eden:bench 3,4\nplace eden:lamp --at '(1, 2)' --yaw 90 --colour red", w);
+  assert.deepEqual([a.ok, a.made, a.refused], [true, 2, undefined], JSON.stringify(a));
+  assert.deepEqual(w.sent[0].ops.map((o) => [o.at, o.yaw, o.colour?.length]), [[[3000, 0, 4000], undefined, undefined], [[1000, 0, 2000], 90_000, 1]]);
+  assert.equal(w.sent[0].taking, undefined);
+  const gone = worldOf();
+  await run('remove g-7\nplace eden:bench --at 1,2', gone);
+  assert.deepEqual(gone.sent[0].taking, { owned: false, waits: false });
+  // a Soul's own things are in one of them: that line is left out and says so, the other goes on
+  const held = worldOf(), asks = held.asks;
+  held.asks = async (req) => (req.taking && !req.taking.owned && req.ops.some((o) => o.op === 'remove') ? (held.sent.push(req), { ok: false, code: 'remove.holds', detail: 'a table. A Soul\'s own: a cup' }) : asks(req));
+  const b = await run('remove g-7\nplace eden:bench --at 1,2', held);
+  assert.deepEqual([b.made, b.refused?.map((r) => [r.line, r.code])], [1, [[1, 'remove.holds']]], JSON.stringify(b));
 });
 
 test('what the world refuses is left out and named with its line, with the lines that need it; the rest is made', async () => {
@@ -105,6 +128,18 @@ test('more than one edit holds goes as two; check sends nothing to be made', asy
   assert.deepEqual([b.ok, b.ready, b.made, b.ids, c.sent[0].op], [true, 1, undefined, undefined, 'check']);
 });
 
+test('a batch of more than one edit is one build: one undo takes it back; not inside a build of somebody\'s own', async () => {
+  const lines = Array.from({ length: 300 }, (_, i) => `place eden:bench --at ${i},0`).join('\n'), w = worldOf();
+  const a = await run(lines, w, { many: 'many-x' });
+  assert.deepEqual([a.edits, a.undo, w.sent.map((r) => r.build)], [2, '2 edits: god undo --build many-x takes all back', ['many-x', 'many-x']]);
+  const two = worldOf(), b = await run('place eden:bench --at 1,2\nplace eden:footpath --path [[0,0],[9,0]]', two, { many: 'many-x' });
+  assert.deepEqual([b.edits, b.undo, two.sent.map((r) => r.build)], [2, '2 edits: god undo --build many-x takes all back', ['many-x', 'many-x']]);
+  const one = worldOf(), c = await run('place eden:bench --at 1,2', one, { many: 'many-x' });
+  assert.deepEqual([c.undo, one.sent[0].build], [undefined, undefined]);
+  const own = worldOf(), d = await run(lines, own, { many: 'many-x', more: { build: 'barn', step: 'floor' } });
+  assert.deepEqual([d.undo, own.sent.map((r) => r.build)], ['2 edits: god undo 2 times takes all back', ['barn', 'barn']]);
+});
+
 test('the third edit in a row sent by itself is answered with the three as one, and what it gives reads back', () => {
   const said = singles(), one = ['place', 'eden:bench', '--at', '1,2', '--title', "Ana's \"long\" bench"];
   assert.deepEqual([said(lineFrom(one), 0), said('set a-1 lit true', 1000)], [{}, {}]);
@@ -120,11 +155,37 @@ test('a thing on the ground in another\'s way takes the free spot beside it, onc
   const w = worldOf((o) => (says[`${o.at?.[0]},${o.at?.[2]}`] ? `it would stand through the table (g-7) at (5.0, 0.0, 5.0) m; free spot: ${says[`${o.at[0]},${o.at[2]}`]} m` : null));
   const a = await run('place eden:barrel --at 5,5 --title barrel\nplace eden:barrel --at 9,9\nplace eden:crate --at 20,20\nplace eden:cup --in barrel --at 0,1,0\nplace eden:lamp --at 1,1', w);
   assert.deepEqual([a.made, a.edits], [3, 1]);
-  assert.deepEqual(a.shifted, [{ line: 1, said: 'place eden:barrel --at 5,5 --title barrel', at: [6, 5.5], by_m: 1.12 }]);
+  assert.deepEqual(a.shifted, [{ line: 1, said: 'place eden:barrel --at 5,5 --title barrel', from: [5, 5], at: [6, 5.5], by_m: 1.12 }]);
   assert.deepEqual(a.refused.map((r) => r.line), [2, 3], 'four metres off is another place; a spot refused again is not tried on and on');
   assert.deepEqual(w.sent.at(-1).ops[0].at, [6000, 0, 5500]);
   const row = await run('place eden:barrel --in g-1 --at 5,0,5 --row 2 --gap 2\nplace eden:cup --in g-7 --at 5,0,5', worldOf(() => 'through the table; free spot: (4.50, 0.00, 5.00) m'));
   assert.equal(row.shifted, undefined, 'nor a row, nor what stands in another thing');
+  const near = '(5.00, 0.00, 6.00)', taken = () => worldOf((o) => (o.at?.[2] === 5000 ? `through the table; free spot: ${near} m` : null));
+  const move = await run('move g-7 --at 5,5', taken());
+  assert.deepEqual([move.made, move.shifted?.[0].at], [1, [5, 6]], 'a move too');
+  for (const text of ['place eden:barrel --at 5,5 --exact', 'place eden:barrel --beside g-7 --dir s --dist 0']) assert.deepEqual([(await run(text, taken())).shifted, (await run(text, taken())).made], [undefined, 0], text);
+  assert.equal((await run('place eden:barrel --at 5,5', taken(), { exact: true })).made, 0, 'nor any line of a batch --exact');
+  const faces = await run('place eden:chair --at 5,5 --facing g-7', taken());
+  assert.deepEqual([faces.made, faces.shifted.length], [1, 1]);
+});
+
+test('a thing put into one that takes none stands at that spot in what that stands in, also one an earlier line makes', async () => {
+  const none = (o) => (o.op === 'place' && ['1', 'g-7'].includes(String(o.in)) ? 'eden:table does not admit eden:cup (slot None)' : null);
+  const w = worldOf(), asks = w.asks;
+  w.asks = async (req) => {
+    const at = (req.ops ?? []).findIndex(none);
+    return at < 0 ? asks(req) : { ok: false, code: 'edit.child-not-admitted', op: at, detail: none(req.ops[at]) };
+  };
+  const a = await run('place eden:shelf --at 1,2 --title shelf\nplace eden:cup --in shelf --at 0.5,1.2,0\nplace eden:cup --in g-7 --at 0,0.8,0', w);
+  assert.deepEqual([a.made, a.edits, a.refused], [3, 1, undefined], JSON.stringify(a));
+  assert.deepEqual(a.stands, [{ line: 2, in: 'g-1', at: [1.5, 1.2, 2], not_in: '1' }, { line: 3, in: 'g-1', at: [5, 0.8, 5], not_in: 'g-7' }]);
+  assert.match(a.note, /no part of it/);
+  const room = worldOf();
+  room.nodes.push({ id: 'g-8', kind: 'eden:room@1', parent: 'g-1', at: [0, 0, 0] });
+  const asked = room.asks;
+  room.asks = async (req) => (req.ops?.[0]?.in === 'g-8' ? { ok: false, code: 'edit.child-not-admitted', op: 0, detail: 'no' } : asked(req));
+  const no = await run('place eden:tree --in g-8 --at 0,0,0\nplace eden:cup --at 1,1', room);
+  assert.deepEqual([no.made, no.refused.map((r) => [r.line, r.code]), no.stands], [1, [[1, 'edit.child-not-admitted']], undefined]);
 });
 
 test('a line finds a thing where an earlier line puts it, and not where an earlier line takes it away', async () => {
@@ -191,4 +252,47 @@ test('a house nobody can walk into is told of whichever edit of the lines placed
   const houses = w.sent.filter((r) => r.ops?.some((o) => o.kind === 'eden:cottage')).length;
   assert.deepEqual([a.ok, a.made, a.no_way_in?.length, a.no_way_in_more], [true, 3, houses, houses], JSON.stringify(a));
   assert.equal(a.furnish.split('; ').length, houses, 'a batch leaves its houses empty and says how each is furnished');
+});
+
+// soulsimulation/soulsimulation#11608: another word for a command, a flag left out, a colour said with the place.
+test('a line with another word for a command goes with the others; how a word was read is said once, by line; a colour counts as one more', async () => {
+  const VERBS = ['place', 'move', 'set', 'remove', 'clone'], meant = (w) => asMeant(flagsApart(w), VERBS), w = worldOf();
+  const a = await run("add eden:table 3,4 --label counter\nplace eden:cup --in counter --at 0,1,0\nplace eden:stool --at=8,4 --color red\ndelete g-7\nplace eden:bench --at 1,1", w, { meant });
+  assert.deepEqual([a.ok, a.made, a.edits, a.ids], [true, 5, 1, { counter: 'g-101' }], JSON.stringify(a));
+  const { ops } = w.sent[0];
+  assert.deepEqual([ops[0].at, ops[1].in, ops[2].colour, ops[3]], [[3000, 0, 4000], 1, [[null, '#c0392b']], { op: 'remove', node: 'g-7' }]);
+  assert.match(a.read_as, /^line 1: add as `place .*; line 3: .*red as #c0392b; line 4: delete as `remove g-7`$/);
+  assert.equal(a.read_as.includes('line 5'), false);
+  const plan = [], near = await run('place eden:lamp 1,1 --title lamp\nplace eden:stool --near lamp', worldOf(), { meant, world: async ({ planned }) => { plan.push(planned); return { nodes: [ground, table], space: [ground, table].map((x) => ({ ...x, pos: x.at.map((v) => v * 1000), rot: [2 ** 30, 0, 0, 0] })), kinds: {}, entries: {}, ground: 'g-1' }; } });
+  assert.deepEqual([near.made, plan[0]], [2, true]);
+  const many = worldOf(), red = await run(Array.from({ length: 200 }, (_, k) => `place eden:cup --at ${k},1 --colour red`).join('\n'), many, { meant });
+  assert.deepEqual([red.made, red.edits, many.sent.map((r) => r.ops.length)], [200, 2, [100, 100]], '200 things and 200 colours');
+  const wrong = refusal(() => readable(linesOf('place eden:cup --at 1,1\nfrobnicate g-1'), requestOf));
+  assert.deepEqual(wrong.lines.map((l) => l.line), [2]);
+  const taken = worldOf((o) => (o.at?.[0] === 3000 ? 'free spot: (3.40, 0.00, 4.00) m' : null)), moved = await run('place eden:cup 3,4', taken, { meant });
+  assert.deepEqual([moved.shifted[0].at, moved.free, moved.shifted[0].free], [[3.4, 4], undefined, undefined]);
+});
+
+test('a street whose stalls each need their third spot is still made: those tries do not use up what the list may be refused', async () => {
+  const w = worldOf(), asks = w.asks, spot = (z) => ({ to: [0, 0, z], by_mm: Math.abs(z) });
+  w.asks = async (req) => {
+    const at = req.ops.findIndex((o) => o.at[2] !== 700);
+    if (at < 0) return asks(req);
+    w.sent.push(req);
+    return { ok: false, code: 'edit.overlaps-thing', op: at, detail: 'taken', aside: { op: at, from: req.ops[at].at, ...spot(500), next: [spot(600), spot(700)] } };
+  };
+  const a = await run(Array.from({ length: 25 }, (_, k) => `place eden:stall --at ${k * 3},0`).join('\n'), w);
+  assert.deepEqual([a.ok, a.made, a.refused], [true, 25, undefined], JSON.stringify(a).slice(0, 300));
+});
+
+test('a line that colours a part its thing has not is left out by its number, and the rest is made as one edit', async () => {
+  const w = worldOf(), put = (ops, id) => ops.find((o) => o.op === 'place' && o.name === id);
+  // as the daemon finishes a batch (`batchFor`): the colours of what it places, then the parts the page paints
+  const ask = async (req) => { const { ops } = painting(req.ops, undefined, () => undefined), p = paintedOps(ops, { kindOf: (id) => put(ops, id)?.kind }); return p.ok === false ? { ...p, sent: false, local: true } : w.asks({ ...req, ops: p.ops }); };
+  const a = await run(Array.from({ length: 25 }, (_, k) => `place eden:stool --at ${k},1 --colour ${k === 12 ? 'door=red' : 'red'}`).join('\n'), w, { ask });
+  assert.deepEqual([a.ok, a.made, a.edits], [true, 24, 1], JSON.stringify(a));
+  assert.deepEqual(a.refused.map((r) => [r.line, r.code]), [[13, 'recolor.no-part']]);
+  assert.match(a.refused[0].detail, /^eden:stool has no part door .*it has seat, wood/, 'no number that nobody gave it');
+  const row = await run('place eden:stool --at 0,0 --row 200 --gap 1 --colour red\nplace eden:cup --at 1,5', worldOf(), { ask });
+  assert.match(row.refused[0].detail, /400 operations.*Send it by itself/);
 });

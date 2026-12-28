@@ -61,6 +61,12 @@ test('an edit takes the one that is called so, and never guesses', async () => {
   const batch = [{ op: 'place', name: 'table', in: 'w-1' }, { op: 'place', name: 'cup', in: 'table' }, { op: 'remove', node: 'gone-1' }];
   assert.deepEqual((await of(structuredClone(batch))).ops, batch, 'a batch\'s own names, and what nothing is called, stay');
   await meantIds({ ops: [{ op: 'remove', node: `${'0'.repeat(32)}-7` }], relation: null }, () => assert.fail('an id reads no plan'));
+  // the ground's own commands, and a move of several: soulsimulation/soulsimulation#11608
+  const world = async (w) => { await meantIds({ world: w }, async () => plan); return w; };
+  assert.deepEqual(await world({ verb: 'land', land: 'flatten', in: 'attic in Tom\'s house' }), { verb: 'land', land: 'flatten', in: 'h-212' });
+  assert.deepEqual(await world({ verb: 'move', by: '1,0', refs: ['old oak', 'h-19'] }), { verb: 'move', by: '1,0', refs: ['w-4', 'h-19'] });
+  await meantIds({ world: { verb: 'land', land: 'raise', near: '10,5' } }, () => assert.fail('a point is no name'));
+  await meantIds({ world: { verb: 'weather', kind: 'rain' } }, () => assert.fail('nor is a weather'));
 });
 
 test('an edit never takes a thing that was not meant: a place said in part, near one of many, two almost as near', async () => {

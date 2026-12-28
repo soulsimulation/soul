@@ -265,7 +265,8 @@ export function movedOf({ code, detail }, things, spotOf) {
 
 /**
  * `send({ calm })` until the world takes the edit: a thing it refuses (`thing` in the answer) falls another way, then
- * only leans, then stays as it was, and the others are sent again. Any other refusal (`ITS_OWN`) is the answer.
+ * only leans, then stays as it was, and the others are sent again. Any other refusal (`ITS_OWN`) is the answer,
+ * and one where the first edits of several are made (`edits`): sent again, those things would change twice.
  */
 export async function sendVaried(send) {
   const calm = {}, why = {};
@@ -274,7 +275,7 @@ export async function sendVaried(send) {
     const a = await send(n ? { calm, why } : {}), id = a?.thing;
     // nothing is left to change: the refusal that left the last one out says why
     if (a?.code === 'select.nothing' && last) return last;
-    if (a?.ok !== false || !id || !ITS_OWN.has(a.code) || (calm[id] ?? 0) >= 3 || n >= PASSED_MOST) return a;
+    if (a?.ok !== false || a.edits || !id || !ITS_OWN.has(a.code) || (calm[id] ?? 0) >= 3 || n >= PASSED_MOST) return a;
     calm[id] = (calm[id] ?? 0) + 1;
     why[id] = a.code;
     last = a;

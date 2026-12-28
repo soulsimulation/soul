@@ -17,15 +17,22 @@ import { takeOpt, usage } from './flags.mjs';
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
 
-const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> with it';
-/** `--place --at x,z | --near <id> [--facing w]` taken out of a define's words: `{ at | near, facing? }`, or null. */
+const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it; or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
+/** `--place --at x,z | --near <id> [--facing w]`, or `--instead <id>`, taken out of a define's words: `{ at | near,
+ *  facing?, exact? }`, `{ instead }` (define-instead.mjs), or null. */
 export function putOf(words) {
   const k = words.indexOf('--place');
   if (k >= 0) words.splice(k, 1);
-  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing');
-  if (k < 0 && at === undefined && near === undefined && facing === undefined) return null;
+  const e = words.indexOf('--exact'), exact = e >= 0;
+  if (exact) words.splice(e, 1);
+  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing'), instead = takeOpt(words, '--instead');
+  if (instead !== undefined) {
+    if (k >= 0 || at !== undefined || near !== undefined || facing !== undefined || exact || instead === '') throw usage(HOW);
+    return { instead };
+  }
+  if (k < 0 && at === undefined && near === undefined && facing === undefined && !exact) return null;
   if ((at === undefined) === (near === undefined)) throw usage(HOW);
-  const where = facing === undefined ? {} : { facing };
+  const where = { ...(facing === undefined ? {} : { facing }), ...(exact ? { exact } : {}) };
   if (near !== undefined) return { near, ...where };
   const xz = at.split(',').map((v) => (v.trim() === '' ? NaN : Number(v)));
   if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage(HOW);
@@ -43,7 +50,7 @@ export async function definedAndPlaced(answer, kind, where, place) {
   if (answer.ok === false && !there) return answer;
   const placed = await place(revisionOf(answer, kind), where), said = there ? { ok: true, kind, already: 'the very same kind was defined before' } : answer;
   // the kind stands, the thing does not: said as a refusal, with what is left to do
-  return placed.ok === false ? { ...thingFirst(said, placed), ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...thingFirst(said, placed), placed };
+  return placed.ok === false ? { ...thingFirst(said, placed), ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...(placed.says ? { says: placed.says } : {}), ...thingFirst(said, placed), placed };
 }
 function thingFirst(said, placed) {
   const thing = placed.names?.[1], { ok, names, ...rest } = said;

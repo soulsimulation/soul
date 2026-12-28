@@ -2,7 +2,7 @@
 // for a longer bench, a red armchair or a table with a lantern on it, and the library has a bench, an armchair, a table.
 //
 //   god make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n]
-//       [--colour '#rrggbb' | <part>=#rrggbb ...] [--without <part> ...] [--with <kind>@x,y,z[,degrees] ...]
+//       [--colour '#rrggbb' | <part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...]
 //       [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]
 //   god check make ... (or --dry-run): its size and parts, nothing made
 //
@@ -16,7 +16,7 @@
 // - **Seats**: the kind's seats in a row, as many as asked, spread along it; with no width given it grows with them.
 // - **Colours**: a part by its name, or the whole of it (kind.mjs `painted`: light and dark parts stay so).
 // - **`--with`** adds the look of another kind, standing at that spot (metres in the new kind's frame, degrees about the
-//   upright); it does nothing of its own there. For a thing that still does what it does, place it beside or `--on`.
+//   upright), with none on the middle of its level top; it does nothing of its own there. For a thing that still does what it does, place it beside or `--on`.
 // - **Refused before anything is sent** when a page would not draw it (kit.mjs `drawable`), or a part or kind is not there.
 // - Kept as adopt keeps its record (`kinds-own/`), defined, and placed when asked. `--instead <id>` puts it where that
 //   thing stands, with its title and state, and takes that one away, in one edit.
@@ -33,7 +33,7 @@ import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n] [--colour '#rrggbb'|<part>=#rrggbb ...] [--without <part> ...] [--with <kind>@x,y,z[,degrees] ...] [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]";
+const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n] [--colour '#rrggbb'|<part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...] [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]";
 /** A kind this home has not, with the closest it has (`near`, a function of the words). */
 const unknown = (kind, near) => refused('make.unknown-kind', `no kind ${kind} in this home's library`, { near: near?.(String(kind).split(':').pop().replaceAll('_', ' ')) ?? [] });
 const NOT_OWN = new Set(['eden', 'souls']);
@@ -63,8 +63,10 @@ export function makeOf(words) {
   const without = many('--without').map((p) => p.toLowerCase()), aliases = many('--alias').map((a) => a.trim().toLowerCase());
   for (const a of aliases) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
   const added = many('--with').map((w) => {
-    const [name, spot = '0,0,0'] = w.split('@'), n = spot.split(',').map(Number);
-    if (!name || ![3, 4].includes(n.length) || !n.every(Number.isFinite)) throw usage('--with <kind>@x,y,z[,degrees]: metres in the new kind\'s frame, y up from the ground');
+    const [name, spot] = w.split('@');
+    if (name && spot === undefined) return { kind: name, at: null, yaw: 0 }; // on its top, once that is known (#11583)
+    const n = String(spot).split(',').map(Number);
+    if (!name || ![3, 4].includes(n.length) || !n.every(Number.isFinite)) throw usage('--with <kind>[@x,y,z[,degrees]]: metres in the new kind\'s frame, y up from the ground; with no spot, on its top');
     return { kind: name, at: n.slice(0, 3).map((v) => Math.round(v * 1000)), yaw: Math.round((n[3] ?? 0) * 1000) };
   });
   const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), dry = flag('--dry-run') >= 0;
@@ -259,10 +261,15 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   if (given.some(Boolean)) e = resized(e, given.map((v, k) => v ?? was?.[k]));
   if (a.seats !== undefined) e = seated(e, a.seats, given);
   e = coloured(e, [...kept, ...a.colours]);
+  const joins = [];
   for (const w of a.added) {
     const o = other(w.kind);
     if (!o) throw unknown(w.kind, near);
-    e = joined(e, o, w.at, w.yaw);
+    // #11583: with no spot it stood at the middle of the floor, inside what it was meant to stand on
+    const top = w.at ? null : topOf(e), at = w.at ?? (top ? [round((top.x[0] + top.x[1]) / 2), top.y, round((top.z[0] + top.z[1]) / 2)] : null);
+    if (!at) throw refused('make.where', `${plainOf(like.kind)} has no level top for ${plainOf(o.kind)} to stand on: say where, --with ${w.kind}@x,y,z, metres from its middle, y up from the ground`);
+    e = joined(e, o, at, w.yaw);
+    joins.push({ kind: plainOf(o.kind), at: at.map((v) => v / 1000), ...(top ? { on_top: true } : {}) });
   }
   const name = a.kind.split(':')[1].replaceAll('_', ' '), key = e.card?.text ?? 'card', own = `${/^[aeiou]/.test(name) ? 'An' : 'A'} ${name}.`;
   const said = a.card ?? (a.seats !== undefined || a.added.length || a.without.length || typeof e.text?.[key] !== 'string' ? own : e.text[key]);
@@ -272,7 +279,7 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   if (Object.keys(spots).length) record.slots = spots;
   drawable(record);
   const its = asOwn(record);
-  return { ...its, size_m: record.geometry.bounds_mm.map((v) => v / 1000) };
+  return { ...its, size_m: record.geometry.bounds_mm.map((v) => v / 1000), ...(joins.length ? { added: joins } : {}) };
 }
 
 const SPOT_MM = 350, SPOTS_MOST = 9, SHOULDER_MM = 1400, WALKED = ['floors', 'stairs', 'ladders'];
@@ -322,13 +329,19 @@ export function withFullNames(record, full) {
 
 /** The edit that puts a thing of `kind` where `id` stands, turned as it is, with its words and state, and takes `id` away. */
 export async function insteadOps(id, kind, record, ask, entries = {}) {
-  const sure = (x) => { if (x?.ok === false) throw refused(x.code, x.detail ?? x.code); return x; }, tmp = mkdtempSync(join(tmpdir(), 'souls-make-'));
+  const world = await exported(ask), n = world.nodes?.find((x) => x.id === String(id));
+  if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
+  const { ops } = reparentOps({ node: id, into: n.parent, as: kind }, world, { ...entries, [kind]: record });
+  return ops;
+}
+
+/** The copy as an export of it says it, by a file of its own that is gone after. */
+export async function exported(ask) {
+  const tmp = mkdtempSync(join(tmpdir(), 'souls-make-')), file = join(tmp, 'world.souls.json');
   try {
-    sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000));
-    const world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')), n = world.nodes?.find((x) => x.id === String(id));
-    if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
-    const { ops } = reparentOps({ node: id, into: n.parent, as: kind }, world, { ...entries, [kind]: record });
-    return ops;
+    const said = await ask({ op: 'export', file }, 120_000);
+    if (said?.ok === false) throw refused(said.code, said.detail ?? said.code);
+    return JSON.parse(readFileSync(file, 'utf8'));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
@@ -352,10 +365,10 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
     if (Array.isArray(rows)) tint = Object.fromEntries(rows.filter((r) => Array.isArray(r) && Number.isInteger(r[1])).map(([p, c]) => [p === WHOLE ? '*' : String(p).slice(5), hex(c)]));
   }
   if (!like) throw unknown(a.like, near);
-  const { kinds } = await ask({ op: 'describe' }), { size_m, record: written, left_out } = makeRecord(a, like, { other, tint, near });
+  const { kinds } = await ask({ op: 'describe' }), { size_m, record: written, left_out, added } = makeRecord(a, like, { other, tint, near });
   const record = withFullNames(written, Object.keys(kinds ?? {}));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
-  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(left_out.length ? { left_out } : {}) };
+  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(added ? { added } : {}), ...(left_out.length ? { left_out } : {}) };
   if (a.dry) return { ok: true, sent: false, ...said, note: 'nothing was made: the same without check makes it' };
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
   writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');
