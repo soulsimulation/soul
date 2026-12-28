@@ -1190,6 +1190,8 @@ async function selectBatch(w) {
   const { also = '', ...batch } = out;
   return { ...batch, called, ...(large ? { expect: large.expect } : {}), says: `${out.says}: ${rows.length} selected${where}${stand}${also}${left ? `; left as they are, a Soul's own: ${left}` : ''}` };
 }
+/** The most ids a command that is offered leaves out by name. */
+const SAID_NOT = 20;
 /** soulsimulation/soulsimulation#11608: why `select --remove` does not take `ids` away yet, or null: a Soul is in some of them now
  *  (`rows`: the copy's), as `remove` says of one thing. With the same words that leave those out, and what takes them later. */
 function soulsWithin(byId, rows, ids, w, called) {
@@ -1201,10 +1203,12 @@ function soulsWithin(byId, rows, ids, w, called) {
     if (by.length) { by.forEach((id) => kept.add(id)); souls.push([r, by.at(-1)]); }
   }
   if (!souls.length) return null;
+  // nobody's home is emptied round them: what is chosen in one of those stays with it
+  for (const id of ids) for (let n = byId.get(id); n; n = byId.get(n.parent)) if (kept.has(n.id)) { kept.add(id); break; }
   const word = (v) => (/^[\w:,.@/-]+$/.test(v) ? v : `'${String(v).replaceAll("'", "'\\''")}'`), owned = w.owned ? ' --owned' : '', tops = [...new Set(souls.map(([, id]) => id))];
   const again = ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids'].filter((k) => w[k] !== undefined).map((k) => ` --${k} ${word(w[k])}`).join(''), not = [...(w.not === undefined ? [] : [w.not]), ...kept].join(',');
   const some = souls.slice(0, 6).map(([r, id]) => `${nameSaid(r.name, `the Soul ${r.soul}`)} in ${called(id)}`).join('; ') + (souls.length > 6 ? `; and ${souls.length - 6} more` : '');
-  const rest = ids.length > kept.size ? `\`select${again} --not ${not}${owned} --remove\` takes the other ${ids.length - kept.size} away; ` : '';
+  const rest = ids.length > kept.size && kept.size <= SAID_NOT ? `\`select${again} --not ${not}${owned} --remove\` takes the other ${ids.length - kept.size} away; ` : '';
   return { ok: false, code: 'remove.holds', count: ids.length, souls: souls.map(([r]) => r.soul), detail: `Somebody is in there now: ${some}. Nothing changed. ${rest}\`remove ${tops.slice(0, 20).join(' ')}${owned} --when-clear\` takes ${tops.length === 1 ? 'that one' : 'those'} away once nobody is in ${tops.length === 1 ? 'it' : 'them'}` };
 }
 /** In which rooms `ids` stand, in words (`rows`: the copy's, by id). */
