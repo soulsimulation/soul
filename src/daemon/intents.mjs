@@ -21,6 +21,7 @@ import { driveAct, driveWords } from '../drive/act.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { nearFor } from '../drive/drive.mjs';
 import { actOnId, idsJoined } from '../check/id-word.mjs';
+import { calledSo } from '../find/said-id.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
@@ -245,7 +246,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
   };
   // a thing's forms, or null when its kind is not in the copy (then nothing is read as the body's in its place)
   const formsOf = (id) => { kinds ??= heldKinds(); rows ??= rowsOf(copy); const k = kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]; return k ? k.forms ?? {} : null; };
-  const list = idsJoined(words.map(String), (w) => isActWord(w, wrong())), kindSits = new Map();
+  const list = idsJoined(words.map(String), (w) => isActWord(w, wrong()), (id, name) => calledSo((rows ??= rowsOf(copy)).get(id), name)), kindSits = new Map();
   const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS, shown: (name) => Boolean(findOne?.(name, null)?.exact?.length) }))).get(w);
   // soulsimulation#10850: an act of several words with its thing, not quoted (`act put out the fire`): one phrase, not acts by turns
   if (list.length > 1 && list.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID.test(w) && !w.startsWith('-'))) {

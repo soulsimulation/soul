@@ -52,3 +52,20 @@ test('one renamed since, with another under its old name: nothing is sent, and n
   for (const w of WAYS) assert.equal(sent(w, 'soup ladle', [[171, 'prep-spoon', 'spoon', 37]]), null, w.join(' | '));
   assert.deepEqual(sent(['take:prep-spoon', 'on', 'prep-table', T], 'soup ladle', [[171, 'prep-spoon', 'spoon', 37]]), [['pick_up', id(171)]], 'said with the table\'s id: the one so named there');
 });
+
+test('two acts in one command, the second with its id apart: both are sent, whatever the first is', () => {
+  const bowl = ['pick_up', id(69)], spoon = ['pick_up', id(70)];
+  for (const first of [[`grab:${id(69)}`], ['grab:greens-bowl'], ['grab', 'greens-bowl'], [`grab:greens-bowl`, `(${id(69)})`]]) for (const then of [['grab', 'prep-spoon', X], ['pick', 'up', 'prep-spoon', X], ['grab:prep-spoon', X]]) {
+    const said = [...first, ...then];
+    assert.deepEqual(sent(said, 'prep-spoon'), [bowl, spoon], said.join(' | '));
+    assert.equal(sent(said, 'soup ladle', [[171, 'prep-spoon', 'spoon', 37]]), null, `renamed since: ${said.join(' | ')}`);
+  }
+  assert.deepEqual(joined(`walk:${id(37)}`, 'grab', 'prep-spoon', X), [`walk:${id(37)}`, `grab prep-spoon ${X}`]);
+  assert.deepEqual(joined('say:hello there', 'grab', 'prep-spoon', X), ['say:hello there', `grab prep-spoon ${X}`]);
+});
+
+test('a name that holds an act\'s word, not quoted, stays one name while the thing is called so; since renamed, nothing is taken', () => {
+  const said = ['grab:light', 'take', 'box', `(${id(80)})`], more = (name) => [[80, name, 'spoon', 37], [81, 'light', 'spoon', 37], [82, 'box', 'spoon', 37]];
+  assert.deepEqual(sent(said, 'prep-spoon', more('light take box')), [['pick_up', id(80)]]);
+  assert.equal(sent(said, 'prep-spoon', more('lamp')), null);
+});
