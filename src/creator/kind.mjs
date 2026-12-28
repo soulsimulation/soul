@@ -209,7 +209,7 @@ export function kindCard(e) {
     ok: true, kind, what: e.card?.text ? word(e, e.card.text) : '',
     ...(e.card?.synonyms?.length ? { also: e.card.synonyms.map((s) => word(e, s)) } : {}),
     ...(Array.isArray(b) ? { size_m: { width: metres(b[0]), height: metres(b[1]), depth: metres(b[2]) } } : {}),
-    ...(e.looks == null && !own ? { drawn: 'not at all: it has no shape of its own, nobody sees one' } : {}),
+    ...(e.looks == null && !own ? { drawn: e.roles ? 'nothing: Souls do it together' : e.owner === 'place' ? 'as ground laid over an area; at a point nothing is seen of it' : 'most likely not: its entry has no shape' } : {}),
     ...(paints.length ? { parts: Object.fromEntries(paints.map((p) => [cleanName(p), colours[Object.keys(colours).find((k) => k.toLowerCase() === p)] ?? 'its own'])) } : {}),
     ...(seats.length ? { souls: by } : {}),
     ...(things.length ? { holds: Object.fromEntries(things.map(([n, s]) => [cleanName(n), { ...(s.kinds?.length ? { only: s.kinds.map((k) => cleanName(k)) } : {}), most: s.most ?? 1 }])) } : {}),

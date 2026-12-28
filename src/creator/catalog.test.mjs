@@ -148,7 +148,7 @@ test('#6474 A2: --undrawn shows both, the undrawn one marked drawn: false; --all
 
 test('#6474 A3, soulsimulation/soulsimulation#11627: a place of an undrawn kind says that nobody sees it, and names the nearest that is drawn; a drawn kind, or one with no entry, none', () => {
   const kinds = Object.fromEntries(LINES.map((e) => [e.kind, e]));
-  const none = 'this has no shape of its own, nobody will see it. eden:clothes_line has one: `souls god ', note = `${none}place eden:clothes_line\`, with the same words`;
+  const note = 'this has no shape in its entry, so most likely nobody sees it. eden:clothes_line has one: `souls god place eden:clothes_line`, with the same words';
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds, {}, 'souls'), { note });
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'drying_line', in: 7 }] }, () => kinds, {}, 'souls'), { note }, 'a bare name');
   assert.deepEqual(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:drying_line' } }, () => kinds, {}, 'souls'), { note });
@@ -160,11 +160,23 @@ test('#6474 A3, soulsimulation/soulsimulation#11627: a place of an undrawn kind 
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds, { ok: true, note: '99 becomes 6' }, 'souls'), { note: `99 becomes 6; ${note}` });
   assert.deepEqual(undrawnNote({ op: 'describe' }, () => { throw new Error('read only for a place'); }), {});
   // it stands there: the command that puts the other in its place, for each of them
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line' }] }, () => kinds, { ok: true, names: { 1: '4d-7', 2: '4d-8' } }, 'souls'), { note: `${none}select --ids 4d-7,4d-8 --replace eden:clothes_line\` puts it there instead` });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line' }] }, () => kinds, { ok: true, names: { 1: '4d-7', 2: '4d-8' } }, 'souls'), { note: 'this has no shape in its entry, so most likely nobody sees it: `souls god look 4d-7` shows. If nothing is there: `souls god select --ids 4d-7,4d-8 --replace eden:clothes_line` puts eden:clothes_line there, which has one' });
   // several kinds in one command, one of them undrawn; none of its sort drawn: no name is made up; a plan shows as it is built
-  const more = { ...kinds, 'eden:hug': entry('eden:hug', 'greeting', 'Two hug.', { undrawn: true }), 'mars:rack': entry('mars:rack', 'construction', 'Where a rack goes.', { tags: ['plan', 'marked'] }) };
-  assert.equal(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:clothes_line,eden:drying_line', scatter: '4' } }, () => more, {}, 'souls').note.split('. ')[0], 'eden:drying_line has no shape of its own, nobody will see it');
-  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:hug' }] }, () => more, {}, 'souls'), { note: 'this has no shape of its own, nobody will see it' });
+  const more = { ...kinds, 'eden:hug': { ...entry('eden:hug', 'greeting', 'Two hug.', { undrawn: true, synonyms: ['clothes'] }), roles: {} }, 'eden:fog': entry('eden:fog', 'air', 'Fog.', { undrawn: true }), 'eden:gravel': { ...entry('eden:gravel', 'ground', 'Gravel.', { undrawn: true }), owner: 'place' }, 'eden:beach_sign': entry('eden:beach_sign', 'sign', 'A sign.', { undrawn: true }),
+    'eden:trail_sign': entry('eden:trail_sign', 'field', 'A sign on a post.', { synonyms: ['sign'] }), 'eden:sign_kit': entry('eden:sign_kit', 'field', 'Parts of a sign.', { synonyms: ['sign'] }), 'eden:oak_shelf_timber': entry('eden:oak_shelf_timber', 'storage', 'Boards.', { undrawn: true }), 'eden:shelf': entry('eden:shelf', 'storage', 'A shelf.'), 'eden:rack': entry('eden:rack', 'storage', 'A rack.', { synonyms: ['shelf'] }),
+    'mars:rack': entry('mars:rack', 'construction', 'Where a rack goes.', { tags: ['plan', 'marked'] }) };
+  assert.equal(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:clothes_line,eden:drying_line', scatter: '4' } }, () => more, {}, 'souls').note.split('. ')[0], 'eden:drying_line has no shape in its entry, so most likely nobody sees it');
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:hug' }] }, () => more, {}, 'souls'), { note: 'this is something Souls do together: there is nothing to see of it' });
+  const noteFor = (req) => undrawnNote({ op: 'edit', ...req }, () => more, {}, 'souls').note, at = (kind, op = {}) => noteFor({ ops: [{ op: 'place', kind, ...op }] });
+  assert.equal(at('eden:fog'), 'this has no shape in its entry, so most likely nobody sees it');
+  // a word of its name is another's whole name; a sign by its last word and its sort is a sign, whatever sort that one is under
+  assert.match(at('eden:beach_sign'), /eden:trail_sign has one: `souls god place eden:trail_sign`/);
+  assert.match(at('eden:oak_shelf_timber'), /eden:shelf has one/);
+  // ground goes over an area: at a point the note says how, laid over one (or along a line) there is none
+  assert.equal(at('eden:gravel'), 'this is ground: nothing is seen of it at a point; `souls god place eden:gravel --rect cx,cz,w,d` lays it over an area');
+  for (const how of [{ area: '[[0,0],[9,0],[9,9]]' }, { rect: '0,0,9,9' }, { circle: '0,0,9' }, { path: '[[0,0],[9,0]]' }]) assert.equal(noteFor({ world: { verb: 'place', kind: 'eden:gravel', ...how } }), undefined);
+  assert.equal(at('eden:gravel', { fields: { 11: [[0, 0], [1000, 0], [1000, 1000]] } }), undefined, 'its outline is given');
+  assert.match(noteFor({ world: { verb: 'place', kind: 'eden:fog', scatter: '4', rect: '0,0,9,9' } }), /most likely nobody sees it/, 'four at points in it');
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'mars:rack' }] }, () => more, {}, 'souls'), { note: 'this is a building plan: it shows as its parts are built' });
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'mars:site' }] }, () => ({ ...more, 'mars:site': { ...entry('mars:site', 'construction', 'Where a shade goes.'), children: { build: {} } } }), {}, 'souls').note, 'this is a building plan: it shows as its parts are built');
 });
