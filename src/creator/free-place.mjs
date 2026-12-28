@@ -8,6 +8,7 @@
 
 import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn, standsWords } from './in-own-thing.mjs';
 import { into, on } from './off-top.mjs';
+import { THROUGH_FIX } from './through.mjs';
 import { blocking, blockingPlan, GATHER_M, inside, lies, overlap, planAt, reachAlong, STAND_KEEP_M, standsOf, WALK_CLEAR_M } from './space.mjs';
 
 /** The refusals that say a spot is taken. A spot in somebody else's claim or off the ground is another matter. */
@@ -128,7 +129,7 @@ export const heldUp = (things, p) => things.some(({ at, q, boxes, scale }) => on
 const m = (mm) => Math.round(mm / 10) / 100;
 const spot = (at) => `${m(at[0])},${m(at[2])}`;
 /** The first line of an answer whose thing stepped aside: both spots, and why. */
-export const asideSaid = (from, { to, by_mm }, { what = 'it', would = false, hint = true } = {}) => `${what} ${would ? 'would stand' : 'stands'} at ${spot(to)}, ${m(by_mm)} m from ${spot(from)}, which is taken${hint ? ' (--exact refuses instead)' : ''}`;
+export const asideSaid = (from, { to, by_mm }, { what = 'it', would = false, hint = true, through = false } = {}) => `${what} ${would ? 'would stand' : 'stands'} at ${spot(to)}, ${m(by_mm)} m from ${spot(from)}, which is taken${hint ? ` (--exact refuses instead${through ? '; --through puts it there, through what is there' : ''})` : ''}`;
 /** The same as fields, metres. */
 export const shiftedSaid = ({ from, to, by_mm }) => ({ from: [m(from[0]), m(from[2])], at: [m(to[0]), m(to[2])], by_m: m(by_mm) });
 /** The refusal's text of one that did not: the free spot is named, and why it was not taken by itself. */
@@ -142,7 +143,7 @@ export const putAside = (op, { to }) => ({ ...op, at: op.on_ground === undefined
 
 /** `askAside` for a thing whose parent takes it. */
 async function askOnce(ask, req, put, { exact, close, hint, turned }) {
-  if (exact) return ask(req);
+  if (exact || req.ops[put].through) return ask(req);
   const { aside, ...a } = await ask({ ...req, ...asideAsked(close ? [put] : []) });
   if (a.ok !== false || !aside || aside.op !== put) return a;
   if (aside.no) return { ...a, detail: heldSaid(a.detail, aside) };
@@ -153,7 +154,7 @@ async function askOnce(ask, req, put, { exact, close, hint, turned }) {
     try { ops = req.ops.map((o, k) => (k === put ? turned(putAside(o, to)) : o)); } catch { return a; }
     b = await ask({ ...req, ops });
     tried++;
-    if (b.ok !== false) return { ok: true, says: asideSaid(to.from, to, { would: notYet(req, b), hint }), ...b, shifted: shiftedSaid(to) };
+    if (b.ok !== false) return { ok: true, says: asideSaid(to.from, to, { would: notYet(req, b), hint, through: a.fix === THROUGH_FIX }), ...b, shifted: shiftedSaid(to) };
     if (unsure(b)) return b;
     if (!String(b.code).startsWith('edit.')) break; // the world is away, or asks for quiet: no fault of the spot
   }

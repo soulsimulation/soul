@@ -60,9 +60,31 @@ export function answerFree(code, bytes) {
   try { frame = decode(bytes); } catch { return null; }
   const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null;
   if (!(s instanceof Map) || !s.has(7)) return null;
+  return s.has(10) ? null : spotOf(s);
+}
+/** The operation and the spot of such a field: `{ op, in?, atUm }`, or null. */
+function spotOf(s) {
   const op = num(s.get(7)), at = Array.isArray(s.get(9)) ? s.get(9).map(num) : [], parent = s.has(8) ? idOf(s.get(8)) : undefined;
   if (!Number.isSafeInteger(op) || op < 0 || at.length !== 3 || !at.every(Number.isSafeInteger) || parent === null) return null;
   return { op, ...(parent === undefined ? {} : { in: parent }), atUm: at };
+}
+/** soulsimulation/soulsimulation#11654: what the same field says of a thing that may stand through another on purpose:
+ *  `{ op }` (its key 11), and `into: { in, atUm, turn }` when it stands on the floors of a building it is not in: where it is in that one
+ *  (7 to 9, and 10, the turn, ×2^30). Null for a refusal that no such word would change. */
+export function answerMeant(code, bytes) {
+  let frame;
+  if (Number(code) !== 2) return null;
+  try { frame = decode(bytes); } catch { return null; }
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null, op = s instanceof Map ? num(s.get(11)) : undefined;
+  if (!Number.isSafeInteger(op) || op < 0) return null;
+  const spot = s.has(10) ? spotOf(s) : null, turn = s.has(10) && Array.isArray(s.get(10)) ? s.get(10).map(num) : [];
+  const { in: into, atUm } = spot ?? {};
+  return { op, ...(into !== undefined && spot.op === op && turn.length === 4 && turn.every(Number.isSafeInteger) ? { into: { in: into, atUm, turn } } : {}) };
+}
+/** And a receipt's own (`frame`): the edit shut something off, and where the thing of its operation would leave it open. */
+export function keepsOpen(frame) {
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 1 ? a.get(10) : null;
+  return s instanceof Map && s.has(7) ? spotOf(s) : null;
 }
 
 /** The answer frame `bytes`' words in their parts (a refusal's field 13, `{1: what, 2: own, 3: then, 4: step}`), `{what, own, then, step}`, each `''` where

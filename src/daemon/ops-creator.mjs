@@ -34,6 +34,8 @@ import { freeIn, heldUp, INSIDE_MM, inTurn, offSpot, OUTSIDE_MM, RAISED_MM, soli
 import { checkedInParts, mostOf, partsOf, sendParts, splits, tooMany, withoutThoseAlong } from '../creator/many-edits.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { throughWall } from '../creator/through-wall.mjs';
+import { intoFix, keptOpen, meantThrough, putInto, saysThrough, THROUGH_FIX, throughOf } from '../creator/through.mjs';
+import { keepsOpen } from './next-step.mjs';
 import { boxesOf, underGround } from '../creator/under-ground.mjs';
 import { reading } from '../creator/unread.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
@@ -358,6 +360,8 @@ const namesUndos = () => typeof wire?.wireTurnOf === 'function';
 export const UNNAMED = { kind: 'answer', answer: 2, reason: 'undo.cannot-name', detail: 'this world cannot be told which edit an undo means, and nothing was turned' };
 /** The answer to an edit that takes rows out of a field, by a world that cannot read the operation: it did nothing. */
 export const NO_ROWS_OUT = { kind: 'answer', answer: 2, reason: 'edit.cannot-take-out', detail: 'this world cannot take rows out of a field yet, and nothing was changed' };
+/** The same to an edit that puts a thing through another on purpose (soulsimulation/soulsimulation#11654). */
+export const NO_THROUGH = { kind: 'answer', answer: 2, reason: 'edit.cannot-through', detail: 'this world cannot let a thing stand through another on purpose yet, and nothing was changed: put it where nothing stands' };
 /** Which of the edits that `waiting` holds a world refused unread, under no sequence: one that says what such a refusal
  *  means (`unread`: an undo that names its edit, or rows taken out of a field, which a world before
  *  soulsimulation/soulsimulation#10541 cannot read), else a question for the kept edits, which one before #8862 cannot.
@@ -497,6 +501,11 @@ async function editOn(req, held) {
     state.sequence = before;
     return closing({ ok: false, code: 'edit.batch', sent: false, detail: String(e.message ?? e).slice(0, 200) }, null, { age });
   }
+  const through = throughOf(w.ops);
+  if (through.length && !saysThrough(bytes)) {
+    state.sequence = before;
+    return closing({ ok: false, code: 'edit.through-unavailable', sent: false, local: true, detail: 'this client\'s kit cannot say that a thing stands through another on purpose: update the client' }, null, { age });
+  }
   save();
   const sequence = state.sequence;
   // soulsimulation/soulsimulation#10986: an import writes down what it asks before it goes, or it does not go
@@ -512,7 +521,7 @@ async function editOn(req, held) {
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
     // `unread`: what it means when a world before #10541 refuses it unread (`unreadEdits`)
-    const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : null;
+    const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : through.length ? NO_THROUGH : null;
     editsWaiting.set(sequence, Object.assign((a, f) => { if (asked && a?.reason === 'intent.seq-in-use') return; /* it is under way: its own answer comes */ clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
   });
   const sent = performance.now();
@@ -550,10 +559,20 @@ async function editOn(req, held) {
   const went = undo ? {} : wentIn(frame), did = went.went && w.itself ? w.itself : w.says;
   const out = a.answer === 1
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame), ...went }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(did ? { did } : {}), ...(w.left_out ? { left_out: w.left_out } : {}), ...standsSaid(w.stands, a.names), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
-    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}), ...(a.free ? { free: a.free } : {}) };
+    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}), ...(a.free ? { free: a.free } : {}), ...(a.meant && !through.includes(a.meant.op) ? { fix: THROUGH_FIX } : {}), ...(a.meant?.into ? { into: a.meant.into } : {}) };
+  // soulsimulation/soulsimulation#11654: what is meant to stand through a building's wall and on its floor is put into that building
+  if (!undo && !out.ok && through.includes(a.meant?.op) && a.meant.into && w.ops[a.meant.op].op === 'move') out.fix = intoFix(w.ops[a.meant.op].node, a.meant.into);
+  if (!undo && !out.ok && through.includes(a.meant?.op) && a.meant.into && w.ops[a.meant.op].op === 'place' && w.ops.length === req.ops?.length && !req.housed?.some((h) => h.op === a.meant.op)) {
+    return editOnce({ ...req, ops: req.ops.map((o, k) => (k === a.meant.op ? putInto(o, a.meant.into) : o)), housed: [...(req.housed ?? []), { op: a.meant.op, in: a.meant.into.in }] });
+  }
   if (!out.ok && !undo && WHERE_REFUSED.has(out.code)) Object.assign(out, withClearGround(out, crossesOf(w.ops, batch, true)));
   if (!out.ok && !undo) Object.assign(out, await asideOf(out, w.ops, req));
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off, crossesSaid(across, a.names), throughWallOf(w.ops, batch, a.names));
+  if (a.answer === 1 && !undo) {
+    const idOf = (o) => (o?.op === 'place' ? a.names?.[o.name ?? 1] : o?.node), open = keepsOpen(frame);
+    if (req.housed) out.housed = req.housed.map((h) => ({ ...(idOf(w.ops[h.op]) === undefined ? {} : { id: idOf(w.ops[h.op]) }), in: h.in, where: `in ${JSON.stringify(rowsOf(copy).get(h.in)?.name ?? h.in)} itself, on whose floor it stands` }));
+    if (open) Object.assign(out, keptOpen({ ...open, through: through.includes(open.op) }, idOf(w.ops[open.op])));
+  }
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -686,8 +705,9 @@ function batchOf(ops, claim, meant, stood) {
   const defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [o.name ?? 1, definedKind(o)]));
   const kindOf = (k) => (k && typeof k === 'object' && 'defined' in k ? defined.get(k.defined) ?? String(k.defined)
     : typeof k === 'string' && k.includes('@') && !isPiece(k) ? k : Object.keys(kinds()).length ? fullKind(kinds(), k, meant) : k);
-  const list = ops.map(({ atUm, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
-  return JSON.stringify(claim === undefined && !stood ? list : { ...(claim === undefined ? {} : { claim: String(claim) }), ...(stood ? { stood } : {}), ops: list });
+  const through = throughOf(ops);
+  const list = ops.map(({ atUm, through: _, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
+  return JSON.stringify(claim === undefined && !stood && !through.length ? list : { ...(claim === undefined ? {} : { claim: String(claim) }), ...(stood ? { stood } : {}), ...(through.length ? { through } : {}), ops: list });
 }
 
 /** The fields not brought, by the kind they are of: the names are the file's. */
@@ -1110,7 +1130,7 @@ function throughWallOf(ops, batch, names = {}) {
   try {
     const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops, rows = rowsOf(copy), kinds = heldKinds(), seen = new Map();
     const defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
-    const found = throughWall(list, {
+    const found = throughWall(list.filter((_, k) => !read.through?.includes(k)), { // one meant so is no slip
       entryOf: (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]],
       rowOf: (id) => {
         const r = rows.get(id);
@@ -1431,6 +1451,7 @@ async function batchFor(req) {
   // soulsimulation/soulsimulation#11583: a flag the verb never looked at is refused, not passed over
   const asked = req.world ? reading(req.world) : null, w = coloured(await worldBatch(asked ? { ...req, world: asked.words } : req), req.world?.colour === undefined ? undefined : asked.words.colour);
   if (w.ok === false || !Array.isArray(w.ops)) return w;
+  if (asked?.words.through) w.ops = meantThrough(w.ops);
   const idle = asked?.unread();
   if (idle) return idle;
   const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);

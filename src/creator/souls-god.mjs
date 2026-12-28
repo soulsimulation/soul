@@ -33,7 +33,9 @@
 //                                                or number (--field too); --stocked its stock counts full, or n (souls#6464)
 //                                                where that spot is taken it stands at the free one beside it, up to
 //                                                2 m off, 0.5 m in a room, and the answer says both; --exact refuses
-//                                                instead (move and batch too: free-place.mjs)
+//                                                instead (move and batch too: free-place.mjs); --through puts it there
+//                                                through what is there, on purpose (move, a line of a batch, define, make
+//                                                and adopt with --place too: through.mjs)
 //   souls-god.mjs place <part> --in <bay> --slot n [--joins a,b]   a part into a bay's slot makes the joints a Soul's
 //                                                put there makes, or those named (ids, or earlier names in a batch)
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
@@ -423,6 +425,7 @@ import { withCrosses } from './crosses.mjs';
 import { askAside, choseNow } from './free-place.mjs';
 import { buildNamed, isMany, leftSaid, placeWhatFits } from './many-edits.mjs';
 import { withThroughWall } from './through-wall.mjs';
+import { meantThrough, movedInto, takeThrough, withKeepsOpen } from './through.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
@@ -1664,12 +1667,14 @@ function requestIn(argv) {
   if (dug) return { req: { op: verb === 'check' ? 'check' : 'edit', world: dug, ...under, ...clear }, creator };
   // one of a kind beside each thing picked, or so many over open ground (many-places.mjs)
   if (rest.length && (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && asksMany(rest)) {
+    if (rest.includes('--through')) throw usage('--through is one thing\'s: --each and --scatter choose spots where nothing stands');
     if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');
     const words = verb === 'check' ? rest.slice(1) : [...rest], exact = exactOf('place', words);
     return { req: { op: verb === 'check' ? 'check' : 'edit', world: { ...manyOf(words), ...exact }, ...under }, creator };
   }
-  if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
-  if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
+  const worldOf = (v, words) => { const through = takeThrough(v === 'move' ? v : '', words); return { ...worldVerbOf(v, words), ...(through ? { through } : {}) }; };
+  if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldOf(rest[0], rest.slice(1)), ...under }, creator };
+  if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldOf(verb, rest), ...under, ...clear }, creator };
   // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
   const put = ['define', 'define-kit'].includes(verb === 'check' ? rest[0] : verb) ? putOf(rest) : null;
   const putAs = (ops, more = under) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put, under: more, ...(clear.whenClear ? { clear: (clear.whenClear.within ?? INSTEAD_WITHIN) * 60_000 } : {}) } } : put?.instead !== undefined ? { put: { where: put, under: more, dry: true } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
@@ -1687,7 +1692,7 @@ function requestIn(argv) {
   const build = takeOpt(rest, '--build'), step = takeOpt(rest, '--step');
   if ((build === undefined) !== (step === undefined)) throw usage('a build\'s step names both: --build <name> --step <name>');
   const named = build !== undefined ? { build, step } : {};
-  const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest], exact = exactOf(v, words);
+  const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest], through = takeThrough(v, words), exact = { ...exactOf(v, words), ...(through ? { exact: true } : {}) };
   // the commands themselves, a line each, as few edits as they allow (lines.mjs): from the input, a file or the words given
   if (v === 'batch' && !/^\s*\[/.test(words[0] ?? '')) {
     if (words.length !== 1) throw usage(MANY_FORMS);
@@ -1713,7 +1718,7 @@ function requestIn(argv) {
   const theirs = v === 'remove' && plain.includes('--owned');
   if (theirs) plain = plain.filter((w) => w !== '--owned');
   const taking = v === 'remove' ? { taking: { owned: theirs, waits: clear.whenClear !== undefined } } : {};
-  const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
+  const its = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned }), ops = through ? meantThrough(its) : its;
   const req = verb === 'check' ? { op: 'check', ops, ...taking, ...under } : { op: 'edit', ops, ...taking, ...named, ...under, ...clear };
   return { req, creator, ...exact, ...(v === 'place' ? { fits: true } : {}), ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
@@ -2187,6 +2192,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
     words = ['place', kind, '--in', ground.id, '--at', where.at.join(',')];
   }
   if (where.facing !== undefined) words.push('--facing', where.facing);
+  if (where.through) words.push('--through');
   const p = requestOf(words);
   let req = { ...p.req, ...under }, chose;
   try {
@@ -2199,7 +2205,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await askAside(ask, req, { exact: where.exact, hint: where.exact !== undefined, turned: facesThing(p.relation) ? (op) => faced(op, p.relation, d) : undefined });
-  return { ...withCrosses(withThroughWall(withOffTop(withUnderGround(answer, creator), creator), creator), creator), ...choseNow(chose, answer) };
+  return { ...withKeepsOpen(withCrosses(withThroughWall(withOffTop(withUnderGround(answer, creator), creator), creator), creator), creator), ...choseNow(chose, answer) };
 }
 
 /**
@@ -2597,7 +2603,7 @@ if (isMain(import.meta.url)) {
           return withJoins(needsEntries(ops) ? stateOps(ops, await entriesFor(ops, kindOf), kindOf) : ops, kindsHere);
         },
       });
-      out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withKeepsOpen(withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2779,6 +2785,18 @@ if (isMain(import.meta.url)) {
     const inPlaceOf = asked.put?.where.instead;
     let answer = inPlaceOf !== undefined ? await definedInstead(inPlaceOf, req.ops[0].entry, { ask: (r) => ask(r, undefined, { main: true }), world: () => exported(ask), entries: kindsHere(), under: { ...asked.put.under, ...(req.claim !== undefined ? { claim: req.claim } : {}) }, dry: asked.put.dry, clear: asked.put.clear, building })
       : asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : asked.fits && !asked.exact && (isMany(req) || noRoom.length) ? leftSaid(await placeWhatFits((r) => ask(r, undefined, { main: true }), req), noRoom, { check: req.op === 'check', placed: req.ops.length }) : await askAside((r) => ask(r, undefined, { main: true }), req, { exact: asked.exact, close: CLOSE_BY.some((k) => asked.relation?.[k] !== undefined), turned: facesThing(asked.relation) ? (op) => faced(op, asked.relation, seen) : undefined });
+    // soulsimulation/soulsimulation#11654: one moved through a building's wall and onto its floor is put into that building
+    const into = movedInto(req, answer);
+    if (into) {
+      try {
+        const { world: _, ...rest } = req, made = reparentOps(into, await exported(ask), kindsHere()), again = await ask({ ...rest, ops: meantThrough(made.ops) }, undefined, { main: true });
+        if (again.ok !== false) {
+          answer = { ...again, housed: [{ ...(again.names?.[1] === undefined ? {} : { id: again.names[1] }), in: into.into, where: 'in that building itself, on whose floor it stands' }] };
+          moved = into.node; left = made.lost ?? null;
+          if (made.not_carried.length) asked.say = { ...asked.say, not_carried: made.not_carried };
+        }
+      } catch (e) { answer = { ...answer, not_put_in: String(e.message ?? e).slice(0, 200) }; } // it holds things, say: the refusal stands, with its fix
+    }
     // #11484: the thing itself, once the world has its kind
     if (asked.put?.kind && inPlaceOf === undefined) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, { exact: false, ...where }, ask, home, creator, asked.put.under));
     asked.say = { ...asked.say, ...missed() };
@@ -2796,7 +2814,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: `placed again in its new parent, so its id changed: use now${left ? `. Not carried along: ${left.join(', ')}` : ''}` } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withCrosses(withThroughWall(withOffTop(withUnderGround(answer, asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...choseNow(asked.say?.chose, answer), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withKeepsOpen(withCrosses(withThroughWall(withOffTop(withUnderGround(answer, asked.creator), asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...choseNow(asked.say?.chose, answer), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

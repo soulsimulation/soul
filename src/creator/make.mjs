@@ -33,7 +33,7 @@ import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n] [--colour '#rrggbb'|<part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...] [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]";
+const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n] [--colour '#rrggbb'|<part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...] [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) [--through] | --instead <id>]";
 /** A kind this home has not, with the closest it has (`near`, a function of the words). */
 const unknown = (kind, near) => refused('make.unknown-kind', `no kind ${kind} in this home's library`, { near: near?.(String(kind).split(':').pop().replaceAll('_', ' ')) ?? [] });
 const NOT_OWN = new Set(['eden', 'souls']);
@@ -69,14 +69,14 @@ export function makeOf(words) {
     if (!name || ![3, 4].includes(n.length) || !n.every(Number.isFinite)) throw usage('--with <kind>[@x,y,z[,degrees]]: metres in the new kind\'s frame, y up from the ground; with no spot, on its top');
     return { kind: name, at: n.slice(0, 3).map((v) => Math.round(v * 1000)), yaw: Math.round((n[3] ?? 0) * 1000) };
   });
-  const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), dry = flag('--dry-run') >= 0;
+  const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), through = flag('--through') >= 0, dry = flag('--dry-run') >= 0;
   if (args.length || !kind || !like) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('make.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/^.*:/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'bench'}`);
   if (NOT_OWN.has(m[1])) throw refused('make.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
   if (seats !== undefined && !(/^\d+$/.test(seats) && Number(seats) >= 1 && Number(seats) <= 40)) throw usage(`--seats is 1 to 40, not ${seats}`);
   if (instead !== undefined && (p >= 0 || near !== undefined || at !== undefined)) throw usage(`--instead puts it where that thing stands: no --place with it. ${HOW}`);
-  if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
+  if (p < 0 && (near !== undefined || at !== undefined || through)) throw usage(`--at, --near and --through go with --place: ${HOW}`);
   if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
   let place;
   if (at !== undefined) {
@@ -84,6 +84,7 @@ export function makeOf(words) {
     if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
     place = { at: xz };
   } else if (near !== undefined) place = { near };
+  if (through) place.through = true;
   return { kind, like, size, ...(seats !== undefined ? { seats: Number(seats) } : {}), colours, without, added, aliases, ...(card ? { card } : {}), ...(place ? { place } : {}), ...(instead ? { instead } : {}), ...(dry ? { dry } : {}) };
 }
 

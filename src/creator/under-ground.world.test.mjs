@@ -516,3 +516,29 @@ test('#11609: a filled pond is said to be there still, and the command said take
   const tree = god('place', 'eden:oak_tree', '--in', ground, '--at', '-90,0,90', '--size', '8');
   assert.match(tree.detail, /a size is the kind's/);
 });
+
+// soulsimulation/soulsimulation#11654: half a ship in a house was refused, whichever way it was put there.
+test('a hull put through a hall\'s outer wall with --through is the hall\'s own, at the same spot, put in the room, on the lawn or moved there; without the word it is refused and told of it', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#11654' }, async () => {
+  const kit = { name: 'hull', shapes: [{ kind: 'box', at: [0, 1, 0], size: [6, 2, 1.5] }] }, made = god('define-kit', JSON.stringify(kit), '--ns', 'mine');
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const hall = god('describe').nodes.find((n) => n.name === 'the hall' && !/:room@/.test(n.kind)).id, hull = (at, ...more) => god('place', 'mine:hull', '--at', at, ...more);
+  const stands = async (a, id, at) => {
+    assert.deepEqual([a.ok, a.housed?.map((h) => [h.id, h.in])], [true, [[id, hall]]], JSON.stringify(a));
+    await waitFor(() => god('describe', id).in?.[0]?.id === hall, 10_000);
+    const [x, z] = copySpace((await request(socket, { op: 'space' })).nodes).planOf(id).centre;
+    assert.ok(Math.hypot(x - at[0], z - at[1]) < 0.02, `at ${x}, ${z}`);
+  };
+  const no = hull('14,48', '--exact');
+  assert.deepEqual([no.ok, no.code], [false, 'edit.overlaps-thing'], JSON.stringify(no));
+  assert.match(no.fix, /--through$/);
+  // the hall is x -15 to 15: the first spot is in its room, the second on the lawn beside it, and the hull is 6 m long
+  for (const at of [[14, 48], [16.6, 48]]) {
+    const a = hull(at.join(','), '--through');
+    await stands(a, placed(a), at);
+    assert.equal(god('undo').ok, true);
+    await waitFor(() => god('describe', placed(a)).ok === false, 10_000);
+  }
+  const free = placed(quiet(hull('30,48'))), a = god('move', free, '--at', '16.6,0,48', '--through');
+  assert.equal(a.moved?.was, free, JSON.stringify(a));
+  await stands(a, a.moved.now, [16.6, 48]);
+});

@@ -263,3 +263,11 @@ test('a line that colours a part its thing has not is left out by its number, an
   const row = await run('place eden:stool --at 0,0 --row 200 --gap 1 --colour red\nplace eden:cup --at 1,5', worldOf(), { ask });
   assert.match(row.refused[0].detail, /400 operations.*Send it by itself/);
 });
+
+test('a line with --through stands where it was put or is refused; a refused line says how it is meant so, and what the world put into a house is said (soulsimulation/soulsimulation#11654)', async () => {
+  const w = worldOf((o) => (o.kind === 'eden:trunk' ? 'it would stand through the table; free spot: (5.50, 0.00, 5.00) m' : null)), asks = w.asks;
+  w.asks = async (r) => { const a = await asks(r); return a.ok === false ? { ...a, fix: 'say it' } : { ...a, housed: [{ in: 'g-5' }] }; };
+  const a = await run('place eden:trunk --at 5,5 --through\nplace eden:lamp --at 9,9 --through', w);
+  assert.deepEqual([a.made, a.refused.map((r) => [r.line, r.fix]), a.shifted, a.housed], [1, [[1, 'say it']], undefined, [{ in: 'g-5' }]]);
+  assert.deepEqual(w.sent[0].ops.map((o) => o.through), [true, true]);
+});
