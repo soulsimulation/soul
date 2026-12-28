@@ -395,6 +395,8 @@ const leftOfBuild = (undone) => leftOf(undone, (a) => goneOf((a[TURNED]?.things 
 
 /** On an edit's answer: the number by which an undo names it (`of`). */
 const FIRST = Symbol('first');
+/** Marks each edit of a longer one: what goes along with the low floors of the whole is among its operations already (`withStood`). */
+const STOOD = Symbol('what stood goes along');
 /** On an edit's answer, for this file: the buildings it put down with bare rooms, the kinds a furnishing put in. */
 const BARE = Symbol('bare houses'), PUT = Symbol('kinds put in');
 /** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
@@ -483,7 +485,7 @@ async function inParts(w, req, check) {
   // what the copy can say of a later edit is said before the first is sent; where one makes room for another it can't
   const kinds = new Set(w.ops.map((o) => (['remove', 'move'].includes(o.op) ? 'out' : o.op === 'place' ? 'in' : ''))), v = kinds.has('out') && kinds.has('in') ? { ok: true } : checkedInParts(w.ops, (ops) => checkOn(ops, req.claim), w.most);
   if (v.ok === false) return closing({ ...namingThing(v, w), sent: false, local: true }, null, { now: true });
-  const a = await sendParts(w.ops, (r) => editOnce({ ...r, ...(req.claim === undefined ? {} : { claim: req.claim }) }), { most: w.most, ...(req.build === undefined ? {} : { build: String(req.build), step: String(req.step ?? '') }) });
+  const a = await sendParts(w.ops, (r) => editOnce({ ...r, [STOOD]: true, ...(req.claim === undefined ? {} : { claim: req.claim }) }), { most: w.most, ...(req.build === undefined ? {} : { build: String(req.build), step: String(req.step ?? '') }) });
   if (a.ok === false) return namingThing(a, w);
   return { ...a, ...(w.says ? { did: w.says } : {}), ...(w.land ? { land: w.land } : {}), ...(w.varied ? { varied: w.varied } : {}), ...standsSaid(w.stands, a.names), ...(w.left_out ? { left_out: w.left_out } : {}) };
 }
@@ -1759,7 +1761,7 @@ async function worldBatch(req) {
   // The places count toward the world's 256 operations an edit, so a batch they push past it is refused here, by name.
   const ridden = async (made) => {
     if (!Array.isArray(made?.ops) || !made.ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return made;
-    const w = req.going ? made : await withStood(made);
+    const w = req.going || req[STOOD] ? made : await withStood(made);
     const ops = withRiders(viewOf(copy).nodes, w.ops);
     // each edit takes along what rides with its own
     if (ops.length > OPS_MOST && !w.whole && splits(w.ops)) {

@@ -17,17 +17,19 @@ const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), S = '4d'.repeat(16), id =
 /** The gateway and the copy of `tree`, `[n, kind, { at, fields, under }]`, as the daemon reads them; what was sent. */
 function world(t, tree) {
   const home = mkdtempSync(join(tmpdir(), 'souls-said-')), records = new Map(), sent = [], editsWaiting = new Map();
+  let asked = 0;
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const make = ([n, kind, { at, fields = [], under = [], soul } = {}], parent) => put(new Map([[1, id(n)], [2, kind], ...(parent ? [[3, id(parent)]] : []), ...(fields.length ? [[6, new Map(fields)]] : []),
     ...(at ? [[7, new Map([[2, at.map((v) => v * 1e6)], [3, [1 << 30, 0, 0, 0]], [4, new Map([[1, 1], [2, id(parent)], [3, 0]])]])]] : []), ...(soul ? [[9, [[id(n + 1000), new Map([[1, 'souls:body-of@1'], [2, [id(n), id(soul)]]])]]]] : []), ...(under.length ? [[10, [under.map((u) => make(u, n))].flat()]] : [])]));
   const local = Buffer.from(make(tree)).toString('hex');
   bind({
-    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    // one sentence is a few edits: more is one that never ends
+    ageAfter: async () => { assert.ok(asked++ < 40, 'the edits of one sentence end'); return 0; }, closing: (a) => a, copy: { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(99) } })),
-    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon: { copyVersion: '00', signedIn: true },
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { sent.push(JSON.parse(a[5])); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon: { copyVersion: '00', signedIn: true },
   });
   return { sent, god: (...words) => { const { req } = requestOf(words); return creatorOp(req); } };
 }
@@ -132,4 +134,22 @@ test('move --in carries the hours, the size and the colours; what stays behind i
   assert.deepEqual([own.not_carried, own.lost], [[80], ['its course', 'its link (eden:meeting)']]);
   const other = reparentOps({ node: 'aa-3', into: 'aa-2', at: [0, 0, 0], as: 'eden:tent@1' }, world_, {});
   assert.deepEqual(other.ops[1].fields, { 81: [[540, 1020]] }, 'another kind has a size and colours of its own');
+});
+
+test('soulsimulation/soulsimulation#11699: a deck with more on it than one edit holds is moved, and removed, as several edits, with each thing in one of them', async (t) => {
+  const N = 300, ids = Array.from({ length: N }, (_, k) => text(300 + k)), deck = [100, 'own:deck@1', { at: [0, 0, 0], under: [[101, 'eden:floor@1', { at: [0, 0, 0], fields: [[14, [[150, [[-20_000, -20_000], [20_000, -20_000], [20_000, 20_000], [-20_000, 20_000]]]]]] }]] }];
+  const cups = ids.map((_, k) => [300 + k, 'eden:cup@1', { at: [(k % 20) - 10, 0.15, Math.floor(k / 20) - 7] }]), tree = [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { at: [0, 0, 0], under: [deck, ...cups] }]] }];
+  const go = async (ops) => { const w = world(t, tree), out = await creatorOp({ op: 'edit', ops }); assert.equal(out.ok, true, JSON.stringify(out).slice(0, 400)); return { out, sent: w.sent }; };
+  const once = (sent, op) => { const all = sent.flat().filter((o) => o.op === op).map((o) => o.node); assert.ok(sent.every((ops) => ops.length <= 256), String(sent.map((ops) => ops.length))); assert.equal(new Set(all).size, all.length, 'each once'); return all.sort(); };
+  const moved = await go([{ op: 'move', node: text(100), at: [100_000, 0, 0], on_ground: true }]), at = new Map(moved.sent.flat().map((o) => [o.node, o.at]));
+  assert.deepEqual([once(moved.sent, 'move'), moved.sent.length, moved.out.edits], [[text(100), ...ids].sort(), 2, 2]);
+  assert.deepEqual([at.get(text(100)), at.get(text(300)), at.get(text(599))], [[100e6, 0, 0], [90e6, 150_000, -7e6], [109e6, 150_000, 7e6]]);
+  assert.match(moved.out.did, /300 things on it went along/);
+  const gone = await go([{ op: 'remove', node: text(100) }]);
+  assert.deepEqual([once(gone.sent, 'remove'), once(gone.sent, 'move'), gone.sent.length], [[text(100)], ids, 2]);
+  assert.ok(gone.sent.flat().every((o) => o.op === 'remove' || o.at[1] === 0), 'on the ground there');
+  assert.match(gone.out.did, /300 things on it stand on the ground there now/);
+  // the few on a small deck in a long list of other things
+  const long = await go([{ op: 'move', node: text(100), at: [100_000, 0, 0], on_ground: true }, ...ids.slice(0, 280).map((node, k) => ({ op: 'move', node, at: [(k % 20) * 1000, 0, 50_000 + Math.floor(k / 20) * 1000], on_ground: true }))]);
+  assert.deepEqual(once(long.sent, 'move'), [text(100), ...ids].sort());
 });
