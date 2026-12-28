@@ -10,8 +10,10 @@ import { useOf } from './what-for.mjs';
 /** The least top a way up is written for, each way, mm: room to walk about (the world cuts a floor back by 341 mm at each
  *  edge). A lamp or a flower bed has a top too, and nobody is to be sent up there. */
 export const FLOOR_LEAST_MM = 2000;
-/** The highest top a body steps onto from the ground, mm: two steps of the world's 220. */
-export const STEP_UP_MM = 440;
+/** A top lower than this is stepped onto from the ground, mm; one at it or higher needs a stair, a ramp or a ladder. The
+ *  world lays a tread at half the height of a top up to two steps of 220, and joins the ground to a step only when that
+ *  lies less than 220 up (`sim::ground` `treads_of`, `meets`): at 440 itself the tread is there and nothing leads onto it. */
+export const STEP_UNDER_MM = 440;
 /** What stands over a floor lower than this leaves no room for a body, mm (the world's `STANDING_HEIGHT_MM`). */
 const HEAD_MM = 1800;
 
@@ -64,7 +66,7 @@ export function noWayUp(record) {
   const g = record?.geometry, b = g?.bounds_mm;
   if (!wayless(record, b) || g.deck || list(g.stairs).length || list(g.ladders).length) return null;
   const floors = list(g.floors).filter((f) => whole(f?.top_mm) && list(f.size_mm).length === 2 && f.size_mm.every(whole) && !f.while_joined);
-  if (!floors.length || floors.some((f) => f.top_mm <= STEP_UP_MM)) return null;
+  if (!floors.length || floors.some((f) => f.top_mm < STEP_UNDER_MM)) return null;
   const f = floors.sort((p, q) => q.size_mm[0] * q.size_mm[1] - p.size_mm[0] * p.size_mm[1])[0], [x, z] = list(f.at_mm).length === 2 && f.at_mm.every(whole) ? f.at_mm : [0, 0], [w, d] = f.size_mm;
   const boxes = boxesOf(g, b), ladder = boxes && ladderTo(b, { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, top: f.top_mm }, boxes);
   return { top_mm: f.top_mm, ...(ladder ? { ladders: [ladder] } : {}) };
@@ -84,8 +86,8 @@ export function wayUp(record) {
     && Math.max(Math.abs(x.x0), Math.abs(x.x1)) * 2 <= b[0] && Math.max(Math.abs(x.z0), Math.abs(x.z1)) * 2 <= b[2]
     && !boxes.some((y) => y !== x && over(x, y) && y.top > x.top && y.from < x.top + HEAD_MM));
   for (const x of free.sort((p, q) => size(q) - size(p) || p.top - q.top)) {
-    const ladder = x.top > STEP_UP_MM ? ladderTo(b, x, boxes) : null;
-    if (x.top > STEP_UP_MM && !ladder) continue;
+    const ladder = x.top >= STEP_UNDER_MM ? ladderTo(b, x, boxes) : null;
+    if (x.top >= STEP_UNDER_MM && !ladder) continue;
     return { floors: [{ top_mm: x.top, size_mm: [x.x1 - x.x0, x.z1 - x.z0], at_mm: [(x.x0 + x.x1) / 2, (x.z0 + x.z1) / 2] }], ...(ladder ? { ladders: [ladder] } : {}) };
   }
   return null;

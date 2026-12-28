@@ -2,7 +2,8 @@
 //   node --test src/creator/ways-up.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOOR_LEAST_MM, LADDER_REACH_MM, nothingToDo, noWayUp, STEP_UP_MM, wayUp } from './ways-up.mjs';
+import { FLOOR_LEAST_MM, LADDER_REACH_MM, nothingToDo, noWayUp, STEP_UNDER_MM, wayUp } from './ways-up.mjs';
+import { withTops } from './souls-god.mjs';
 
 const thing = (bounds_mm, solids_mm, more = {}) => ({ format: 'souls-entry/1', owner: 'thing', kind: 'mine:it', geometry: { bounds_mm, ...(solids_mm ? { solids_mm } : {}), ...more.geometry }, ...more.top });
 // a hull with a house on its rear half, as an agent wrote its ship: the free top is the fore deck
@@ -33,7 +34,7 @@ test('a floor with no way up is told so, with the ladder; a low one, one with st
   const rows = JSON.parse(`{${use.up.slice(use.up.indexOf('"ladders"'))}}`);
   assert.deepEqual(rows, { ladders: [{ face: 'back', at_mm: 2800, bottom_mm: 0, top_mm: 7020 }] });
   assert.deepEqual(nothingToDo([table([top], rows)]), {});
-  assert.deepEqual(nothingToDo([table([{ ...top, top_mm: STEP_UP_MM }])]), {});
+  assert.deepEqual(nothingToDo([table([{ ...top, top_mm: STEP_UNDER_MM - 1 }])]), {});
   assert.equal(noWayUp(table([top], { stairs: [{ from_mm: [0, 9000], to_mm: [0, 5000], bottom_mm: 0, top_mm: 7020, width_mm: 1200 }] })), null);
   assert.equal(noWayUp(table([{ ...top, while_joined: true }])), null, 'a place that is ground only beside another part');
 });
@@ -62,8 +63,8 @@ test('no ladder to where something stands between; the other side is taken when 
 });
 
 test('a low top needs no ladder; the ladder stands at the nearer face', () => {
-  assert.equal(wayUp(thing([4000, STEP_UP_MM, 4000])).ladders, undefined);
-  assert.equal(wayUp(thing([4000, STEP_UP_MM + 1, 4000])).ladders.length, 1);
+  assert.equal(wayUp(thing([4000, STEP_UNDER_MM - 1, 4000])).ladders, undefined);
+  assert.equal(wayUp(thing([4000, STEP_UNDER_MM, 4000])).ladders.length, 1);
   assert.equal(wayUp(thing([4000, 2000, 9000], [[0, -3000, 2000, 1500, 0, 0, 2000]])).ladders[0].face, 'back');
 });
 
@@ -88,4 +89,11 @@ test('a record that is not as it should be never throws', () => {
   for (const g of [undefined, null, {}, { bounds_mm: 'x' }, { bounds_mm: [1, 2] }, { bounds_mm: [6000, 4000, 6000], solids_mm: 7 }, { bounds_mm: [6000, 4000, 6000], solids_mm: [null, [1], ['a', 0, 0, 0, 0, 0, 0]] }, { bounds_mm: [6000, 4000, 6000], floors: [null, {}, { top_mm: 'x' }, { top_mm: 900, size_mm: 4 }] }]) {
     assert.doesNotThrow(() => { nothingToDo([{ owner: 'thing', kind: 'mine:it', geometry: g }]); wayUp({ owner: 'thing', geometry: g }); }, JSON.stringify(g));
   }
+});
+
+test('define --tops reads the same number: a top the measuring counts as stepped onto at exactly two steps is listed back as too high', () => {
+  const record = { format: 'souls-entry/1', kind: 'mine:deck', owner: 'thing', geometry: { bounds_mm: [6000, 1200, 3000], solids_mm: [[0, 0, 1500, 1500, 0, 0, 440]] }, looks: { model: `upload:1220${'ab'.repeat(32)}` } };
+  const at = (top_mm) => withTops(record, { tops: { floors: [{ top_mm, size_mm: [3000, 3000], at_mm: [0, 0] }], higher: [] } });
+  assert.deepEqual([at(STEP_UNDER_MM - 1).written, at(STEP_UNDER_MM - 1).too_high], [1, []]);
+  assert.deepEqual([at(STEP_UNDER_MM).written, at(STEP_UNDER_MM).too_high.map((r) => [r.code, r.top])], [0, [['walk.top-too-high', 0.44]]]);
 });

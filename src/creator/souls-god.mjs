@@ -112,8 +112,8 @@
 //                                                too; define-place.mjs); a line of the record that starts with `//`
 //                                                is a note, and left out
 //   souls-god.mjs define <record.json> --tops    the same, with its model's walkable tops (the answer upload kept in
-//                                                this home) written as geometry.floors (souls#6468); a top more than
-//                                                0.44 m up only with a stair or ladder declared, else listed back
+//                                                this home) written as geometry.floors (souls#6468); a top 0.44 m up
+//                                                or more only with a stair or ladder declared, else listed back
 //                                                (walk.top-too-high); refused define.no-solids (no solids_mm) or
 //                                                define.no-tops (no kept answer: upload it again from here)
 //   souls-god.mjs <verb> ... --world <name> --as-operator [--as <alias>]   the verb as an operator of the site, in
@@ -408,7 +408,7 @@ import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
 import { insteadOps, makeOf, runMake } from './make.mjs';
-import { nothingToDo } from './ways-up.mjs';
+import { nothingToDo, STEP_UNDER_MM } from './ways-up.mjs';
 import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
@@ -1017,8 +1017,6 @@ export function activityRecord(text, file, ns) {
 }
 
 // ---------------------------------------------------------------- souls#6468: an uploaded model's tops as floors
-/** The highest top a body steps onto from the ground, mm: two steps of 220 (the world's `assets::tops::STEP_UP_MM`). */
-export const STEP_UP_MM = 440;
 const UPLOADED = /^upload:(1220[0-9a-f]{64})$/;
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
 /** Where `upload` keeps a model's answer in the god's home, by its hash. */
@@ -1034,7 +1032,7 @@ export function keepUpload(home, answer) {
 
 /**
  * `record` with its model's measured tops (`answer`: upload's answer, or its `tops`) as `geometry.floors` rows, pure:
- * `{ record, written, too_high }`. Tops within two steps of the base (`floors`) are written; higher ones only when the
+ * `{ record, written, too_high }`. Tops a body steps onto (`STEP_UNDER_MM`) are written; higher ones only when the
  * record declares a way up (`geometry.stairs` or `geometry.ladders`; a ramp is a stair row), else each is listed back
  * as `walk.top-too-high` with its height and spot (metres in the model's frame). Rows the record has are kept and not
  * written twice. Refused, by name: `define.no-solids` (a floor is stood on only with the record's own walk boxes),
@@ -1047,16 +1045,17 @@ export function withTops(record, answer) {
   const tops = answer?.tops ?? answer;
   if (!tops) throw refused('define.no-tops', `no upload of ${record.looks.model.slice(7, 19)}… is kept in this home: upload it again from here`);
   if (tops.refused) throw refused(tops.refused, `the model's tops were not measured: ${tops.detail ?? tops.refused}`);
+  const all = [...(tops.floors ?? []), ...(tops.higher ?? [])], low = all.filter((r) => r.top_mm < STEP_UNDER_MM), higher = all.filter((r) => !(r.top_mm < STEP_UNDER_MM));
   const up = [g.stairs, g.ladders].some((r) => Array.isArray(r) && r.length > 0);
   const own = Array.isArray(g.floors) ? g.floors : [];
   const key = (r) => JSON.stringify([r.top_mm, r.size_mm, r.at_mm ?? [0, 0]]);
   const had = new Set(own.map(key));
-  const add = [...(tops.floors ?? []), ...(up ? tops.higher ?? [] : [])].filter((r) => !had.has(key(r)));
+  const add = [...low, ...(up ? higher : [])].filter((r) => !had.has(key(r)));
   const m = (v) => v / 1000;
   return {
     record: add.length ? { ...record, geometry: { ...g, floors: [...own, ...add] } } : record,
     written: add.length,
-    too_high: up ? [] : (tops.higher ?? []).map((r) => ({ code: 'walk.top-too-high', top: m(r.top_mm), at: (r.at_mm ?? [0, 0]).map(m), size: r.size_mm.map(m) })),
+    too_high: up ? [] : higher.map((r) => ({ code: 'walk.top-too-high', top: m(r.top_mm), at: (r.at_mm ?? [0, 0]).map(m), size: r.size_mm.map(m) })),
   };
 }
 
@@ -1068,7 +1067,7 @@ export function withKeptTops(op, home) {
   const t = withTops(record, answer);
   // a model whose deck leans has no level top: said, or `floors_written: 0` reads as if there were nothing to do (#11722)
   const measured = answer?.tops ?? answer, none = ![measured?.floors, measured?.higher].some((r) => r?.length);
-  const say = { floors_written: t.written, ...(none ? { tops: `no level top was found in the model, and a leaning one is no floor: ${commandPrefix()} god help ways writes one by hand` } : {}), ...(t.too_high.length ? { not_written: t.too_high, fix: `a top more than ${STEP_UP_MM / 1000} m up is reached only by a stair, a ramp or a ladder: declare one in geometry.stairs or geometry.ladders to have it written` } : {}) };
+  const say = { floors_written: t.written, ...(none ? { tops: `no level top was found in the model, and a leaning one is no floor: ${commandPrefix()} god help ways writes one by hand` } : {}), ...(t.too_high.length ? { not_written: t.too_high, fix: `a top ${STEP_UNDER_MM / 1000} m up or more is reached only by a stair, a ramp or a ladder: declare one in geometry.stairs or geometry.ladders to have it written` } : {}) };
   return { op: { ...op, entry: JSON.stringify(t.record) }, say };
 }
 
