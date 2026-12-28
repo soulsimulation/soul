@@ -38,6 +38,11 @@ const DOUBLE_BED = 'eden:bed', SINGLE_BED = 'core/bunk@1';
 const BY_NAME = { cottage: true, townhouse: ['bath', 'kitchen'] };
 /** mm: a body stands this far from what is beside it, at the spot it uses a piece from. */
 const BODY = 340;
+/** The spots a body uses a piece of `entry` from, [x, z] in its own frame: those it names; of one that names none and is worked by hand where it stands (a lamp by its switch), beside it on each side. */
+const spotsOf = (entry, [w, , d]) => {
+  const all = Object.values(entry?.points ?? {}), named = all.filter((q) => q.role === 'stand').map((q) => [q.at_mm[0], q.at_mm[2]]);
+  return named.length || !Object.keys(entry?.forms ?? {}).length || !all.some((q) => q.role === 'contact') ? named : [[0, d / 2 + BODY], [w / 2 + BODY, 0], [-w / 2 - BODY, 0], [0, -d / 2 - BODY]];
+};
 /** mm: a body steps up so much, and passes under a step that is so high. */
 const STEP = 220, OVER = 2_050;
 /** mm: the rail round an open well stands on the floor beside it, so thick. */
@@ -271,7 +276,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
     // Of the spots a body uses a piece from one stays free of all the others. A chair at a table has none: the world gets a body into it.
     const uses = [], usable = (list, own, boxes) => list.some((c) => inside(outline, c) && boxes.every((b, i) => i === own || Math.hypot(Math.max(b[0] - c[0], 0, c[0] - b[2]), Math.max(b[1] - c[1], 0, c[1] - b[3])) >= BODY));
     const lay = (it, kind, size, room, tight = false) => {
-      const whys = new Map(), not = (why) => whys.set(why, (whys.get(why) ?? 0) + 1), points = it.how === 'at' && !it.gap ? [] : Object.values(entries[plain(kind)]?.points ?? {}).filter((q) => q.role === 'stand').map((q) => [q.at_mm[0], q.at_mm[2]]);
+      const whys = new Map(), not = (why) => whys.set(why, (whys.get(why) ?? 0) + 1), points = it.how === 'at' && !it.gap ? [] : spotsOf(entries[plain(kind)], size);
       let asked = 0;
       for (const { p, yaw } of poses(it, plain(kind), size, room)) {
         if (!whole(p, yaw, size)) continue;

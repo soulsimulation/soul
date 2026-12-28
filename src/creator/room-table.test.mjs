@@ -51,6 +51,19 @@ test('each room of twelve houses gets what its name asks, whole in the room and 
   }
 });
 
+test('a lamp stands where a body gets beside it: clear of the pieces and of the open well of the stairs', () => {
+  const toLine = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
+  for (const [name, building] of Object.entries(HOUSES)) {
+    const { section, rooms } = furnished(building);
+    for (const r of Object.values(rooms)) for (const lamp of r.pieces.filter((p) => p.kind === 'floor_lamp')) {
+      const wells = (section.stairs ?? []).filter((s) => s.to === r.room.floor).map((s) => [s.path, s.width / 2 + 100]), others = r.pieces.filter((p) => p !== lamp && all[`eden:${p.kind}`].geometry.bounds_mm[1] >= 60);
+      const free = [[0, 560], [560, 0], [-560, 0], [0, -560]].map((v) => { const c = turn(v, lamp.yaw); return [lamp.at[0] + c[0], lamp.at[1] + c[1]]; }).filter((c) => inside(r.room.polygon, c)
+        && wells.every(([path, half]) => path.slice(1).every((q, i) => toLine([c[0] + r.room.pose[0], c[1] + r.room.pose[2]], path[i], q) >= half + 340)) && others.every((o) => { const k = cornersOf(o); return !inside(k, c) && k.every((q, i) => toLine(c, q, k[(i + 1) % 4]) >= 339); }));
+      assert.ok(free.length, `${name}: nobody gets to the lamp in ${r.room.id}, at ${lamp.at}`);
+    }
+  }
+});
+
 test('the kitchen\'s pieces stand in one line along one wall, a pot on the stove, chairs that face the table', () => {
   const { rooms: { kitchen }, out } = furnished(HOUSES.corner), line = kitchen.pieces.filter((p) => ['fridge', 'counter', 'sink', 'stove'].includes(p.kind));
   assert.equal(line.length, 5);

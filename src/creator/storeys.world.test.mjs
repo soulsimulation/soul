@@ -277,7 +277,7 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
       }
       await waitFor(() => isIn(room), 20_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
       const { path } = spot();
-      if (/^bath|^bedroom|^hall/.test(id) && !path?.includes(id.replace('-', ' '))) faults.push(`${id}: the Soul's path does not name it: ${path}`); // also a second one, "bath 2"
+      if (/^bath|^bedroom|^hall/.test(id) && !path?.includes(id.replace(/^hall/, want.includes('corridor') ? 'corridor' : 'hall').replace('-', ' '))) faults.push(`${id}: the Soul's path does not name it: ${path}`); // also a second one, "bath 2"
       const { did, faults: not } = await uses(room, cup.ok ? to : null);
       if (!did.length) idle.push(id);
       faults.push(...not.map((f) => `${id}: ${f}`));
