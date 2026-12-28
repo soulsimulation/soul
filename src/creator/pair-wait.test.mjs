@@ -166,7 +166,7 @@ test('approved, and an app\'s sandbox keeps the client: the owner\'s question at
     const at = Date.now(), a = await waitFor(home, d, kept);
     assert.ok(Date.now() - at < 1900, `${stage}: it does not wait for a client that cannot start`);
     assert.deepEqual([a.exit, a.ok, a.step, a.code, a.connected, a.approved, a.ask], [1, false, 'not-started', 'client-blocked', false, true, ask], stage);
-    assert.equal(a.say, 'Approved: this computer\'s agent is w1\'s creator, and its login is kept here. Your app\'s sandbox keeps the creator\'s client from running, so you cannot build yet. ' +
+    assert.equal(a.say, 'Approved: this computer\'s agent is w1\'s creator, and its login is kept here. Your app\'s sandbox keeps this command from the creator\'s client, so you cannot build from here. ' +
       `Unless your user said yes to \`ask\` in this chat, put it to them as it stands, and wait. After a yes, \`node soul.mjs god pair ${d.url} --creator ${GRANT} --wait --within 10\` outside the sandbox, the way your app offers.`);
   }
   const after = await waitFor(home, d, c);

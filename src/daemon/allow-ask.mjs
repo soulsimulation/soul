@@ -66,7 +66,7 @@ export function firstAsk({ home, name, url, names = [name], builds = false }) {
     them: builds ? null : them, waits: many ? 'they wait' : `${them} waits`, no: builds ? 'I can\'t build there' : many ? 'they are not made' : `${them} is not made` });
 }
 
-/** What the agent is told when the program could not run after a pairing was done: whose it is, what that means, and `again`,
- *  the command for after a yes; `quiet` where that command takes `--no-listener`. */
-export const askFirst = (whose, so, again, quiet = false) => `Your app's sandbox keeps ${whose} from running, so ${so}. Unless your user said yes to \`ask\` in this chat, put it to them as it stands, and wait. ` +
+/** What the agent is told when its command did not reach the program after a pairing was done (it may run already, outside the
+ *  sandbox): whose program, what that means, and `again`, the command for after a yes; `quiet` where that command takes `--no-listener`. */
+export const askFirst = (whose, so, again, quiet = false) => `Your app's sandbox keeps this command from ${whose}, so ${so}. Unless your user said yes to \`ask\` in this chat, put it to them as it stands, and wait. ` +
   `After a yes, \`${again}\` outside the sandbox, the way your app offers${quiet ? '; a yes without the listener: add \`--no-listener\`' : ''}.`;

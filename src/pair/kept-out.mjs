@@ -40,10 +40,13 @@ async function ruleOf(e) {
   return { rule: null };
 }
 
-/** What a `pair` that failed with `e` before anything was asked throws: the question, where a rule kept it; else `e`. */
-export async function keptOut(e, { home, name, names, url, builds }) {
+/** What a `pair` that failed with `e` before anything was asked throws: the question, where a rule kept it; else `e`. `ask` gives
+ *  the question where it is not one Soul's or a builder's (`cast up`). */
+export async function keptOut(e, { home, name, url, builds, ask = () => firstAsk({ home, name, url, builds }) }) {
   const { rule, unsure } = await ruleOf(e);
-  if (rule) return blocked(rule, firstAsk({ home, name, names, url, builds }));
-  if (unsure) e.message += '. If your app runs commands in a sandbox, that is likely why: ' + (builds ? 'ask your owner whether this program may run outside it, and wait' : 'put the start page\'s question for that to your owner, and wait');
+  if (rule) return blocked(rule, ask());
+  // a builder's guide has no such question, so it comes with the answer
+  if (unsure && builds) e.ask = ask();
+  if (unsure) e.message += `. If your app runs commands in a sandbox, that is likely why: put ${builds ? '`ask`' : "the start page's question for that"} to your owner${builds ? ' as it stands' : ''}, and wait`;
   return e;
 }

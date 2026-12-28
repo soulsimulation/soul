@@ -80,5 +80,5 @@ test('in a real sandbox of this Mac, a world\'s builder and a cast: the question
   const cast = (await pair('mac-cast', { profile: net, words: ['cast', 'up', 'picnic', '--world', 'https://world.invalid/w/eden'] })).answer;
   assert.deepEqual([cast.code, cast.ask?.startsWith('May I run one program for your Souls, Mira, Bo, Cass, Dov and Eli, outside')], ['client-blocked', true], JSON.stringify(cast));
   const shut = (await pair('mac-god-folder', { profile: '(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))', words: god })).answer;
-  assert.match(shut.detail, /Your app's sandbox does that: ask your owner whether `soul\.mjs` may run outside it, .* on this computer, and wait$/);
+  assert.match(shut.detail, /Your app's sandbox does that: ask your owner whether `soul\.mjs` may run outside it, to build in the world they named, .* on this computer, with a background part that stays when this chat is closed, until they say "quit", and wait$/);
 });

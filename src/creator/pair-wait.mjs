@@ -96,7 +96,7 @@ async function connectedAnswer(home, id, world, { ask, within, first, again }) {
   // Not `godAnswer`'s: the question stands whole. Its first start stays owed, so the call after a yes gives the first build.
   if (kept) {
     return { exit: 1, ok: false, step: 'not-started', code: kept.code, connected, world, approved: true, ...askOf(kept),
-      say: `Approved: this computer's agent is ${world}'s creator, and its login is kept here. ${askFirst('the creator\'s client', 'you cannot build yet', again)}` };
+      say: `Approved: this computer's agent is ${world}'s creator, and its login is kept here. ${askFirst('the creator\'s client', 'you cannot build from here', again)}` };
   }
   if (!connected) {
     return godAnswer({ step: 'not-connected', connected, world,

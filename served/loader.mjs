@@ -143,7 +143,7 @@ async function noFolder(e) {
   } catch { /* not known: the folder's own fault, as before */ }
   const why = `the Soul client cannot write in its folder, ${home} (${e.code}). Nothing was sent. `;
   // a world's builder has no such question on its page
-  const ask = args[0] === 'god' ? 'ask your owner whether `soul.mjs` may run outside it, where your app no longer limits what it can read, change or reach on this computer' : 'put the world\'s start page\'s question for it to your owner';
+  const ask = args[0] === 'god' ? 'ask your owner whether `soul.mjs` may run outside it, to build in the world they named, where your app no longer limits what it can read, change or reach on this computer, with a background part that stays when this chat is closed, until they say "quit"' : 'put the world\'s start page\'s question for it to your owner';
   const line = ours ? { ok: false, code: 'client-blocked', detail: `${why}Your app's sandbox does that: ${ask}, and wait` }
     : { ok: false, code: 'home-unreadable', detail: `${why}Make that folder one you can write to, then run the same command again` };
   await new Promise((done) => process.stdout.write(JSON.stringify(line) + '\n', done));
@@ -253,12 +253,13 @@ function castWorld(words) {
   const file = words.find((w, i) => !w.startsWith('--') && !(i > 0 && words[i - 1].startsWith('--')));
   try { return url(JSON.parse(readFileSync(resolve(file), 'utf8')).world); } catch { return undefined; }
 }
-/** The names in `cast up`'s file, or in an example, for the owner's question; none where it is no cast. */
-async function castNames(words, from) {
+/** The owner's question for `cast up`'s file, or an example; a Soul's own where it is no cast. */
+async function castQuestion(words, from) {
   try {
-    const { castUpArgs, readCast } = await from('src/home/cast-up.mjs'), { file, world } = castUpArgs(words);
-    return readCast(existsSync(file) ? readFileSync(file, 'utf8') : file, { world }).souls.map((s) => s.name);
-  } catch { return []; }
+    const { castAsk, castUpArgs, readCast } = await from('src/home/cast-up.mjs'), { file, world } = castUpArgs(words);
+    const cast = readCast(existsSync(file) ? readFileSync(file, 'utf8') : file, { world });
+    return { ask: () => castAsk(home, cast) };
+  } catch { return {}; }
 }
 
 const served = () => import(pathToFileURL(join(root, 'src/upgrade/served.mjs')).href);
@@ -304,7 +305,7 @@ else if (args[0] === 'upgrade') {
     try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) {
       // soulsimulation#10892: kept by an app's sandbox, it answers with the owner's question, not "check your connection"
       const n = rest.indexOf('--name'), from = (f) => import(pathToFileURL(join(root, f)).href);
-      const who = god ? { builds: true } : rest[0] === 'cast' ? { names: await castNames(rest.slice(2), from) } : n > 0 ? { name: rest[n + 1] } : {};
+      const who = god ? { builds: true } : rest[0] === 'cast' ? await castQuestion(rest.slice(2), from) : n > 0 ? { name: rest[n + 1] } : {};
       await refused(await (await from('src/pair/kept-out.mjs')).keptOut(e, { home, url: site, ...who }));
       ready = false;
     }

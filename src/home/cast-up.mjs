@@ -34,7 +34,7 @@ import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Refused, soulsWithTokens } from './home.mjs';
 import { askOf } from '../soul/clean.mjs';
-import { askFirst } from '../daemon/allow-ask.mjs';
+import { allowAsk, askFirst, firstAsk } from '../daemon/allow-ask.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { keyHeld } from './world-key.mjs';
@@ -42,7 +42,7 @@ import { soulDirOf } from '../memory/memory.mjs';
 import { frontOf, turnRun } from '../wake/turn.mjs';
 import { LOOK_PRESETS } from '../cli/request.mjs';
 import { pair } from '../pair/pair.mjs';
-import { pairAddress } from '../pair/address.mjs';
+import { pairAddress, worldOf } from '../pair/address.mjs';
 import { accountPair, hasAccount, login, soulProfile } from '../account/account.mjs';
 import { bodiesOf } from '../carry/body-size.mjs';
 import { fetchFresh } from './fetch.mjs';
@@ -193,6 +193,17 @@ export function notesText({ world, story, rows, now }) {
     `\n\n## Standing directions\n\n## Story so far\n${story ?? ''}\n\n## Moments\n`;
 }
 
+/** The Soul of a name that this home holds already in the world at `address`: its id, or null. */
+function keptIn(home, address) {
+  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address);
+  return (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
+}
+/** The owner's question for a cast that a sandbox keeps: for the Souls still to be made; where all are here, the home's own. */
+export function castAsk(home, cast) {
+  const keptOf = keptIn(home, worldOf(cast.world)), names = cast.souls.map((s) => s.name), make = names.filter((n) => !keptOf(n));
+  return make.length ? firstAsk({ home, url: cast.world, names: make }) : allowAsk(home, keptOf(names[0]));
+}
+
 /**
  * Brings a cast up in `home`. `io` holds what reaches outside: `address(url)` (the world's directory, key and
  * gateway), `pairLocal({address, name, owner})` and `pairAccount({url, name})` (each → the new Soul's id),
@@ -206,11 +217,10 @@ export async function castUp({ home, cast, owner, names, io, again = `${commandP
   const taken = cast.souls.filter((s) => takenFromMachine(s.name, names)).map((s) => s.name);
   if (taken.length) fail('cast-name-taken', `${taken.join(', ')}: a name taken from this computer or its account; each Soul gets a character's own name`);
   // what a rule of this computer kept from the world or the home: the question for all of them; anything else as it was
-  const kept = async (e) => (await import('../pair/kept-out.mjs')).keptOut(e, { home, url: cast.world, names: cast.souls.map((s) => s.name) });
+  const kept = async (e) => (await import('../pair/kept-out.mjs')).keptOut(e, { home, url: cast.world, ask: () => castAsk(home, cast) });
   const address = await io.address(cast.world).catch(async (e) => { throw await kept(e); });
   const local = loopback(address.directory);
-  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address);
-  const keptOf = (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
+  const keptOf = keptIn(home, address);
   const toPair = cast.souls.filter((s) => !keptOf(s.name));
   // soul.game (any world not on this computer): one login the owner made, never a pairing code per Soul.
   const how = local ? 'local' : 'account';
@@ -258,9 +268,10 @@ export async function castUp({ home, cast, owner, names, io, again = `${commandP
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       try { writeFileSync(self, row.paired === 'kept' ? `# ${s.name}\n\n${s.character}\n` : words, { flag: 'wx' }); row.soul_md = 'written'; } catch { row.soul_md = 'kept'; }
     }
-    // Its client never ran: an earlier run of this file was kept by a sandbox, so its first turn is still to come.
-    const unborn = ours && !existsSync(join(dir, 'runtime', 'daemon.json'));
-    if (noListener) setListening(dir, 'no'); // before its client runs: nothing listens in between
+    // Its client never had the world (one a sandbox ended leaves its file, with no place in the world's stream): an earlier
+    // run of this file was kept by a sandbox, so its first turn is still to come.
+    const unborn = ours && !readJson(join(dir, 'runtime', 'daemon.json')).cursor;
+    if (noListener) try { setListening(dir, 'no'); } catch (e) { throw await kept(e); } // before its client runs: nothing listens in between
     // Joins: its client starts and its first join births the body (born named: the name went with the pairing).
     let body = null;
     for (const until = now() + joinMs; ;) {
@@ -288,17 +299,19 @@ export async function castUp({ home, cast, owner, names, io, again = `${commandP
     row.ms = now() - t;
     rows.push(row);
   }
+  const said = rows.map(({ character, first, ...r }) => r);
+  if (blocked) {
+    const list = (rs) => rs.map((r) => r.name).join(', '), here = rows.filter((r) => r.joined);
+    return { ok: false, code: blocked.code, world: cast.world, souls: said, ...askOf(blocked), ms: now() - t0, exit: 1,
+      say: `Paired, each login kept here: ${list(rows.filter((r) => r.id))}. ${here.length ? `In the world: ${list(here)}. ` : ''}` +
+        askFirst(here.length ? 'the clients of the others' : 'their clients', 'they may not be in the world', again, !noListener) };
+  }
   // The director's notes: the cast written in when the file is not there; an owner's notes are never touched.
   const notesFile = join(home, 'director', 'NOTES.md');
   let notes = 'kept';
   if (!existsSync(notesFile)) {
     mkdirSync(join(home, 'director'), { recursive: true, mode: 0o700 });
     try { writeFileSync(notesFile, notesText({ world: cast.world, story: cast.story, rows: rows.filter((r) => r.id), now: now() }), { flag: 'wx' }); notes = 'written'; } catch { notes = 'kept'; }
-  }
-  const said = rows.map(({ character, first, ...r }) => r);
-  if (blocked) {
-    return { ok: false, code: blocked.code, world: cast.world, souls: said, ...askOf(blocked), notes, ms: now() - t0, exit: 1,
-      say: `Paired, each login kept here: ${rows.filter((r) => r.id).map((r) => r.name).join(', ')}. ${askFirst('their clients', 'they are not in the world', again, !noListener)}` };
   }
   const failed = rows.filter((r) => r.paired === 'failed' || r.joined === false || (r.dressed && r.dressed !== true));
   const ready = rows.filter((r) => r.joined && !failed.includes(r)).length;

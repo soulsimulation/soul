@@ -228,7 +228,7 @@ test('approved, and this computer\'s rules keep the client: the answer carries t
     const r = await cli(home, args).done, [a] = r.lines;
     assert.deepEqual([r.status, a.ok, a.step, a.code, a.approved], [1, false, 'not-started', 'client-blocked', true], `${stage}: ${r.out}${r.err}`);
     assert.equal(a.ask, allowAsk(home, id), stage);
-    assert.match(a.say, /^Approved: Fern is your user's, .* so Fern is not in the world\. Unless your user said yes to `ask` in this chat, put it to them as it stands, and wait\. After a yes, `node soul\.mjs pair .* --wait` outside the sandbox, the way your app offers; a yes without the listener: add `--no-listener`\.$/);
+    assert.match(a.say, /^Approved: Fern is your user's, .* so Fern may not be in the world\. Unless your user said yes to `ask` in this chat, put it to them as it stands, and wait\. After a yes, `node soul\.mjs pair .* --wait` outside the sandbox, the way your app offers; a yes without the listener: add `--no-listener`\.$/);
     assert.doesNotMatch(a.say, /tries again/);
   }
   await new Promise((ok) => kept.close(ok));
