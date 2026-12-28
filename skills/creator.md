@@ -54,12 +54,18 @@ plain shapes in one command. A radio telescope:
 
 `--at`: the spot `free` answered. The world has a kind of it (`find <words>`: house, bench, footpath)? `place` it, or
 `make --like <kind> --height 9 --place --at x,z`: Souls can use it. Many things? A `batch`, largest first.
+Does it go with something there? `free 14x14 --near <its id>`: the nearest free spot. Nothing between them?
 
 **2. Look once** (`look <id>`): size, spot, front.
 
 **3. Two or three passes**, each one seen: what makes it what it is (the dish's ribs, a mast, a ladder); colour, material,
 detail (`help shapes`, `help model`); what it does (`help acts`). Send the whole kit again, finer, same name, with
 `--instead <id>` for `--place`: it stands where the rough one stood (`now`: its id); `undo` takes it back.
+What people come close to often looks better as a model with surfaces (`help model`) than in plain shapes.
+
+**4. The ground around it** is part of the wish: as if it had always stood there. What leads to it, lies at its foot,
+what grows there, what has it changed? The telescope: a track to its door, a fence, spare panels in the grass. A few
+things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: does it belong?
 
 **After each, one short sentence:** what stands now, what comes next. At the end, what you left out or could not try.
 
