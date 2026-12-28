@@ -362,7 +362,7 @@ test('a thing put at a point in a room is the room\'s, whichever way the point w
   const [ux, uz] = spot(up, -0.6), a = quiet(god('place', 'eden:cup', '--in', ground, '--at', `${ux.toFixed(2)},${height(up).toFixed(2)},${uz.toFixed(2)}`));
   assert.equal(god('describe', placed(a)).in[0].id, up.id);
   assert.match(a.stands_in[0].where, / of "The Townhouse", 1 floor up$/);
-  // a small scene goes in the room too, as `--in` it
-  const cups = god('scene', 'place', 'two-cups', '--at', spot(low, -0.4).map((v) => v.toFixed(2)).join(','));
+  // a small scene goes in the room too, as `--in` it, clear of the cups that stand in the middle of it
+  const [mx, mz] = space.toLocal(low.id, spot(low)), cups = god('scene', 'place', 'two-cups', '--at', space.pointOf(low.id, [mx, 0, mz - 3000]).map((v) => v.toFixed(2)).join(','));
   assert.deepEqual([cups.ok, cups.in], [true, low.id], JSON.stringify(cups));
 });
