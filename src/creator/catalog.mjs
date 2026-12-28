@@ -308,7 +308,7 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
     if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all] [--undrawn]' };
     const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25);
     if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out };
-    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.`;
+    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`; for a thing of your own, \`${commandPrefix()} god help acts\` has a whole one to copy.`;
     return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
   }
   if (verb === 'recommend') {
@@ -322,7 +322,7 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
       ...(d.scene ? [`scene: ${d.scene.name} (${d.scene.footprint_m.join('x')} m) - ${d.scene.what} The whole place, one edit: ${d.scene.place}`] : []),
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.dig ?? []).map((c) => `${raises(c) ? 'a hill is raised ground' : 'water is dug'}, an edit of its own: ${c}`),
-      ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
+      ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy; one of your own: \`${commandPrefix()} god help acts\`)`] : []),
       ...(together ? [`example, one edit (the first pick of each need; put its spot in each line): ${together}`] : []),
     ].join('\n');
   }

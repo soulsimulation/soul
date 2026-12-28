@@ -54,9 +54,9 @@ task needs.
   building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
 - Metres everywhere (`--at x,y,z`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
-  A room's floor is `y` 0. Copy ids exactly from `describe` or an answer.
-- Use a kind the world has that does what Souls should do; else `help make`. A short
-  name works only when it names one kind; else copy the full name.
+  A room's floor is `y` 0. Copy ids from `describe` or an answer.
+- Use a kind that does what Souls should do; else `help make`; your own: `help acts`. A short
+  name works when it names one kind.
 
 ## The first hour's verbs
 
@@ -98,7 +98,7 @@ Several things go as one, not one by one (`help batches`):
 - `make`: a thing like one there is, in another size or colour.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
-- `acts`: things that move, glow, sound, do something.
+- `acts`: a whole thing of your own to copy; what moves, glows, does something.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.
