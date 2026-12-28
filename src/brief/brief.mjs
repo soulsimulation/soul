@@ -147,21 +147,17 @@ export function roomOnFloor(rows, floor, body, rooms = rows.values()) {
 
 /**
  * Where my body is (D7): the thing that holds it when that is not a room (`seat`: a chair, a bed, a boat) and the room
- * around it, the nearest room-like node above the body (standing on a floor, the floor's room it stands in:
- * `roomOnFloor`, with `floor`); null when the copy does not hold the body.
+ * around it, the nearest room-like node above the body. On a floor (`floor`) that is the floor's room where the body
+ * stands, or where the chair stands that holds it (`roomOnFloor`); null when the copy does not hold the body.
  */
 export function whereOf(rows, me) {
   const body = bodyOf(rows, me);
   const parent = body?.parent ? rows.get(body.parent) : null;
   if (!parent) return null;
-  if (/:floor$/.test(parent.kind)) {
-    const room = roomOnFloor(rows, parent, body);
-    if (room) return { body, room, floor: parent };
-  }
-  if (ROOMLIKE.test(parent.kind)) return { body, room: parent };
-  let room = parent;
-  for (let n = 0; room && !ROOMLIKE.test(room.kind) && n < 16; n++) room = room.parent ? rows.get(room.parent) : null;
-  return { body, seat: parent, room: room ?? parent };
+  let on = body, room = parent;
+  for (let n = 0; room && !ROOMLIKE.test(room.kind) && n < 16; n++) { on = room; room = room.parent ? rows.get(room.parent) : null; }
+  const inside = room && /:floor$/.test(room.kind) ? roomOnFloor(rows, room, on) : null;
+  return { body, ...(room === parent ? {} : { seat: parent }), room: inside ?? room ?? parent, ...(inside ? { floor: room } : {}) };
 }
 
 /**
@@ -236,9 +232,10 @@ export function roomOf(rows, me) {
   return root;
 }
 
-/** Standing on a floor, the room's things and what else stands on the floor in that room (other bodies, a thing set down). */
-function roomRows(rows, at, room) {
-  const floor = at?.floor, inFloor = (r) => r.parent === floor.id && !/:room$/.test(r.kind) && roomOnFloor(rows, floor, r) === room;
+/** The room's things and, of a room on a floor, what else stands on the floor in it (other bodies, a thing set down). */
+function roomRows(rows, room) {
+  const up = /:room$/.test(room.kind) ? rows.get(room.parent) : null, floor = /:floor$/.test(up?.kind) ? up : null;
+  const inFloor = (r) => r.parent === floor.id && !/:room$/.test(r.kind) && roomOnFloor(rows, floor, r) === room;
   return [...rows.values()].filter((r) => r.parent === room.id || (floor && inFloor(r)));
 }
 
@@ -247,7 +244,7 @@ function roomRows(rows, at, room) {
 export function inSight(rows, me) {
   const at = whereOf(rows, me), room = at?.room;
   if (!room) return new Set();
-  return new Set([...roomRows(rows, at, room).map((r) => r.id), ...(at.seat ? [at.seat.id] : [])]);
+  return new Set([...roomRows(rows, room).map((r) => r.id), ...(at.seat ? [at.seat.id] : [])]);
 }
 
 /**
@@ -263,7 +260,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
-  const inRoom = roomRows(rows, at, room).filter((r) => r.id !== mine && r.id !== at?.seat?.id);
+  const inRoom = roomRows(rows, room).filter((r) => r.id !== mine && r.id !== at?.seat?.id);
   // A part's places that exist now (`../view/ways.mjs`: a frame's standing place, a sheet's deck), of a part in the
   // room or in a thing there (a frame in its bay), each by its own name, as a thing in the room is.
   const roomIds = new Set(inRoom.map((r) => r.id));
@@ -271,7 +268,10 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     const part = rows.get(p.of);
     if (part && p.id !== at?.body.parent && (roomIds.has(part.id) || roomIds.has(part.parent))) inRoom.push({ ...rows.get(p.id), name: p.name });
   }
-  const bodies = inRoom.filter((r) => BODY.test(r.kind)).length;
+  // Who is here: indoors, each other body that would find itself in this same room (`whereOf`), standing, sitting or lying: so
+  // of two people each counts the other, or neither does. On open ground, whoever stands on it, as before.
+  const indoors = /:(room|floor)$/.test(room.kind) && at?.room === room;
+  const bodies = (indoors ? [...rows.values()].filter((r) => BODY.test(r.kind) && r.id !== mine && whereOf(rows, r.id)?.room === room) : inRoom.filter((r) => BODY.test(r.kind))).length;
   // Nearest first where the copy places them (a world's open ground holds thousands: what is near is what matters),
   // then by name; with no distances, by name alone.
   const away = new Map(metres ? inRoom.map((r) => [r.id, metres(r)]) : []);
