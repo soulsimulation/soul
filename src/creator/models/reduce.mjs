@@ -392,11 +392,12 @@ export async function shared(mesh, triangles, size, target, { turn = 3 } = {}) {
   if (!mesh.weight) return { mesh: even, by: 0 };
   const large = largeOf(mesh), wasShape = new Shape(large), full = await reduced(mesh, triangles, size, { by: 1 }),
     least = { nearly: target.shift * size, most: target.shift * size * 4, turned: turn },
-    [was, now] = [even, full].map((m) => {
+    off = (m, limits) => {
       const l = largeOf(m);
-      return l.index.length ? apart(large, l, { wasShape, points: 6_000 }) : { nearly: Infinity, most: Infinity, turned: Infinity };
-    });
-  return Object.entries(least).every(([k, l]) => now[k] <= Math.max(was[k] * 1.5, l)) ? { mesh: full, by: 1 } : { mesh: even, by: 0 };
+      return l.index.length ? apart(large, l, { wasShape, points: 6_000, limits }) : { nearly: Infinity, most: Infinity, turned: Infinity };
+    },
+    was = off(even, null), may = Object.fromEntries(Object.entries(least).map(([k, l]) => [k, Math.max(was[k] * 1.5, l)])), now = off(full, may);
+  return now && Object.entries(may).every(([k, l]) => now[k] <= l) ? { mesh: full, by: 1 } : { mesh: even, by: 0 };
 }
 
 /**
@@ -409,8 +410,8 @@ export async function fitted(mesh, target, size, { turn = 3, wasShape = new Shap
     good = (m) => {
       if (m === mesh) return true;
       const nowShape = new Shape(m), same = (weighted) => {
-        const x = apart(mesh, m, { wasShape, nowShape, weighted });
-        return x.nearly <= target.shift * size && x.most <= target.shift * size * 4 && x.turned <= turn;
+        const limits = { nearly: target.shift * size, most: target.shift * size * 4 }, x = apart(mesh, m, { wasShape, nowShape, weighted, limits });
+        return x !== null && x.nearly <= limits.nearly && x.most <= limits.most && x.turned <= turn;
       };
       return same(false) && (!mesh.weight || same(true));
     };
