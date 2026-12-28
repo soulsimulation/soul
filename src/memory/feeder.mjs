@@ -33,7 +33,7 @@ const str = (v) => (typeof v === 'string' && v ? v : null);
  * A feeder for Soul `soul` in the home `home`, in the world the home calls `world`. `realOf(entry)` gives the real
  * time an entry was seen (ms), `textOf(ref)` a reference's words, `mine(id)` whether an id is this Soul's own body's,
  * `placeOf(id)` a place's or thing's name in the world's copy (null when the copy has none), `actOf()` the name of this
- * Soul's act that just ended (null when that is not known: an end names none). Returns
+ * Soul's act that just ended, asked where the end names none (null when that is not known). Returns
  * `feed(entries)`, the number of entries it read; a record already in the log is not written again.
  */
 export function feederFor(home, soul, { world, name = null, textOf = () => null, realOf = () => Date.now(), mine = () => false, placeOf = () => null, actOf = () => null, now } = {}) {
@@ -46,6 +46,9 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
   const self = (id) => str(id) !== null && (id === soul || mine(id) === true);
   // A place's name: the event's own words, else the copy's name for it (a thing a Soul stood under has no name in the event).
   const named = (id, ref) => { if (words(ref)) return words(ref); const n = str(id) ? placeOf(id) : null; return typeof n === 'string' && n.trim() ? n : null; };
+
+  /** An act's name as the world says it on its end (field 12, `namespace:form`), or null: an older world says none. */
+  const actNamed = (v) => /^[a-z][a-z-]*:([a-z][a-z0-9_]{0,60})$/.exec(v == null ? '' : bytesText(v) ?? '')?.[1] ?? null;
 
   /** The shipping line's wire event for one named event, or null when it isn't this Soul's to remember. */
   function wireOf(entry, ev, i) {
@@ -64,7 +67,7 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
           if (ev.name === MOVE_ENDED) going = null;
           if (!how) return null;
           const phase = how === 'done' ? 'completed' : /^replaced/.test(how) ? 'replaced' : 'failed', at = (phase === 'completed' && to) || str(f[4]);
-          return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : str(actOf()) ?? 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
+          return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : actNamed(f[12]) ?? str(actOf()) ?? 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
             ...(at ? { endedAt: { place: old(at), placePath: [named(at)] } } : {}) } };
         }
         if (ev.name !== ENDED || !me || !str(f[1]) || !PHASES.has(f[3])) return null;
