@@ -237,8 +237,8 @@ function drawnToo(verb, at, ctx) {
 
 /**
  * soulsimulation/soulsimulation#11707: the things `words` name where they say (`namedOn`), nearest first, each with `can` as `namedInstead` says it, for
- * an act but a walk; `{ rows, wrong?, away? }`, or null when the words are to be read as a whole. `away`: none of them is known
- * to be there, so nothing is sent.
+ * an act but a walk; `{ rows, wrong?, away?, which? }`, or null when the words are to be read as a whole. `away`: none of them is known
+ * to be there, so nothing is sent. `which`: the refusal where the place may be several.
  */
 function namedThere(verb, words, ctx) {
   const form = snakeOf(verb), at = form === 'walk' ? null : namedOn(words, ctx);
@@ -247,6 +247,11 @@ function namedThere(verb, words, ctx) {
   const not = form === 'walk' || drawn.length ? null : !at ? noneSo(verb, form, words, ctx) : at.none ? noneThere(form, words, at, ctx) : null;
   const too = at && !at.things && !drawn.length ? drawnToo(verb, { ...at, what: at.none ?? at.what }, ctx) : '';
   if (not?.wrong) return { rows: [], wrong: `${not.wrong}${too}` };
+  if (at?.others && at.none && !not && !drawn.length) { // "something to eat on the table": what `find` gives is on one of several tables, or not on the one at hand
+    const row = ctx.rows.get(ctx.findOne(words, onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form)?.found?.[0]?.id), over = new Set();
+    for (let r = row; r && !over.has(r.id); r = ctx.rows.get(r.parent)) over.add(r.id);
+    if (thingRow(row) && at.others.some((p) => over.has(p.row.id)) && (at.which || !over.has(at.at[0].id))) return { rows: [], which: whichPlace(verb, { ...at, which: at.others }, [row], ctx) };
+  }
   if (!at || (at.none && !not && !drawn.length)) return null;
   // near a thing or in a room, which the rows' holders do not tell: what the search takes, when it is one so named
   if (at.away && at.loose && at.also.has(ctx.findOne(words, onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form)?.found?.[0]?.id)) return null;
@@ -266,7 +271,20 @@ function namedThere(verb, words, ctx) {
     const { metres, dir, in: inIt } = (some.length <= NEAREST_OF && ctx.findOne(r.id, null)?.found?.[0]) || {};
     return { id: r.id, name: r.name ?? r.page, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(inIt ? { in: inIt } : {}), can: can(r) };
   }).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity));
+  if (at.which && rows.filter((r) => r.can).length === 1 && (gives.length || (at.things && !not))) return { rows, which: whichPlace(verb, at, some, ctx) };
   return { rows, ...(at.away && !not && !gives.length ? { away: true, too } : {}) };
+}
+
+/** The refusal for "a cup from the counter" with several counters known and none, or more than one, at hand: the nearest of them, and the acts any of
+ *  them has for these words. None of the acts is the one to try: which counter is meant is the Soul's to say. */
+function whichPlace(verb, { which, ...at }, rows, ctx) {
+  const from = giversOf(snakeOf(verb), { ...at, at: which.map((p) => p.row), what: at.none ?? at.what }, ctx);
+  const far = (r) => { const metres = ctx.metres?.(r), on = from.includes(r) ? null : ctx.rows.get(r.parent); return { act: `${verb}:${r.id}`, name: r.name, ...(metres === undefined ? {} : { metres }), ...(on?.name ? { on: on.name } : {}) }; };
+  const acts = [...new Set([...rows, ...from])].map(far).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity)).slice(0, CHOICES_MOST);
+  const told = (name, metres, on) => [`${nameSaid(name)}${on ? ` on ${nameSaid(on)}` : ''}`, metres !== undefined && metresText(metres)].filter(Boolean).join(', ');
+  const e = helped('act-needs-an-id', `nothing was sent: ${which.length} places here go by those words${which[0].metres === undefined ? '' : ', the nearest'}: ${which.slice(0, CHOICES_MOST - 1).map((p) => told(p.row.name, p.metres)).join('; ')}. Say which, or send ${acts.slice(0, 2).map((a) => `${a.act} (${told(a.name, a.metres, a.on)})`).join(' or ')}`, acts, 'intent.not-a-form-on-a-node');
+  delete e.try; e.choices = acts;
+  return Object.assign(e, { named: true });
 }
 
 /**
@@ -280,7 +298,7 @@ function namedThere(verb, words, ctx) {
 export function oneMatch(verb, words, ctx) {
   const there = namedThere(verb, words, ctx);
   if (there) {
-    const can = there.wrong || there.away ? [] : there.rows.filter((r) => r.can), alike = ONE_OF_NAME.has(snakeOf(verb)) && can.every((r) => r.name === can[0].name);
+    const can = there.wrong || there.away || there.which ? [] : there.rows.filter((r) => r.can), alike = ONE_OF_NAME.has(snakeOf(verb)) && can.every((r) => r.name === can[0].name);
     if (!can.length || (can.length > 1 && !alike)) return null; // `needsAnId` says why, or asks which
     const [{ id, name, metres, dir, in: inIt }] = can;
     return { act: `${verb}:${id}`, resolved: { words, id, name, ...(metres !== undefined ? { metres, ...(dir ? { dir } : {}) } : {}), ...(inIt ? { in: inIt } : {}), ...oneOfName(can) } };
@@ -490,6 +508,7 @@ export function needsAnId(verb, words, ctx, ready = []) {
   const form = snakeOf(verb);
   const there = words ? namedThere(verb, words, ctx) : null;
   if (there?.wrong) return Object.assign(helped('act-needs-an-id', `nothing was sent: ${there.wrong}`, [], 'intent.not-a-form-on-a-node'), { named: true });
+  if (there?.which) return there.which;
   if (there?.away) return notThere(verb, words, there.rows, there.too);
   if (there) return namedCannot(verb, words, there.rows, ctx);
   // soulsimulation/soulsimulation#11396: an id was said: it is that thing or none, and no other is named as the act to send

@@ -10,6 +10,10 @@ const ID = /^[0-9a-f]{32}-\d+$/;
 const WHERE = /\s+(on top of|next to|close to|on|in|inside|at|from|off|near|by|beside|around|under|behind)\s+/gi;
 /** Those that say near it: a thing there need not stand on it. */
 const NEAR = new Set(['near', 'by', 'beside', 'around', 'next to', 'close to', 'under', 'behind', 'at']);
+/** A place within this of the Soul, metres to its middle, or one the Soul is in, is the one meant of several called so. */
+const AT_HAND_M = 3;
+/** `table-a` is not all called "table": the last letter is its own, and no article. */
+const A_LAST = /[-_ ]a$/i;
 /** Kinds that are where a thing stands: what stands in a room is told by where it is, not only by what holds it. */
 const PLACE = /:(room|floor|ground|world|extent|place|storey|level|terrain|area|region|zone)(@.*)?$/;
 const plainKind = (r) => String(r.kind ?? '').replace(/^.*:|@.*$/g, '').replace(/_/g, ' ');
@@ -38,8 +42,10 @@ function splits(words) {
  * word of a description may still find its thing). Else `{ things, what, where }`: the rows so named at that place,
  * by their whole name, else by words of what they are called; or `{ wrong }`, the sentence of an id said with the name that is
  * not its own; or `{ away, what, where }`, the rows so named, none of which is known to be there. `what`, `where`: the words for the thing, and how the place is said (`from`). An id said for the thing is that thing,
- * wherever it is by now. `at`: the rows the place may be. Of a place whose name several bear, a thing on any of them is there.
- * `ctx`: `rows` by id, `findOne(words, null)` (find's answer, with `exact`), `me`.
+ * wherever it is by now. `at`: the rows the place may be. Of several places so called ("the counter") the one at hand is meant. With none
+ * or several at hand, `which` has them (`others` too where one is at hand), nearest first, each `{ row, metres }`: what is on one of them is not known to be the one meant, unless
+ * the words are its own name and no other's.
+ * `ctx`: `rows` by id, `findOne(words, null)` (find's answer, with `exact`), `me`, `metres(row)` from the Soul, where known.
  */
 export function namedOn(words, ctx) {
   const ways = splits(words);
@@ -57,7 +63,7 @@ export function namedOn(words, ctx) {
       const its = [r.name, r.page, ...(r.aliases ?? []), ...(r.uses ?? []), plainKind(r), r.entry ? plainKind({ kind: r.entry }) : ''].flatMap(tokensOf);
       if (!want.every((w) => hit(w, its, false))) continue;
       some.push(r);
-      if ([r.name, r.page].some((n) => n && tokensOf(n).join(' ') === want.join(' ')) && !whole.includes(r)) whole.push(r);
+      if ([r.name, r.page].some((n) => n && tokensOf(n).join(' ') === want.join(' ') && A_LAST.test(n) === A_LAST.test(text)) && !whole.includes(r)) whole.push(r);
     }
     return { whole, some };
   };
@@ -82,29 +88,41 @@ export function namedOn(words, ctx) {
     const c = rest.length < said.length && tokensOf(rest.join(' ')).length ? called(rest.join(' ')) : null;
     return c?.some?.filter((r) => thing(r) && endsOn(rest.join(' '))(r) && places.every((p) => holds(r, p))) ?? [];
   };
+  /** `{ places, which, others }`: the places `text` ends on, the first cut to the one at hand of several called so (`others`: all of these). */
+  const placed = (text, where) => {
+    const places = placesOf(text);
+    if (!places || NEAR.has(where) || places.some((p) => p.wrong) || places[0].length < 2) return { places };
+    const [first, ...outer] = places, inIt = first.filter((r) => outer.every((p) => holds(r, p))), such = inIt.filter(endsOn(outer.length ? text.split(WHERE)[0] : text));
+    const all = (such.length ? such : inIt).map((row) => ({ row, metres: ctx.metres?.(row) })).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity));
+    const near = all.filter(({ row, metres }) => metres <= AT_HAND_M || (me && holds(me, [row])));
+    return near.length === 1 ? { places: [[near[0].row], ...outer], others: all } : { places, ...(all.length > 1 ? { which: all, others: all } : {}) };
+  };
   let none = null;
   for (const { what, where, place } of ways) {
     const c = called(what);
     if (c.wrong) return { wrong: c.wrong };
     if (c.one) return thing(c.one) ? { things: [c.one] } : null;
     const ends = endsOn(what);
+    // its own name and no other's, which says more than what it is ("cup")
+    const itsOwn = (there) => c.whole.length === 1 && there[0] === c.whole[0] && !tokensOf(what).every((w) => hit(w, tokensOf(plainKind(there[0])), false));
     // "the guitar in the studio" is the guitar, not the guitar stand beside it: what the name ends on is what it is
     const tiers = [c.whole.filter(thing), c.some.filter((r) => thing(r) && ends(r)), c.some.filter(thing)].filter((t) => t.length);
     if (!tiers.length) {
-      const at = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placesOf(place) : null;
+      const { places: at, which, others } = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placed(place, where) : {};
       const so = at && !at.some((p) => p.wrong) ? besideItsPlace(what, at) : [];
-      if (so.length) return { things: so, what, where, at: at[0] };
-      if (at && !at.some((p) => p.wrong)) none = { none: what, where, at: at[0] }; // the last way has the fewest words for the thing
+      if (so.length) return { things: so, what, where, at: at[0], which };
+      if (at && !at.some((p) => p.wrong)) none = { none: what, where, at: at[0], which, others }; // the last way has the fewest words for the thing
       continue;
     }
     if (placeWords(String(words)) > PLACES_MOST) return { wrong: `more than ${PLACES_MOST} places are named: say the thing and where it is, or its id` };
-    const places = placesOf(place), bad = places?.find((p) => p.wrong);
+    const { places, which, others } = placed(place, where), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
-    for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, what, where, at: places[0] }; }
+    for (const t of tiers) { const there = places ? t.filter((r) => places.every((p) => holds(r, p))) : []; if (there.length) return { things: there, what, where, at: places[0], which: itsOwn(there) ? undefined : which }; }
     const so = besideItsPlace(what, places);
-    if (so.length) return { things: so, what, where, at: places[0] };
-    const loose = !places || NEAR.has(where) || places.some((p) => p.some((r) => PLACE.test(String(r.kind))));
-    return { away: tiers[0], what, where, also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [] };
+    if (so.length) return { things: so, what, where, at: places[0], which };
+    // in the other kitchen, not in the one the Soul is in
+    const loose = !places || NEAR.has(where) || (!(others && tiers[0].some((r) => holds(r, others.map((p) => p.row)))) && places.some((p) => p.some((r) => PLACE.test(String(r.kind)))));
+    return { away: tiers[0], what, where, also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [], which };
   }
   return none;
 }

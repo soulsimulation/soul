@@ -309,3 +309,48 @@ test('"something to eat on the table" is what is there to eat; "something to dri
   // The apple is elsewhere: it is not taken for something on this table.
   assert.equal(kitchen([list[0], own(96, 'my-apple', 'apple', 10)]).does('something to eat on the long-table'), null);
 });
+
+test('"a cup from the counter", several counters known: the one at hand is meant, else nothing is sent and the nearest are named', () => {
+  for (const f of ['furniture/counter', 'kitchen/cup_of_coffee']) { const e = JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${f}.json`, import.meta.url), 'utf8')); kinds[e.kind] = e; }
+  const far = { ...thing(70, 'House', 'room', 0), scale: 'building', parent: null };
+  const list = [thing(71, 'cafe-counter', 'counter', 3, { kind: 'eden:counter' }), far, thing(72, 'house-counter', 'counter', 70, { kind: 'eden:counter' }), thing(73, 'house-carry-cup', 'mug', 72, { aliases: ['cup'] }),
+    thing(74, 'house-table', 'table', 70), thing(75, 'red lamp', 'lamp', 74), thing(76, 'loaf', 'bowl', 74)];
+  const at = (metres) => { const k = kitchen(list); k.ctx.metres = (r) => metres[Number(r.id.split('-')[1])]; return k; };
+  const lost = at({}), cafe = at({ 71: 1.2, 72: 41, 73: 41, 10: 2, 74: 40, 75: 40 }), house = at({ 71: 41, 72: 1.2, 73: 1.3, 10: 42, 74: 2 }), street = at({ 71: 9, 72: 41, 73: 41.4, 10: 9, 74: 40, 75: 40 }), both = at({ 71: 1, 72: 2, 73: 2 });
+  for (const w of ['a cup from the counter', 'cup from counter', 'the cup from the counter']) {
+    assert.equal(cafe.does(w), `take:${id(71)}`, `in the cafe its counter draws one: ${w}`);
+    assert.equal(house.does(w), `take:${id(73)}`, `in the house a cup stands there: ${w}`);
+    for (const k of [lost, street, both]) assert.equal(k.does(w), null, w);
+  }
+  const no = street.says('a cup from the counter');
+  assert.match(no.message, /^nothing was sent: 2 places here go by those words, the nearest: cafe-counter, 9 m; house-counter, 41 m\. Say which, or send take:[0-9a-f]{32}-71 \(cafe-counter, 9 m\) or take:[0-9a-f]{32}-72 \(house-counter, 41 m\)$/);
+  assert.equal(no.try, undefined, 'none of them is the one to try');
+  assert.deepEqual(no.choices.map((c) => c.act), [71, 72, 73].map((n) => `take:${id(n)}`));
+  assert.doesNotMatch(lost.says('a cup from the counter').message, /nearest/, 'no distance is known');
+  // The same of any thing and any place, on it, in it or from it.
+  for (const w of ['the lamp on the table', 'a lamp from the table']) { assert.equal(street.does(w), null, w); assert.equal(house.does(w), `take:${id(75)}`, w); assert.equal(cafe.does(w), null, w); }
+  // Its number or its own name says which place; a name that is only this thing's says which thing.
+  for (const w of ['the lamp on the house-table', 'a cup from the house-counter', `a cup from the counter (${id(72)})`]) assert.match(String(street.does(w)), /^take:/, w);
+  assert.equal(street.does('red lamp on the table'), `take:${id(75)}`);
+});
+
+test('a table called `table-a` is not all of "the table": of two in the room it is asked which', () => {
+  const { does, says } = kitchen([thing(77, 'table-a', 'mug', 3), thing(79, 'round-table-1', 'mug', 3)]);
+  assert.equal(does('the table in the Kitchen', 'drink'), null);
+  assert.match(says('the table in the Kitchen', 'drink').message, /names 2 things, so nothing was sent/);
+  assert.equal(does('table-a in the Kitchen', 'drink'), `drink:${id(77)}`);
+});
+
+test('of two rooms of one name the one the Soul is in is meant; "something to eat on the table" is asked about too, with a table at hand it is that one', () => {
+  const second = { id: id(170), name: 'Kitchen', kind: 'my:room' }, lamp = (n, on) => thing(n, `lamp ${n}`, 'lamp', on);
+  assert.equal(kitchen([second, lamp(171, 3)]).does('the lamp in the kitchen'), `take:${id(171)}`, 'the Soul is in it');
+  assert.equal(kitchen([second, lamp(172, 170)]).does('the lamp in the kitchen'), null, 'the lamp is in the other');
+  for (const f of ['food/apple', 'furniture/table']) { const e = JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${f}.json`, import.meta.url), 'utf8')); kinds[e.kind] = e; }
+  const own = (n, name, kind, on) => thing(n, name, kind, on, { kind: `eden:${kind}` }), k = kitchen([own(173, 'low-table', 'table', 3), own(174, 'my-apple', 'apple', 173)]);
+  assert.equal(k.does('something to eat on the table'), null);
+  assert.match(k.says('something to eat on the table').message, /^nothing was sent: 2 places here go by those words: prep-table; low-table\. Say which, or send take:[0-9a-f]{32}-174 \(my-apple on low-table\)$/);
+  k.ctx.metres = (r) => ({ [id(173)]: 1, [id(10)]: 8 })[r.id];
+  assert.equal(k.does('something to eat on the table'), `take:${id(174)}`);
+  k.ctx.metres = (r) => ({ [id(173)]: 8, [id(10)]: 1 })[r.id];
+  assert.equal(k.does('something to eat on the table'), null, 'the apple is on the other table');
+});
