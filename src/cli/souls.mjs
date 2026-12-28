@@ -742,7 +742,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
  *  again. Kept back by the app's sandbox (`ask`), another try ends the same: the owner is asked first. */
 export const notUp = (e, name, again) => (e.ask
   ? askFirst(`${name || 'the Soul'}'s client`, `${name || 'the Soul'} may not be in the world`, again, / pair /.test(again) && !again.endsWith(' --no-listener'))
-  : `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.`);
+  : `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 320)}.${typeof e.say === 'string' ? ` ${e.say}` : ''} \`${again}\` tries again.`);
 
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
 async function startSoul(home, { soul, name }, req) {
