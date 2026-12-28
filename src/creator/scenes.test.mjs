@@ -540,6 +540,9 @@ test('a building marked furnish is furnished once it stands, the next edit of th
   assert.deepEqual(furnishes.at(-1).world, { verb: 'furnish', ref: 'id-6' }, 'its own style');
   assert.equal(a.edits, 3);
   assert.match(a.undo, /1 edit of at most 256 operations and 2 furnishings: one undo takes back one edit, 3 undos the whole street/);
+  // furnished, its answer no longer says that its rooms are empty; not furnished, it does
+  const put = async (ok) => runScene({ act: 'place', scene: 'cafe', at: [0, 40] }, async (r) => (r.op === 'space' ? { ok: true, nodes: street() } : r.world?.verb === 'furnish' ? (ok ? { ok: true, says: 'done' } : { ok: false, code: 'furnish.none', detail: 'no room' }) : { ...named(r), furnish: 'its rooms are empty' }), { entries });
+  assert.deepEqual([(await put(true)).furnish, (await put(false)).furnish], [undefined, 'its rooms are empty']);
   const one = loadScene('cottage');
   // soulsimulation/soulsimulation#11592: one limit for them all: the houses not come to are left out
   let clock = 0; // the test's own: each house takes 30 ms of it

@@ -742,6 +742,7 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (answer.ok === false) return { ...answer, ...said, req };
   const things = Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[i + 1] ?? null]));
   const furnished = a.dry ? [] : await furnishAfter(markedOf(ops, things), ask);
+  if (furnished.length && furnished.every((f) => f.ok)) delete answer.furnish; // the world's answer to the scene itself: its rooms were empty then
   const undo = furnished.some((f) => f.ok) ? `one undo takes back each furnishing (${furnished.filter((f) => f.ok).length}), then one the scene` : 'one undo takes the whole scene back';
   return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo }), ...(furnished.length ? { furnished } : {}), req };
 }
