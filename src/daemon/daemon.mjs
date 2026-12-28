@@ -1384,6 +1384,7 @@ function current() {
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
   if (linesAgain || away >= MISSED_MS) for (const [thing, place] of lines.places) note({ kind: 'line', what: 'place', thing, place, role: lines.roles.get(thing), again: true, ...(away >= MISSED_MS ? { off_s: Math.round(away / 1000) } : {}) });
   linesAgain = false;
+  rejoinGo();
   while (queued.length > 0 && signedIn) {
     const q = queued.shift();
     try { awayControl.authorize(q.authority, q.automatic); send(q.bytes, q.sequence, q.ranked, q.world); awayControl.sent(q.authority, q.sequence, q.verbs); }
@@ -1770,7 +1771,6 @@ function syncAnswer(sock, n, refused, bytes) {
   note({ ...done, kind: 'synced', sync: done.kind }); // its own kind, which wakes no `wait`; `sync` is snapshot or resync
   firstSynced = true;
   arrive(true);
-  rejoinGo();
   current();
 }
 
@@ -1807,7 +1807,7 @@ const REJOIN_EVERY_MS = 250, REJOIN_ANSWER_MS = 20_000, rejoinSent = new Map();
 let rejoinTimer = null, rejoinEnded = null, rejoinWhy = null;
 function rejoinStep() {
   const r = state.rejoin;
-  if (!r || !firstSynced || !signedIn) return { do: 'wait' };
+  if (!r || !signedIn) return { do: 'wait' }; // signed in, the copy is of now (`current`), by a sync or a resumed stream
   const row = [...rowsOf(copy).values()].find((x) => x.soul === ME);
   const answered = (n) => receipts.get(n)?.answers.at(-1);
   const next = rejoinNext(r, { now: Date.now(), why: (n) => answered(n)?.reason ?? null,
@@ -1855,7 +1855,7 @@ function rejoinGo() {
  *  still outside after REJOIN_ANSWER_MS is told so, and its client goes on. */
 async function lookRejoin(params, as) {
   const rows = rowsOf(copy), row = [...rows.values()].find((x) => x.soul === ME);
-  if (!signedIn || !firstSynced) return closing({ ok: false, code: 'rejoin-not-connected', sent: false, detail: 'not sent: your client has no connection to the world now, and does not take you out without one. Send it again when `status` says connected' }, null, { now: true });
+  if (!signedIn) return closing({ ok: false, code: 'rejoin-not-connected', sent: false, detail: 'not sent: your client has no connection to the world now, and does not take you out without one. Send it again when `status` says connected' }, null, { now: true });
   let laid = [];
   if (state.rejoin) Object.assign(state.rejoin, { params, as, at: 0, look: undefined });
   else {
