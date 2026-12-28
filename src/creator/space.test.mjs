@@ -46,7 +46,7 @@ test('the arguments, as today\'s', () => {
   assert.deepEqual(parseSpace('where', ['3,-4']), { verb: 'where', at: '3,-4', page: null });
   assert.deepEqual(parseSpace('clear', ['plaza', '--size', '10x8']).size, [10, 8]);
   assert.deepEqual(parseSpace('free', ['10x8', '--near', 'plaza']), { verb: 'free', at: 'plaza', size: [10, 8], page: null });
-  for (const [v, a] of [['where', []], ['clear', ['1,1']], ['clear', ['1,1', '--size', '10']], ['free', ['10x8']], ['reach', ['a', 'b']]]) {
+  for (const [v, a] of [['where', []], ['clear', ['1,1']], ['clear', ['1,1', '--size', '10']], ['free', ['plaza']], ['reach', ['a', 'b']]]) {
     assert.throws(() => parseSpace(v, a), { code: 'usage' }, `${v} ${a.join(' ')}`);
   }
 });
@@ -444,6 +444,22 @@ test('soulsimulation/soulsimulation#11484: free --most gives several spots the w
   assert.deepEqual([none.spots, none.world, none.passed.length], [[], 'refuses', 12]);
   assert.match(none.note, /^the world refused 12 spots, and no more were asked about/);
   for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
+});
+
+test('soulsimulation/soulsimulation#11484: free finds room for something large beside a Soul, and names who it keeps clear of', async () => {
+  const nodes = [...copied().slice(0, 3), { id: 'b-9', name: 'Bea', kind: 'souls:body@x', parent: 's-0', pos: [300_000, 0, 200_000], soul: 'soul-1' }], bea = [0.3, 0.2];
+  // the world's own rule, in short: nothing is put on one that stands there
+  const free = async (size, most = []) => { let asked = 0; return { ...await runSpace('free', [size, '--near', '0,0', ...most], { home: tmpdir(), pw: null, ask: async (r) => {
+    if (r.op !== 'edit') return r.heights ? { ok: true } : { ok: true, nodes, at: 7 };
+    asked++;
+    const [x, , z] = r.ops[1].at.map((v) => v / 1000), [w, , d] = r.ops[0].entry.geometry.bounds_mm.map((v) => v / 1000);
+    return Math.abs(x - bea[0]) < w / 2 && Math.abs(z - bea[1]) < d / 2 ? { ok: false, code: 'edit.would-bury' } : { ok: true, checked: true, names: {} };
+  } }), asked }; };
+  for (const size of ['2x2', '14x14', '30x30']) {
+    const f = await free(size), half = Number(size.split('x')[0]) / 2;
+    assert.deepEqual([f.world, f.kept_clear_of, f.asked], ['takes', ['Bea'], 1], `${size}: ${JSON.stringify(f)}`);
+    assert.ok(Math.max(Math.abs(f.at[0] - bea[0]), Math.abs(f.at[1] - bea[1])) >= half, `${size} at ${f.at} is clear of Bea`);
+  }
 });
 
 test('#8271: free gives no spot under a picnic table\'s top: it asks the world, and passes over what it refuses', async () => {
