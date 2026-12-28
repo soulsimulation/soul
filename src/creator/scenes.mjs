@@ -100,7 +100,7 @@ const FLAT_BATCH = 400;
 /** What to do about each refusal of a scene (merged into souls-god.mjs FIX). */
 export const SCENE_FIX = {
   'scene.unknown': 'scene list names the scenes here; or give the path of a souls-scene/1 file',
-  'scene.format': 'a souls-scene/1 file: {"schema", "name", "what", "about", "footprint_m": [w, d], "ops": [place ops]} (help creator, Scenes)',
+  'scene.format': 'a souls-scene/1 file: {"schema", "name", "what", "about", "footprint_m": [w, d], "ops": [place ops]} (god help scenes)',
   'scene.where': 'scene place <name> --at x,z (metres on the open ground), --in <a room or a named place describe lists>, or --along <a path\'s id or \'[[x,z],...]\'> --count n',
   'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger; along a path, the refusal names the copy: fewer --count, the other --side, or a longer or freer path',
   'scene.uneven': 'nothing was sent: a plan to build on needs flat ground: place it --at the `nearest` spot (x, z metres in the world), or level the ground there first (land flatten: help grow)',

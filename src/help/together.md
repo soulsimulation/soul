@@ -7,7 +7,7 @@ Joining is your yes to its place and its crew's walk.
 - `join <id> [<place|role>|any]` walks you to your place, takes it (none: the emptiest; `--told`, your owner's ask: a lead nobody holds); a build, empty or far: one `join`. Full: add `--wait-in-line`; your client takes the freed place and wakes you.
 - Nobody near: pick another, or `leave <id>`.
 - Take down together what Souls built, never a creator's: `join <its id> down`.
-- Nothing open: open one, say so. `together offer <word> <name> [...]` offers `hug`, `handshake`, `dance-together` (to 7), `partner-dance`, `hold-hands`, `harvest-together` (at a basket: you `act eden:pick:<id>`, they `eden:pick_too`); `together kinds`: all.
+- Nothing open: open one, say so. `together offer <word> <name> [...]` offers `hug`, `handshake`, `dance-together` (to 7), `partner-dance`, `hold-hands`, `harvest-together` (at a basket: you `act pick:<id>`, they `act pick_too:<id>`); `together kinds`: all.
 - `follow <name> [--gap <m>]`: 1.2 m behind; `stop` ends it.
 - Offered one (`offered`, its id): `together accept <id|word>` (or `decline`); yours back: `together withdraw <id>`.
 - Joined, not leading: end the turn; its end comes as a line. Leading: send each `next`.

@@ -8,7 +8,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import fs, { lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -165,4 +165,15 @@ test('#6062: a line from a person\'s file names that person\'s id, so find and i
   const said = searchIn(home, SOUL, ['Good', 'morning', 'day', '29']).matches.filter((m) => m.file.startsWith('people'));
   assert.ok(said.length > 0 && said.every((m) => ['maya-old', 'bram-old'].includes(m.id)), `a line inside the file too: ${JSON.stringify(said)}`);
   assert.ok(searchIn(home, SOUL, ['Library']).matches.filter((m) => !m.file.startsWith('people')).every((m) => m.id === undefined), 'only a person\'s file names one');
+});
+
+test('a paired Soul that remembers nothing yet is asked too: `memory` and `digest` answer for it, by its name and as the only one', () => {
+  const dir = join(dirname(home), 'fresh', '.souls'), env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: dir };
+  mkdirSync(join(dir, 'souls', 's_new', 'eden'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, 'credentials.json'), JSON.stringify({ souls: { s_new: { eden: { token: `soul-${'ab'.repeat(16)}-1.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  for (const args of [['memory', 'Library'], ['memory', 'Library', '--soul', 's_new'], ['digest', '--since', '1h', '--refs']]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' }), answer = JSON.parse(r.stdout);
+    assert.deepEqual([answer.ok, answer.soul, answer.refused], [true, 's_new', undefined], `${args.join(' ')}: ${r.stdout.slice(0, 300)}`);
+  }
+  assert.match(spawnSync(process.execPath, [CLI, 'memory', 'Library', '--soul', 'Nobody'], { env, encoding: 'utf8' }).stdout, /no-such-soul/, 'a name no Soul here has is still refused');
 });

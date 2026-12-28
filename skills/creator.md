@@ -53,7 +53,7 @@ plain shapes in one command. A radio telescope:
     {"kind":"cyl","at":[0,9,0.8],"r":1.2,"r2":5.5,"h":2.6,"pitch":0.6}]}' --ns mine --place --at 12,-30
 
 `--at`: the spot `free` answered. The world has a kind of it (`find <words>`: house, bench, footpath)? `place` it, or
-`make --like <kind> --height 9 --place --at x,z`: Souls can use it. Many things? A `batch`, largest first.
+`make --name mine:<name> --like <kind> --height 9 --place --at x,z`: Souls can use it. Many things? A `batch`, largest first.
 
 **2. Look once** (`look <id>`): size, spot, front.
 

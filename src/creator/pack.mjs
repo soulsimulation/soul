@@ -384,7 +384,7 @@ async function listOnce(a, { mine, worlds = [] }) {
     here.push({ world, kinds });
   }
   return { ok: true, packs, worlds: here,
-    note: 'to bring one over: `pack save <name> --kind <kind>` (or `--around <one>`, with its colours and names) --what \'<words>\' with --world <where it is>, then `pack add <name>` with --world <where it is wanted>' };
+    note: 'to bring one over: `pack save <name> --kind <kind> --what \'<words>\'` (or `--around <one>` for `--kind`, with its colours and names) with --world <where it is>, then `pack add <name>` with --world <where it is wanted>' };
 }
 
 // ---------------------------------------------------------------- add

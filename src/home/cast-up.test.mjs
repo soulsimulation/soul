@@ -30,6 +30,8 @@ test('a cast file names its world, and each Soul a name and one paragraph, with 
   assert.equal(readCast(JSON.stringify({ souls: [soul] }), { world: LOCAL }).world, LOCAL, '--world names it');
   refusal(() => readCast(JSON.stringify({ souls: [soul] })), 'cast-world');
   refusal(() => readCast('not json'), 'cast-file');
+  assert.throws(() => readCast('mine.json', { missing: true }), /there is no file mine\.json, and no example of that name \(picnic/);
+  assert.ok(readCast('picnic', { world: LOCAL, missing: true }), 'an example is no file');
   refusal(() => readCast(file({ cats: 1 })), 'cast-file');
   refusal(() => readCast(file({ souls: [] })), 'cast-file');
   refusal(() => readCast(file({ souls: [{ ...soul, bodyy: 'pip' }] })), 'cast-file');
