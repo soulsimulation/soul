@@ -327,7 +327,7 @@
 //   souls-god.mjs listen [<seconds>] [--follow]  waits for the owner's messages from the web page (the mailbox serves
 //                                                a creator's grant as a Soul's): one `wait`, 30 s by default; --follow
 //                                                keeps waiting and prints a line each time something arrives
-//   place, move, remove, batch ... --when-clear [--within <minutes>]   souls#6470: while a Soul stands where the edit
+//   place, move, remove, batch, land, expand, furnish, select, define ... --when-clear [--within <minutes>]   souls#6470: while a Soul stands where the edit
 //                                                goes (or uses what it changes), held here and sent once it has moved
 //                                                (10 min, at most 60); answers at once: `held` n and the Souls in the way
 //   souls-god.mjs held | held cancel <n> | held --done   what is held; one dropped, nothing sent; what was sent or
@@ -633,7 +633,7 @@ export const FIX = {
   'time.form': 'time HH:MM (24-hour, e.g. 18:30) or time live',
   'time.never-stops': 'world time never stops or changes speed; time <HH:MM> stages the hour shown',
   'strike.where': 'strike x,z in metres, or an id describe lists',
-  'edit.terrain-under-soul': 'a Soul stands where the ground would change: shape the land elsewhere, or when it has moved',
+  'edit.terrain-under-soul': 'a Soul stands where the ground would change: shape the land elsewhere, or send it again with --when-clear to have it done once the Soul has moved',
   'edit.terrain-stands-on': 'things stand on the ground that would be taken out: move or remove them first, or leave their tiles out',
   'edit.rows-changed': 'a row to be taken out is another by now, or gone: read it again (god export) before you ask once more',
   'edit.cannot-take-out': 'this world cannot take rows out of a field yet: it needs a later release',
@@ -1629,7 +1629,7 @@ function requestIn(argv) {
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   if (verb === 'define-kit') {
     const { not_carried, size_m, notes } = definitionOf(verb, rest), told = { ...(not_carried ? { not_carried } : {}), ...(size_m ? { size_m } : {}), ...(notes?.length ? { notes } : {}) };
-    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(Object.keys(told).length ? { say: told } : {}) };
+    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under, ...clear }, creator, ...(Object.keys(told).length ? { say: told } : {}) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
   // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
@@ -1663,7 +1663,7 @@ function requestIn(argv) {
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
-export const WHEN_CLEAR = ['place', 'move', 'remove', 'batch'];
+export const WHEN_CLEAR = ['place', 'move', 'remove', 'batch', 'land', 'expand', 'furnish', 'select', 'define', 'define-kit', 'define-activity'];
 /** `--when-clear [--within <minutes>]`, taken from `rest`: `{ whenClear: { within } }`, or {} without it. */
 export function whenClearOf(verb, rest) {
   const k = rest.indexOf('--when-clear');
@@ -2007,6 +2007,7 @@ async function askDirectory(home, creator, path, body) {
 export const UNDO_FIX = {
   'edit.would-bury': 'a Soul stands there now: send it again once the Soul has moved, or bring the thing back by hand at another place',
   'edit.would-cut-off': 'that would shut a Soul in: send it again once the Soul has moved, or make the change itself by hand, so that a way out stays',
+  'edit.terrain-under-soul': 'a Soul stands where the ground would change back: send it again once the Soul has moved',
   'edit.in-use': '`detail` says what holds it. Is a Soul using it, send this again once it is done; does something lie on it, bring it back by hand at another place',
 };
 
