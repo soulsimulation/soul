@@ -33,8 +33,10 @@ function spotSaid(answer, words, prefix, { kind, parent }) {
   const [, x, y, z, name, room] = m, at = [x, y, z].map(Number).join(','), check = words[0] === 'check', rest = check ? words.slice(1) : [...words];
   const said = `that free spot is in the metres of ${nameWords(name.trim().replace(/^"(.*)"$/, '$1'), room)}, not in the world's`;
   if (rest.some((w) => MANY.includes(w))) return { ...answer, fix: said };
+  // a turn given with a spot of the world's is the world's too, and `--in <room>` takes it as the room's: in a turned house another
+  if (rest.includes('--yaw') && !rest.includes(room)) return { ...answer, fix: `${said}: --in ${room} --at ${at}; --yaw is then the room's own too, so say the side with --facing <n|e|s|w|id>` };
   let again = null;
-  if (kind) again = ['place', kind, '--in', room, '--at', at];
+  if (kind) { const side = takeOpt(rest, '--facing'); again = ['place', kind, ...(side === undefined ? [] : ['--facing', side]), '--in', room, '--at', at]; }
   else if (['place', 'move'].includes(rest[0])) {
     for (const f of WHERE) takeOpt(rest, f);
     again = [...(check ? ['check'] : []), ...rest, ...(rest[0] === 'move' && parent === room ? [] : ['--in', room]), '--at', at];

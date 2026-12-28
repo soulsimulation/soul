@@ -55,6 +55,11 @@ test('a free spot in a room comes with the command that takes it, for its metres
   assert.match((await move(11489)).fix, new RegExp(`god move ${id(11489)} --in ${room} --at -1.17,0,1.4$`));
   // a row has no one spot: what the metres are, and no command
   assert.equal((await run(['place', 'eden:bookshelf', '--at', '-39,-41', '--row', '3', '--gap', '1'], no)).fix, 'that free spot is in the metres of Living room, not in the world\'s');
+  // the side it was to face goes along; a turn of the world's is not one of the room's
+  assert.match((await run(['define', 'shelf.json', '--place', '--at', '-39,-41', '--facing', 'n'], no, { kind: 'mine:shelf' })).fix, new RegExp(`god place mine:shelf --facing n --in ${room} --at -1.17,0,1.4$`));
+  const turned = (...where) => run(['place', 'eden:bookshelf', ...where, '--yaw', '1.57'], no);
+  assert.match((await turned('--at', '-39,-41')).fix, new RegExp(`: --in ${room} --at -1.17,0,1.4; --yaw is then the room's own too, so say the side with --facing`));
+  assert.match((await turned('--in', room, '--at', '0,0,0')).fix, new RegExp(`god place eden:bookshelf --yaw 1.57 --in ${room} --at -1.17,0,1.4$`));
   // a room under any name: its name in plain words, and the id is the room's, never one out of a name
   const odd = await run(['place', 'x', '--at', '1,1'], { ...no, detail: `a would stand through b at (1.00, 0.00, 1.00) m; free spot: (1.00, 0.00, 2.00) m in "Ada\`s <nook> (${id(9)})" (${room})` });
   assert.equal(odd.fix, `that free spot is in the metres of Ada s nook ${id(9)} (${room}), not in the world's: ${prefix}place x --in ${room} --at 1,0,2`);
