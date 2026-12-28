@@ -102,7 +102,7 @@ export async function chooseCommandSoul(home, named) {
   const eligible = await Promise.all(listSouls(home).map(async ({ id }) => {
     if (tokens.has(id)) return id;
     try {
-      const status = await request(runtimeOf(home, id).socket, { op: 'status' });
+      const status = await request(runtimeOf(home, id).socket, { op: 'status', peek: true });
       return status.ok && status.soul === id ? id : null;
     } catch { return null; }
   }));
@@ -365,7 +365,7 @@ export async function dashboard(home) {
     const meta = config.souls?.[s.id] ?? {}, paired = Object.values(creds.souls[s.id] ?? {}).some((w) => typeof w?.token === 'string');
     let daemon = { up: false };
     try {
-      const st = await request(runtimeOf(home, s.id).socket, { op: 'status' }, 1500);
+      const st = await request(runtimeOf(home, s.id).socket, { op: 'status', peek: true }, 1500);
       if (st?.ok && st.soul === s.id) daemon = { up: true, connected: !!st.connected, cursor: st.cursor ?? null, unanswered: st.unanswered?.length ?? 0, now: st.now ?? null, upMs: st.upMs ?? null };
     } catch { /* not running */ }
     const state = meta.retiredAt ? 'retired' : !paired ? 'unpaired' : daemon.up && daemon.connected ? 'connected' : 'paired';

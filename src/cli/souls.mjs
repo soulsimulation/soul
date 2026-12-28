@@ -912,7 +912,7 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
 async function hereAnswer(home, { soul, name }, req) {
   let running = false;
-  try { const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch { /* said below */ }
+  try { const s = await call(home, soul, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch { /* said below */ }
   const world = listSouls(home).find((r) => r.id === soul)?.world ?? null, who = name || 'your Soul';
   return { exit: 0, ...pairAnswer({ step: 'here', soul, name, see: seeOf(home, soul, world), extra: { running }, several: severalOf(home, soul),
     say: `${who} already lives here; nothing new was asked. ${running ? 'Its client runs on this computer.' : `Its client did not start: \`${sameCommand(req)}\` tries again.`}` }) };
