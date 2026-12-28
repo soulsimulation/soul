@@ -561,7 +561,7 @@ export function crewLoad(rows, crew, { at, entryOf }) {
 // (the walk, the sit) and admits it; nothing here is a second rule.
 
 /** The thing's own places a role names (`places: {in: 'this', slots: [...]}`), or null. */
-const ownSlotsOf = (r) => (r?.places?.in === 'this' && Array.isArray(r.places.slots) && r.places.slots.length ? r.places.slots : null);
+export const ownSlotsOf = (r) => (r?.places?.in === 'this' && Array.isArray(r.places.slots) && r.places.slots.length ? r.places.slots : null);
 
 /** Each role of a thing that one form joins and another leaves, in the entry's order of its roles (souls#6477): a key
  *  of `roles` (not `now`) whose link one form links from the actor (sent by anyone, not the world, not a timer) and

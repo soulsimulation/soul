@@ -405,6 +405,19 @@ test('soulsimulation#11484: a place refused for a moment is asked for again as i
   assert.equal(r('place-no-stand-point', 'nowhere to stand there'), null);
 });
 
+test('soulsimulation#11484: a full dance floor or audience never sends its dancer or listener to the deck or the stage', () => {
+  for (const [file, verb, word, slot] of [['together/dance_hall', 'join_the_dance', 'spot', 'on_the_floor'], ['together/dance_floor', 'join_the_dance', 'spot', 'on_the_floor'], ['hall/audience_floor', 'join_the_audience', 'spot', 'in_the_audience']]) {
+    const entry = kindAt(`${file}.json`); entry.slots[slot].most = 1; // full with one
+    roomWith(entry, {}, { 2: Object.keys(entry.slots).indexOf(slot) + 1 });
+    for (const args of [undefined, { [word]: slot }]) assert.deepEqual(suggestionFor(refused(`eden:${verb}`, id(3), 'place-taken', args)), { next: `every place there for \`${verb}\` is taken: wait until one is free, or find another like it` }, `${file} ${JSON.stringify(args)}`);
+  }
+  // the band's player and the meal's diner still get the free place beside
+  for (const [file, verb, slot, free] of [['music/band', 'join_player', 'in_front', 'beside'], ['food/shared_meal', 'join_diner', 'west_1', 'west_2']]) {
+    const entry = kindAt(`${file}.json`); roomWith(entry, {}, { 2: Object.keys(entry.slots).indexOf(slot) + 1 });
+    assert.equal(suggestionFor(refused(`eden:${verb}`, id(3), 'place-taken', { place: slot }))?.act, `${verb}:${id(3)} place=${free}`, file);
+  }
+});
+
 test('an act this Soul stopped is over as it asked: no other offer of the thing, nor the act again', () => {
   for (const [file, verb] of [['furniture/desk.json', 'write'], ['seating/chair.json', 'sit'], ['storage/bookshelf.json', 'take']]) {
     roomWith(kindAt(file));
