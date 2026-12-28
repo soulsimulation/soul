@@ -271,7 +271,7 @@ const recordOf = (entry) => { if (typeof entry !== 'string') return entry; try {
  *  `world`: as in `forPage`, asked only when a record has something newer. */
 export async function notYetDrawn(records, world) {
   const news = [...new Set(records.flatMap((r) => later(recordOf(r))))], said = news.length ? await world().catch(() => null) : null;
-  return !news.length || drawsWhole(said) ? null : `${runs(said)}; ${OLDER} does not draw ${news.join(', ')}. Until the world runs a later one, what has them stands there as a plain box, or without them; its record is whole, and nothing need be sent again`;
+  return !news.length || drawsWhole(said) ? null : `${runs(said)}; ${OLDER} does not draw these: ${news.join(', ')}. Until the world runs a later release, what has them is drawn as a plain box, or without them. Its record is whole, so nothing needs to be sent again then`;
 }
 /**
  * A request on its way to a world, its definitions written for the page that world has: `req` itself when they have nothing newer (then nothing
@@ -291,6 +291,6 @@ export async function forPage(req, { world, say }) {
     for (const l of p.lost) lost.add(l);
     return { ...o, entry: typeof o.entry === 'string' ? JSON.stringify(p.record) : p.record };
   });
-  if (lost.size) say(`${runs(said)}; ${OLDER} does not draw ${[...new Set(news.flat())].join(', ')}. So it was sent in plain shapes: ${[...lost].join('; ')}. Send it again when the world runs a later one.`);
+  if (lost.size) say(`${runs(said)}; ${OLDER} does not draw these: ${[...new Set(news.flat())].join(', ')}. So it was sent in plain shapes: ${[...lost].join('; ')}. Send it again when the world says that it runs a later release.`);
   return { ...req, ops };
 }

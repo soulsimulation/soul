@@ -91,7 +91,7 @@ test('a definition is written for its world\'s page on its way; the world is ask
   assert.equal(await forPage(news, to('0.203')), news);
   const sent = await forPage(news, to('0.201'));
   assert.deepEqual([sent.ops[0], sent.ops[1].name, JSON.parse(sent.ops[1].entry).geometry.parts.length], [news.ops[0], 1, 6]);
-  assert.match(words[0], /^This world runs release 0\.201; a page of release 0\.202 or before does not draw a loft\. So it was sent in plain shapes: a loft in 6 steps\. Send it again when the world runs a later one\.$/);
+  assert.match(words[0], /^This world runs release 0\.201; a page of release 0\.202 or before does not draw these: a loft\. So it was sent in plain shapes: a loft in 6 steps\. Send it again when the world says that it runs a later release\.$/);
   await forPage(news, to(undefined));
   assert.match(words[1], /^This world did not say its release, so nobody knows here what its page draws;/);
   await assert.rejects(forPage(define(cases['half cyl']), to('0.202')), { code: 'kind.not-drawn' });
@@ -107,7 +107,7 @@ test('a pack goes in as it was saved, and what its page does not draw yet is sai
   const text = (shapes) => JSON.stringify(kept(shapes)), to = (release) => async () => ({ release }), never = async () => { throw new Error('asked'); };
   assert.equal(await notYetDrawn([text([bx()]), 'not a record'], never), null);
   assert.equal(await notYetDrawn([text(cases.loft)], to('0.203')), null);
-  assert.match(await notYetDrawn([text(cases.loft), text(cases.planks), text(cases.loft)], to('0.202')), /^This world runs release 0\.202; a page of release 0\.202 or before does not draw a loft, patterns\. Until the world runs a later one/);
+  assert.match(await notYetDrawn([text(cases.loft), text(cases.planks), text(cases.loft)], to('0.202')), /^This world runs release 0\.202; a page of release 0\.202 or before does not draw these: a loft, patterns\. Until the world runs a later release/);
   assert.match(await notYetDrawn([text(cases.loft)], never), /^This world did not say its release, so nobody knows here what its page draws;/);
 });
 

@@ -15,7 +15,7 @@ When: plain shapes of your own (a kit).
    {"kind": "extrude", "at": [0,0.5,0], "h": 0.08,
     "polygon": [[-0.55,-1.55],[0.55,-1.55],[0.75,0.4],[0,2],[-0.75,0.4]],
     "holes": [[[-0.45,-1.4],[0.45,-1.4],[0.6,0.4],[0,1.7],[-0.6,0.4]]]},
-   {"kind": "box", "at": [0,0.5,-1.58], "size": [0.8,0.3,0.06], "faces": [{"side": "back", "text": "IVY"}]}]}
+   {"kind": "box", "at": [0,0.5,-1.58], "size": [0.8,0.3,0.06], "faces": [{"side": "back", "text": "TERN"}]}]}
   ```
   `node ~/.souls/soul.mjs god define-kit boat.kit.json --ns garden --place --at 3,4` makes `garden:boat` and
   puts one there. Which shape for what: `help shapes`. It does nothing (`not_carried`: `actions`, `state`).
