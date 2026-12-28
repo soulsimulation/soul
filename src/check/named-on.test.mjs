@@ -1,0 +1,117 @@
+// soulsimulation/soulsimulation#11707: a thing named with its place. `take:prep-spoon on prep-table` put the bowl beside the spoon in the
+// Soul's hand: the act went to what the search found for it on that table, not to what the words before the place name.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { needsAnId, oneMatch } from './wrong-form.mjs';
+import { exactlyNamed } from '../find/exact.mjs';
+import { find, verbsOf } from '../find/find.mjs';
+
+const id = (n) => `${'ab'.repeat(16)}-${n}`;
+const kinds = {
+  'my:body': { forms: { pick_up: { takes: { thing: { type: 'thing' } }, needs: [{ need: 'moves', by: 'carry' }] } } },
+  'my:spoon': { motion: { how: 'one_hand' } }, 'my:post': { motion: { how: 'fixed' } }, 'my:table': { motion: { how: 'fixed' } },
+  'my:chair': { motion: { how: 'fixed' }, slots: { seat: { posture: 'sit', admits: 'body' } }, forms: { sit: {} } },
+  'my:hook': { motion: { how: 'fixed' }, forms: { hang: { takes: { thing: { type: 'thing' } } } } },
+  'my:bowl': { motion: { how: 'one_hand' }, forms: { take: {} }, card: { text: 'card' }, text: { card: 'A bowl with four spoonfuls of stew.' } },
+};
+const ME = { id: id(1), soul: id(2), scale: 'soul', kind: 'my:body', name: 'Ada', parent: id(3) };
+const thing = (n, name, kind, parent, more = {}) => ({ id: id(n), name, kind: `my:${kind}`, parent: id(parent), scale: 'thing', ...more });
+/** A kitchen with a table, a bowl and a spoon on it, and `more`. `hold`: whether the spoon can be carried. */
+function kitchen(more = [], { hold = true } = {}) {
+  const list = [ME, { id: id(3), name: 'Kitchen', kind: 'my:room' }, thing(10, 'prep-table', 'table', 3), thing(20, 'greens-bowl', 'bowl', 10),
+    // its kind goes by another entry here, as an older world's spoon does
+    thing(30, 'prep-spoon', 'wood', 10, hold ? { entry: 'my:spoon' } : { entry: 'my:post' }), ...more];
+  const rows = new Map(list.map((r) => [r.id, r]));
+  for (const r of rows.values()) { r.path = []; for (let p = rows.get(r.parent); p; p = rows.get(p.parent)) r.path.unshift(p.name); }
+  let asked = 0;
+  const findOne = (words, verb) => (asked++, { ...find(rows, words, { kinds, verb, self: ME.soul }), exact: exactlyNamed(rows, words, { self: ME.soul, can: (r) => !verb || verbsOf(kinds[r.entry ?? r.kind]).includes(verb) }) });
+  const ctx = { rows, kinds, me: ME, findOne, find: (w, v) => findOne(w, v).found, hands: { take: 'pick_up', grab: 'pick_up' }, extra: new Set(['walk', 'sit', 'take', 'grab']) };
+  return { searches: () => asked, ctx, does: (words, verb = 'take') => oneMatch(verb, words, ctx)?.act ?? null, says: (words, verb = 'take', ready = []) => needsAnId(verb, words, ctx, ready) };
+}
+
+test('the thing the words name is taken from where they say it is, never what else is there', () => {
+  const { does } = kitchen();
+  for (const w of ['prep-spoon on prep-table', 'the prep spoon on the prep table', 'spoon from prep-table', 'prep-spoon near prep-table', 'prep-spoon in Kitchen',
+    'prep-spoon on prep-table in Kitchen', `prep-spoon on prep-table (${id(10)})`, `prep-spoon on ${id(10)}`]) assert.equal(does(w), `take:${id(30)}`, w);
+  assert.equal(does('prep-spoon on prep-table', 'grab'), `grab:${id(30)}`);
+  for (const w of ['greens-bowl on prep-table', `greens-bowl on prep-table (${id(10)})`, 'greens-bowl']) assert.equal(does(w), `take:${id(20)}`, w);
+});
+
+test('one that cannot be taken is said so by its name, and the bowl beside it is not what to send', () => {
+  const { does, says } = kitchen([], { hold: false });
+  for (const w of ['prep-spoon on prep-table', 'spoon on prep-table', `prep-spoon on prep-table (${id(10)})`]) {
+    assert.equal(does(w), null, w);
+    const e = says(w, 'take', [{ id: id(20), name: 'greens-bowl' }]);
+    assert.match(e.message, /^nothing was sent: prep-spoon offers no take/, w);
+    assert.doesNotMatch(JSON.stringify([e.try, e.choices, e.message]), /greens-bowl/, w);
+  }
+});
+
+test('an id said for the thing is that thing, on whichever of many tables of one name it is; one that is not here is no other', () => {
+  const tables = Array.from({ length: 12 }, (_, k) => [thing(100 + k, 'prep-table', 'table', 3), thing(200 + k, 'prep-spoon', 'spoon', 100 + k)]).flat(), { does, says } = kitchen(tables);
+  assert.equal(does(`prep-spoon (${id(207)}) on prep-table`), `take:${id(207)}`);
+  assert.equal(does(`${id(207)} on prep-table`), `take:${id(207)}`);
+  assert.equal(does(`prep-spoon on prep-table (${id(107)})`), `take:${id(207)}`);
+  assert.equal(does(`prep-spoon (${id(999)}) on prep-table`), null);
+  assert.match(says(`prep-spoon (${id(999)}) on prep-table`).message, /nothing here has the id/);
+  assert.equal(does('prep-spoon on prep-table'), null, 'thirteen are');
+  assert.match(says('prep-spoon on prep-table').message, /names 4 things, so nothing was sent; send one/);
+});
+
+test('of two that fit, the one there is meant; two there are a question, and one that is elsewhere is said to be', () => {
+  const blue = kitchen([thing(11, 'dining-table', 'table', 3), thing(31, 'blue prep-spoon', 'spoon', 11)]);
+  assert.equal(blue.does('spoon on prep-table'), `take:${id(30)}`);
+  assert.equal(blue.does('spoon on dining-table'), `take:${id(31)}`);
+  assert.equal(blue.does('blue spoon on prep-table'), null);
+  assert.match(blue.says('blue spoon on prep-table').message, new RegExp(`"blue prep-spoon" is somewhere else .*if you mean that, take:${id(31)}`));
+  const both = kitchen([thing(31, 'blue prep-spoon', 'spoon', 10)]);
+  assert.equal(both.does('spoon on prep-table'), null);
+  assert.equal(both.says('spoon on prep-table').choices.length, 2);
+  assert.equal(both.does('prep-spoon on prep-table'), `take:${id(30)}`, 'its whole name');
+});
+
+test('a place is never the thing, also said with its id', () => {
+  const w = `prep-spoon in greens-bowl (${id(20)})`;
+  assert.equal(kitchen().does(w), null);
+  assert.equal(kitchen([thing(31, 'tea-spoon', 'spoon', 20)]).does(`tea-spoon in greens-bowl (${id(20)})`), `take:${id(31)}`);
+});
+
+test('a whole name with such a word in it is that name, and words that name nothing are read as before', () => {
+  assert.equal(kitchen([thing(31, 'spoon on prep-table', 'spoon', 3)]).does('spoon on prep-table'), `take:${id(31)}`);
+  const { does } = kitchen();
+  assert.equal(does('spoonfuls'), `take:${id(20)}`);
+  assert.equal(does('spoonfuls on prep-table'), `take:${id(20)}`);
+});
+
+test('a seat by where it is: of several of its name there, the nearest', () => {
+  const { does } = kitchen([thing(40, 'stool', 'chair', 3), thing(41, 'stool', 'chair', 10)]);
+  assert.equal(does('stool on prep-table', 'sit'), `sit:${id(41)}`);
+  assert.match(does('stool in Kitchen', 'sit'), /^sit:/);
+});
+
+test('the words may be a stranger\'s: a line of many places is read in a few searches, and sends nothing', () => {
+  const { does, says, searches } = kitchen();
+  assert.equal(does('prep-spoon on prep-table in Kitchen'), `take:${id(30)}`);
+  for (const tail of [' on z', ' on prep-table', ' in Kitchen']) for (const n of [4, 5, 25, 400]) {
+    const before = searches();
+    assert.equal(does(`prep-spoon${tail.repeat(n)}`), n > 4 || tail === ' on z' ? null : `take:${id(30)}`, `${n}${tail}`);
+    assert.ok(searches() - before <= 24, `${n}${tail}: ${searches() - before} searches`);
+  }
+  assert.match(says(`prep-spoon${' on z'.repeat(25)}`).message, /^nothing was sent: more than 4 places are named/);
+  const before = searches();
+  does(`z${' on z'.repeat(400)}`);
+  assert.ok(searches() - before <= 24, `words that name nothing: ${searches() - before} searches`);
+});
+
+test('an act of the place, which takes the thing, is read as before: "hang the coat on the hook"', () => {
+  const { does, says } = kitchen([thing(50, 'coat-hook', 'hook', 3), thing(51, 'coat', 'spoon', 1)]);
+  assert.equal(does('coat on coat-hook', 'hang'), `hang:${id(50)}`);
+  assert.doesNotMatch(says('coat on prep-spoon', 'hang').message, /coat-hook/);
+  assert.equal(does('coat on coat-hook'), null, 'a take is of the thing: it is in the hand, not there');
+});
+
+test('a named place the search finds and the copy has no row of is a place, said with its id too', () => {
+  const { ctx } = kitchen(), square = { id: id(60), name: 'Market Square', kind: 'my:area' }, by = ctx.findOne;
+  ctx.findOne = (w, v) => (w.includes(id(60)) ? { found: [square], exact: [] } : by(w, v));
+  for (const w of [`greens-bowl on Market Square (${id(60)})`, `Market Square (${id(60)}) on prep-table`]) assert.doesNotThrow(() => { if (!oneMatch('take', w, ctx)) needsAnId('take', w, ctx); }, w);
+});
