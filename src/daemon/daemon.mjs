@@ -233,6 +233,7 @@ import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs'
 import { wornOf } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
+import { definitionsMade, lineageOf, newestOnly } from '../creator/revisions.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne, sameKinds } from '../check/kept.mjs';
 import { actWords, drivenOf, nearestOffers, offerNamed } from '../check/offers.mjs';
@@ -3545,6 +3546,8 @@ async function worldAnswers() {
 }
 
 entriesFrom(heldKinds); // a thing laid on an outline has its places there (`../brief/laid.mjs`), in every answer
+/** `kinds` with one revision of a creator's own kind, the newest: a how-to tells each kind once. */
+const newestHeld = (kinds) => { const lineage = lineageOf(copyVersion); return newestOnly(kinds, () => ({ made: definitionsMade(rowsOf(copy).values(), new Set(Object.keys(kinds)), lineage), lineage })); };
 /** The kind entries held for this world (`home/kinds-dir.mjs`) and the creator's own from the copy (#3697), the Soul's own body kind given
  *  its family's forms (E21, #2791). */
 function heldKinds() {
@@ -4488,7 +4491,7 @@ async function answer(req, conn = null) {
     // #3704 (today's `query`, `catalog`, `context` and `batch`): reads from the copy, asking the world nothing.
     case 'query': { const age = await readAge(req), rows = rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), me = [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null; const q = query(rows, req.questions, { budget: req.budget, me, kinds: heldKinds() }); return q.ok ? closing(q, null, { age }) : { ...q, ...age }; }
     // K12: `help <activity>` from every kind this Soul holds, the creator's own (in the copy) with the folder's.
-    case 'help': return activityHelp(home, String(req.topic ?? ''), kindsHeld(kindsDir(home, seat.world), copy)) ?? { ok: false, code: 'help.none' };
+    case 'help': return activityHelp(home, String(req.topic ?? ''), newestHeld(kindsHeld(kindsDir(home, seat.world), copy))) ?? { ok: false, code: 'help.none' };
     case 'catalog': { const age = await readAge(req), rows = rowsOf(copy); return closing(catalog(rows, kindsHeld(kindsDir(home, seat.world), copy), { me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, cursor: req.cursor }), null, { age }); }
     // K11: the copy as a tree, a page at a time.
     case 'browse': { const age = await readAge(req); return closing(browse(rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), req.this ?? null, { cursor: req.cursor, kind: req.kind, all: req.all === true }), null, { age }); }

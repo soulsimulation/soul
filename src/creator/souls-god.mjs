@@ -463,10 +463,10 @@ import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { CUSTOMS_MOST, customsOf, customsToCreator } from '../brief/customs.mjs';
-import { entryFor, movesOne, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
+import { entryFor, movesOne, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps, withOwn, withoutEntry } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { recordBack } from './record-back.mjs';
-import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
+import { homeScenes, madeIn, ownEntries, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
 import { sameName } from './same-name.mjs';
@@ -1987,7 +1987,7 @@ export function resolve(req, relation, world) {
   // the world lists a body's places (a seat, where it stands to write) among the slots: no spot for a lamp (#10091)
   const forBodies = relation.on !== undefined && other ? onlyBodies(world.entries, other.kind) : false;
   if (other && op.slot === undefined && !forBodies) {
-    const got = freeSlot(world.kinds, other.kind, world.nodes.filter((n) => n.parent === other.id && n.slot !== undefined).map((n) => n.slot), op.kind);
+    const got = freeSlot(world.kinds, other.revision ?? other.kind, world.nodes.filter((n) => n.parent === other.id && n.slot !== undefined).map((n) => n.slot), op.kind);
     if (got.tried) throw noFreeSlot(other.id, other.kind, got.tried);
     if (got.slot !== undefined) op.slot = got.slot;
   }
@@ -2788,10 +2788,10 @@ if (isMain(import.meta.url)) {
     // where a house nobody can walk into would stand well
     const levelNear = (h) => nearLevel(h, entryFor(kindsHere(), h.kind), (r) => ask(r, 15_000));
     // the kinds made in this world, newest first
-    const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
-    /** The entries `ops` name states by: the home's, and the world's own kinds where one is of those (its files are read
-     *  when the program starts, so a kind made a minute ago is not among them: soulsimulation/soulsimulation#11484). */
-    const entriesFor = async (ops, kindOf) => (withoutEntry(ops, kindsHere(), kindOf) ? { ...kindsHere(), ...Object.fromEntries((await ownKinds()).reverse().map((e) => [String(e.kind), e])) } : kindsHere());
+    const ownKinds = async () => (await ownEntries(ask)).map(([, e]) => e);
+    /** The entries `ops` name states by: the home's, and the world's own kinds where one is of those (its files are read when the
+     *  program starts, so a kind made or changed a minute ago is not among them: soulsimulation/soulsimulation#11484). */
+    const entriesFor = async (ops, kindOf) => (withoutEntry(ops, kindsHere(), kindOf) ? withOwn(kindsHere(), new Map(await ownEntries(ask)), ops, kindOf) : kindsHere());
     if (asked.lines) {
       const { text, verb, more, exact } = asked.lines, scoped = helperClaim(home, creator);
       const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
@@ -2805,7 +2805,7 @@ if (isMain(import.meta.url)) {
         leaves: async (ops) => (await ask({ op: 'space', leaves: ops }, 15_000)).places,
         finish: async (ops) => {
           let kindOf;
-          if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
+          if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => { const n = d.nodes.find((x) => x.id === String(id)); return n?.revision ?? n?.kind; }; }
           return withJoins(needsEntries(ops) ? stateOps(ops, await entriesFor(ops, kindOf), kindOf) : ops, kindsHere);
         },
       });
@@ -2895,7 +2895,7 @@ if (isMain(import.meta.url)) {
           }
         }
         let kindOf;
-        if (req.ops && needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
+        if (req.ops && needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => { const n = d.nodes.find((x) => x.id === String(id)); return n?.revision ?? n?.kind; }; }
         if (req.ops && needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, await entriesFor(req.ops, kindOf), kindOf) };
       } catch (e) {
         out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}), ...askOf(e) }));
@@ -3058,6 +3058,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false && answer.held === undefined) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, ...(given ? { where: there.where, said: 'it belongs to that now: placed again there, so its id changed: use now' } : { said: `placed again in its new parent, so its id changed: use now${left ? `. Not carried along: ${left.join(', ')}` : ''}` }) } };
     else if (moved && given && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, where: there.where, said: 'it would belong to that: placed again there, with a new id' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
+    if (req?.op === 'describe') delete answer.lineage; // for the commands that order revisions, no word for a reader
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
     // soulsimulation/soulsimulation#11484: what a refusal advises works as it is said

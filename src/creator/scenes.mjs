@@ -72,7 +72,7 @@ import { leftOut, linesOf, saidFirst, SCENE_MARK, WORDS, wordsOf } from './left-
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { furnishAfter } from './furnish-after.mjs';
-import { byPiece, isFull } from './revisions.mjs';
+import { byPiece, eldestFirst, isFull } from './revisions.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
@@ -727,8 +727,8 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   let missing = kindsMissing(ops, entries);
   if (missing.length) { // soulsimulation/soulsimulation#10091: a creator's own kinds are in the world, not in the home's library
     const d = await ask({ op: 'describe' });
-    const own = d?.ok === false ? [] : [...(await madeIn(ask, d ?? {})).values()].map((k) => JSON.parse(k.record));
-    entries = { ...Object.fromEntries(own.map((e) => [e.kind, e])), ...entries };
+    const own = d?.ok === false ? [] : newestFirst(await madeIn(ask, d ?? {}), d).reverse(); // the newest of a name stays
+    entries = { ...Object.fromEntries(own.map(([, e]) => [e.kind, e])), ...entries };
     missing = kindsMissing(ops, entries);
   }
   if (missing.length) throw refused('scene.kind-missing', `this world has no ${missing.join(', ')}`, { kinds: missing });
@@ -748,7 +748,8 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
 
 /** The kinds a creator made in the world `d` (the daemon's `describe`): full name → the id and kind of its definition's node and
  *  the bytes of its record, the first when it was defined more than once. A kind a release gave a running world has a definition
- *  with an empty record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. Throws
+ *  with an empty record: it is the library's, and is left out. Read from the copy, with nothing asked of the world, in the
+ *  copy's order, which is not that of time (`eldestFirst`). Throws
  *  `daemon.older` when a record is not in the answer at all: a daemon from before `apart` leaves a large one out. */
 export async function madeIn(ask, d) {
   const out = new Map();
@@ -761,6 +762,14 @@ export async function madeIn(ask, d) {
     if (isFull(f[1]) && record.length && !out.has(f[1])) out.set(f[1], { id: String(n.id), kind: n.kind, record });
   }
   return out;
+}
+
+/** Those of `madeIn` as `[full name, record]`, the newest first, in the order the daemon goes by in the world `d`. */
+const newestFirst = (made, d) => eldestFirst([...made.keys()], made, d?.lineage).reverse().map((full) => [full, JSON.parse(made.get(full).record)]);
+/** The records of the kinds a creator made in this world, `[full name, record]`, the newest first; none when the copy cannot be read. */
+export async function ownEntries(ask) {
+  const d = await ask({ op: 'describe' }, 15_000);
+  return d.ok === false ? [] : newestFirst(await madeIn(ask, d), d);
 }
 
 /** The things of the world `d` that are of one of those kinds (`made`): a thing's id → its kind's full name, by the revision `describe` says it is. */

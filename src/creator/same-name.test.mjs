@@ -3,7 +3,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { definitionsOf } from './pack.mjs';
-import { eldestFirst, sameName } from './same-name.mjs';
+import { eldestFirst } from './revisions.mjs';
+import { sameName } from './same-name.mjs';
 
 const H = (c) => `1220${c.repeat(64)}`, OLD = `mine:chair@${H('a')}`, OLDER = `mine:chair@${H('c')}`, NEW = `mine:chair@${H('b')}`, LAMP = `mine:lamp@${H('d')}`, KIND = `souls:kind@${H('0')}`;
 const HERE = '1'.repeat(32), THERE = '2'.repeat(32), FAR = '3'.repeat(32);

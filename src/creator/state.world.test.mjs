@@ -125,6 +125,55 @@ test('A1: a candle placed --state lit=true is lit; set <id> lit false puts it ou
   assert.equal(cli(GOD, godHome, ['stock', candle]).code, 'place.no-stock');
 });
 
+test('a kind of one\'s own defined again with other states: `place --state`, `set`, `make --like` and `describe` go by the newest, and one placed before keeps its own', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const field = (n, type, more = {}) => ({ n, type, default: type === 'bool' ? false : 0, audience: { rule: 'everyone' }, ...more });
+  const watch = (card, state) => JSON.stringify({ format: 'souls-entry/1', kind: 'mine:watch', owner: 'thing', geometry: { bounds_mm: [300, 300, 300] }, state, text: { card } });
+  const first = cli(GOD, godHome, ['define', watch('A watch with a train.', { train: field(28, 'bool') })]);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const older = placed(cli(GOD, godHome, ['place', 'mine:watch', '--in', ground.id, '--at', '14,0,6', '--state', 'train=true']));
+  const again = cli(GOD, godHome, ['define', watch('A watch that beats.', { clock: field(29, 'bool'), beats: field(30, 'int', { min: 0, max: 9 }) })]);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  const newer = placed(cli(GOD, godHome, ['place', 'mine:watch', '--in', ground.id, '--at', '15,0,6', '--state', 'beats=7']));
+  await fieldsOf(newer, (f) => f.beats === 7 || f['30'] === 7);
+  const set = cli(GOD, godHome, ['set', newer, 'beats', '3']);
+  assert.equal(set.ok, true, JSON.stringify(set));
+  await fieldsOf(newer, (f) => f.beats === 3 || f['30'] === 3);
+  assert.equal(cli(GOD, godHome, ['set', older, 'train', 'false']).ok, true);
+  const told = cli(GOD, godHome, ['describe', 'mine:watch']);
+  assert.deepEqual(Object.keys(told.state ?? {}).sort(), ['beats', 'clock'], JSON.stringify(told));
+  const like = cli(GOD, godHome, ['make', '--name', 'mine:tall_watch', '--like', 'mine:watch', '--height', '0.6']);
+  assert.equal(like.ok, true, JSON.stringify(like));
+  const tall = placed(cli(GOD, godHome, ['place', 'mine:tall_watch', '--in', ground.id, '--at', '16,0,6', '--state', 'beats=5']));
+  await fieldsOf(tall, (f) => f.beats === 5 || f['30'] === 5);
+});
+
+test('a kind of one\'s own defined again larger and with other slots: `--scatter` keeps its new size free, `--on` takes a slot of the thing\'s own revision, `help` tells the newest once', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const slot = (kind, x) => ({ admits: 'thing', kinds: [kind], most: 1, at_mm: [x, 300, 0], fits_mm: [300, 300, 300] });
+  const plinth = (card, mm, slots) => JSON.stringify({ format: 'souls-entry/1', kind: 'mine:plinth', owner: 'thing', geometry: { bounds_mm: [mm, 300, mm] }, slots, card: { text: 'card' }, text: { card } });
+  const define = (...of) => { const d = cli(GOD, godHome, ['define', plinth(...of)]); assert.equal(d.ok, true, JSON.stringify(d)); };
+  define('A small plinth.', 400, { lamp: slot('eden:candle', 0) });
+  const small = placed(cli(GOD, godHome, ['place', 'mine:plinth', '--in', ground.id, '--at', '14,0,9']));
+  define('A wide plinth.', 2400, { post: slot('eden:letter', -600), lamp: slot('eden:candle', 600) });
+  const wide = placed(cli(GOD, godHome, ['place', 'mine:plinth', '--in', ground.id, '--at', '18,0,9']));
+  const slots = {};
+  for (const [name, on] of [['small', small], ['wide', wide]]) {
+    const lit = placed(cli(GOD, godHome, ['place', 'eden:candle', '--on', on])), told = await waitFor(() => { const d = cli(GOD, godHome, ['describe', lit]); return d.ok ? d : null; });
+    assert.equal(told.in[0].id, on);
+    slots[name] = cli(GOD, godHome, ['describe', on]).slots;
+    assert.deepEqual(Object.values(slots[name]).filter((x) => x.holds.length).map((x) => x.holds), [[lit]], JSON.stringify(slots[name]));
+  }
+  assert.deepEqual([Object.keys(slots.small).length, Object.keys(slots.wide).length], [1, 2], 'each has the slots of its own revision');
+  const many = cli(GOD, godHome, ['place', 'mine:plinth', '--scatter', '5', '--area', '22,0,34,12']);
+  assert.equal(many.ok, true, JSON.stringify(many));
+  const stand = await waitFor(() => { const all = cli(GOD, godHome, ['describe']).nodes.filter((n) => n.kind === 'mine:plinth' && ![small, wide].includes(n.id)); return all.length >= 2 ? all : null; });
+  const near = stand.flatMap((x, i) => stand.slice(i + 1).map((y) => Math.hypot(x.at[0] - y.at[0], x.at[2] - y.at[2])));
+  assert.ok(Math.min(...near) >= 2400, `each clear of the next, in mm: ${near.map(Math.round)}`);
+  const how = await waitFor(() => { const h = cli(SOULS, soulHome, ['help', 'plinth']); return /wide/.test(JSON.stringify(h)) ? h : null; });
+  assert.deepEqual([how.howto.length, /A small plinth/.test(JSON.stringify(how))], [1, false], JSON.stringify(how));
+});
+
 /** The seeded Soul's body: it joins the first time this is asked. */
 let own = null;
 async function joined() {

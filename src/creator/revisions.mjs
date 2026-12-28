@@ -81,3 +81,51 @@ export function revisionOf(full, facts) {
   const newest = same.length > 1 ? newestOf(same, facts) : null;
   return { revision: shortOf(full, names), ...(newest && newest !== full ? { newer: shortOf(newest, names) } : {}) };
 }
+
+/** `fulls` from the first made to the last, as `made` (scenes.mjs, madeIn) has them, when two of them have one plain name: a world
+ *  counts them in the order it takes them, so in the next world the plain name means the same one. All of them, not only those two:
+ *  what a record names was made before it, so none is taken out of its turn. Where the record does not settle it for all, for each
+ *  name it settles; else as they are. `lineage`: the world's own scope, as `describe` tells it, so that a fork's come last. */
+export function eldestFirst(fulls, made, lineage = null) {
+  if (new Set(fulls.map(baseOf)).size === fulls.length) return fulls;
+  const at = new Map(fulls.map((f) => [f, madeAt(made.get(f)?.id)]));
+  return inOrder(fulls, at, lineage) ?? [...Map.groupBy(fulls, baseOf).values()].flatMap((same) => inOrder(same, at, lineage) ?? same);
+}
+
+/** Where each of a creator's own kinds (`own`, full names) was first pinned, from the copy's rows: `made` for `inOrder`. */
+export function definitionsMade(rows, own, lineage = null) {
+  const made = new Map();
+  for (const r of rows) {
+    if (baseOf(r.kind) !== 'souls:kind') continue;
+    const full = (r.text ?? []).find((t) => own.has(t)), at = madeAt(r.id), was = made.get(full);
+    // defined more than once: its place in the order is where it was first pinned
+    if (full && at && (!was || (was.scope === at.scope ? at.counter < was.counter : at.scope !== lineage))) made.set(full, at);
+  }
+  return made;
+}
+
+/**
+ * The one record of `records` (by name, a creator's own by their full names) that `asked` means, or null: the one of that
+ * very name, the revision a piece of its hash tells, else the plain name's; of several revisions of that name the newest,
+ * by `facts` (`{ made, lineage }`, or what gives them, asked only then). Never the first that fits: a copy lists the
+ * oldest first, the world's pins go by their hashes. Where nothing settles the order, the last one listed. A full name or a
+ * piece that no record here has is read as its plain name: `place` has refused one that is nowhere before this is asked.
+ */
+export function recordOf(records, asked, facts = null) {
+  const s = String(asked ?? ''), plain = baseOf(s);
+  if (Object.hasOwn(records, s)) return records[s];
+  const names = Object.keys(records), fits = isPiece(s) ? byPiece(names, s) : [];
+  if (fits.length === 1) return records[fits[0]];
+  if (Object.hasOwn(records, plain)) return records[plain];
+  const hits = named(names, plain), same = hits.filter((n) => baseOf(n) === baseOf(hits[0]));
+  if (same.length < 2) return records[same[0]] ?? null;
+  const { made, lineage = null } = (typeof facts === 'function' ? facts() : facts) ?? {};
+  return records[(made && inOrder(same, made, lineage)?.at(-1)) ?? same.at(-1)];
+}
+
+/** The plain names of `records` that several revisions share and none has for itself. */
+const shared = (records) => [...Map.groupBy(Object.keys(records).filter(isFull), baseOf)].filter(([plain, same]) => same.length > 1 && !Object.hasOwn(records, plain)).map(([plain]) => plain);
+/** `records`, with each of those plain names too: the newest revision's record. For what looks kinds up by either name. */
+export const withNewest = (records, facts = null) => { const names = shared(records); return names.length ? { ...records, ...Object.fromEntries(names.map((plain) => [plain, recordOf(records, plain, facts)])) } : records; };
+/** `records` with only the newest revision of each such name, for what lists them. */
+export const newestOnly = (records, facts = null) => { const last = new Map(shared(records).map((plain) => [plain, recordOf(records, plain, facts)])); return Object.fromEntries(Object.entries(records).filter(([n, r]) => !isFull(n) || (last.get(baseOf(n)) ?? r) === r)); };
