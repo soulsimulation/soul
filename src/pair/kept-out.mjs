@@ -1,0 +1,49 @@
+// A first pairing that this computer's rules (a chat app's sandbox) keep from the world or from its home, met before the
+// card (soulsimulation/soulsimulation#10892). An agent that did not know it was in a sandbox read "check your connection" or
+// "a folder you can write to", and told its owner a wrong cause. It gets the one question instead (daemon/allow-ask.mjs).
+
+import { existsSync, statSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { dirname } from 'node:path';
+import { firstAsk } from '../daemon/allow-ask.mjs';
+import { blocked } from '../daemon/client.mjs';
+import { KEPT_FROM } from '../home/home.mjs';
+
+/** Whether this computer refuses its programs even a connection to itself: a sandbox does, a lost connection never. Nothing leaves it. */
+const inward = () => new Promise((ok) => {
+  const s = createConnection({ host: '127.0.0.1', port: 9 }), end = (code) => { s.destroy(); ok(code); };
+  s.setTimeout(1000, () => end(null));
+  s.on('connect', () => end(null)).on('error', (e) => end(KEPT_FROM.includes(e.code) ? e.code : null));
+});
+
+/** Whether `path`, or the nearest folder above it that is there, is this user's own to write: then a refusal is a rule's. */
+function ours(path) {
+  const own = (p, bits) => { const s = statSync(p); return s.uid === process.getuid() && (s.mode & bits) === bits; };
+  try {
+    if (existsSync(path) && !own(path, statSync(path).isDirectory() ? 0o700 : 0o600)) return false;
+    let folder = dirname(path);
+    while (!existsSync(folder) && dirname(folder) !== folder) folder = dirname(folder);
+    return own(folder, 0o300);
+  } catch { return false; }
+}
+
+/** The code by which a rule of this computer refused what `e`, or a cause of it, tried; else null. `unsure`: a name that did not
+ *  resolve, which is a lost connection as often. Not on Windows, whose codes mean a file held as well. */
+async function ruleOf(e) {
+  if (process.platform === 'win32') return { rule: null };
+  for (let at = e; at; at = at.cause) {
+    const one = (at.errors ?? [at]).find((x) => x?.syscall === 'connect' && KEPT_FROM.includes(x.code));
+    if (one) return { rule: one.code };
+    if (at.syscall === 'getaddrinfo') { const rule = await inward(); return { rule, unsure: !rule }; }
+    if (typeof at.path === 'string' && [...KEPT_FROM, 'EROFS'].includes(at.code)) return { rule: ours(at.path) ? at.code : null };
+  }
+  return { rule: null };
+}
+
+/** What a `pair` that failed with `e` before anything was asked throws: the question, where a rule kept it; else `e`. */
+export async function keptOut(e, { home, name, url }) {
+  const { rule, unsure } = await ruleOf(e);
+  if (rule) return blocked(rule, firstAsk({ home, name, url }));
+  if (unsure) e.message += '. If your app runs commands in a sandbox, that is likely why: ask your owner first, as the start page says';
+  return e;
+}
