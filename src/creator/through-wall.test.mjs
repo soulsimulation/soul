@@ -39,6 +39,13 @@ test('#11583: past the wall, no spot is made up: a free one in the room is asked
   assert.match(warning, /into a wall of the room it is in: `[^`]* god move .* --inside .*` finds it a free spot in the room$/);
 });
 
+test('#11583: one that stands outside its room is told by the room\'s own outline, whatever its shape', () => {
+  assert.deepEqual(read([place([1, 0, -4.4])]).things, [{ name: 7, metres: 1.5, room: id(4), outside: true }]);
+  assert.deepEqual(read([place([0, 0, 3.4], { kind: 'eden:rug@1' })]).things, [{ name: 7, metres: 0.5, room: id(4), outside: true }], 'through its doorway');
+  assert.match(withThroughWall({ ok: true, through_wall: [{ id: id(9), metres: 1.5, room: id(4), outside: true }] }).warning, /^it stands 1\.50 m outside the room it is in: `.* --inside .*` finds it a free spot in the room$/);
+  assert.deepEqual(read([place([0, 0, 3.1], { kind: 'eden:rug@1' })]).things, [], 'on its threshold');
+});
+
 test('#11583: nothing is said where it is clear, or not known for sure', () => {
   const quiet = (o, more) => assert.deepEqual(read([o], more).things, []);
   quiet(place([0.2, 0, 0]));                                    // through a post, no wall
@@ -60,7 +67,7 @@ test('#11583: many are named up to a bound and counted past it; the first fix is
   const { things, more } = read(Array.from({ length: 20 }, (_, k) => place([1, 0, -2.9], { name: k + 1 })));
   assert.deepEqual([things.length, more], [16, 4]);
   const said = withThroughWall({ ok: true, warning: 'it was so', through_wall: things.map((t, k) => ({ ...t, id: id(50 + k) })), through_wall_more: more }, 'ada');
-  assert.match(said.warning, /^it was so\. 20 things reach into a wall of the room they are in, the first 0\.30 m into a wall of the room it is in: `[^`]* god move .*-50 --at 1,0,-2\.59 --creator ada` puts it just clear of the wall, and each has its own fix \(4 more are not named\)$/);
+  assert.match(said.warning, /^it was so\. 20 things are in a wall of the room they are in, or outside it; the first reaches 0\.30 m into a wall of the room it is in: `[^`]* god move .*-50 --at 1,0,-2\.59 --creator ada` puts it just clear of the wall, and each has its own fix \(4 more are not named\)$/);
   assert.equal(said.through_wall[0].name, undefined);
   assert.match(withThroughWall({ ok: true, through_wall: [things[0]] }).warning, /^it reaches 0\.30 m into a wall of the room it is in: --at 1,0,-2\.59 is just clear of the wall$/, 'a check placed nothing');
   assert.deepEqual(withThroughWall({ ok: true }), { ok: true });

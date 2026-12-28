@@ -1,9 +1,10 @@
-// soulsimulation/soulsimulation#11583: what an edit put partly in, or through, a wall of the room it is in. The world
-// makes the edit (it looks at a wall for what stands beside a house, not for what is in one), and its answer said ok.
+// soulsimulation/soulsimulation#11583: what an edit put partly in, or through, a wall of the room it is in, or outside that
+// room altogether. The world makes the edit (it looks at a wall for what stands beside a house, not for what is in one), and its answer said ok.
 //
 // It is read from what the world itself holds: the thing's own solids, else its kind's, and the walls among the solids of
 // the house its room is in, all in that house's frame. A wrong word is worse than none: a thing without solids, in a slot,
 // tilted, or drawn from points is not looked at, nor one that reaches less than TOLD_MM into a wall (a picture, a shelf).
+// Outside is told by the room's own outline, once the thing's middle is farther past it than a wall is thick.
 
 import { commandPrefix } from '../cli/help-text.mjs';
 import { inside, NAMED_MOST, plus, rows, turn, yawQ } from './under-ground.mjs';
@@ -11,7 +12,7 @@ import { inside, NAMED_MOST, plus, rows, turn, yawQ } from './under-ground.mjs';
 /** Fields of a node (`v2/tools/import-eden`): its outline, solids, line, scale; and the tag a wall's box has. */
 const F = { OUTLINE: 11, SOLIDS: 12, LINE: 16, SCALE: 23 }, WALL = 1;
 /** How far into a wall, and how much of its height, is told, mm; what is left between the two by the words' spot. */
-const TOLD_MM = 50, CLEAR_MM = 10;
+const TOLD_MM = 50, CLEAR_MM = 10, OUTSIDE_MM = 300;
 const Q = 2 ** 30, plain = (kind) => String(kind).split('@')[0];
 /** What stands in walls, or is no thing. */
 const NOT_ASKED = /:(room|floor|place|building|window|door|doorway|body)$/;
@@ -38,13 +39,18 @@ function outOf(b, w) {
   return least;
 }
 const deepest = (own, walls) => own.flatMap((b) => walls.map((w) => outOf(b, w)).filter(Boolean)).sort((a, b) => b.depth - a.depth)[0] ?? null;
+/** How far `p` is from the ring `pts`. */
+const fromRing = (p, pts) => Math.min(...pts.map((a, k) => {
+  const b = pts[(k + 1) % pts.length], d = [b[0] - a[0], b[1] - a[1]], l = d[0] ** 2 + d[1] ** 2, t = l ? Math.min(1, Math.max(0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0;
+  return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]);
+}));
 const moved = (own, [x, z]) => own.map((b) => ({ ...b, c: [b.c[0] + x, b.c[1] + z] }));
 
 /**
  * What the operations `ops` (a batch as the library reads it: kinds by full name, positions in µm) put into a wall of the
  * house it is in: `{ things, more }`, `things` `[{ name | id, metres, room, to }]`: how far into it, the room it is in, and
  * the nearest spot (`[x, y, z]` metres, as its `at`) where it is in that room and clear of every wall, left out when the
- * way out of the wall leads elsewhere. At most NAMED_MOST; `more` counts the rest. `rowOf(id)` is a node on the copy,
+ * way out of the wall leads elsewhere; `outside` for one that stands past the room's edge, `metres` from it. At most NAMED_MOST; `more` counts the rest. `rowOf(id)` is a node on the copy,
  * `{ parent, kind, slot, pos, rot, fields }` with the fields by number, `entryOf(kind)` a kind's record.
  */
 export function throughWall(ops, { rowOf, entryOf }) {
@@ -74,20 +80,24 @@ export function throughWall(ops, { rowOf, entryOf }) {
     const was = o.op === 'move' ? rowOf(String(o.node)) : { parent: o.in, kind: o.kind, fields: o.fields }, fields = was?.fields ?? {};
     if (!was || typeof was.parent !== 'string' || NOT_ASKED.test(plain(was.kind)) || rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
     const mine = boxes(fields[F.SOLIDS] ?? entryOf(was.kind)?.geometry?.solids_mm), q = Array.isArray(o.orientation) && !slotted(o.yaw) ? o.orientation.map((c) => Number(c) / Q) : yawQ(o.yaw);
-    const h = mine.length && level(q) ? house(was.parent) : null;
+    const h = level(q) ? house(was.parent) : null;
     if (!h) continue;
     const at = o.at.map((v) => Number(v) / 1000), by = Number(fields[F.SCALE] ?? 1e6) / 1e6;
     const own = mine.map((b) => onPlan(b, { at: plus(h.f.at, turn(h.f.q, at)), q: times(h.f.q, q) }, by)), first = deepest(own, h.walls);
-    if (!first || first.depth < TOLD_MM) continue;
+    const ring = h.room.ring.map(([x, z]) => { const p = plus(h.room.f.at, turn(h.room.f.q, [x, 0, z])); return [p[0], p[2]]; });
+    const spot = plus(h.f.at, turn(h.f.q, at)), here = [spot[0], spot[2]], past = ring.length > 2 && !inside(here, ring) ? fromRing(here, ring) : 0;
+    const into = !!first && first.depth >= TOLD_MM;
+    if (!into && past < OUTSIDE_MM) continue;
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
+    const which = o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 };
+    if (!into) { out.things.push({ ...which, metres: Math.round(past / 10) / 100, room: h.room.id, outside: true }); continue; }
     // out of one wall, then of the next (a corner has two)
     const shift = [0, 0];
     let left = first;
     for (let k = 0; left && k < 4; k++, left = deepest(moved(own, shift), h.walls)) left.by.forEach((v, i) => { shift[i] += v * (left.depth + CLEAR_MM); });
-    const ring = h.room.ring.map(([x, z]) => { const p = plus(h.room.f.at, turn(h.room.f.q, [x, 0, z])); return [p[0], p[2]]; });
     const free = !left && ring.length > 2 && moved(own, shift).every((b) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => inside([0, 1].map((n) => b.c[n] + i * b.half[0] * b.axes[0][n] + j * b.half[1] * b.axes[1][n]), ring)));
     const [w, x, y, z] = h.f.q, own_ = turn([w, -x, -y, -z], [shift[0], 0, shift[1]]);
-    out.things.push({ ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), metres: Math.round(first.depth / 10) / 100, room: h.room.id,
+    out.things.push({ ...which, metres: Math.round(first.depth / 10) / 100, room: h.room.id,
       ...(free ? { to: plus(at, own_).map((v) => Math.round(v) / 1000 + 0) } : {}) });
   }
   return out;
@@ -100,8 +110,8 @@ export function withThroughWall(answer, creator) {
   if (!Array.isArray(all) || !all.length) return answer;
   const more = answer.through_wall_more ?? 0, seat = creator ? ` --creator ${creator}` : '';
   const said = all.map(({ name: _, ...r }) => (r.id === undefined ? r : { ...r, fix: `${commandPrefix()} god move ${r.id} ${r.to ? `--at ${r.to.join(',')}` : `--inside ${r.room}`}${seat}` }));
-  const one = said[0], m = `${one.metres.toFixed(2)} m into a wall of the room it is in`;
+  const one = said[0], m = one.outside ? `stands ${one.metres.toFixed(2)} m outside the room it is in` : `reaches ${one.metres.toFixed(2)} m into a wall of the room it is in`;
   const mends = one.fix ? `\`${one.fix}\` ${one.to ? 'puts it just clear of the wall' : 'finds it a free spot in the room'}` : one.to ? `--at ${one.to.join(',')} is just clear of the wall` : `--inside ${one.room} finds a free spot in the room`;
-  const words = all.length === 1 && !more ? `it reaches ${m}: ${mends}` : `${all.length + more} things reach into a wall of the room they are in, the first ${m}: ${mends}${one.fix ? ', and each has its own fix' : ''}${more ? ` (${more} more are not named)` : ''}`;
+  const words = all.length === 1 && !more ? `it ${m}: ${mends}` : `${all.length + more} things are in a wall of the room they are in, or outside it; the first ${m}: ${mends}${one.fix ? ', and each has its own fix' : ''}${more ? ` (${more} more are not named)` : ''}`;
   return { ...answer, through_wall: said, warning: [answer.warning, words].filter(Boolean).join('. ') };
 }
