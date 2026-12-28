@@ -48,11 +48,21 @@ test('g53, g57: something large gets ground without trees and out of the water; 
 test('wood on every side: the nearest off the path is given, and the answer says what stands there', async () => {
   const a = await free([mill, path, { ...wood, outline: box(-200, -200, 200, 200) }], ['14x14', '--near', '0,0']);
   assert.equal(a.world, 'takes');
-  assert.ok(!hits(a.at, [14, 14], [-90, 5, 90, 9]));
-  assert.deepEqual(a.across, ['old wood: about 4 trees, bushes or rocks']);
+  assert.ok(!hits(a.at, [12, 12], [-90, 5, 90, 9]), `${a.at}: less than a metre of the lane`);
+  assert.equal(a.across.at(-1), 'old wood: about 4 trees, bushes or rocks');
   // and paved from end to end, a spot on the paving rather than none
   const paved = await free([{ ...path, line: [[-200_000, 0], [200_000, 0]], width: 400_000 }], ['14x14', '--near', '0,0']);
   assert.deepEqual([paved.at, paved.across, paved.nearer], [[0, 0], ['mill lane'], undefined]);
+});
+
+test('the corner of a path is less than ten trees, and clear ground farther out is named', async () => {
+  // wood on every side but for a glade the lane cuts by a corner; open ground from x 110
+  const glade = [box(-110, -110, 110, 0), box(-110, 24, 110, 110), box(-110, 0, -12, 24), box(12, 0, 110, 24)].map((outline, i) => ({ ...wood, id: `o-${i}`, name: `wood ${i}`, outline }));
+  const lane = { ...path, line: [[-12_000, 23_000], [-10_000, 23_000]], width: 2000 };
+  const a = await free([lane, ...glade], ['24x24', '--near', '0,12']);
+  assert.deepEqual([a.at, a.across], [[0, 12], ['mill lane']], JSON.stringify(a));
+  assert.ok(a.farther.at[0] >= 122 || a.farther.at[0] <= -122 || Math.abs(a.farther.at[1]) >= 122, JSON.stringify(a.farther));
+  assert.equal(a.farther.across, undefined);
 });
 
 test('the world refuses the open ground: the next kind of ground is asked about, inside the twelve questions', async () => {
