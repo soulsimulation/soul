@@ -1050,7 +1050,7 @@ async function besides(id, ask, recordOf, release) {
   const key = String(id).replace(/\.(\d+)$/, '-$1'), god = `${commandPrefix()} god`;
   const [e, c] = await Promise.all([recordOf ? recordOf(key).catch(() => null) : null, copyOf(ask).catch(() => null)]);
   const use = useOf(key, e, { boxes: c ? c.nodes.find((n) => String(n.id) === key)?.solids ?? [] : null, release, god });
-  return { ...(use ? { use } : {}), ...(c ? stillHere(c.space, c.placed, key, { god }) : {}) };
+  return { ...(use ? { use } : {}), ...(c ? stillHere(c.space, c.placed, key, { nodes: c.nodes, god }) : {}) };
 }
 
 /**

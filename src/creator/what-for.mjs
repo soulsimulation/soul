@@ -54,10 +54,13 @@ export function useOf(id, e, { boxes = null, release = null, god = 'god' } = {})
   const acts = offersOf(id, e).filter((o) => o.name !== 'walk').map((o) => `${cleanName(o.name)}${o.who && o.who !== 'anyone' ? ` (${cleanName(whoOf(o.who, e))})` : ''}`);
   const g = e.geometry ?? {}, place = e.owner === 'place' && !e.building;
   const goes = [...(e.building ? ['go in'] : []), ...(place && WATER.test(plain(e.kind)) ? ['go to it'] : place || list(g.floors).length || list(g.stairs).length || g.deck ? ['walk on it'] : []), ...(typeof g.doorway === 'string' ? ['walk through'] : [])];
-  const stands = !acts.length && !goes.length && Object.values(e.slots ?? {}).some((s) => s?.admits === 'body') ? ['stand at one of its places'] : [];
-  const can = [...goes, ...stands, ...acts], stops = stopsWho(e, boxes, release);
+  // low enough to step on, by the boxes it stands with (`stopsWho` says so too)
+  if (!goes.length && boxes?.length && boxes.every((b) => Number(b[6]) <= STEP_MM)) goes.push('step on it');
+  const with_others = [...(Object.keys(e.roles ?? {}).length ? ['join it'] : []), ...(e.crew ? ['carry it with others'] : [])];
+  const stands = !acts.length && !goes.length && !with_others.length && Object.values(e.slots ?? {}).some((s) => s?.admits === 'body') ? ['stand at one of its places'] : [];
+  const can = [...goes, ...stands, ...with_others, ...acts], stops = stopsWho(e, boxes, release);
   return { can: can.length ? can : ['walk up to it'], ...(stops ? { stops } : {}),
-    ...(can.length ? {} : { say: 'a Soul can only walk up to it: its record has no act, no seat and no floor to go on', more: `if it was to do more: ${god} help acts` }) };
+    ...(can.length || !boxes ? {} : { say: 'a Soul can walk up to it and no more is said of it: its record has no act of its own, no seat and no floor to go on', more: `if it was to do more: ${god} help acts` }) };
 }
 
 /** How far two things are apart, m, from edge to edge, each taken as round. */
@@ -65,10 +68,10 @@ const apart = (a, b) => Math.hypot(a.centre[0] - b.centre[0], a.centre[1] - b.ce
 
 /**
  * What this client placed that stands apart from what was looked at: `{ still_here }` or `{}`. `placed`: `[[id, ms], ...]`, the
- * things its edits placed, each with when; `looked`: the id looked at. What stands nearer than APART_M to it, or to another
+ * things its edits placed, each with when; `looked`: the id looked at; `nodes`: the copy's, to see what is in and on them. What stands nearer than APART_M to it, or to another
  * thing so near, is not named. A look at what this client did not place says nothing: it has no work to hold the rest against.
  */
-export function stillHere(space, placed, looked, { god = 'god' } = {}) {
+export function stillHere(space, placed, looked, { nodes = [], god = 'god' } = {}) {
   const when = new Map(placed), inPlaced = (p) => { for (let up = p?.parent, k = 0; up != null && k < 64; up = space.planOf(up)?.parent, k++) if (when.has(up)) return true; return false; };
   const all = [...when.keys()].map((id) => space.planOf(id)).filter((p) => p && !p.soul && !p.line && !p.outline && p.kind !== 'souls:kind' && !inPlaced(p));
   let top = space.planOf(looked);
@@ -78,10 +81,12 @@ export function stillHere(space, placed, looked, { god = 'god' } = {}) {
   left.delete(top.id);
   for (let i = 0; i < work.length; i++) for (const p of [...left.values()]) if (apart(of.get(work[i]), p) < APART_M) { work.push(p.id); left.delete(p.id); }
   if (!left.size) return {};
+  // what goes with a thing that is removed: with something in it or on it that this client did not place, it is in no command
+  const byId = new Map(nodes.map((m) => [String(m.id), m])), holds = new Set(); for (const m of nodes) if (!when.has(String(m.id))) for (let up = m, k = 0; up?.parent != null && k < 64; up = byId.get(String(up.parent)), k++) if (left.has(String(up.parent))) { holds.add(String(up.parent)); break; }
   const things = [...left.values()], n = things.length, since = new Date(Math.min(...things.map((p) => when.get(p.id)))).toISOString();
   const say = `${n === 1 ? 'one thing' : `${n} things`} this client placed since ${since} ${n === 1 ? 'stands' : 'stand'} ${APART_M} m or more from this and from what it placed next to it`;
   if (n > NAMED_MOST) return { still_here: { say, where: `too many to name here: ${god} undo --list` } };
   return { still_here: { say: `${say}: ${n === 1 ? 'was it' : 'were any'} only tried out?`,
-    things: things.map((p) => ({ id: p.id, ...(p.name ? { name: nameSaid(p.name) } : {}), kind: plain(p.kind), at: p.centre.map((v) => +v.toFixed(1)) })),
-    remove: `only what you tried out: ${god} select --ids ${things.map((p) => p.id).join(',')} --remove` } };
+    things: things.map((p) => ({ id: p.id, ...(p.name ? { name: nameSaid(p.name) } : {}), kind: plain(p.kind), at: p.centre.map((v) => +v.toFixed(1)), ...(holds.has(p.id) ? { holds: 'something this client did not place, which would go with it: it is not in the command' } : {}) })),
+    ...(holds.size < n ? { remove: `only what you tried out: ${god} select --ids ${things.filter((p) => !holds.has(p.id)).map((p) => p.id).join(',')} --remove` } : {}) } };
 }

@@ -14,8 +14,9 @@ const use = (e, more) => useOf(id(9), { kind: 'mine:thing', owner: 'thing', ...e
 test('a ship that is scenery is called that, with what leads on', () => {
   const said = use({ geometry: { bounds_mm: [34000, 17900, 11000], solids_mm: Array(6).fill([0, 0, 900, 900, 0, 0, 3000]) } }, { god: 'soul god' });
   assert.deepEqual(said.can, ['walk up to it']);
+  assert.equal(use({ geometry: { bounds_mm: [1, 1, 1] } }, { boxes: null }).say, undefined, 'with no copy to read, not even that is said');
   assert.match(said.stops, /^6 boxes of it \(`solids_mm`\); the rest is walked through$/);
-  assert.match(said.say, /only walk up to it.*no act, no seat and no floor/);
+  assert.match(said.say, /can walk up to it and no more is said of it: .*no act of its own, no seat and no floor/);
   assert.equal(said.more, 'if it was to do more: soul god help acts');
   assert.match(use({ geometry: { bounds_mm: [34694, 16222, 9200] } }).stops, /one box of its whole size, 34\.7 by 9\.2 m: nobody walks through it/);
   assert.match(use({ geometry: { bounds_mm: [8960, 60, 16240] } }).stops, /nobody: it is low enough/);
@@ -54,6 +55,14 @@ test('what was tried out far off is named by id and place, and one command takes
   assert.equal(s.remove, `only what you tried out: soul god select --ids ${id(7)},${id(8)} --remove`, 'neither what stood there before, what is gone, nor what goes with its table');
 });
 
+test('what holds something this client did not place is named, and is in no command', () => {
+  const nodes = [ground, row(5, 'mine:a@1', 0, 0), row(6, 'eden:table@1', 90, 0), row(7, 'eden:bench@1', 120, 0), row(8, 'eden:cup@1', 0, 0, { parent: id(6) }), row(9, 'eden:cup@1', 0, 0, { parent: id(7) })];
+  const s = stillHere(copySpace(nodes), at(5, 6, 7, 9), id(5), { nodes }).still_here;
+  assert.deepEqual(s.things.map((t) => [t.id, !!t.holds]), [[id(6), true], [id(7), false]]);
+  assert.match(s.remove, new RegExp(`--ids ${id(7)} --remove$`));
+  assert.equal(stillHere(copySpace(nodes), at(5, 6), id(5), { nodes }).still_here.remove, undefined);
+});
+
 test('one work is not called left over from itself, and a look at another\'s thing says nothing', () => {
   const garden = [ground, ...[0, 1, 2, 3].map((k) => row(5 + k, 'garden:bells@1', k * (APART_M - 2), 0)), row(20, 'eden:bench@1', 300, 0)];
   assert.deepEqual(stillHere(copySpace(garden), at(5, 6, 7, 8), id(5)), {});
@@ -86,5 +95,9 @@ test('every kind of the library: words, never a value; and no place outdoors is 
   }
   const of = (kind) => kinds.find((e) => e.kind === `eden:${kind}`);
   assert.ok(useOf(id(9), of('party')).can.some((w) => /^leave_the_party \(the \w+\)$/.test(w)), 'who may, in words');
+  const can = (kind) => { const e = of(kind) ?? kinds.find((k) => k.kind === `mars:${kind}`), u = useOf(id(9), e, { boxes: stands(e) }); assert.equal(u.say, undefined, kind); return u.can; };
+  assert.deepEqual([can('group_jumping_jacks'), can('speaker_introduction')].map((c) => c.includes('join it')), [true, true]);
+  assert.ok(can('deck_beam').includes('carry it with others') && can('stage_floor').includes('step on it'));
+  for (const e of kinds) if (e.roles || e.crew) assert.equal(useOf(id(9), e, { boxes: stands(e) }).say, undefined, e.kind);
   assert.deepEqual([useOf(id(9), of('hill')).can, useOf(id(9), of('lake')).can], [['walk on it'], ['go to it']]);
 });

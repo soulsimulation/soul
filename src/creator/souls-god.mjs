@@ -308,7 +308,7 @@
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
 //                                                the nearest things, each with its id and metres (space.mjs). `use`:
 //                                                what a Soul can do with it and whom it stops, by its record;
-//                                                `still_here`: what else you placed that stands apart from it
+//                                                `still_here`: what else this client placed that stands apart from it
 //   souls-god.mjs look <file.glb|gltf|obj|kit.json|record.json> [--out f.png]
 //                                                a model or shapes not yet in a world, from four sides (models/shown.mjs):
 //                                                drawn here, with no browser and no world

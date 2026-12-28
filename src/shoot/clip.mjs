@@ -129,7 +129,7 @@ export function takeAddress(link) {
 export const missingOf = (message) => (/no WebGL/.test(String(message)) ? MISSING.webgl : MISSING.browser);
 
 /** In the page: records `seconds` of the world's canvas as the range plays, the chunks posted to `chunk` as they come. Drawn at
- *  fewer than `least` frames in its first second, it ends there (`slow`). */
+ *  fewer than `least` frames in its first second and in its next, it ends there (`slow`). */
 async function recordTake({ seconds, bps, chunk, least = 0 }) {
   const canvas = document.querySelector('canvas[aria-label="Live 3D view of the world"]') ?? [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
   if (!canvas) return { error: 'no-canvas' };
@@ -144,8 +144,9 @@ async function recordTake({ seconds, bps, chunk, least = 0 }) {
   const tick = () => { if (!on) return; g.drawImage(canvas, 0, 0); video.requestFrame?.(); frames++; requestAnimationFrame(tick); };
   const from = globalThis.v2?.director?.t ?? null, t0 = performance.now();
   rec.start(250); requestAnimationFrame(tick); globalThis.__soulsShot.play();
-  await new Promise((r) => setTimeout(r, 1000));
-  const slow = frames / ((performance.now() - t0) / 1000) < least;
+  // the frames of one second; a page that stood still as it began is given a second one, counted by itself
+  const second = async () => { const n = frames, at = performance.now(); await new Promise((r) => setTimeout(r, 1000)); return (frames - n) / ((performance.now() - at) / 1000); };
+  const slow = least > 0 && await second() < least && await second() < least;
   if (!slow) await new Promise((r) => setTimeout(r, seconds * 1000 - (performance.now() - t0)));
   on = false;
   const real = (performance.now() - t0) / 1000, to = globalThis.v2?.director?.t ?? null;
@@ -158,7 +159,7 @@ async function recordTake({ seconds, bps, chunk, least = 0 }) {
  * play its range. `track` is the range, or a promise of it that `ready(p)` settles once the page has drawn the world;
  * `older` the range for a page that refuses the first. `ready(p)` and `aim(p, older)` run before the range is cued and
  * once it is, `after(p)` when the take is made; the first two may answer `{refused: [code, detail]}`. `wrong(drawnUs)`
- * refuses a picture of another time; `least`, the frames a second under which the take ends after one. Answers the take with its `chunks`, or what was refused.
+ * refuses a picture of another time; `least`, the frames a second under which the take ends after two. Answers the take with its `chunks`, or what was refused.
  */
 export async function takeSpan({ address, profile, pw, seconds, bps, least = 0, track: first, older: second = null, cost = {}, ready = null, aim, wrong, after = null }) {
   const chunks = [], t0 = Date.now();
