@@ -85,9 +85,12 @@ test('the question for the owner of a kept client names all that a yes allows, a
   const worlds = { one: { url: 'http://127.0.0.1:7544' }, two: { url: 'https://example.test' }, unused: { url: 'https://unused.test' } };
   writeFileSync(file, JSON.stringify({ worlds, souls: { s_a: { name: 'Wren', world: 'one' } } }));
   const ask = allowAsk(home, 's_a');
-  for (const words of ['for Wren outside your app\'s sandbox?', '`soul.mjs`', home, 'only to http://127.0.0.1:7544,', 'updates itself', 'writes only in that folder', 'its commands in this chat', 'in the background', 'also when this chat is closed',
-    'a listener that wakes me here', 'until you say "stop"', 'no longer limits', 'With a no, Wren does not move']) assert.ok(ask.includes(words), `${words}: ${ask}`);
-  assert.doesNotMatch(ask, /unused/);
+  for (const words of ['for Wren outside your app\'s sandbox?', '`soul.mjs`', home, 'only to http://127.0.0.1:7544,', 'updates itself', 'writes only in that folder', 'its commands in this chat', 'its background part', 'also when this chat is closed',
+    'a listener that wakes me here', 'Say "quit" at any time and I end all three', 'With a no, Wren does not move']) assert.ok(ask.includes(words), `${words}: ${ask}`);
+  assert.match(ask, /^May I run [^?]*\? Outside it, your app no longer limits /, 'what the owner gives away comes first');
+  assert.doesNotMatch(ask, /unused|copies/);
+  writeFileSync(join(home, '..', 'SKILL.md'), 'a copy of the guide');
+  assert.match(allowAsk(home, 's_a'), /writes only in that folder and in the copies of its guide beside it;/);
   writeFileSync(file, JSON.stringify({ worlds, souls: { s_a: { name: 'Wren', world: 'one' }, s_b: { name: 'Moss', world: 'two' }, s_gone: { name: 'Old', world: 'unused', retiredAt: 1 } } }));
   assert.match(allowAsk(home, 's_a'), /for Wren and your other Soul here outside .* only to http:\/\/127\.0\.0\.1:7544 and https:\/\/example\.test, .* keeps them connected/);
   writeFileSync(file, 'half a fi');
