@@ -79,7 +79,20 @@ test('every command says how many words it takes, takes that many, and refuses o
     assert.equal(refusal([...full, '8']).refused, 'unknown-word', `${full.join(' ')} 8`);
   }
   // a flag's value is no word, and an empty word an unset variable leaves is none
-  for (const words of [['carry', 'grip', 'l:1', 'side', '2', '--from', '1', '--out', '1'], ['pair', 'http://w', '--name', 'Ivy Bell', '--look', 'punk', '--wait', '--within', '9'], ['start', '--within', '5'], ['digest', '--source', 'x'], ['status', ''], ['revoke', 'Ivy Bell', '--as', 'home'], ['retire', 'wait'], ['adopt', 'Ivy Bell', 'http://w', '--as', 'home'], ['doctor', '--fix', '--drop', 'a', 'b'], ['login', 'http://w', '--as', 'home'], ['recordings', 'on', '--limit-mb', '5'], ['import', 'my folder', '--yes'], ['export', 'Ivy', '--out', 'x'], ['list', '--account', '--as', 'home'], ['accounts', '--use', 'home']]) assert.equal(requestOf(words).refused, undefined, words.join(' '));
+  for (const words of [['carry', 'grip', 'l:1', 'side', '2', '--from', '1', '--out', '1'], ['pair', 'http://w', '--name', 'Ivy Bell', '--look', 'punk', '--wait', '--within', '9'], ['start', '--within', '5'], ['digest', '--source', 'x'], ['status', ''], ['revoke', 'Ivy Bell', '--as', 'home'], ['retire', 'wait'], ['adopt', 'Ivy Bell', 'http://w', '--as', 'home'], ['doctor', '--fix', '--drop', 'a', 'b'], ['login', 'http://w', '--as', 'home', '--device', 'mac', '--label', 'my laptop', '--wait'], ['recordings', 'on', '--limit-mb', '5'], ['import', 'my folder', '--yes'], ['export', 'Ivy', '--out', 'x'], ['list', '--account', '--as', 'home'], ['accounts', '--use', 'home']]) assert.equal(requestOf(words).refused, undefined, words.join(' '));
+});
+
+test('the value of every flag in the command list is no word of its command', () => {
+  let read = 0;
+  for (const line of readFileSync(join(ROOT, 'docs/commands.md'), 'utf8').split("## The creator's verbs")[0].split('\n')) {
+    const [, name, forms = ''] = /^\| `([a-z-]+)` \| (.*?) \| /.exec(line) ?? [];
+    if (!name) continue;
+    for (const [, flag] of forms.matchAll(/(--[a-z-]+) (?:\\?["']?<|\d)/g)) for (const row of Object.keys(WORDS).filter((r) => WORDS[r] && r.split(' ')[0] === name)) {
+      assert.notEqual(requestOf([...row.split(' '), flag, 'x']).refused, 'unknown-word', `${row} ${flag} x`);
+      read++;
+    }
+  }
+  assert.ok(read > 20, `${read} flags`);
 });
 
 test('reflex add keeps its hours and its most times, wherever they stand', () => {

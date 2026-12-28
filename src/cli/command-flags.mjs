@@ -236,7 +236,7 @@ export const WORDS = {
 /** The home's commands that refuse a word they do not know themselves, or take free text. */
 export const OWN_WORDS = new Set(['cast', 'dashboard', 'moments', 'news', 'profile', 'recordings', 'skill']);
 /** The flags of a command's own whose value stands behind them in its words, beside BEFORE. */
-const VALUED = new Set([...BEFORE, '--name', '--look', '--within', '--source', '--gap', '--as', '--use', '--limit-mb', '--soul']);
+const VALUED = new Set([...BEFORE, '--name', '--look', '--within', '--source', '--gap', '--as', '--use', '--limit-mb', '--seconds', '--page', '--time', '--ago', '--device', '--label', '--soul']);
 /** The refusal of words behind command `op` that it does not take (`rest`, the words as they were read), or null: nothing it was told is left out of what is sent. */
 export function wordsOver(op, rest) {
   const last = rest.indexOf('--drop'), own = last < 0 ? rest : rest.slice(0, last); // `--drop` takes every word behind it
