@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decode } from '../brief/copy.mjs';
-import { CreatorTold, EVENT_EDITS_MOST, EVENT_THINGS_MOST, EXPLAINS_MS, Explained, NAMED_MOST, SETTLE_MOST_MS, SETTLE_MS, Using, changedWith, creatorEvent, creatorWords, ownChanged, ownEvent, readNotice } from './creator-told.mjs';
+import { CreatorTold, EVENT_EDITS_MOST, EVENT_THINGS_MOST, EXPLAINS_MS, Explained, NAMED_MOST, SETTLE_MOST_MS, SETTLE_MS, Using, changedWith, creatorEvent, creatorWords, ownChanged, ownEvent, ownNow, readNotice } from './creator-told.mjs';
 import { changedBlock } from '../brief/brief.mjs';
 import { NextQueue } from './next-queue.mjs';
 import { STREAM_ALL, STREAM_KINDS, kindsOf, lineOf, needsTurn } from './stream-lines.mjs';
@@ -223,6 +223,16 @@ test('soulsimulation#11585: the Soul is told where it is, or how it comes back, 
   const out = said({ body: false });
   assert.equal(out.said, 'The creator took you out of the world; to come back in: `act life:join`.');
   for (const l of [out, said({ body: true })]) assert.equal(needsTurn(l), true);
+});
+
+test('soulsimulation#11585: while the copy does not hold the entry yet, only what the entry said is told: never "moved" to one taken out', () => {
+  const t = new CreatorTold(), now = () => ({ body: true, place: 'square', at_m: [1, 2] });
+  t.own(1000, 'removed', 41);
+  const b = t.settle(1000 + SETTLE_MS), said = (holds) => creatorWords(ownEvent(ownNow(b, holds, now)));
+  assert.match(said((v) => v < 41), /^The creator took you out of the world/);
+  assert.equal(said((v) => v <= 41), 'The creator moved you to square.', 'put back since: as the copy has it');
+  t.own(9000, 'moved', 50);
+  assert.equal(creatorWords(ownEvent(ownNow(t.settle(9000 + SETTLE_MS), () => false, now))), 'The creator moved you.', 'not where it stood before');
 });
 
 test('soulsimulation#11585: it is said within SETTLE_MS while things near it go on changing, and waits beside their line', () => {

@@ -182,7 +182,7 @@ import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
-import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, creatorWords, ownChanged, ownEvent, readNotice } from './creator-told.mjs';
+import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, creatorWords, ownChanged, ownEvent, ownNow, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
@@ -1780,7 +1780,7 @@ let bodyWas = null; // this Soul's body as the copy last had it, so an entry tha
 const hasBody = () => {
   for (const r of rowsOf(copy).values()) if (r.soul === ME) {
     bodyWas = r.id;
-    if (state.taken_out) { delete state.taken_out; save(); }
+    if (state.taken_out && holds(state.taken_out)) { delete state.taken_out; save(); } // back since: not a copy that still has it from before
     return true;
   }
   return false;
@@ -2244,8 +2244,9 @@ function creatorNotice(item) {
 /** soulsimulation#11585: an entry addressed to this Soul, before the copy has it: a creator moved its body, or took it out. */
 function creatorOnMe(e) {
   hasBody();
-  if (!e || !ownChanged(e, [ME, bodyWas].filter(Boolean))) return;
-  creatorTold.own(Date.now());
+  const did = e && ownChanged(e, [ME, bodyWas].filter(Boolean));
+  if (!did) return;
+  creatorTold.own(Date.now(), did, Number(e.get(1)) + 1);
   creatorAgain();
 }
 function creatorAgain() {
@@ -2262,10 +2263,11 @@ function creatorSettled() {
   const rows = titledRows(rowsOf(copy), heldKinds()), sight = inSight(rows, ME), used = usingNow(rows);
   if (b.own) {
     const at = whereOf(rows, ME), c = driveCtx(), stands = standAt();
-    const e = ownEvent({ body: hasBody(), place: at?.room.titled === true ? at.room.name : null, by: stands.at_m ? standsBy(c.rows, stands.at_m, c.placeAt) : null, ...stands });
+    const e = ownEvent(ownNow(b, holds, () => ({ body: hasBody(), place: at?.room.titled === true ? at.room.name : null, by: stands.at_m ? standsBy(c.rows, stands.at_m, c.placeAt) : null, ...stands })));
     if (bodyWas) creatorExplained.add([bodyWas], Date.now());
-    if (e.own === 'removed') { state.taken_out = true; save(); } // what a look says until it is back (`arrival`)
+    if (e.own === 'removed') { state.taken_out = b.need; save(); } // the version it went in: what a look says until it is back (`arrival`)
     creatorSaid.push(e);
+    if (creatorSaid.length > 8) creatorSaid.shift();
     note(e);
   }
   const told = creatorEvent(b, { name: (id) => rows.get(id)?.name ?? null, seen: (id) => sight.has(id), using: (id) => used.has(id) });

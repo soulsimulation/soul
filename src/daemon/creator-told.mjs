@@ -56,8 +56,12 @@ export function ownChanged(e, mine) {
   return did;
 }
 
+/** What is known of this Soul's own body when burst `b` settles: `now()`, as the copy has it, whatever came before in the same moment
+ *  (taken out and put back); while the copy does not hold the entry yet (`holds(version)`), only what the entry said. */
+export const ownNow = (b, holds, now) => (holds(b.need) ? now() : { body: b.did !== 'removed' });
+
 /** The event of this Soul's own body, moved or taken out: with a body, where it stands now (`place`, a name; `by`, what it
- *  stands by; `at_m`), whatever came before in the same moment (taken out and put back). */
+ *  stands by; `at_m`). */
 export const ownEvent = ({ body, place, by, at_m }) => ({ kind: 'creator', things: [], ...(!body ? { own: 'removed' } : { own: 'moved', ...(place ? { place } : by ? { by } : {}), ...(at_m ? { at_m } : {}) }) });
 
 /** How a thing ends up after `was` then `now` in one burst; null: nothing to say (added, then removed). A thing there
@@ -77,11 +81,12 @@ export class CreatorTold {
     this.open = null;
   }
 
-  /** The creator changed this Soul's own body: into the open burst too, which waits no longer than SETTLE_MS for more. */
-  own(now) {
+  /** The creator changed this Soul's own body (`did`, as `ownChanged` says; `need`, the version after that entry): into the open burst
+   *  too, which waits no longer than SETTLE_MS for more. */
+  own(now, did = 'moved', need = 0) {
     const b = this.open ?? (this.open = { since: now, last: now, things: new Map(), edits: [] });
     b.last = now;
-    b.own = now;
+    Object.assign(b, { own: now, did, need });
   }
 
   /** Joins notice `n` into the open burst; `names(id)`: a thing's name as the copy has it now (a removed one's last);
