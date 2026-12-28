@@ -226,6 +226,14 @@ export function copySpace(nodes) {
         half, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
       };
     },
+    /** The middle of a place as births take it (soulsimulation's `replica::arrival::middle`): of the box round its outline, or its
+     *  line, in its own frame; [x, z] m in the world, or null for no such node or one with neither. */
+    middleOf(id) {
+      const n = byId.get(String(id)), ring = n?.outline ?? n?.line;
+      if (!ring?.length) return null;
+      const [x, z] = [0, 1].map((k) => { const v = ring.map((p) => p[k]); return (Math.min(...v) + Math.max(...v)) / 2000; });
+      return inWorld(String(n.id), [x, 0, z]);
+    },
     /** A point in `id`'s own frame (mm, scaled as its solids are) on the world's plan: [x, z] m. */
     pointOf(id, [x, y, z]) {
       const n = byId.get(String(id)), mm = 1e-3 * ((n?.scale ?? 1_000_000) / 1_000_000);
@@ -884,12 +892,12 @@ async function copyOf(ask) {
 }
 
 /** The ground of the spot or the spots `free` gives, in words (`ground-words.mjs`), so that nobody draws bare ground to know it. */
-async function saidGround(out, { space, input, size: sz, nodes, ask }) {
+async function saidGround(out, { space, size: sz, nodes, ask }) {
   const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind))), { groundWords } = await import('./ground-words.mjs');
   if (!ground || !(out.at || out.spots?.length)) return {};
   let lines;
   // the spot is found and stands, whatever becomes of its words
-  try { lines = await groundWords(out.at ? [out.at] : out.spots.map((s) => s.at), sz, { space, input, ground: ground.id, ask, short: !out.at }); } catch (e) { return { ground: [`Ground: not read (${e.code ?? e.message}).`] }; }
+  try { lines = await groundWords(out.at ? [out.at] : out.spots.map((s) => s.at), sz, { space, ground: ground.id, ask, short: !out.at }); } catch (e) { return { ground: [`Ground: not read (${e.code ?? e.message}).`] }; }
   return out.at ? { ground: lines[0] } : { spots: out.spots.map((s, i) => ({ ...s, ground: lines[i][0] })) };
 }
 
@@ -903,7 +911,7 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
     const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...space.ways(), ...space.waters()] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
-    const said = verb === 'free' ? await saidGround(out, { space, input, size: o.size, nodes, ask }) : {};
+    const said = verb === 'free' ? await saidGround(out, { space, size: o.size, nodes, ask }) : {};
     return { ok: true, ...out, ...said, from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
