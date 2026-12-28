@@ -14,6 +14,9 @@ const within = (page, f) => { const was = KEYS.map((k) => globalThis[k]); Object
 class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } project() { return Object.assign(this, { x: this.x / 10, y: this.y / 10, z: 0.5 }); } }
 
 const LOOK = 'humanoid2-0123456789abcdef', WREN = 'a.1';
+/** What stands where the table goes: its model waits for its turn, not asked for yet; of two versions none is there, or one is; its file is broken. */
+const HOOK = { name: 'asset frame hook' }, OBJ = { queued: { userData: { fills: Promise.resolve() }, children: [HOOK] }, queuedOwn: { userData: {}, children: [HOOK] }, twoAsked: { userData: {}, children: [{ name: 'lod1' }, HOOK] },
+  twoUnseen: { userData: {}, children: [HOOK] }, two: { userData: { lodAsset: 't2' }, children: [{ name: 'lod1' }, HOOK] }, broken: { userData: {}, children: [{ name: 'asset missing' }] } };
 /** A page as the ones worlds serve: Wren on a chair of the template's (`origin`), a table set down since, and a pond. */
 function pageWith({ table = 'done', wren = LOOK, stand = null, filling = false, far = false, now = [] } = {}) {
   const at = { [WREN]: [1, 0, 0], 's.2': [1, 0, 0], 's.3': [far ? 200 : 3, 0, 0], 's.4': [5, 0, 1] };
@@ -22,20 +25,21 @@ function pageWith({ table = 'done', wren = LOOK, stand = null, filling = false, 
   const entities = new Map([['e_chair', { def: 'chair' }]]), drawn = new Map([['e_chair', { t0: 0, dur: 0, obj: {} }]]);
   if (table !== 'unheard') { nodes.get('s.3').origin = undefined; nodes.get('s.3').id = 'e_table'; entities.set('e_table', { def: 'table' }); }
   else nodes.get('s.3').origin = undefined;
-  if (table !== 'unheard' && table !== 'unbuilt') drawn.set('e_table', { t0: 0, dur: table === 'falling' ? 1e9 : 0, obj: {} });
+  if (table !== 'unheard' && table !== 'unbuilt') drawn.set('e_table', { t0: 0, dur: table === 'falling' ? 1e9 : 0, obj: OBJ[table] ?? { userData: {}, children: [{ name: 'its model' }] } });
   const figure = (model, geometry) => ({ position: { x: 1, y: 0, z: 0 }, userData: { bodyModel: model }, ...(geometry ? { geometry } : {}) });
   const people = { name: 'engine humans', children: wren ? [figure(wren)] : [] };
-  return { __assetStages: { t1: table === 'loading' ? 'fit' : 'done' },
+  return { __assetStages: { ...(/^(queued|two)/.test(table) ? {} : { t1: /^(loading|broken)$/.test(table) ? 'fit' : 'done' }) },
     v2: { world: { nodes, frame: (id) => ({ elements: [...Array(12).fill(0), ...(at[id === 'e_table' ? 's.3' : id] ?? at['s.4']), 1] }) }, capture: {}, director: { t: 7 } },
     __soulsEntity: { camera: { position: new P(0, 3, 0), updateMatrixWorld() {} }, scene: { children: [people, { children: stand ? [figure(null, { type: 'CapsuleGeometry' })] : [] }], getObjectByName: () => people },
-      layer: { filling, building: false, drawn, model: { entities, resolvedDef: (d) => ({ make: d === 'table' ? { kind: 'mesh', asset: 't1' } : { kind: 'gen', gen: 'chair/1' } }) } } } };
+      layer: { filling, building: false, drawn, model: { entities, resolvedDef: (d) => ({ make: d === 'table' ? { kind: 'mesh', asset: 't1', ...(/^two/.test(table) ? { lod1: 't2' } : {}) } : { kind: 'gen', gen: 'chair/1' } }) } } } };
 }
 const left = (o, asked = 's.2') => within(pageWith(o), () => unfinished([asked]));
 const none = { things: [], looks: [], unlisted: [] };
 
 test('what of the view is not drawn yet: a thing being built, falling into place or whose model is on its way; a Soul not in its own look', () => {
   assert.deepEqual(left({}), none);
-  for (const table of ['unbuilt', 'loading', 'falling']) assert.deepEqual(left({ table }), { ...none, things: ['Picnic table'] }, table);
+  for (const table of ['unbuilt', 'loading', 'falling', 'queued', 'queuedOwn', 'twoAsked', 'twoUnseen']) assert.deepEqual(left({ table }), { ...none, things: ['Picnic table'] }, table);
+  for (const table of ['two', 'broken']) assert.deepEqual(left({ table }), none, `${table}: what can stand there stands there`);
   assert.deepEqual(left({ table: 'unheard' }), { ...none, unlisted: ['Picnic table'] }, 'the stream has it, the page has not said a word of it');
   assert.deepEqual(left({ filling: true }), { ...none, things: ['ground'] });
   assert.deepEqual(left({ wren: 'woman-casual' }), { ...none, looks: ['Wren'] }, "a stranger's clothes");

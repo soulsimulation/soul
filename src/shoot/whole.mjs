@@ -32,6 +32,14 @@ export function unfinished([asked]) {
     p.project(c); return Math.abs(p.x) <= 1.05 && Math.abs(p.y) <= 1.05 && p.z < 1;
   };
   const named = (n) => n.placeName ?? n.name ?? `${n.kind.replace(/@.*$/, '').replace(/^.*:/, '')} ${n.id.split('.').pop()}`;
+  // The page's own marks on what it built (gen-mesh/mesh.mesh.ts): `fills` until its model has landed; with a lighter version
+  // for far away, `lodAsset` once one of the two stands there. A model may wait seconds for its turn before it is even asked for.
+  const empty = ({ obj }, make) => {
+    if (obj?.userData?.fills) return true; if (make?.kind !== 'mesh') return false;
+    const kids = obj?.children ?? [], waits = kids.some((o) => o.name === 'asset frame hook'), stage = stages[make.asset];
+    if (kids.some((o) => /^lod[01]$/.test(o.name)) || (make.lod1 && waits)) return !obj.userData.lodAsset;
+    return stage ? stage !== 'done' && !kids.some((o) => o.name === 'asset missing' || o.children?.some((c) => c.name === 'asset missing')) : waits;
+  };
   const things = [], looks = [], unlisted = [], people = e.scene?.getObjectByName?.('engine humans')?.children ?? null;
   // until a figure is made a plain capsule stands where the body is, in a group of its own
   const plain = people ? e.scene.children.flatMap((g) => (g.children ?? []).filter((o) => o.geometry?.type === 'CapsuleGeometry')) : [];
@@ -48,8 +56,7 @@ export function unfinished([asked]) {
     if (/^souls:/.test(n.kind)) continue; // the world's own records: a kind, a ground
     const key = built.has(n.origin) ? n.origin : own(n.id), d = built.get(key), thing = model.entities.get(key) ?? model.entities.get(n.origin), make = thing && model.resolvedDef?.(thing.def)?.make;
     if (d) {
-      const comes = make?.kind === 'mesh' && ![make.asset, make.lod1].some((f) => f && (stages[f] ?? 'done') === 'done');
-      if ((comes || now < d.t0 + d.dur * 1000) && seen(n)) things.push(named(n));
+      if ((empty(d, make) || now < d.t0 + d.dur * 1000) && seen(n)) things.push(named(n));
     } else if (thing) {
       if (make && make.kind !== 'none' && !/^(landform|lake|cliff|terrace|channel|brush)\//.test(make.gen ?? '') && seen(n)) things.push(named(n));
     } else if (!n.origin && seen(n)) unlisted.push(named(n)); // one of the template's (`origin`) came with the world, or is never built
