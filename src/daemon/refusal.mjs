@@ -215,7 +215,7 @@ export function goneTry(r, { nearest, shut = () => null }) {
   const args = Object.entries(r.args ?? {}), target = String(r.target ?? '').split(' ')[0];
   const shutIn = [target, ...args.map(([, v]) => v)].filter((v) => typeof v === 'string' && ID.test(v)).map((id) => shut(id)).find(Boolean);
   if (shutIn) {
-    const again = args.every(([, v]) => typeof v === 'string' && /^\S+$/.test(v)) ? `${word}:${target}${args.map(([k, v]) => ` ${k}=${v}`).join('')}` : null;
+    const again = args.every(([, v]) => typeof v === 'string' && /^[\w.:,@+-]+$/.test(v)) ? `${word}:${target}${args.map(([k, v]) => ` ${k}=${v}`).join('')}` : null;
     return { act: shutIn.act, name: shutIn.name, checked: shutIn.checked, ...(shutIn.sees && again ? { then: again } : {}),
       why: `the thing ${word} was asked of is in ${shutIn.in}, which is closed to you: ${shutIn.name} is its own act for what is in it` };
   }

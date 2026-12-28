@@ -401,6 +401,10 @@ test('soulsimulation#8531: an act on a thing gone since it was seen tries the ne
   const find = goneTry(r('thing-missing'), { nearest: () => null });
   assert.equal(find.command, 'find bite');
   assert.equal(goneTry(r('not_held'), { nearest: () => null }), undefined, 'another refusal is not this one');
+  // in a closed container that shows what it holds: open it, then the act again, given only where it can be sent as it is printed
+  const shut = () => ({ act: `open:${other}`, name: 'open', in: 'Bread bin', sees: true, checked: 'yes' }), again = (args) => goneTry({ ...r('thing-missing'), args }, { nearest: () => null, shut }).then;
+  assert.equal(again({ amount: '2', at: '-1.5,3' }), `bite:${loaf} amount=2 at=-1.5,3`);
+  for (const text of ['two words', 'one;two', '$(one)', '`one`']) assert.equal(again({ text }), undefined, text);
 });
 
 test('soulsimulation#8631: an amount refused tries only the way the world names, never a sibling refused the same way now', () => {
