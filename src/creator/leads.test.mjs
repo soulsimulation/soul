@@ -19,11 +19,15 @@ const god = (...words) => JSON.parse(spawnSync(process.execPath, [fileURLToPath(
 
 test('a word help has no page for: the page that is nearly it, else those that use it; each opens', () => {
   assert.equal(god('help', 'act').detail, 'no page "act": `help acts` is the nearest');
-  for (const word of ['shoot', 'house', 'colour', 'recordings']) {
+  for (const word of ['house', 'colour', 'picture']) {
     const said = god('help', word).detail, pages = [...said.matchAll(/`help ([a-z-]+)`/g)].map((m) => m[1]);
     assert.ok(pages.length, said);
     for (const p of pages) { const r = spawnSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), 'help', p], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir } }); assert.equal(r.status, 0, p); assert.match(r.stdout, new RegExp(word.replace(/s$/, ''), 'i')); }
   }
+  // a command of the Soul's own program: the page that teaches it, printed; a verb of `god` keeps its forms
+  const page = (word) => spawnSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), 'help', word], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir } }).stdout;
+  assert.match(page('recordings'), /^`recordings` is a command\. This page, `help pictures`, teaches it\.\n\n# help pictures/);
+  assert.match(page('undo'), /^god undo /);
   assert.equal(noPage('zzyzx', [['acts', 'a loom']]), 'no page "zzyzx", and none uses that word');
   assert.equal(noPage('(', [['acts', 'a (loom)']]), 'no page "("');
   assert.equal(god('help', 'act').topics.length > 10, true, 'and all the pages, as before');
@@ -53,6 +57,12 @@ test('an id that is gone, and a name typed for one: `god search`, which lists th
   assert.match(said('undefined is not an id'), /god search <its name>` gives it$/);
   assert.match(said('68 is not an id'), /god search <its name>` gives it$/);
   assert.equal(said('op 2 has no "in"'), FIX['edit.batch'], 'any other says what it said');
+  // the word typed is in the command said; an id that is gone keeps the general line
+  const missing = (detail) => withFix({ ok: false, code: 'edit.node-missing', detail }).fix;
+  assert.match(missing('bank-bench is not in the copy'), /god search "bank-bench"` gives the ids of the things here by that name or kind$/);
+  assert.match(missing('old bench is not in the copy. Nothing was made'), /god search "old bench"`/);
+  assert.match(missing('mine:chair is not a thing in the copy; describe lists them'), /god search "?mine:chair"?`/);
+  for (const gone of [ID, '68', 'undefined', 'x'.repeat(200)]) assert.equal(missing(`${gone} is not in the copy`), FIX['edit.node-missing'], gone);
 });
 
 test('a section only the library has: which to take out, and `make`; a building\'s words stay their own', () => {

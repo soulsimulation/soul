@@ -43,6 +43,7 @@ test('A1, A2: by place, by thing and by Soul, each under 2 s and 600 bytes, and 
     ['place', { by: 'place', id: room }, (a) => inRoom.has(a.node)],
     ['thing', { by: 'thing', id: desk }, (a) => a.node === desk],
     ['soul', { by: 'soul', id: KOFI }, (a) => a.actor === KOFI || a.node === KOFI],
+    ['world', { by: 'world', id: null }, () => true], // soulsimulation/soulsimulation#11484: nothing named
   ];
   for (const [what, ask, match] of asks) {
     counted.bytes = counted.requests = 0;
@@ -58,6 +59,7 @@ test('A1, A2: by place, by thing and by Soul, each under 2 s and 600 bytes, and 
     assert.equal(a.more, a.found - a.lines.length);
     // Each line is a row of the script, newest first: its time, and whoever and wherever it names.
     a.lines.forEach((line, k) => assert.ok(line.startsWith(when(t.newest[k].at)), `${what}: ${line}`));
+    if (what === 'world') { assert.deepEqual([a.about, a.memory], ['the whole world', undefined]); assert.ok(a.lines[0].includes(s.rows.get(t.newest[0].node).name), a.lines[0]); }
     if (what === 'thing') a.lines.forEach((line, k) => assert.ok(line.includes(s.rows.get(t.newest[k].actor).name), line));
     if (process.env.R16_REPORT) console.log(JSON.stringify({ question: what, ms: Math.round(ms), answerBytes: bytes, fetched: counted.bytes, requests: counted.requests, answer: a }));
   }

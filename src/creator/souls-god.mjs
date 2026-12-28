@@ -323,7 +323,7 @@
 //                                                free asks the world about each spot as a check-only edit, nothing
 //                                                written, and gives the first it would take (`world: takes`; a spot it
 //                                                refused is in `passed`; `unasked` and `why` when it could not ask)
-//   souls-god.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]   what happened
+//   souls-god.mjs history [--at <place> | --thing <id> | --soul <name>] [--since <µs>] [--until <µs>]   what happened
 //                                                there, from the world's public history, a day by default (R8c), and
 //                                                your own edits in closed containers while they can be undone
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
@@ -419,7 +419,7 @@ import { withOffTop } from './off-top.mjs';
 import { withCrosses } from './crosses.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { nearLevel, withNoWayIn } from './way-in.mjs';
-import { PAGES, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { PAGES, pageOf, pageText, skillText, taughtBy } from '../help/pages.mjs';
 import { leads, noPage, notJson } from './leads.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
@@ -839,13 +839,13 @@ const takeStocked = (args) => {
 };
 const node = (t) => (/^\d+$/.test(String(t)) ? Number(t) : String(t));
 
-/** R8c: `history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]` as the daemon's request. */
+/** R8c: `history [--at <place> | --thing <id> | --soul <name>] [--since <µs>] [--until <µs>]` as the daemon's request; with none of the three, the whole world's. */
 export function historyOf(words) {
-  const args = [...words], how = 'history --at <place> | --thing <id> | --soul <name> [--since <world µs>] [--until <world µs>]';
+  const args = [...words], how = 'history [--at <place> | --thing <id> | --soul <name>] [--since <world µs>] [--until <world µs>]';
   const at = takeOpt(args, '--at'), thing = takeOpt(args, '--thing'), soul = takeOpt(args, '--soul'), since = takeOpt(args, '--since'), until = takeOpt(args, '--until');
   const asked = [at, thing, soul].filter((v) => v !== undefined);
-  if (args.length || asked.length !== 1 || [since, until].some((t) => t !== undefined && !/^\d+$/.test(t))) throw usage(how);
-  return { op: 'history', ...(at !== undefined ? { at } : thing !== undefined ? { thing } : { soul }), ...(since !== undefined ? { since: Number(since) } : {}), ...(until !== undefined ? { until: Number(until) } : {}) };
+  if (args.length || asked.length > 1 || [since, until].some((t) => t !== undefined && !/^\d+$/.test(t))) throw usage(how);
+  return { op: 'history', ...(at !== undefined ? { at } : thing !== undefined ? { thing } : soul !== undefined ? { soul } : {}), ...(since !== undefined ? { since: Number(since) } : {}), ...(until !== undefined ? { until: Number(until) } : {}) };
 }
 
 /** R8a: the most things one row or grid places (one batch, all or none). */
@@ -2504,7 +2504,7 @@ if (isMain(import.meta.url)) {
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.forms !== undefined) { printWhole(inShape(asked.forms)); process.exit(0); }
     if (asked.help !== undefined) {
-      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : formsOf(asked.help));
+      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : formsOf(asked.help) ?? taughtBy(asked.help));
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
       else if (text === null) { out({ ok: false, code: 'help-topics', detail: noPage(asked.help, [...CREATOR_PAGES.map((t) => [t, creatorPageText(t)]), ...PAGES.filter((t) => !CREATOR_PAGES.includes(t) && !t.includes('/')).map((t) => [t, pageText(t)])]), topics: creatorIndex() }); process.exit(1); }
       else printWhole(inShape(text));

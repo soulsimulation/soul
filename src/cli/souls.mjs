@@ -134,7 +134,7 @@
 //                                             (C14). `--now "<line>"` on any other command sets it after that command
 //   souls.mjs wait [seconds]                  returns when something addressed to this Soul happened (an answer, or words
 //                                             said to or near it: `heard`, also in the next look), or at the timeout
-//   souls.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]
+//   souls.mjs history [--at <place> | --thing <id> | --soul <name>] [--since <µs>] [--until <µs>]
 //                                             what happened, from the public history and this Soul's memory: a day by
 //                                             default, at most seven, five lines, the rest counted (R16); --as <id>
 //                                             names which Soul asks, when the home has more than one
@@ -280,7 +280,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { COMMAND_PAGES, helpCommand, helpFor, indexLines, pageOf, pageText, pagesUsing, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, taughtBy, helpCommand, helpFor, indexLines, pageOf, pageText, pagesUsing, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -692,6 +692,8 @@ export function help(home, named, topic, command = false) {
   const howto = command ? null : activityHelp(home, topic);
   if (howto) return howto;
   // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
+  const taught = COMMAND_WORDS.has(topic) ? taughtBy(topic, USAGES[topic]) : null;
+  if (taught) return { ok: true, topic: COMMAND_PAGES.get(topic), text: inShape(taught) };
   if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
   // A word some pages use: those pages, all of them up to PAGES_NAMED. A long phrase is cut, so that they fit in the 200 characters shown.
   const using = pagesUsing(topic), more = using.length - PAGES_NAMED;

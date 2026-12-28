@@ -155,6 +155,17 @@ const TEACHES = {
 export const COMMAND_PAGES = new Map(Object.entries(TEACHES).flatMap(([page, commands]) => commands.map((c) => [c, page])));
 
 /**
+ * The page that teaches a command, printed when the command's own word is asked for (`help shoot`, `shoot --help`), under a
+ * line that says so and gives its `usage`, if it has one; null for a word that is no command. The core is not printed so:
+ * it is long, and who asks has read it (soulsimulation/soulsimulation#11484: seven of nine strangers were only told which page).
+ */
+export function taughtBy(command, usage = null) {
+  const page = COMMAND_PAGES.get(command);
+  if (page === undefined || page === 'skill') return null;
+  return `\`${command}\` is a command${usage ? `: ${usage}` : ''}. This page, \`help ${page}\`, teaches it.\n\n${pageText(page)}`;
+}
+
+/**
  * The page an answer names in its `help` field (K04 rule 3), or undefined: a refusal whose code a page explains, or an
  * answer that opens a state the core does not teach. Never on a plain look, find, inspect or done act.
  */

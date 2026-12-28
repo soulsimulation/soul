@@ -292,7 +292,7 @@ export function thingOf(id) {
   // #8198: a titled thing (a book) by its title, as `look` and `find` name it
   const rows = titledRows(rowsOf(copy), heldKinds()), row = rowOfId(rows, id);
   if (!row) {
-    return { ok: false, code: 'inspect.unknown-id', detail: `${id ?? '(none)'} is not an id this Soul's copy holds; ids come from look and find`, did_you_mean: nearestIds(rows.values(), id) };
+    return { ok: false, code: 'inspect.unknown-id', detail: `${id ?? '(none)'} is not an id this Soul's copy holds; ids come from look and find${/[g-z]/i.test(String(id ?? '')) ? ': `find` takes a name or a sort of thing' : ''}`, did_you_mean: nearestIds(rows.values(), id) };
   }
   // A Soul's body has the family's forms (E21, #2791), as `can` and `act` read them.
   const kinds = heldKinds(), entry = kinds[row.entry ?? row.kind];
@@ -376,16 +376,15 @@ export async function historyAnswer(req) {
   // souls#6346: a seat read before `doctor --fix` (or `upgrade`) filled the world's history reads it once more here.
   const base = seat.history || savedHistory();
   if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it` };
-  const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
-  if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
+  const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : 'world';
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();
   for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, cleanName(v.person.name, 40) || v.person.id);
   // #6062: a joined body is its own node; the world's history and memory name its Soul, so `--soul <name>` asks that.
   for (const r of rows.values()) if (r.soul && r.name && !names.has(r.soul)) names.set(r.soul, r.name);
   const asked = String(req.at ?? req.thing ?? req.soul), low = asked.toLowerCase(), named = [...rows.values()].find((r) => r.name.toLowerCase() === low) ?? [...rows.values()].find((r) => r.called?.some((n) => n.toLowerCase() === low));
-  const id = ID.test(asked) ? asked : low === 'me' ? ME
+  const id = by === 'world' ? null : ID.test(asked) ? asked : low === 'me' ? ME
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
-  if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
+  if (!id && by !== 'world') return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
   const get = async (key) => { const r = await fetchFresh(new URL(key, base), {}, { keep: true }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });

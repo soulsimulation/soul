@@ -34,11 +34,12 @@ test('the table of commands and pages is the Help column of docs/commands.md, fo
   assert.deepEqual([...COMMAND_PAGES.keys()].sort(), LISTED);
 });
 
-test('help <command> and <command> --help name the page that teaches it, whole in the 200 characters shown', async () => {
+test('help <command> and <command> --help print the page that teaches it; the core, which is long, is named, whole in the 200 characters shown', async () => {
   for (const c of LISTED) {
     for (const words of c === 'help' ? [['help', c]] : [['help', c], [c, '--help'], [c, 'x', '--help']]) {
       const a = await asked(...words), said = words.join(' ');
-      if (a.ok) { assert.ok([c, COMMAND_PAGES.get(c)].includes(a.topic), `${said}: ${a.topic}`); continue; }
+      if (a.ok) { assert.ok([c, COMMAND_PAGES.get(c)].includes(a.topic), `${said}: ${a.topic}`); assert.ok(a.howto || a.topic === 'skill' || a.text.includes(pageText(a.topic).split('\n')[0]), said); continue; }
+      assert.equal(COMMAND_PAGES.get(c), 'skill', `${said}: a page is printed, not only named`);
       const page = `help ${COMMAND_PAGES.get(c)}`;
       assert.deepEqual([a.code, a.help], ['help-topics', page], said);
       assert.ok(a.detail.includes(`\`${page}\``) && a.detail.length <= 200, `${said}: ${a.detail}`);
@@ -52,9 +53,9 @@ test('help <command> and <command> --help name the page that teaches it, whole i
     assert.deepEqual((await asked('help', flag)).commands, LISTED, `help ${flag}`);
   }
   for (const text of ['what does -h do', '--helper', '-hi', 'help', '-5']) assert.deepEqual(commandFirst(['say', 'Bob', text], () => []), ['say', 'Bob', text], text);
-  for (const [c, words] of [['retire', '`help account` teaches it; retire <name|id> [--as alias] | retire wait'], ['revoke', '`help account` teaches it; revoke <name|id> [--as alias]']])
-    assert.ok((await asked(c, '--help')).detail.endsWith(words), c);
-  assert.equal((await asked('skill', '--help')).help, 'help account', 'the command `skill`, not the core');
+  for (const [c, words] of [['retire', 'retire <name|id> [--as alias] | retire wait'], ['revoke', 'revoke <name|id> [--as alias]']])
+    assert.ok((await asked(c, '--help')).text.startsWith(`\`${c}\` is a command: ${words}. This page, \`help account\`, teaches it.\n\n# help account`), c);
+  assert.equal((await asked('skill', '--help')).topic, 'account', 'the command `skill`, not the core');
   assert.deepEqual((await asked('help', '--help')).commands, LISTED, 'help itself: its index');
 });
 
@@ -111,7 +112,7 @@ test('a kind with a command\'s name keeps its how-to, which names the command\'s
   writeFileSync(join(home, 'kinds/calendar.json'), JSON.stringify({ format: 'souls-entry/1', kind: 'eden:calendar', owner: 'thing', card: {}, text: {} }));
   const kind = await asked('help', 'calendar'), command = await asked('calendar', '--help');
   assert.deepEqual([kind.howto?.[0].kind, kind.help], ['eden:calendar', 'help time']);
-  assert.deepEqual([command.howto, command.code, command.help], [undefined, 'help-topics', 'help time']);
+  assert.deepEqual([command.howto, command.ok, command.topic], [undefined, true, 'time']);
 });
 
 test('<command> --help sends nothing and changes nothing: no note to the developers, no logout', async () => {
@@ -137,10 +138,10 @@ globalThis.fetch = async (url) => { throw new Error('asked with fetch: ' + url);
   for (const [words, page] of [[['feedback', '--help'], 'help safety'], [['Mira', 'feedback', '--help'], 'help safety'], [['logout', '--help'], 'help account'],
     [['feedback', '-h'], 'help safety'], [['logout', '-h'], 'help account'], [['logout', '--Help'], 'help account'], [['logout', '--help=all'], 'help account']]) {
     const a = run(...words);
-    assert.deepEqual([a.ok, a.code, a.help], [false, 'help-topics', page], `${words.join(' ')}: ${JSON.stringify(a)}`);
+    assert.deepEqual([a.ok, `help ${a.topic}`], [true, page], `${words.join(' ')}: ${JSON.stringify(a).slice(0, 300)}`);
     // The tool server reads the same words the same way, in this process.
     const door = await runFast(words, { home, env: {}, slow: () => assert.fail(`${words.join(' ')} ran`) });
-    assert.equal(door.answer.code, 'help-topics', JSON.stringify(door.answer));
+    assert.equal(`help ${door.answer.topic}`, page, JSON.stringify(door.answer).slice(0, 300));
   }
   assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'nothing was asked of the directory');
   assert.equal(readFileSync(join(home, 'credentials.json'), 'utf8'), kept, 'the login is kept');

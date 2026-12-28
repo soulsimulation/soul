@@ -188,7 +188,9 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   // R8c: history asks one place, thing or Soul, with an optional span in world µs
   assert.deepEqual(historyOf(['--at', 'square']), { op: 'history', at: 'square' });
   assert.deepEqual(historyOf(['--thing', 'aa-3', '--since', '100', '--until', '200']), { op: 'history', thing: 'aa-3', since: 100, until: 200 });
-  for (const bad of [[], ['--at', 'a', '--thing', 'b'], ['--soul', 'x', '--since', 'yesterday'], ['--at', 'a', 'extra']])
+  assert.deepEqual(historyOf([]), { op: 'history' }, 'none of the three: the whole world\'s');
+  assert.deepEqual(historyOf(['--since', '5']), { op: 'history', since: 5 });
+  for (const bad of [['--at', 'a', '--thing', 'b'], ['--soul', 'x', '--since', 'yesterday'], ['--at', 'a', 'extra']])
     assert.throws(() => historyOf(bad), (e) => e.code === 'usage', bad.join(' '));
   // R8a: a row or a grid is one batch of places, centred on --at, named 1..n in order
   assert.deepEqual(opsOf('place', ['lamp', '--in', 'aa-0', '--at', '0,0,5', '--row', '3', '--gap', '2']).map((o) => [o.name, o.at]),

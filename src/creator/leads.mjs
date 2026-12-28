@@ -41,6 +41,9 @@ export function leads(out, prefix) {
   if (THE_LIBRARYS.includes(section)) return `take \`${section}\` out of the record. A thing like one of the library, without what only the library has: \`${prefix} god make --name mine:<name> --like <its kind>\`, which writes the record to go on from`;
   const as = section && meant(section);
   if (as) return `is \`${section}\` its \`${as}\`? Name it so, with what it holds. The sections of a record: ${SECTIONS.join(', ')}`;
+  // the word itself, where it was typed for an id: a kind's or a thing's name, never an id that is gone
+  const name = out?.code === 'edit.node-missing' && /^(.+?) is not (?:in the copy|a thing in the copy)(?:[.;]|$)/s.exec(detail)?.[1];
+  if (name && name.length <= WORDS_MOST && /[g-z]/i.test(name) && name !== 'undefined') return `it is no id: \`${prefix} god search ${commandName(name)}\` gives the ids of the things here by that name or kind`;
   const typed = out?.code === 'edit.batch' && /^(.+) is not an id$/s.exec(detail)?.[1];
   if (typed) return /[\p{L}]/u.test(typed) && typed !== 'undefined' ? `an id goes there: \`${prefix} god search ${commandName(typed)}\` gives that of a thing here by its name` : `an id goes there, whole, as \`${prefix} god search <its name>\` gives it`;
   return null;
