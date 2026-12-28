@@ -117,7 +117,7 @@ test('its picture leaves out what a page leaves out: a side seen from behind', (
 test('god model: a script in the home that works as it is, is never written over, and finds the client after an upgrade', () => {
   const home = path(dir, 'a home/.souls'), said = startModel('stone_well', { home, command: 'node ~/.souls/soul.mjs' });
   assert.equal(said.script, path(home, 'models-own/stone_well.mjs'));
-  assert.equal(said.run, `node ${JSON.stringify(said.script)}`, 'a path with a space is one word');
+  assert.equal(said.run, `node "${said.script.replaceAll('\\', '/')}"`, 'a path with a space is one word');
   const run = (file) => { const r = spawnSync(process.execPath, [file], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
   const made = run(said.script);
   assert.equal(made.mend, undefined, String(made.mend));
