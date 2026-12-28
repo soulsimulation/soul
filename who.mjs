@@ -1,25 +1,39 @@
-// Reads the trial's log: which ends were nobody's wish, and which kills were aimed at a number that had ended.
+// Trial: reads the log of one run. For each request cut off: who listened on that pipe, what became of it, and which
+// OTHER test file last touched the same process, pipe, folder or the clock before it.
 import { readFileSync } from 'node:fs';
-const rows = readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map((l) => { const [t, pid, what, ...r] = l.split(' '); return { t: Number(t), pid: Number(pid), what, r, l }; }).sort((a, b) => a.t - b.t);
-const live = new Map(), names = new Map(), count = {}; const bump = (k) => { count[k] = (count[k] ?? 0) + 1; };
-const near = (t, pids) => rows.filter((x) => Math.abs(x.t - t) < 1500 && (pids.includes(x.pid) || pids.includes(Number(x.r[0])))).slice(0, 14).forEach((x) => console.log('      ', x.t - t, x.l.slice(14, 330)));
-const wished = new Set();
+const VICTIM = /^(repeat|first-read)\.test\.mjs$/;
+const rows = readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map((l) => { const [t, pid, test, what, ...r] = l.split(' '); return { t: Number(t), pid: Number(pid), test, what, r, words: r.join(' ') }; });
+rows.sort((a, b) => a.t - b.t);
+const show = (x, t0) => `${x.t - t0} ms ${x.test} [${x.pid}] ${x.what} ${x.words.slice(0, 260)}`;
+const count = {}, bump = (k) => { count[k] = (count[k] ?? 0) + 1; };
+const live = new Map(), pipe = new Map(), aimed = new Map(), wrong = [], out = [[], []];
+const report = (x, title, pid, at) => {
+  const mine = VICTIM.test(x.test), say = (l) => out[mine ? 0 : 1].push(l);
+  say(`${mine ? 'HIT' : 'other'} ${title} ${new Date(x.t).toISOString()} ${show(x, x.t)}`);
+  if (!mine) return;
+  const folder = /souls-[a-z-]+[A-Za-z0-9]{6}/.exec(rows.find((y) => y.pid === pid && y.what === 'START')?.words ?? '')?.[0];
+  const touches = (y) => y.pid === pid || Number(y.r[0]) === pid || (['KILL', 'TASKKILL'].includes(y.what) && y.words.includes(String(pid))) || (at && y.r[0] === at) || (folder && y.words.includes(folder)) || y.what === 'CLOCK';
+  const near = rows.filter((y) => y.t <= x.t + 1500 && touches(y));
+  const other = near.filter((y) => y.test !== x.test && y.t <= x.t + 50).at(-1);
+  say(`HIT   LAST TOUCHED BY ANOTHER TEST: ${other ? show(other, x.t) : 'nobody: no other test file touched this process, pipe, folder or the clock'}`);
+  for (const y of near.filter((y) => y.t > x.t - 8000).slice(-30)) say(`HIT     ${show(y, x.t)}`);
+  const open = new Map(); for (const y of rows) { if (y.t > x.t) break; if (y.test === '-' || y.test === x.test) continue; if (y.what === 'START') open.set(y.pid, y.test); if (y.what === 'EXIT') open.delete(y.pid); }
+  say(`HIT   running beside: ${[...new Set(open.values())].join(', ')}`);
+  say(`HIT   every kill in the 3 s before: ${rows.filter((y) => /KILL/.test(y.what) && y.t > x.t - 3000 && y.t <= x.t + 50).map((y) => show(y, x.t)).join(' | ') || 'none'}`);
+};
 for (const x of rows) {
-  const to = Number(x.r[0]);
-  if (x.what === 'START') { if (live.has(x.pid)) bump('number used again, no end seen'); live.set(x.pid, { from: x.t, name: x.r.slice(1).join(' ') }); names.set(x.pid, x.r.slice(1).join(' ')); }
-  if (x.what === 'EXIT') { const l = live.get(x.pid); if (l) l.exit = { t: x.t, code: x.r[0] }; }
-  if (x.what === 'THROWN') { bump('thrown'); if (/daemon\.mjs/.test(names.get(x.pid) ?? '')) console.log('WHO THROWN in a daemon', x.l.slice(14, 500)); }
+  const to = Number(x.r[0]); bump(x.what);
+  if (x.what === 'START') { live.set(x.pid, { x, ended: null }); if (aimed.has(x.pid)) bump('NUMBER GIVEN AGAIN AFTER IT WAS KILLED'); }
+  if (x.what === 'EXIT') { const l = live.get(x.pid); if (l) l.ended = x; }
+  if (x.what === 'LISTEN') pipe.set(x.r[0], x.pid);
+  if (x.what === 'CLOCK') out[1].push(`CLOCK ${show(x, x.t)}`);
   if (['KILL', 'HANDLEKILL', 'TASKKILL'].includes(x.what)) {
-    bump(x.what); const at = x.what === 'TASKKILL' ? Number(/(\d+)/.exec(x.r.slice(1).join(' '))?.[1]) : to; wished.add(`${at}`);
-    const l = live.get(at);
-    if (x.what !== 'HANDLEKILL') console.log('WHO', x.what, x.t, 'by', x.pid, (names.get(x.pid) ?? '').slice(0, 70), '->', at, l ? `${l.exit ? 'ENDED BEFORE' : 'live'} ${l.name.slice(0, 110)}` : 'unknown', x.r.slice(1).join(' ').slice(0, 160));
+    const at = x.what === 'TASKKILL' ? Number(/(\d+)/.exec(x.r.slice(1).join(' '))?.[1]) : to, l = live.get(at);
+    aimed.set(at, x);
+    if (l && l.x.test !== x.test) wrong.push(`STRANGER KILLED ${new Date(x.t).toISOString()} ${show(x, x.t)} -> a program of ${l.x.test}, started ${x.t - l.x.t} ms before${l.ended ? ', already ended' : ', LIVE'}`);
   }
-  if (x.what === 'GONE') {
-    const l = live.get(to), wish = wished.delete(`${to}`);
-    if (l && /daemon\.mjs/.test(l.name)) { bump(`daemon ended ${x.r[1]} ${x.r[2]}${l.exit ? '' : ' WITHOUT ITS OWN EXIT'}${wish ? ' (killed)' : ''}`);
-      if (!l.exit && !wish) { console.log('WHO DIED', x.l.slice(0, 260)); near(x.t, [to]); } }
-    live.delete(to);
-  }
-  if (x.what === 'CUT') { bump(`cut ${x.r[0]}`); if (x.r[0] !== 'say') console.log('WHO CUT', x.t, 'in', (names.get(x.pid) ?? '').slice(0, 60), x.r.join(' ')); }
+  if (x.what === 'CUT') report(x, 'request cut off', pipe.get(x.r[0]), x.r[0]);
+  if (x.what === 'GONE') { const l = live.get(to); if (l && /daemon\.mjs/.test(l.x.words) && !l.ended && !(aimed.get(to)?.t >= l.x.t)) report({ ...x, test: l.x.test }, 'daemon ended without its own exit, killed by nobody seen', to, null); }
 }
-console.log('WHO COUNTS', JSON.stringify(count));
+for (const l of [...wrong, ...out[0], ...out[1].slice(0, 25)]) console.log(l);
+console.log('COUNTS', JSON.stringify(count));

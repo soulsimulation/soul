@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -66,13 +66,9 @@ export function request(socket, req, ms = 5000) {
     c.on('error', (e) => { errs = e.code; settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : !CUT.includes(e.code) ? e : reached ? closed() : Object.assign(e, { code: 'ECONNREFUSED' })); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
     c.on('close', () => { settle(); fail(closed());
-      if (buf.indexOf('\n') < 0 && !errs) globalThis.__who?.('CUT', req?.op, `connected ${atC !== null}`, `after ${Math.round(performance.now() - at0)}`, String(socket).split(/[\\/]/).slice(-6).join('/'));
-      if (buf.indexOf('\n') < 0 && !errs && req?.op !== 'probe' && process.env.CUTS) {
-        const row = { op: req?.op, connected: atC === null ? null : Math.round(atC - at0), ms: Math.round(performance.now() - at0), got: buf.length, wrote: c.bytesWritten, late: late !== null };
-        const p = createConnection(atSocket(socket, (x) => x)); let said = '';
-        p.on('connect', () => p.write('{"op":"status","peek":true}\n')); p.on('data', (d) => { said += d; if (said.includes('\n')) { p.end(); tell(`alive pid ${JSON.parse(said).pid} uptime ${JSON.parse(said).uptimeS ?? ''}`); } });
-        p.on('error', (e) => tell(`gone ${e.code}`)); p.on('close', () => tell('cut again'));
-        let told = false; const tell = (then) => { if (told) return; told = true; try { appendFileSync(process.env.CUTS, `CUT ${process.argv[1]?.split(/[\\/]/).pop()} ${JSON.stringify(row)} then ${then}\n`); } catch {} };
+      if (buf.indexOf('\n') < 0 && (!errs || (reached && CUT.includes(errs))) && globalThis.__who) { // TRIAL
+        let log = ''; try { log = readFileSync(join(dirname(socket), 'daemon.log'), 'utf8').slice(-300); } catch (e) { log = `no log ${e.code}`; }
+        globalThis.__who('CUT', atSocket(socket, (x) => x).split(/[\\/]/).slice(-5).join('/'), req?.op, `connected ${atC !== null}`, `after ${Math.round(performance.now() - at0)}`, `error ${errs}`, `timed-out ${late !== null}`, `LOG ${log}`);
       }
     });
   });

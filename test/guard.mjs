@@ -80,7 +80,8 @@ if (process.env.SOULS_HOME && persons(real(resolve(process.env.SOULS_HOME)))) de
 /** Where the disk has `path`, as given: folded first (`resolve`), `link/..` would be this folder, and the disk goes up from where the link leads. */
 const onDisk = (path) => real(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
 const ownAt = (at) => OWN.some((dir) => within(dir, at)) && !persons(at), own = (path) => { try { return ownAt(onDisk(path)); } catch { return false; } };
-const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}), ...(process.env.WHOLOG ? { WHOLOG: process.env.WHOLOG } : {}) };
+if (process.env.WHOLOG && /\.test\.mjs$/.test(process.argv[1] ?? '')) process.env.WHOTEST = basename(process.argv[1]); // TRIAL
+const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}), ...(process.env.WHOLOG ? { WHOLOG: process.env.WHOLOG, WHOTEST: process.env.WHOTEST ?? '' } : {}) };
 const withGuard = (env) => ({ ...PASSED, ...env, NODE_OPTIONS: String(env.NODE_OPTIONS ?? '').includes(HERE) ? env.NODE_OPTIONS : `${env.NODE_OPTIONS ?? ''} --import=${HERE}`.trim() });
 Object.assign(process.env, withGuard(process.env)); // for a program started with this process's own environment
 
@@ -182,7 +183,7 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
 
 // TRIAL (never to land): who starts, ends and kills whom
 if (process.env.WHOLOG && isMainThread) {
-  const say = (...w) => { try { appendFileSync(process.env.WHOLOG, `${Date.now()} ${process.pid} ${w.join(' ').replace(/\s+/g, ' ').slice(0, 700)}\n`); } catch { /* none */ } };
+  const say = (...w) => { try { appendFileSync(process.env.WHOLOG, `${Date.now()} ${process.pid} ${process.env.WHOTEST || '-'} ${w.join(' ').replace(/\s+/g, ' ').slice(0, 700)}\n`); } catch { /* none */ } };
   globalThis.__who = say;
   say('START', process.ppid, process.argv.slice(1).map((a) => a.split(/[\\/]/).slice(-4).join('/')).join(' '));
   process.on('exit', (code) => say('EXIT', code));
@@ -192,6 +193,14 @@ if (process.env.WHOLOG && isMainThread) {
   const P = child.ChildProcess.prototype, was = P.spawn, wasKill = P.kill;
   P.spawn = function (o) { const r = was.call(this, o), pid = this.pid; this.once('exit', (c, sig) => say('GONE', pid, String(c), String(sig), (o.args ?? []).map((a) => String(a).split(/[\\/]/).slice(-3).join('/')).join(' ').slice(0, 300))); return r; };
   P.kill = function (sig) { say('HANDLEKILL', this.pid, sig, `ended ${this.exitCode}`); return wasKill.call(this, sig); };
+  // shared things: pipes and ports, folders removed or renamed, the clock
+  const nets = await import('node:net'), last = (x) => String(x).split(/[\\/]/).slice(-5).join('/');
+  const where = (args) => { let a = args[0]; if (Array.isArray(a)) a = a[0]; return typeof a === 'object' && a ? a.path ?? `port ${a.port}` : typeof a === 'number' ? `port ${a}` : a; };
+  const listen = nets.Server.prototype.listen, connect = nets.Socket.prototype.connect;
+  nets.Server.prototype.listen = function (...a) { say('LISTEN', last(where(a))); this.once('close', () => say('UNLISTEN', last(where(a)))); return listen.apply(this, a); };
+  nets.Socket.prototype.connect = function (...a) { const at = where(a); if (/souls-/.test(String(at))) say('CONNECT', last(at)); return connect.apply(this, a); };
+  for (const of of [fs, fs.promises]) for (const n of ['rm', 'rmSync', 'rmdir', 'rmdirSync', 'rename', 'renameSync']) { const f = of[n]; if (typeof f !== 'function') continue; of[n] = Object.assign(function (at, ...r) { if (!/^rename/.test(n) || !/\.(tmp|json|jsonl)$/.test(String(at))) say(/^rename/.test(n) ? 'MOVE' : 'REMOVE', last(at)); return f.call(this, at, ...r); }, f); }
+  const c0 = Date.now() - performance.now(); let drift = 0; setInterval(() => { const d = Math.round(Date.now() - performance.now() - c0); if (Math.abs(d - drift) > 100) { say('CLOCK', 'jumped', d - drift); drift = d; } }, 250).unref();
   for (const f of ['execFileSync', 'execFile', 'spawnSync', 'execSync']) { const fn = child[f]; const w = function (cmd, ...a) { if (/taskkill|Stop-Process/i.test(`${cmd} ${JSON.stringify(a[0] ?? '')}`)) say('TASKKILL', cmd, JSON.stringify(a[0])); return fn.call(this, cmd, ...a); }; child[f] = Object.assign(w, fn); if (fn[promisify.custom]) w[promisify.custom] = fn[promisify.custom]; }
   syncBuiltinESMExports();
 }

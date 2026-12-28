@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { on: [windows-2025], part: [1, 2, 3] }
+      matrix: { on: [windows-2025], half: [whole, before, after] }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,10 +24,9 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: The real set, and who ends whom
+      - name: The set in the order that went red, whole or one side of the victim, and who touched what
         shell: bash
-        run: |
-          end=$((SECONDS + 1000)); k=0
-          while [ $SECONDS -lt $end ]; do k=$((k+1)); export WHOLOG="$RUNNER_TEMP/who-$k.txt"; : > "$WHOLOG"
-            npm run check -- --part=${{ matrix.part }}/3 > out.txt 2>&1 && c=0 || c=$?; echo "RUN $k part ${{ matrix.part }} exit $c"
-            grep -aE "^not ok|code: 'daemon|error:" out.txt | head -12 || true; node who.mjs "$WHOLOG" | cut -c1-420 | head -150 || true; done
+        run: bash halves.sh ${{ matrix.half }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "who-${{ matrix.half }}", path: "${{ runner.temp }}/who", retention-days: 3 }
