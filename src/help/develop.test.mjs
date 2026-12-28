@@ -48,7 +48,7 @@ test('help develop is a page nothing offers: not in the index, in no answer\'s h
   for (const [answer, command] of answers) assert.notEqual(helpFor(answer, command), 'help develop');
   const naming = PAGES.filter((p) => p !== 'develop' && pageText(p).includes('`help develop`'));
   assert.deepEqual(naming, ['safety']);
-  assert.equal(pageText('safety').trimEnd().split('\n').at(-1), 'See also: `help develop`');
+  assert.equal(pageText('safety').trimEnd().split('\n').at(-1), 'See also: `help develop`, `help away-setup`');
 });
 
 test('the page keeps a rehearsal apart and sends the agent to the guide, which is in the repository', () => {
