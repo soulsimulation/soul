@@ -1,7 +1,7 @@
 // K60 (soulsimulation/soulsimulation#6212; docs/design/multi-soul-director.md section 10): `cast up`, a whole cast from one
 // small file, so a staged world, a test or a new owner gets five ready Souls from one command instead of twenty.
 //
-//   cast up <cast.json | picnic | workshop> [--world <world url>] [--owner <test person>]
+//   cast up <cast.json | picnic | workshop> [--world <world url>] [--owner <test person>] [--no-listener]
 //
 // The file (`souls-cast/1`; a model can write it):
 //   { "world": "<world url>", "story": "<a line or two for the director's notes>",
@@ -24,12 +24,19 @@
 // then lists the world's bodies: with the file corrected, a second run dresses that Soul. On any other world (soul.game) it never pairs without
 // a login the owner made: it asks for that one login, prints what the owner must approve once, and a later run waits
 // for that approval and goes on.
+//
+// soulsimulation#10892: an app's sandbox that keeps the client out gets the owner's one question (`ask`), for the whole cast:
+// before a Soul is paired where it keeps the network or the home; else once all are paired, with no wait for each.
+// `--no-listener` is their yes without the listener: kept for each Soul before its client starts.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Refused, soulsWithTokens } from './home.mjs';
 import { askOf } from '../soul/clean.mjs';
+import { askFirst } from '../daemon/allow-ask.mjs';
+import { setListening } from '../daemon/stream-lines.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 import { keyHeld } from './world-key.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { frontOf, turnRun } from '../wake/turn.mjs';
@@ -51,7 +58,7 @@ export const WORN_MS = 10_000;
 const BODIES_MS = 5_000, BODIES_MOST = 4 << 20;
 /** The most bodies an answer names: the list is the world's own and may be of any length. */
 export const BODIES_SHOWN = 40;
-const USAGE = 'cast up <cast.json | picnic | workshop> [--world <world url>] [--owner <test person, local worlds only>]';
+const USAGE = 'cast up <cast.json | picnic | workshop> [--world <world url>] [--owner <test person, local worlds only>] [--no-listener]';
 /** What `wear` takes for a body's name. */
 const BODY_NAME = /^[A-Za-z0-9_.:@-]{1,80}$/;
 const SOUL_KEYS = ['name', 'character', 'body', 'look'];
@@ -144,12 +151,13 @@ export function readCast(text, { world } = {}) {
   return cast;
 }
 
-/** `cast up`'s words: `{file, world, owner}`, or a refusal. */
+/** `cast up`'s words: `{file, world, owner}` and `noListener` where it is said, or a refusal. */
 export function castUpArgs(args) {
   const a = { file: null, world: undefined, owner: undefined };
   for (let k = 0; k < args.length; k++) {
     if (args[k] === '--world' && args[k + 1] && a.world === undefined) a.world = args[++k];
     else if (args[k] === '--owner' && args[k + 1] && a.owner === undefined) a.owner = args[++k];
+    else if (args[k] === '--no-listener') a.noListener = true;
     else if (!args[k].startsWith('--') && a.file === null) a.file = args[k];
     else fail('cast-up-usage', USAGE);
   }
@@ -191,13 +199,15 @@ export function notesText({ world, story, rows, now }) {
  * `login({url, wait})` (→ `{connected}` or the approval `{link, code}`; `wait` waits a bounded time for an approval
  * already asked), `hasAccount()`, `ask(soul, req)` (one daemon request; the first starts the Soul's client) and
  * `dress(soul, req)` (a wear or look-set waited to its end) and `bodies(gateway)` (the names of the world's bodies).
- * `names` is machineNames' set. → the answer.
+ * `names` is machineNames' set, `again` the command as it was run. → the answer.
  */
-export async function castUp({ home, cast, owner, names, io, now = Date.now, joinMs = JOIN_MS, wornMs = WORN_MS, every = 250 }) {
+export async function castUp({ home, cast, owner, names, io, again = `${commandPrefix()} cast up`, noListener = false, now = Date.now, joinMs = JOIN_MS, wornMs = WORN_MS, every = 250 }) {
   const t0 = now();
   const taken = cast.souls.filter((s) => takenFromMachine(s.name, names)).map((s) => s.name);
   if (taken.length) fail('cast-name-taken', `${taken.join(', ')}: a name taken from this computer or its account; each Soul gets a character's own name`);
-  const address = await io.address(cast.world);
+  // what a rule of this computer kept from the world or the home: the question for all of them; anything else as it was
+  const kept = async (e) => (await import('../pair/kept-out.mjs')).keptOut(e, { home, url: cast.world, names: cast.souls.map((s) => s.name) });
+  const address = await io.address(cast.world).catch(async (e) => { throw await kept(e); });
   const local = loopback(address.directory);
   const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address);
   const keptOf = (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
@@ -205,13 +215,14 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   // soul.game (any world not on this computer): one login the owner made, never a pairing code per Soul.
   const how = local ? 'local' : 'account';
   if (toPair.length && !local && !io.hasAccount()) {
-    const login = await io.login({ url: cast.world });
+    const login = await io.login({ url: cast.world }).catch(async (e) => { throw await kept(e); });
     if (!login.connected) {
       return { ok: true, step: 'approve-login', world: cast.world, link: login.link, code: login.code, waiting: toPair.map((s) => s.name), exit: 2,
         say: `Nothing is paired yet. Your owner approves one login for this computer, once, for the whole cast: they open ${login.link} signed in and check the code ${login.code}. Then run cast up again: it pairs ${toPair.length === 1 ? 'the Soul' : `all ${toPair.length}`} with no code.` };
     }
   }
   const rows = [];
+  let blocked = null; // the last Soul's: its question names the others too
   // `body`, `look` or `none`; `unread` when the world does not confirm it in time; undefined from an older client's process
   const wornBy = async (id, within) => {
     for (const until = now() + within; ;) {
@@ -229,7 +240,9 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
       try {
         id = local ? await io.pairLocal({ address, name: s.name, owner: owner ?? cast.owner ?? 'owner' }) : await io.pairAccount({ url: cast.world, name: s.name });
         row.paired = how;
-      } catch (e) {
+      } catch (was) {
+        const e = await kept(was);
+        if (e.ask) throw e;
         rows.push({ ...row, paired: 'failed', code: e.code ?? 'pair-failed', detail: String(e.message ?? e).slice(0, 160) });
         continue;
       }
@@ -245,15 +258,20 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       try { writeFileSync(self, row.paired === 'kept' ? `# ${s.name}\n\n${s.character}\n` : words, { flag: 'wx' }); row.soul_md = 'written'; } catch { row.soul_md = 'kept'; }
     }
+    // Its client never ran: an earlier run of this file was kept by a sandbox, so its first turn is still to come.
+    const unborn = ours && !existsSync(join(dir, 'runtime', 'daemon.json'));
+    if (noListener) setListening(dir, 'no'); // before its client runs: nothing listens in between
     // Joins: its client starts and its first join births the body (born named: the name went with the pairing).
     let body = null;
     for (const until = now() + joinMs; ;) {
-      const st = await io.ask(id, { op: 'status' }).catch((e) => ({ ok: false, code: e.code ?? 'daemon-not-started', detail: String(e.message ?? e).slice(0, e.ask ? 200 : 160), ...askOf(e) }));
+      const st = await io.ask(id, { op: 'status' }).catch((e) => ({ ok: false, code: e.code ?? 'daemon-not-started', detail: String(e.message ?? e).slice(0, 160), ...askOf(e) }));
       if (st?.body) { body = st.body; break; }
-      if (now() > until) { row.joined = false; row.code = st?.code ?? 'not-born'; if (st?.detail) row.detail = st.detail; Object.assign(row, askOf(st)); break; }
+      if (st?.ask) blocked = st; // another try ends the same, and so does the next Soul's
+      if (st?.ask || now() > until) { row.joined = false; row.code = st?.code ?? 'not-born'; if (st?.detail && !st.ask) row.detail = st.detail; break; }
       await sleep(every);
     }
     if (body) row.joined = true;
+    if (body && unborn) row.first = true;
     // Its look. What a kept Soul wears is its own or its owner's choice. One of this file's that wears nothing was left so
     // by the run that made it (soulsimulation#11007), and gets the file's now; any other is left as born, and told of.
     const chosen = s.body !== undefined || s.look !== undefined; // the file dresses it; else it stays as born
@@ -277,6 +295,11 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     mkdirSync(join(home, 'director'), { recursive: true, mode: 0o700 });
     try { writeFileSync(notesFile, notesText({ world: cast.world, story: cast.story, rows: rows.filter((r) => r.id), now: now() }), { flag: 'wx' }); notes = 'written'; } catch { notes = 'kept'; }
   }
+  const said = rows.map(({ character, first, ...r }) => r);
+  if (blocked) {
+    return { ok: false, code: blocked.code, world: cast.world, souls: said, ...askOf(blocked), notes, ms: now() - t0, exit: 1,
+      say: `Paired, each login kept here: ${rows.filter((r) => r.id).map((r) => r.name).join(', ')}. ${askFirst('their clients', 'they are not in the world', again, !noListener)}` };
+  }
   const failed = rows.filter((r) => r.paired === 'failed' || r.joined === false || (r.dressed && r.dressed !== true));
   const ready = rows.filter((r) => r.joined && !failed.includes(r)).length;
   const reason = (r) => r.dressed?.pending ? `receipt ${r.dressed.sequence} --wait` : r.code ?? r.dressed?.unknown ?? r.dressed?.refused ?? 'failed';
@@ -290,8 +313,8 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   const dress = !bare.length ? '' : `${shown.length ? `This world's bodies: ${shown.join(', ')}${more ? ` and ${more} more` : ''}. ` : ''}` +
     `Correct the file and run cast up again, or dress ${bare.map((r) => `${r.name} with \`${frontOf(r, rows)} wear <body>\``).join(', ')}. `;
   // soulsimulation#9535: a Soul just paired has had no turn, and nothing wakes it: its first is named here
-  const turns = rows.filter((r) => r.joined && r.paired !== 'kept').map((r) => turnRun(frontOf(r, rows)));
-  return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), ...(shown.length ? { bodies: shown } : {}), ...(turns.length ? { turns } : {}), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
+  const turns = rows.filter((r) => r.joined && (r.paired !== 'kept' || r.first)).map((r) => turnRun(frontOf(r, rows)));
+  return { ok: failed.length === 0, world: cast.world, souls: said, ...(shown.length ? { bodies: shown } : {}), ...(turns.length ? { turns } : {}), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
     say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${reason(r)})`).join(', ')}` : ''}. ${late.length ? `Dressed only now: ${late.join(', ')}. ` : ''}${born.length ? `Left as born, not made by this file: ${born.join(', ')}. ` : ''}${dress}` +
       `Kept: ${rows.filter((r) => r.paired === 'kept').length}. Notes: .souls/director/NOTES.md (${notes}). ${turns.length ? 'Give each its first turn now (\`turns\`), then \`next\`: ' : 'Next: '}\`help director\`.` };
 }

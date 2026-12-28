@@ -41,9 +41,9 @@ async function ruleOf(e) {
 }
 
 /** What a `pair` that failed with `e` before anything was asked throws: the question, where a rule kept it; else `e`. */
-export async function keptOut(e, { home, name, url }) {
+export async function keptOut(e, { home, name, names, url, builds }) {
   const { rule, unsure } = await ruleOf(e);
-  if (rule) return blocked(rule, firstAsk({ home, name, url }));
-  if (unsure) e.message += '. If your app runs commands in a sandbox, that is likely why: put the start page\'s question for that to your owner, and wait';
+  if (rule) return blocked(rule, firstAsk({ home, name, names, url, builds }));
+  if (unsure) e.message += '. If your app runs commands in a sandbox, that is likely why: ' + (builds ? 'ask your owner whether this program may run outside it, and wait' : 'put the start page\'s question for that to your owner, and wait');
   return e;
 }

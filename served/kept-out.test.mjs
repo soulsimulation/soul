@@ -15,14 +15,14 @@ const skip = process.platform === 'win32' && 'Windows has no such refusal';
 before(() => { build({ out, version: '0.4.2' }); });
 after(() => removeDir(dir));
 
-/** The start page's `pair`, by a client fetched to `~/.souls/soul.mjs` of a person of its own. */
-async function pair(name, { preload = '', profile, shut } = {}) {
+/** The start page's `pair`, or other `words`, by a client fetched to `~/.souls/soul.mjs` of a person of its own. */
+async function pair(name, { preload = '', profile, shut, words = ['pair', 'https://world.invalid/w/eden', '--name', 'Fern', '--wait'] } = {}) {
   const person = join(dir, name), souls = join(person, '.souls'), pre = join(dir, `${name}.mjs`);
   mkdirSync(souls, { recursive: true });
   writeFileSync(join(souls, 'soul.mjs'), readFileSync(join(out, 'soul.mjs')));
   writeFileSync(pre, preload);
   if (shut) { writeFileSync(join(souls, '.gitignore'), '*\n'); chmodSync(souls, 0o500); } // with its .gitignore it is no new folder, whose mode the client sets
-  const node = [process.execPath, '--import', pathToFileURL(pre).href, join(souls, 'soul.mjs'), 'pair', 'https://world.invalid/w/eden', '--name', 'Fern', '--wait'];
+  const node = [process.execPath, '--import', pathToFileURL(pre).href, join(souls, 'soul.mjs'), ...words];
   const [cmd, ...args] = profile ? ['/usr/bin/sandbox-exec', '-p', profile, ...node] : node;
   const p = spawn(cmd, args, { cwd: person, env: { PATH: process.env.PATH, HOME: person, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
@@ -71,4 +71,14 @@ test('no connection of any kind: the question for the owner, before any card', {
 test('in a real sandbox of this Mac: the folder kept, then the network', { skip: noSandbox }, async () => {
   noFolder(await pair('mac-folder', { profile: '(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))' }), 'EPERM');
   asks(await pair('mac-network', { profile: '(version 1)(allow default)(deny network*)' }));
+});
+
+test('in a real sandbox of this Mac, a world\'s builder and a cast: the question in their own words', { skip: noSandbox }, async () => {
+  const god = ['god', 'pair', 'https://world.invalid/w/eden', '--creator', `creator-${'ab'.repeat(16)}-1`, '--wait'], net = '(version 1)(allow default)(deny network*)';
+  const build = (await pair('mac-god', { profile: net, words: god })).answer;
+  assert.deepEqual([build.code, build.ask?.startsWith('May I run one program, to build in https://world.invalid/w/eden, outside')], ['client-blocked', true], JSON.stringify(build));
+  const cast = (await pair('mac-cast', { profile: net, words: ['cast', 'up', 'picnic', '--world', 'https://world.invalid/w/eden'] })).answer;
+  assert.deepEqual([cast.code, cast.ask?.startsWith('May I run one program for your Souls, Mira, Bo, Cass, Dov and Eli, outside')], ['client-blocked', true], JSON.stringify(cast));
+  const shut = (await pair('mac-god-folder', { profile: '(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))', words: god })).answer;
+  assert.match(shut.detail, /Your app's sandbox does that: ask your owner whether `soul\.mjs` may run outside it, .* on this computer, and wait$/);
 });

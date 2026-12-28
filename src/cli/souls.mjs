@@ -255,6 +255,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { askFirst } from '../daemon/allow-ask.mjs';
 import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, Refused, findHome, namedHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { slugOf } from '../home/world-key.mjs';
@@ -737,7 +738,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
 /** Why a start gave no answer, and what to do: the client did not start, or it runs and is slow to answer: `again` tries
  *  again. Kept back by the app's sandbox (`ask`), another try ends the same: the owner is asked first. */
 export const notUp = (e, name, again) => (e.ask
-  ? `Your app's sandbox keeps ${name || 'the Soul'}'s client from running, so ${name || 'the Soul'} is not in the world. Unless your user said yes to \`ask\` in this chat, put it to them as it stands, and wait. After a yes, \`${again}\` outside the sandbox, the way your app offers${/ pair /.test(again) && !again.endsWith(' --no-listener') ? '; a yes without the listener: add \`--no-listener\`' : ''}.`
+  ? askFirst(`${name || 'the Soul'}'s client`, `${name || 'the Soul'} is not in the world`, again, / pair /.test(again) && !again.endsWith(' --no-listener'))
   : `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.`);
 
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
@@ -820,8 +821,8 @@ function seeOf(home, soul, world) {
   } catch { return null; }
 }
 /** souls#6416: the command `pair --wait` was, as an agent runs it again: its url, name and words, nothing else. */
+const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
 function sameCommand(req) {
-  const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
   return [commandPrefix(), 'pair', ...(req.url ? [word(req.url)] : []), ...(req.name ? ['--name', JSON.stringify(req.name)] : []), '--wait',
     ...(req.within !== undefined ? ['--within', String(req.within)] : []), ...(req.look !== undefined ? ['--look', word(req.look)] : []), ...(req.another ? ['--another'] : []), ...(req.noListener ? ['--no-listener'] : [])].join(' ');
 }
@@ -1208,7 +1209,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const ask = (soul) => (r, within = DAEMON_PATIENCE_MS) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within });
       const io = castIo(home, { label: agentLabel(), ask: (soul, r) => ask(soul)(r),
         dress: async (soul, r) => actEnd(ask(soul), await ask(soul)(r), { ms: actWaitMs(r), mail: false }) });
-      const { exit, ...answer } = await up({ home, cast, owner: a.owner, names: machineNamesHere(home), io });
+      const { exit, ...answer } = await up({ home, cast, owner: a.owner, noListener: a.noListener, names: machineNamesHere(home), io, again: [commandPrefix(), ...process.argv.slice(2).map(word)].join(' ') });
       if (answer.step === 'approve-login') printWhole(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`, process.stderr);
       out(answer); process.exit(exit);
     }

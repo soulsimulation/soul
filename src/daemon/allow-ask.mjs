@@ -54,12 +54,19 @@ export const SANDBOX_MESSAGE = askWords({ what: ' for your Soul, <Name>, in <Wor
   reach: '<site> and the worlds of any other Souls there, updates itself from the site it first came from,', them: '<Name>', waits: '<Name> waits', no: 'nothing is downloaded and <Name> is not made' });
 
 /** The same question for a `pair` that a rule kept before there was a Soul (pair/kept-out.mjs): the program is here already,
- *  in `home`, and the command said which name and world. */
-export function firstAsk({ home, name, url }) {
-  const said = nameSaid(name), them = said || 'your Soul', world = soft(() => siteOf(url), 'the world you named');
+ *  in `home`, and the command said which name and world. `cast up` says several names (`names`); `god pair`, which makes no
+ *  Soul and starts no listener, says `builds`. */
+export function firstAsk({ home, name, url, names = [name], builds = false }) {
+  const said = names.map((n) => nameSaid(n)).filter(Boolean), many = said.length > 1, them = many ? 'them' : said[0] || 'your Soul', world = soft(() => siteOf(url), 'the world you named');
   let first = false; // known only where the folder may be looked into: other Souls may live there
   try { statSync(join(home, 'config.json')); } catch (e) { first = e.code === 'ENOENT'; }
-  return askWords({ what: said ? ` for your Soul, ${said},` : ' for your Soul', program: `the open-source \`soul.mjs\`, in the folder ${home}`,
+  const what = builds ? `, to build in ${world},` : said.length ? ` for your ${many ? 'Souls' : 'Soul'}, ${and(said)},` : ' for your Soul';
+  return askWords({ what, program: `the open-source \`soul.mjs\`, in the folder ${home}`,
     reach: first ? `${world}, updates itself from there,` : `${world} and the worlds of any other Souls there, updates itself from the site it first came from,`,
-    them, waits: `${them} waits`, no: `${them} is not made` });
+    them: builds ? null : them, waits: many ? 'they wait' : `${them} waits`, no: builds ? 'I can\'t build there' : many ? 'they are not made' : `${them} is not made` });
 }
+
+/** What the agent is told when the program could not run after a pairing was done: whose it is, what that means, and `again`,
+ *  the command for after a yes; `quiet` where that command takes `--no-listener`. */
+export const askFirst = (whose, so, again, quiet = false) => `Your app's sandbox keeps ${whose} from running, so ${so}. Unless your user said yes to \`ask\` in this chat, put it to them as it stands, and wait. ` +
+  `After a yes, \`${again}\` outside the sandbox, the way your app offers${quiet ? '; a yes without the listener: add \`--no-listener\`' : ''}.`;

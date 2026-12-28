@@ -17,6 +17,8 @@ import { soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { keyAt } from '../home/world-key.mjs';
 import { inWorldOf, nowHolds } from '../home/seats.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { askFirst } from '../daemon/allow-ask.mjs';
+import { askOf } from '../soul/clean.mjs';
 import { arrivesOf, FIRST_BUILD, firstBuildOf } from './first-build.mjs';
 
 /** At most this many bytes in the answer: `say` is shortened to fit, never a field dropped. */
@@ -71,13 +73,14 @@ export function godAnswer({ ok = true, step, connected, world, say, next = null,
 /**
  * The creator's client started (or found running) and given up to `within` ms to connect; then what waits from the
  * page. `ask(id, req, ms)` asks the creator's client. `{connected, waiting}`: `waiting` the owner's open messages
- * (null when they could not be read).
+ * (null when they could not be read), `kept` the refusal of an app's sandbox, with the owner's question.
  */
 async function connect(id, ask, within) {
-  let connected = false;
+  let connected = false, kept = null;
   for (const until = Date.now() + within; ; await new Promise((ok) => setTimeout(ok, 500))) {
-    const s = await ask(id, { op: 'status' }, Math.max(1000, until - Date.now())).catch(() => null);
+    const s = await ask(id, { op: 'status' }, Math.max(1000, until - Date.now())).catch((e) => { if (e.ask) kept = e; return null; });
     connected = s?.connected === true;
+    if (kept) return { connected, waiting: null, kept }; // an app's sandbox: another try ends the same
     if (connected || Date.now() + 500 > until) break;
   }
   // the count alone: `pending` with no list sends nothing and takes nothing
@@ -87,9 +90,14 @@ async function connect(id, ask, within) {
 }
 
 /** The answer once the creator is this home's: connected, and the first build (or the owner's messages) next. */
-async function connectedAnswer(home, id, world, { ask, within, first }) {
-  const { connected, waiting } = await connect(id, ask, within);
+async function connectedAnswer(home, id, world, { ask, within, first, again }) {
+  const { connected, waiting, kept } = await connect(id, ask, within);
   const p = commandPrefix(), which = inWorldOf(home, id); // in a home with several worlds, the words that choose this one
+  // Not `godAnswer`'s: the question stands whole. Its first start stays owed, so the call after a yes gives the first build.
+  if (kept) {
+    return { exit: 1, ok: false, step: 'not-started', code: kept.code, connected, world, approved: true, ...askOf(kept),
+      say: `Approved: this computer's agent is ${world}'s creator, and its login is kept here. ${askFirst('the creator\'s client', 'you cannot build yet', again)}` };
+  }
   if (!connected) {
     return godAnswer({ step: 'not-connected', connected, world,
       say: `Approved: this computer's agent is ${world}'s creator, but its client did not connect yet. Run \`${p} god status${which}\` in a few seconds; ` +
@@ -116,20 +124,20 @@ async function connectedAnswer(home, id, world, { ask, within, first }) {
  */
 export async function godPairWait({ home, url, grant, within, pairOnce, ask, tell = () => {}, connectWithin = CONNECT_WITHIN_MS, unit, sleep }) {
   const address = worldOf(url), world = address.world;
-  const here = creatorIn(home, address);
+  const here = creatorIn(home, address), again = godAgain({ url, grant, within });
   if (here) {
     const first = firstStartOwed(home, here);
-    const answer = await connectedAnswer(home, here, world, { ask, within: connectWithin, first });
-    if (first) markStarted(home, here);
+    const answer = await connectedAnswer(home, here, world, { ask, within: connectWithin, first, again });
+    if (first && !answer.exit) markStarted(home, here);
     return { exit: 0, ...answer };
   }
-  const again = godAgain({ url, grant, within }), words = godWaitWords(again);
+  const words = godWaitWords(again);
   const asked = await pairOnce(words, (v) => tell(`Approve on the ${world} page: press Approve on the card, or open ${v.link} signed in. ` +
     `Check it shows the code ${v.code}.\n${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n`));
   const { exit, ...out } = await startWait({ home, file: godFile(world), within: within ?? PAIR_WAIT_S, words, tell, unit, sleep });
   if (exit === 2) return { exit, ...godAnswer({ step: 'waiting', connected: false, world, extra: { code: asked?.code ?? out.code, link: asked?.link ?? out.link }, say: out.say, next: again }) };
   if (exit !== 0) return { exit, ...godAnswer({ ok: false, step: out.step, connected: false, world, extra: { code: out.code }, say: out.say, ...(out.code === 'declined' ? {} : { next: again }) }) };
-  const answer = await connectedAnswer(home, out.soul, world, { ask, within: connectWithin, first: true });
-  markStarted(home, out.soul);
+  const answer = await connectedAnswer(home, out.soul, world, { ask, within: connectWithin, first: true, again });
+  if (!answer.exit) markStarted(home, out.soul);
   return { exit: 0, ...answer };
 }

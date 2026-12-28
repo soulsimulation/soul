@@ -119,3 +119,16 @@ test('a folder that may not be looked into: the question speaks of other Souls t
   t.after(() => chmodSync(home, 0o700));
   assert.match(firstAsk({ home, name: 'Fern', url }), /the worlds of any other Souls there/);
 });
+
+test('a world\'s builder and a cast get the same question in their own words, and a name that does not resolve no page that is not theirs', { skip }, async (t) => {
+  const home = homeAt('builds'), gone = () => thrown(() => pairAddress(url, noWay(failed('connect', 'EPERM'))));
+  const { ask } = await keptOut(await gone(), { home, url, builds: true });
+  assert.match(ask, /^May I run one program, to build in http:\/\/world\.example\/w\/eden, outside your app's sandbox, .* its background part, which keeps the connection, .* With a no, I can't build there\.$/);
+  assert.doesNotMatch(ask, /listener|Soul/);
+  const cast = (await keptOut(await gone(), { home, url, names: ['Mira', 'Bo', 'Cass'] })).ask;
+  assert.match(cast, /^May I run one program for your Souls, Mira, Bo and Cass, outside .* keeps them connected, .* or something they wait for happens .* With a no, they are not made\.$/);
+  assert.equal((await keptOut(await gone(), { home, url, names: ['Fern'] })).ask, firstAsk({ home, name: 'Fern', url }), 'a cast of one is one Soul');
+  inward(t, 'ECONNREFUSED');
+  const e = await keptOut(await thrown(() => pairAddress(url, noWay(failed('getaddrinfo', 'ENOTFOUND')))), { home, url, builds: true });
+  assert.match(e.message, /If your app runs commands in a sandbox, that is likely why: ask your owner whether this program may run outside it, and wait$/);
+});

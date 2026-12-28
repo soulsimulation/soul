@@ -2,10 +2,11 @@
 // a whole cast brought up twice in a home through stand-ins for the pairing, the login and the Souls' clients (the
 // world run is cast-up.world.test.mjs).
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { listeningOf } from '../daemon/stream-lines.mjs';
 import { BODIES_SHOWN, EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine, worldBodies } from './cast-up.mjs';
 
 const LOCAL = 'http://127.0.0.1:7401/local?gateway=ws://127.0.0.1:7402/v2/ws';
@@ -277,4 +278,40 @@ test('the world\'s bodies: read beside its gateway, older releases left out; non
   for (const get of [says(list('pip'), false), says({ format: 'souls/bodies/2', bodies: [{ preset: 'pip' }] }), says(null), says({ format: 'souls/bodies/1', bodies: [null] }), async () => { throw new Error('no network'); }]) {
     assert.deepEqual(await worldBodies('ws://127.0.0.1:1/v2/ws', get), []);
   }
+});
+
+// soulsimulation/soulsimulation#10892: each Soul waited 45 s for a client an app's sandbox keeps, and had a question of its own.
+test('an app\'s sandbox keeps the clients: every Soul is paired, no wait, one question for all; after a yes the same command brings them in, each with its first turn', async () => {
+  const { home, io, calls } = rig();
+  const cast = readCast('picnic', { world: LOCAL }), open = io.ask;
+  io.ask = async (soul) => { throw Object.assign(new Error('kept'), { code: 'client-blocked', ask: `the question at ${soul}` }); };
+  const at = Date.now(), a = await castUp({ home, cast, names: NAMES, io, every: 1, again: 'node soul.mjs cast up picnic' });
+  assert.ok(Date.now() - at < 5000);
+  assert.deepEqual([a.ok, a.exit, a.code, a.ask], [false, 1, 'client-blocked', 'the question at s_05'], 'asked last, when all five are in the home');
+  assert.deepEqual(a.souls.map((s) => [s.paired, s.joined, s.code, 'ask' in s, 'detail' in s]), cast.souls.map(() => ['local', false, 'client-blocked', false, false]));
+  assert.equal(a.say, 'Paired, each login kept here: Mira, Bo, Cass, Dov, Eli. Your app\'s sandbox keeps their clients from running, so they are not in the world. Unless your user said yes to `ask` in this chat, ' +
+    'put it to them as it stands, and wait. After a yes, `node soul.mjs cast up picnic` outside the sandbox, the way your app offers; a yes without the listener: add `--no-listener`.');
+  calls.length = 0;
+  io.ask = async (soul, req) => {
+    assert.equal(listeningOf(join(home, 'souls', soul))?.answer, 'no', 'kept before the client starts');
+    return req.worn ? { ok: true, worn: 'none' } : open(soul, req);
+  };
+  const after = await castUp({ home, cast, names: NAMES, io, every: 1, noListener: true });
+  assert.deepEqual([after.ok, calls.filter((c) => c[0] === 'pairLocal').length, after.turns?.length, after.souls.every((s) => s.dressed === true && !('first' in s))], [true, 0, 5, true], JSON.stringify(after));
+  assert.deepEqual([castUpArgs(['picnic', '--no-listener']).noListener, castUpArgs(['picnic']).noListener], [true, undefined]);
+});
+
+test('an app\'s sandbox keeps the world or the home: one question that names the cast, before any Soul is paired', { skip: process.platform === 'win32' }, async () => {
+  const refused = (code) => Object.assign(new TypeError('no connection to 127.0.0.1:7401; check your connection'), { cause: Object.assign(new Error('connect'), { syscall: 'connect', code }) });
+  for (const step of ['address', 'pairLocal']) {
+    const { home, io } = rig(), cast = readCast('picnic', { world: LOCAL });
+    io[step] = async () => { throw refused('EPERM'); };
+    await assert.rejects(castUp({ home, cast, names: NAMES, io, every: 1 }), (e) => e.code === 'client-blocked' && e.ask.startsWith('May I run one program for your Souls, Mira, Bo, Cass, Dov and Eli, outside your app\'s sandbox') &&
+      e.ask.includes('which keeps them connected') && e.ask.endsWith('With a no, they are not made.'), step);
+    assert.equal(existsSync(join(home, 'director')), false, `${step}: nothing is written of a cast that is not there`);
+  }
+  const { home, io } = rig();
+  io.pairLocal = async () => { throw refused('ECONNREFUSED'); };
+  const away = await castUp({ home, cast: readCast('picnic', { world: LOCAL }), names: NAMES, io, every: 1 });
+  assert.deepEqual([away.souls.length, away.souls[0].paired, 'ask' in away], [5, 'failed', false], 'a world that is away is told as before');
 });

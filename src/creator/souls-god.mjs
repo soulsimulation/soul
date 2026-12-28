@@ -2442,16 +2442,18 @@ if (isMain(import.meta.url)) {
       inWorld = undefined;
     }
     if (asked.model !== undefined) { const { startModel } = await import('./models/workshop.mjs'); out(startModel(asked.model, { home, command: commandPrefix() })); process.exit(0); }
+    // soulsimulation#10892: kept by an app's sandbox before the card: the owner's one question
+    const notKept = async (e) => { throw await (await import('../pair/kept-out.mjs')).keptOut(e, { home, url: asked.pair, builds: true }); };
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
       const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => printWhole(t, process.stderr),
-        pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }),
+        pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }).catch(notKept),
         ask: (id, req, ms) => call(home, id, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) });
       out(withFix(answer));
       process.exit(exit);
     }
-    if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
+    if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force).catch(notKept)); process.exit(0); }
     if (asked.start) {
       const waiting = godWaiting(home), tell = (t) => printWhole(t, process.stderr);
       // approved in one of this home's several worlds: the answer names it, and the next command chooses it
