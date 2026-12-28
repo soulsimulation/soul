@@ -43,18 +43,23 @@ export const startupAsk = (home, souls) => (startupOf(home) || !startupSouls(hom
 export const repeats = (e) => Boolean(e.every || e.interval);
 export const repeatingOf = (home, soul) => readSchedule(schedulePath(home, soul)).entries.filter(repeats);
 
-/** Whether a Soul has a rule that lives in what its client saved: a habit, a standing yes to an offer, a wake rule. */
-function keepsRules(home, soul, now) {
-  let s; try { s = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')); } catch { return false; } // never ran
+/** What a Soul's client saved, or null: it never ran, or the file cannot be read. */
+const savedOf = (home, soul) => { try { return JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')); } catch { return null; } };
+/** Whether a Soul has a rule that lives there: a habit, a standing yes to an offer, a wake rule. */
+function keepsRules(s, now) {
   const lasts = (r) => !Number.isFinite(r?.expiresAt) || r.expiresAt > now;
-  return [s.habits?.rules, s.wake?.rules, s.reflex?.rules?.filter((r) => !(r.fired >= r.max))].some((rules) => Array.isArray(rules) && rules.some(lasts));
+  return [s?.habits?.rules, s?.wake?.rules, s?.reflex?.rules?.filter((r) => !(r.fired >= r.max))].some((rules) => Array.isArray(rules) && rules.some(lasts));
 }
+/** Whether a schedule entry has something still to do: it comes again, or has not come (one whose time passed while nothing
+ *  ran is still to be told as missed), or the run it began is not over. */
+const toCome = (e, marks, now) => { const m = marks[e.key]; return (repeats(e) || !m) ? e.until === null || now <= e.until : Boolean(m.plan) && m.over === undefined; };
 /** The Souls whose processes the start entry starts: each with a login, not quit by its owner, and with work of its
- *  own: a rule of any kind (`rule`), or its owner's yes to listening. */
+ *  own: a rule of any kind (`rule`) with something still to do, or its owner's yes to listening. */
 export function startupSouls(home, souls = soulsWithTokens(home), now = Date.now()) {
   return souls.filter((soul) => {
     if (existsSync(runtimeOf(home, soul).quit)) return false;
-    return readSchedule(schedulePath(home, soul)).entries.length > 0 || listeningOf(join(home, 'souls', soul))?.answer === 'yes' || keepsRules(home, soul, now);
+    const saved = savedOf(home, soul), marks = saved?.schedule?.marks ?? {};
+    return readSchedule(schedulePath(home, soul)).entries.some((e) => toCome(e, marks, now)) || listeningOf(join(home, 'souls', soul))?.answer === 'yes' || keepsRules(saved, now);
   });
 }
 
@@ -63,6 +68,7 @@ export function startupSouls(home, souls = soulsWithTokens(home), now = Date.now
 export async function startupRun(home, { call, souls = startupSouls(home) }) {
   const started = [], failed = [];
   for (const soul of souls) {
+    if (existsSync(runtimeOf(home, soul).quit)) continue; // its owner quit it while the ones before it started
     try { const r = await call(home, soul, { op: 'status', peek: true }); (r?.ok === false ? failed : started).push(r?.ok === false ? { soul, code: r.code ?? 'refused' } : soul); }
     catch (e) { failed.push({ soul, code: e.code ?? 'failed' }); }
   }

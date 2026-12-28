@@ -16,17 +16,17 @@ jobs:
       matrix:
         include:
           - name: habit, 3 Souls
-            commit: 9f6605090f81f11e3c59f1a4566aa45864c6ed5b
+            commit: 3ad0e1a6a2c912a42fbd3bfafbeb16a788e6a6f2
             souls: 3
             files: src/daemon/habit.world.test.mjs src/schedule/rule-place.world.test.mjs src/schedule/planned-seated.world.test.mjs src/schedule/routine.world.test.mjs src/daemon/begun.test.mjs src/daemon/refusal.test.mjs src/cli/act-wait.test.mjs src/cli/rule.test.mjs
           - name: habit, 10 Souls
-            commit: 9f6605090f81f11e3c59f1a4566aa45864c6ed5b
+            commit: 3ad0e1a6a2c912a42fbd3bfafbeb16a788e6a6f2
             souls: 10
             files: src/daemon/habit.world.test.mjs src/schedule/plan.world.test.mjs src/schedule/world.test.mjs src/schedule/schedule.test.mjs src/home/automation.test.mjs src/home/dashboard-data.test.mjs src/home/startup.test.mjs src/home/startup.world.test.mjs
           - name: every Soul with rules wakes
-            commit: d75f55d970eb6e80eea0feaf59ef86bab63edc6d
+            commit: a18e647dd1b0b8802203686e3bd2a298562b38ac
             souls: 3
-            files: src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs src/pair/another.world.test.mjs src/pair/converse.test.mjs
+            files: src/away/dispatcher.test.mjs src/reflex/habit.test.mjs src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs src/pair/another.world.test.mjs src/pair/converse.test.mjs
     name: ${{ matrix.name }}
     env:
       BRAIN_MODE: fake

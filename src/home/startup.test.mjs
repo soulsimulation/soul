@@ -114,6 +114,27 @@ test('the start starts each Soul with work of its own: a schedule entry, or list
   assert.deepEqual([r.ok, r.started, r.failed], [false, ['s_rule'], [{ soul: 's_listen', code: 'no-route' }]]);
 });
 
+test('one its owner quits while the others start is left alone', async () => {
+  const home = newHome(['s_first', 's_second']), asked = [];
+  for (const soul of ['s_first', 's_second']) addEntry(scheduleOf(home, soul), { when: 'every 5m', does: 'plan ["act wave"]', name: 'r' }, Date.now());
+  const r = await startupRun(home, { call: async (h, soul) => { asked.push(soul); writeFileSync(runtimeOf(home, 's_second').quit, '{}'); return { ok: true }; } });
+  assert.deepEqual([asked, r], [['s_first'], { ok: true, started: ['s_first'] }]);
+});
+
+test('an entry that is over is no work: done, past its end; one still to come, missed unseen or in the middle of its run is', () => {
+  const now = Date.now(), at = (ms) => new Date(now + ms).toISOString(), wave = 'act wave', run = 'plan ["act wave"]';
+  const cases = { s_done: [at(1000), wave, { at: now, sequence: 1 }], s_ran: [at(1000), run, { at: now, plan: 'p1', over: 'done' }], s_running: [at(1000), run, { at: now, plan: 'p1' }],
+    s_waits: [at(3_600_000), wave], s_unseen: [at(1000), wave], s_ended: ['every 5m', run, null, at(2000)], s_again: ['every 5m', run, { at: now, plan: 'p1', over: 'done' }] };
+  const home = newHome(Object.keys(cases)), names = {};
+  for (const [soul, [when, does, mark, until]] of Object.entries(cases)) {
+    const e = addEntry(scheduleOf(home, soul), { when, does, ...(until ? { until } : {}), ...(does === run ? { name: 'r' } : {}) }, now);
+    if (mark) writeFileSync(runtimeOf(home, soul).state, JSON.stringify({ schedule: { marks: { [e.interval ? `${e.key}#1` : e.key]: mark } } }));
+    names[soul] = e.key;
+  }
+  assert.ok(Object.values(names).every(Boolean), JSON.stringify(names));
+  assert.deepEqual(startupSouls(home, Object.keys(cases), now + 60_000), ['s_running', 's_waits', 's_unseen', 's_again']);
+});
+
 test('a habit, a standing yes and a wake rule are work of its own too, while they last', () => {
   const now = Date.now(), over = now - 1, saved = { s_habit: { habits: { rules: [{ id: 'h1' }] } }, s_yes: { reflex: { rules: [{ id: 'r1', fired: 0, max: 3, expiresAt: now + 1000 }] } }, s_wake: { wake: { rules: [{ id: 'w1', expiresAt: null }] } },
     s_over: { reflex: { rules: [{ id: 'r1', fired: 0, max: 3, expiresAt: over }, { id: 'r2', fired: 3, max: 3, expiresAt: now + 1000 }] }, wake: { rules: [{ id: 'w1', expiresAt: over }] } }, s_none: { habits: { rules: [] } }, s_odd: 'half a fi' };
