@@ -29,6 +29,7 @@ import { ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { heightOf, kindNamed, namesKind, painted, paletteOf, roundOf, shapesOf, shownAtFirst, topOf, writtenBox } from './kind.mjs';
 import { asDrawn, drawable } from './kit.mjs';
+import { walkedThrough } from './walked-through.mjs';
 import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 
@@ -348,9 +349,9 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
   }
   if (!like) throw unknown(a.like, near);
   const { kinds } = await ask({ op: 'describe' }), { size_m, record: written, left_out } = makeRecord(a, like, { other, tint, near });
-  const record = withFullNames(written, Object.keys(kinds ?? {}));
+  const { record, walk } = walkedThrough(withFullNames(written, Object.keys(kinds ?? {})));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
-  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(left_out.length ? { left_out } : {}) };
+  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(left_out.length ? { left_out } : {}), ...(walk ? { walk } : {}) };
   if (a.dry) return { ok: true, sent: false, ...said, note: 'nothing was made: the same without check makes it' };
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
   writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');

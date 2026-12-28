@@ -375,6 +375,7 @@ import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf, worldConfig } from '../upgrade/served.mjs';
 import { forPage, worldSays } from './whole-kit.mjs';
 import { drawable, idleRows, kitEntry } from './kit.mjs';
+import { walkedOps } from './walked-through.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
@@ -2481,20 +2482,20 @@ if (isMain(import.meta.url)) {
       let text;
       try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
       const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
-      const said = await runLines(linesOf(text), {
+      const walks = {}, said = await runLines(linesOf(text), {
         requestOf, resolve, verb, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },
         ask: (r) => ask(r, undefined, { main: true }),
         world: async ({ planned }) => {
           const d = sure(await ask({ op: 'describe' }, 15_000)), s = planned ? sure(await ask({ op: 'space' }, 15_000)) : null;
           return { ...d, space: s?.nodes ?? [], entries: kindsHere(), ground: d.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id };
         },
-        finish: async (ops) => {
-          let kindOf;
+        finish: async (given) => {
+          let kindOf; const { ops, walk } = walkedOps(given); Object.assign(walks, walk);
           if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
           return withJoins(needsEntries(ops) ? stateOps(ops, kindsHere(), kindOf) : ops, kindsHere);
         },
       });
-      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...(Object.keys(walks).length ? { walk: walks } : {}), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2526,6 +2527,12 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#11572: a looks row that names no part of the thing changes nothing, and nobody would say so
     const idle = Array.isArray(req?.ops) ? req.ops.filter((o) => o?.op === 'define').map((o) => idleRows(recordIn(o.entry))).filter(Boolean) : [];
     if (idle.length) asked.say = { ...asked.say, looks: idle.join(' ') };
+    // soulsimulation/soulsimulation#11703: a kind of shapes that leaves a body a way through is open there
+    if (Array.isArray(req?.ops) && req.ops.some((o) => o?.op === 'define')) {
+      const { ops, walk } = walkedOps(req.ops);
+      req = { ...req, ops };
+      if (walk) asked.say = { ...asked.say, walk };
+    }
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
     let moved = null;
