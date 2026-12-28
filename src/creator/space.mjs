@@ -17,6 +17,7 @@
 // `look` with no picture (no browser here, or a page that draws nothing) answers in words from the same copy
 // (`lookInWords`): what the name is, where it stands, what is in it and what is around it, with ids and metres.
 
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
@@ -972,20 +973,26 @@ async function messageAbout(id, ask) {
   throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : spot ? `: where ${spot} says what is at the point they clicked` : a.about?.box ? `; it has the box they drew, ${a.about.box}` : ' and names nothing: ask your owner which thing they mean'}`);
 }
 
-/** How much ground a look at a spot shows, m. */
-const SPOT_WIDE_M = 24;
-/** `look`'s words as `parseShoot` takes them, or a spot: `x,z` in metres, a minus and all (`around`). */
+/** How much ground a look at a spot shows unless it says, m; and the least and most. */
+const SPOT_WIDE_M = 24, SPOT_LEAST_M = 4, SPOT_MOST_M = 400;
+/** The sides a look can stand on, degrees round from east (x) to south (z), as `viewsOf` turns. */
+const SIDES = { east: 0, southeast: 45, south: 90, southwest: 135, west: 180, northwest: 225, north: 270, northeast: 315 };
+/** `look`'s words as `parseShoot` takes them; or a spot, `x,z[,wide]` in metres, a minus and all (`around`); or no name, for what
+ *  was last made (`last`). `--from <side>`: where to stand. */
 export function parseLook(args) {
   const rest = [...args], i = rest.indexOf('--hour'), hour = i < 0 ? null : rest.splice(i, 2)[1], now = rest.includes('--now');
   if (hour !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour ?? '')) throw fail('usage', '--hour is a time of day, 00:00 to 23:59, as --hour 21:00');
   if (now && hour !== null) throw fail('usage', '--now is the hour as it is in the world, --hour another one: one of them');
-  const o = parseShoot(rest.filter((a) => a !== '--now')), spot = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(o.name ?? '');
+  const k = rest.indexOf('--from'), side = k < 0 ? null : rest.splice(k, 2)[1], from = side === null ? null : SIDES[String(side).toLowerCase().replace(/[^a-z]/g, '')];
+  if (from === undefined) throw fail('usage', `--from is the side to stand on: ${Object.keys(SIDES).join(', ')}`);
+  const plain = rest.filter((a) => a !== '--now'), last = !plain.length || plain[0].startsWith('--');
+  const o = { ...parseShoot(last ? ['what-you-made', ...plain] : plain), ...(from === null ? {} : { from }), ...(last ? { last } : {}) };
+  const spot = last ? null : /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?$/.exec(o.name ?? '');
   // by daylight, so that what was built can be judged at night too; not what a Soul sees, nor a page of its own hour or moment
   o.hour = hour ?? (now || o.eyes || OWN_HOUR.test(o.page ?? '') ? null : NOON);
   o.noon = hour === null && o.hour === NOON;
-  if (!spot) return o;
-  if (o.eyes || o.face) throw fail('usage', '--eyes and --face take a Soul by its name, not a spot');
-  return { ...o, around: [Number(spot[1]), Number(spot[2]), SPOT_WIDE_M] };
+  if ((spot || last || from !== null) && (o.eyes || o.face)) throw fail('usage', `--eyes and --face take a Soul by its name${from === null ? ', not a spot' : ', and no --from'}`);
+  return spot ? { ...o, around: [Number(spot[1]), Number(spot[2]), Math.max(SPOT_LEAST_M, Math.min(SPOT_MOST_M, Number(spot[3] ?? SPOT_WIDE_M)))] } : o;
 }
 /** The hour a creator's look is drawn at unless another is asked for. */
 const NOON = '12:00';
@@ -1039,6 +1046,9 @@ async function canBeSeen(o, ask) {
   throw fail(o.eyes ? 'eyes-are-a-souls' : 'face-is-a-souls', `${nameSaid(n.name ?? n.id)} is no Soul: ${o.eyes ? '--eyes' : '--face'} takes a Soul; without it the look shows the thing`);
 }
 
+/** An edit this young may not be on the page yet, ms. */
+const FRESH_MS = 10_000;
+
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
@@ -1048,8 +1058,18 @@ async function canBeSeen(o, ask) {
 export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null } = {}) {
   const o = message === null ? parseLook(args) : parseShoot([`message-${message.slice(0, 12)}`, ...args]);
   // a name said with its place is found on the copy: the page knows names alone (soulsimulation/soulsimulation#11580)
-  if (message === null && ask && o.name && !XZ.test(o.name) && saidWith(o.name).length) { const n = (await copyOf(ask).catch(() => null))?.space.find(o.name); if (n) o.name = String(n.id); }
-  if (message === null && ask && !o.page && !o.around) await canBeSeen(o, ask);
+  if (o.last) {
+    if (!ask) throw Object.assign(new Error('look with no name shows what you last made, and there is no creator in this home: name what to look at'), { code: 'made.nothing' });
+    const m = await ask({ op: 'made' });
+    if (m?.ok !== true) throw Object.assign(new Error(m?.code === 'unknown-op' ? 'the client\'s process here is older than this command: `god quit`, then look again' : m?.detail ?? 'the client did not say what was made'), { code: m?.code ?? 'made.nothing' });
+    o.made = { rows: m.rows, at: m.made_at, sure: m.sure, around: m.around };
+  } else if (ask && message === null) {
+    // an edit of this moment is waited for, whatever is looked at: a picture without it would say that it failed
+    const m = await ask({ op: 'made' }).catch(() => null);
+    if (m?.ok === true && Date.now() - m.made_at < FRESH_MS) o.fresh = { rows: m.rows.filter((r) => r.last), at: m.made_at, sure: m.sure };
+  }
+  if (message === null && ask && !o.last && o.name && !o.around && saidWith(o.name).length) { const n = (await copyOf(ask).catch(() => null))?.space.find(o.name); if (n) o.name = String(n.id); }
+  if (message === null && ask && !o.page && !o.last && !o.around) await canBeSeen(o, ask);
   let about;
   if (message !== null) {
     const said = await messageAbout(message, ask);
@@ -1061,7 +1081,7 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
   }
   try {
     const page = pageOf(o, home, env);
-    const drawn = await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
+    const drawn = await shoot({ ...o, whole: message === null && !o.eyes && !o.face }, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
     const light = await lightOf(o, drawn.spot?.role === 'soul' ? null : drawn.spot?.id, ask, lit);
     return { ...drawn, light, ...(about ? { about } : {}) };
   } catch (e) {

@@ -245,8 +245,11 @@ test('look with no picture answers in words from the copy: what, where, what is 
 test('look x,z: a picture of the ground there, from a corner nothing stands before; a name nothing has is refused before a page is opened', async () => {
   const home = mkdtempSync(join(tmpdir(), 'look-spot-')), { ask } = asking(), put = [], was = [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight];
   let opened = 0;
-  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } }
-  const wall = { obj: { matrixWorld: { elements: [...Array(12).fill(0), -100, 12, 50, 1] } } }; // stands south east of the spot
+  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } applyMatrix4() { return this; } }
+  // a wall 40 m high stands south east of the spot
+  const still = { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], clone: () => still, invert: () => still }, at = [[-92, 0, 42], [-108, 0, 58], [-108, 40, 58], [-92, 0, 42], [-108, 40, 58], [-92, 40, 42]];
+  const mesh = { isMesh: true, name: '', matrixWorld: still, geometry: { attributes: { position: { count: 6, getX: (i) => at[i][0], getY: (i) => at[i][1], getZ: (i) => at[i][2] } }, boundingBox: { min: { x: -108, y: 0, z: 42 }, max: { x: -92, y: 40, z: 58 } } } };
+  const wall = { t0: 0, dur: 0, obj: { matrixWorld: { elements: [...Array(12).fill(0), -100, 0, 50, 1] }, traverse: (f) => f(mesh) } };
   Object.assign(globalThis, { innerWidth: 1280, innerHeight: 720, v2: { capture: { ready: () => true }, director: { t: 7 }, world: { nodes: new Map() } },
     __soulsEntity: { layer: { groundAt: (x, z) => (x === -112 && z === 38 ? 3 : null), drawn: new Map([['w', wall]]) }, camera: { position: new P(), updateMatrixWorld: () => {} }, shotCamera: (eye, at) => { put.push([eye, at]); return { eye, at }; } } });
   const page = { goto: async () => {}, screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('director') ? 7 : null) };
@@ -255,11 +258,14 @@ test('look x,z: a picture of the ground there, from a corner nothing stands befo
   try {
     for (const spot of ['-112,38', ' -112, 38 ']) {
       const seen = await runLook([spot, '--out', 'lake.png'], how);
-      assert.deepEqual([seen.ok, seen.picture, seen.at_m, seen.camera.mode, seen.camera.target], [true, join(home, 'lake.png'), [-112, 38], 'spot', [-112, 4, 38]]);
-      const [eye] = put.at(-1);
+      assert.deepEqual([seen.ok, seen.picture, seen.at_m, seen.camera.mode, seen.camera.target[0], seen.camera.target[2], seen.sides.length], [true, join(home, 'lake.png'), [-112, 38], 'spot', -112, 38, 2]);
+      const { eye } = seen.camera;
       assert.ok(eye[1] > 15 && !(eye[0] > -112 && eye[2] > 38), `from above, not from behind the wall: ${eye}`);
     }
     assert.equal(opened, 2);
+    assert.deepEqual([parseLook(['1,-2,60', '--from', 'north']), parseLook(['1,2,9000']), parseLook(['--out', 'a.png'])].map((o) => [o.around, o.from, o.last, o.hour]), [[[1, -2, 60], 270, undefined, '12:00'], [[1, 2, 400], undefined, undefined, '12:00'], [undefined, undefined, true, '12:00']]);
+    for (const bad of [['kitchen', '--from', 'up'], ['kitchen', '--from'], ['Ada', '--eyes', '--from', 'north'], ['--eyes']]) await assert.rejects(runLook(bad, how), { code: 'usage' });
+    await assert.rejects(runLook([], { ...how, ask: null }), { code: 'made.nothing' });
     await assert.rejects(runLook(['0,0', '--eyes'], how), { code: 'usage' });
     // what the copy says no picture can come of: no page is opened for it, and the nearest name is given
     const before = Date.now(), knows = { ...how, ask: async (r) => (r.op === 'space' ? { ok: true, at: 42, origins: true, nodes: copied().map((n) => (n.id === 's-1' ? { ...n, origin: 'place_market' } : n)) } : { ok: false }) };
