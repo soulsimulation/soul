@@ -14,6 +14,8 @@ const refuse = (detail) => Object.assign(new Error(detail), { code: 'kit.buildin
 const CORNER = 150, GAP = 200;
 /** mm: a place given in metres is moved so far where something is in its way, and the answer says so; farther it is refused. */
 const MOVED = 1_000;
+/** Where along a wall a word says: at its left end, at its right one, in the middle. */
+const ALONG = { left: 0, right: 1, middle: 0.5, center: 0.5, centre: 0.5 };
 const WAYS = { front: [0, 1], south: [0, 1], back: [0, -1], north: [0, -1], right: [1, 0], east: [1, 0], left: [-1, 0], west: [-1, 0] };
 const SORTS = ['door', 'way', 'window'], MORE = { door: ['at', 'open'], way: ['at', 'high'], window: ['at', 'high', 'sill'] };
 const HOW = 'openings is {"south": ["door", {"window": 2.4, "sill": 0.5, "at": "kitchen"}], "north": []}';
@@ -36,9 +38,9 @@ function itemOf(given, key) {
   const odd = words.find((w) => w !== sort && !MORE[sort].includes(w));
   if (odd) throw refuse(`building.openings ${key}: a ${sort} has ${MORE[sort].join(', ')} beside its width, not ${odd}`);
   const at = o.at, room = (v) => typeof v === 'string' && v.trim() !== '';
-  if (at !== undefined && !Number.isFinite(at) && !room(at) && !(Array.isArray(at) && at.length === 2 && at.every(room))) throw refuse(`building.openings ${key}: "at" is "middle", metres from the wall's left end as seen from outside, a room's name, or two rooms' names, ["kitchen", "hall"], for the place in the first by the second`);
+  if (at !== undefined && !Number.isFinite(at) && !room(at) && !(Array.isArray(at) && at.length === 2 && at.every(room))) throw refuse(`building.openings ${key}: "at" is "left", "middle", "right", metres from the wall's left end as seen from outside, a room's name, or two rooms' names, ["kitchen", "hall"], for the place in the first by the second`);
   return {
-    sort, said: `the ${sort} in ${key}`, at: typeof at === 'string' ? plain(at) : Array.isArray(at) ? at.map(plain) : at,
+    sort, said: `the ${sort} in ${key}`, at: typeof at === 'string' ? ALONG[plain(at)] === 0.5 ? 'middle' : plain(at) : Array.isArray(at) ? at.map(plain) : at,
     ...(o[sort] === true ? {} : { wide: metres(o[sort], `${key}: a ${sort}'s width`, sort === 'window' ? 0.3 : 1, sort === 'window' ? 12 : 4) }),
     ...(o.high === undefined ? {} : { high: metres(o.high, `${key}: high`, sort === 'way' ? 2 : 0.3, 6) }),
     ...(o.sill === undefined ? {} : { sill: metres(o.sill, `${key}: sill`, 0, 3) }), ...(o.open === true ? { open: true } : {}),
@@ -109,7 +111,7 @@ const without = (parts, taken) => taken.reduce((list, [a, b]) => list.flatMap((p
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /** The room an item names, and the one it stands beside: `[room, by]`; `[]` for none. */
-export const roomOf = (item) => (Array.isArray(item.at) ? item.at : typeof item.at === 'string' && item.at !== 'middle' ? [item.at] : []);
+export const roomOf = (item) => (Array.isArray(item.at) ? item.at : typeof item.at === 'string' && !Object.hasOwn(ALONG, item.at) ? [item.at] : []);
 
 /**
  * Where each item of `ask` stands: `[{ item, side, s, part }]`. `long(side)`: a wall's length; `parts(side)`: the pieces of it that may be
@@ -133,7 +135,7 @@ export function seated(ask, { long, parts, wide, last = () => 0, said }) {
     const fits = its.filter((p) => p.hi - p.lo >= w), widest = Math.floor(Math.max(0, ...its.map((p) => p.hi - p.lo)) / 50) * 50;
     if (!fits.length) no(item, `${item.said} is ${m(w)} wide and finds no room${room === undefined ? '' : ` in the ${room}`}: ${widest >= 300 ? `${m(widest)} is the widest that does` : 'that wall is full'}`, widest);
     const near = (p) => {
-      const want = hard ?? (by !== undefined ? beside(p, free, by) : room !== undefined || (n === 1 && item.at !== 'middle') ? (p.lo + p.hi) / 2 : p.side !== own || item.at === 'middle' ? long(p.side) / 2 : even(j));
+      const want = hard ?? (by !== undefined ? beside(p, free, by) : room !== undefined || (n === 1 && item.at === undefined) ? (p.lo + p.hi) / 2 : p.side !== own || Object.hasOwn(ALONG, item.at ?? '') ? long(p.side) * (ALONG[item.at] ?? 0.5) : even(j));
       const s = Math.round(clamp(want, p.lo + w / 2, p.hi - w / 2)), off = Math.abs(s - want);
       // left to right as they are listed, where nobody says a place
       const turned = item.at === undefined && out.some((o) => o.side === p.side && o.item.at === undefined && (ask.items.indexOf(o.item) < j) !== (o.s < s));
@@ -157,8 +159,8 @@ function beside(p, free, by) {
   const other = free.find((q) => q.side === p.side && q.room.includes(by));
   return !other ? (p.lo + p.hi) / 2 : other.lo > p.lo ? p.hi : p.lo;
 }
-/** The free wall between `a` and `b`, clear of its corners. */
-export const clearOf = (a, b) => ({ lo: Math.min(a, b) + CORNER, hi: Math.max(a, b) - CORNER });
+/** The free wall between `a` and `b`, as its room has it, clear of its corners; and of those of the wall itself, `long` from end to end outside: at an inner corner of an L the room goes on behind the wall that crosses it. */
+export const clearOf = (a, b, long) => ({ lo: Math.max(Math.min(a, b), 0) + CORNER, hi: Math.min(Math.max(a, b), long) - CORNER });
 
 /** The glass of the window `item`: `{ wide, sill, high }`, mm; `glass` the building's windows, `most` how high one may reach over the floor. Of sill and height, the one nobody says goes by the other, with its head where the others have theirs. */
 export function paneOf(item, glass, most) {
@@ -182,7 +184,7 @@ export function openingsAmong({ on, inner, outer, storeys, last, size, near }) {
       return rooms.flatMap((l, index) => {
         const row = l.filter((r) => Math.abs(r[up > 0 ? k + 2 : k] - line) < near).map((r) => [Math.max(r[o], ends[0]), Math.min(r[o + 2], ends[1])]).filter(([x, y]) => x < y).sort((x, y) => x[0] - y[0]), whole = [];
         for (const [x, y] of row) { const e = whole.at(-1); if (e && x <= e[1] + 2) e[1] = Math.max(e[1], y); else whole.push([x, y]); }
-        return whole.map(([x, y]) => ({ ...clearOf(to(x), to(y)), room: storeys[storey].called[index], index }));
+        return whole.map(([x, y]) => ({ ...clearOf(to(x), to(y), walls[i].long), room: storeys[storey].called[index], index })).filter((p) => p.hi > p.lo);
       });
     };
     const said = [], ins = [], panes = [];

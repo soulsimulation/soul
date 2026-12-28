@@ -246,7 +246,7 @@ function built(b, most, windows = 8) {
   // where along its wall a point is, from the left as seen from outside, and back
   const sOf = (i, p) => { const u = along(outer, i), v = add(p, outer[i], -1); return u[0] * v[0] + u[1] * v[1]; }, pOf = (i, s) => add(add(outer[i], along(outer, i), s), out(outer, i), -thick / 2);
   const seats = storeys.map((s, k) => (on?.[k].asks ?? []).flatMap((ask) => seated(ask, { said: (line) => moved.push(line), long: (i) => len(add(outer[(i + 1) % n], outer[i], -1)), wide: (item) => item.door?.wide ?? pane(item, k).wide,
-    parts: (i) => [{ ...clearOf(sOf(i, inner[i]), sOf(i, inner[(i + 1) % n])), room: s.called[0] }] }).map((o) => ({ ...o, key: ask.key }))));
+    parts: (i) => [{ ...clearOf(sOf(i, inner[i]), sOf(i, inner[(i + 1) % n]), len(add(outer[(i + 1) % n], outer[i], -1))), room: s.called[0] }] }).map((o) => ({ ...o, key: ask.key }))));
   for (const o of seats.flat()) { stands.push(o); if (o.item.door) way(o.side, o.item.door, pOf(o.side, o.s), o.s); }
 
   // the flights, one after another along the wall
@@ -503,7 +503,7 @@ function finished({ b, most, storeys, up, doors, outer, middle, base, top, from,
   if (roof === 'cone') { const r = whole(Math.max(...reach) * 1.12), h = whole(r * 0.9); shapes.push({ kind: 'cone', at: [0, top + whole(h / 2), 0], r, h, segments: 24, tint: 'roof' }); high += h; reach.fill(r); }
   if (up) {
     const many = Math.min(whole(Math.max(...storeys.map((s) => s.high)) / RISER), Math.floor((most - shapes.length) / up));
-    if (many < STEPS_LEAST) throw refuse(`${storeys.length} storeys take ${shapes.length + STEPS_LEAST * up} shapes and a page draws ${most} of one kind: fewer storeys${section.openings.some((o) => o.kind === 'window') ? ', or fewer windows (building.windows {"each": 1})' : ''}`, true);
+    if (many < STEPS_LEAST) throw refuse(`${storeys.length} storeys take ${shapes.length + STEPS_LEAST * up} shapes and a page draws ${most} of one kind: fewer storeys${section.openings.some((o) => o.kind === 'window') ? ', or fewer windows (building.openings {"north": [], "2 north": ["window"]}, wall by wall)' : ''}`, true);
     for (const flight of flights) shapes.push(...flight(many));
   } else if (shapes.length > most) throw refuse(`this building takes ${shapes.length} shapes and a page draws ${most} of one kind: fewer windows, or fewer corners`, true);
   // what it can do without: a moulding round it at each storey, a sill under each window, as far as the shapes go

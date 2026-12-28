@@ -60,6 +60,17 @@ test('with no wall named a house is what it was', () => {
   for (const { openings, ...b } of Object.values(HOUSES)) { const { said: a, ...one } = building(b), { said: c, ...two } = building({ ...b, openings: {} }); assert.deepEqual(two, one); assert.ok(c.startsWith(a)); }
 });
 
+test('at the inner corner of an L an opening keeps clear of the wall that crosses its own, at every end of every wall', () => {
+  const polygon = [[-6, 6], [6, 6], [6, -1], [0, -1], [0, -7], [-6, -7]];
+  for (const storeys of [['hall'], [['hall', 'kitchen', 'studio']]]) for (const wall of [{}, { thick: 0.4 }]) for (const n of [1, 2, 3, 4, 5, 6]) for (const item of [{ door: 1.2, at: 0.3 }, { door: 1.2, at: 'left' }, { door: 1.2, at: 'Right' }, { window: 1, at: 'right' }, { window: 1, at: 'center' }]) {
+    const what = JSON.stringify({ storeys, wall, n, item }), openings = { ...(item.window ? { [`wall ${n === 1 ? 2 : 1}`]: ['door'] } : {}), [`wall ${n}`]: [item] };
+    let r; try { r = building({ polygon, storeys, wall, openings }); } catch (e) { assert.equal(e.code, 'kit.building', e.stack); assert.ok(Array.isArray(storeys[0]), `${what}: ${e.message}`); continue; }
+    whole(what, r);
+    const [a, b] = [polygon[n - 1], polygon[n % 6]], long = Math.hypot(b[0] - a[0], b[1] - a[1]) * 1000, s = Number(new RegExp(`wall ${n}: (?:door|window) at ([\\d.]+) m`).exec(r.said)[1]) * 1000, half = 500 * (item.door ?? item.window);
+    if (storeys[0] === 'hall') { const ends = [s - half, long - s - half]; assert.ok(Math.min(...ends) >= 140 && (item.at === 'center' ? Math.abs(ends[0] - ends[1]) < 20 : Math.min(...ends) < 600), `${what}: ${ends}`); assert.ok(item.at !== 'left' || ends[0] < ends[1], what); assert.ok(!/right/i.test(item.at) || ends[1] < ends[0], what); }
+  }
+});
+
 test('a door out of the middle has its stairs beside it, and a place in metres is kept, or the new one said', () => {
   for (const at of [0.95, 2, 4, 6, 7.05]) {
     const r = building({ size: [8, 6], storeys: ['a', 'b'], openings: { south: [{ door: 1.2, at }] } }), [d] = facing(r, SOUTH);
