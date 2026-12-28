@@ -120,6 +120,27 @@ test('reshape redraws the outline and building; rename and redescribe are about\
   assert.throws(() => aboutOps([id(30), '--what', 'z'.repeat(2001)]), (e) => e.code === 'usage');
 });
 
+test('reshape redraws a wood on the open ground too; what has no outline there is told so', () => {
+  const wood = (n, parent, pose, more = {}) => node(n, parent, 'eden:woodland@x', { 11: m([[40, 40], [90, 40], [90, 60], [40, 60]]), 19: { hex: '7b7d' }, ...more }, pose);
+  const nodes = [...world(), wood(31, 1, on(1, [0, 0, 0])), wood(32, 1, on(1, [10e6, 0, 0], turned(Math.PI / 2))), wood(33, 3, on(3, [0, 0, 0])), wood(34, 1, on(1, [0, 0, 0]), { 18: 500 }), wood(35, 1, on(1, [0, 0, 0]), { 16: m([[0, 0], [9, 0]]) })];
+  const to = (n, ...where) => placeOps('eden:place', placeVerbOf('reshape', [id(n), ...where]), { ...W, nodes });
+  const r = to(31, '--area', '[[46,40],[90,40],[90,60],[46,60]]');
+  assert.deepEqual(r.ops, [{ op: 'set', node: id(31), field: 11, value: m([[46, 40], [90, 40], [90, 60], [46, 60]]) }], 'its outline alone: its trees are of the same kinds, as dense');
+  assert.match(r.says, /^reshaped eden:woodland ab.*-31: 44 x 20 m round 68, 50/);
+  assert.equal(r.place.holds.things.some((t) => t.id === id(31)), false, 'it does not hold itself');
+  // one that stands moved and turned: the same ground, in its own frame
+  const f = { x: 10, z: 0, yaw: Math.PI / 2 }, back = to(32, '--rect', '20,30,4,6').ops[0].value.map(([x, z]) => { const p = put(f, x / 1000, z / 1000); return [Math.round(p.x), Math.round(p.z)]; });
+  assert.deepEqual(back, [[18, 27], [22, 27], [22, 33], [18, 33]]);
+  // in a building, a water, a road, a chair: refused by what it is, and what reshape does take
+  for (const n of [33, 34, 35, 6]) {
+    const no = to(n, '--rect', '1,1,2,2');
+    assert.equal(no.code, 'place.where');
+    assert.match(no.detail, /, of kind eden:\w+, is no area reshape draws again: .* a wood, a lawn/);
+  }
+  assert.match(to(99, '--rect', '1,1,2,2').detail, /is nothing in the world/);
+  assert.equal(to(31, '--around', id(5)).code, 'place.where', 'a wood stays on the open ground');
+});
+
 test('a place goes and moves with the building its field 107 names, in the same batch', () => {
   const nodes = withPlace({ 107: [{ id: id(2) }, 0] });
   assert.deepEqual(withRiders(nodes, [{ op: 'remove', node: id(2) }]), [{ op: 'remove', node: id(2) }, { op: 'remove', node: id(30) }]);

@@ -285,7 +285,7 @@
 //                         | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...]
 //                         [--use '<use>' ...] [--what '<words>']      a named place every Soul finds (K14, places.mjs), also a room inside
 //                                                a building; --room: the building's own room takes the words, nothing
-//                                                is made; reshape <place id> <the same where> redraws it
+//                                                is made; reshape <id> <the same where> redraws it, or a wood
 //   souls-god.mjs label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r] | --on <thing>
 //                         [--at x,y,z]) [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']
 //                         [--as <kind>]          a part of a mesh or of a thing as a thing every Soul finds and walks to
@@ -386,6 +386,7 @@ import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { asksForms, formsOf } from './forms.mjs';
 import { BATCHED, lineFrom, linesOf, MANY_FORMS, runLines, sortOf } from './lines.mjs';
 import { selectRefusal } from './things.mjs';
+import { leadOn } from './lead-on.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -714,7 +715,7 @@ export const FIX = {
   'shape.no-ground': 'name the parent with --in <id>',
   'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
   'place.in-no-room': 'the buildings a creator makes have rooms; a model of a whole building may have none: name-place with --around <things in it>, or --rect with --in <building>',
-  'place.where': 'use ids describe lists: a room, a thing or a Soul in it for --room, things for --around, a building for --in, a named place (eden:place) for reshape',
+  'place.where': 'use ids describe lists: a room, a thing or a Soul in it for --room, things for --around, a building for --in, a named place (eden:place) or an area such as a wood for reshape',
   'place.apart': 'name things that stand in one building, or name the place with --rect and --in',
   'place.no-soul': 'walk a Soul there first, and name it by its id or name',
   'place.level': 'give --in <building> and one of the levels the detail lists',
@@ -2811,6 +2812,8 @@ if (isMain(import.meta.url)) {
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
+    // soulsimulation/soulsimulation#11484: what a refusal advises works as it is said
+    if (req?.op === 'edit' || req?.op === 'check') answer = await leadOn(answer, { words: process.argv.slice(2), prefix: `${commandPrefix()} god `, ops: req.ops, kind: asked.put?.kind, ask: (r, ms) => ask(r, ms) });
     const said = await withNoWayIn(answer, asked.creator, levelNear);
     out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;

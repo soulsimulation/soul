@@ -89,14 +89,17 @@ test('#11484: `check place` takes --yaw as `place` does', () => {
 test('placed once the world has the kind, the same one again too; a refused kind places nothing, a refused place says the kind is there', async () => {
   const spots = [], place = (a) => async (kind, where) => { spots.push([kind, where]); return a; };
   const made = { ok: true, defines: ['mine:loom@1'] }, at = { at: [3, 4] };
-  assert.deepEqual(await definedAndPlaced(made, 'mine:loom', at, place({ ok: true, names: { 1: '1-9' } })), { ...made, placed: { ok: true, names: { 1: '1-9' } } });
+  // the thing's id first, by its own name: `names` as after `place`, and the definition's apart
+  const both = await definedAndPlaced({ ok: true, sequence: 5, names: { 1: '1-7' }, defines: made.defines }, 'mine:loom', at, place({ ok: true, names: { 1: '1-9' } }));
+  assert.equal(JSON.stringify(both), JSON.stringify({ ok: true, thing: '1-9', names: { 1: '1-9' }, definition: '1-7', sequence: 5, defines: made.defines, placed: { ok: true, names: { 1: '1-9' } } }));
   const again = await definedAndPlaced({ ok: false, code: 'kind.collision' }, 'mine:loom', at, place({ ok: true }));
   assert.deepEqual([again.ok, again.kind, again.code, again.placed.ok], [true, 'mine:loom', undefined, true]);
   const bad = { ok: false, code: 'kind.invalid', detail: 'n' };
   assert.equal(await definedAndPlaced(bad, 'mine:loom', at, place({ ok: true })), bad);
   assert.deepEqual(spots, [['mine:loom@1', at], ['mine:loom', at]]);
-  const no = await definedAndPlaced(made, 'mine:loom', at, place({ ok: false, code: 'space.taken', detail: 'a wall' }));
+  const no = await definedAndPlaced({ ...made, names: { 1: '1-7' } }, 'mine:loom', at, place({ ok: false, code: 'space.taken', detail: 'a wall' }));
   assert.deepEqual([no.ok, no.code, no.detail, no.defines], [false, 'space.taken', 'mine:loom is defined; it was not placed: a wall', made.defines]);
+  assert.deepEqual([no.thing, no.names, no.definition], [undefined, undefined, '1-7'], 'no thing: the one id there is is not taken for one');
 });
 
 test('an earlier record again is placed as that revision, not as the newest of its name', async () => {
