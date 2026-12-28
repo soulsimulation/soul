@@ -52,7 +52,7 @@ import { isAbsolute, join } from 'node:path';
 import { CREDENTIALS, KEPT_FROM, atSocket, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { slugOf } from './world-key.mjs';
 import { loginFaults } from './keeps.mjs';
-import { processes, reachOf, reapable } from './daemons.mjs';
+import { processes, reachOf, reapable, reaps } from './daemons.mjs';
 import { holding } from './holder.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
@@ -693,7 +693,7 @@ export async function doctorCommand(home, args = [], options = {}) {
   const before = await diagnose(home, { ...options, list: near });
   let reap; try { reap = reapable({ home, ...options, list, table }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const { otherHomes, ...toReap } = reap;
-  const reaping = { ...(reap.daemons?.length || reap.children?.length ? { reap: { ...toReap, then: 'reap' } } : {}), ...(otherHomes === undefined ? {} : { otherHomes }) };
+  const reaping = { ...(reap.daemons?.length || reap.children?.length ? { reap: { ...toReap, ...(reaps(reap) ? { then: 'reap' } : {}) } } : {}), ...(otherHomes === undefined ? {} : { otherHomes }) };
   const client = clientSaid(home), copies = copiesSaid(options.env ?? process.env);
   if (!fix) {
     return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), copies, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,

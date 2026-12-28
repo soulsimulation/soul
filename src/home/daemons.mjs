@@ -108,6 +108,9 @@ export function reapable({ home, list = processes, ...given } = {}) {
   return { daemons, children, ...(otherHomes === undefined ? {} : { otherHomes }) };
 }
 
+/** Whether `reap` would end anything of what `reapable` found: a turn it only says (`unproven`) sends nobody to it. */
+export const reaps = ({ daemons = [], children = [] }) => daemons.length > 0 || children.some((c) => !c.say);
+
 /** `daemons`: every daemon across homes (`reachOf`), each asked for its status when it answers. Starts none, stops none. */
 export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status', peek: true }, 1500), ...given } = {}) {
   const options = shared(given), { rows, otherHomes } = reachOf(home, list(options));
@@ -127,7 +130,7 @@ export async function daemons({ home, list = processes, ask = (r) => request(soc
   }));
   const children = homesOf(rows, home).map((h) => orphanChild(h, options)).filter(Boolean);
   return { ok: true, daemons: out, orphanTurns: children,
-    ...(out.some((d) => d.reap) || children.length ? { then: '`reap` stops each daemon with a reason and each orphaned turn' } : {}),
+    ...(reaps({ daemons: out.filter((d) => d.reap), children }) ? { then: '`reap` stops each daemon with a reason and each orphaned turn' } : {}),
     ...(otherHomes === undefined ? {} : { otherHomes }),
     note: `${otherHomes === undefined ? 'Every Souls daemon of this computer\'s user, in every home.' : leftOut(otherHomes)} lastCommand is null for a daemon from before 0.155 or one not answering.` };
 }

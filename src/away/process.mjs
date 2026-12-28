@@ -1,6 +1,6 @@
 // Owned process groups survive a crashed dispatcher. Keep the record and exclusion until the whole group is gone.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 const recordFile = (home) => join(home, 'away', 'child.json');
 export function childRecord(home) { try { return JSON.parse(readFileSync(recordFile(home), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
@@ -10,7 +10,15 @@ function exists(pid, kill) { try { kill(pid, 0); return true; } catch (e) { retu
 // leader itself started at or before it. A process at that pid that started later is a newer one given the same pid.
 // Windows' creation time is exact to a clock tick; POSIX `ps` gives whole seconds, and Linux derives them from its boot time.
 const slackMs = (platform) => (platform === 'win32' ? 100 : 1000);
-const ours = (started, record, platform) => Number.isFinite(started) && started <= record.started + slackMs(platform);
+const ours = (started, record, platform) => Number.isFinite(started) && started <= (Number.isFinite(record.started) ? record.started : record.written) + slackMs(platform);
+/** The record as `ours` reads it. One from before start times were kept (souls#6704) was written the moment its turn began,
+ * so `written`, its file's time, is the latest its leader can have started: a later process at that pid is not the turn. */
+function recordOf(home) {
+  const child = childRecord(home);
+  if (!child || Number.isFinite(child.started)) return child;
+  let written = Infinity; try { written = statSync(recordFile(home)).mtimeMs; } catch { /* not known: nothing is told apart by it */ }
+  return { ...child, written };
+}
 /**
  * soul#316: Windows' process table, one PowerShell read: `[{pid, parent, started, rssBytes, daemon}]`. `started` is the
  * process's creation time in ms (NaN when Windows gives none); `daemon` is a Souls daemon's command line (`node.exe`,
@@ -51,7 +59,7 @@ function windowsTree(record, exec, table) {
   const rows = table ? table() : windowsTable(exec);
   const leader = rows.find((r) => r.pid === record.pid), legacy = !Number.isFinite(record.started);
   // A live process at the pid that is not the leader means the leader is gone and its pid is someone else's: nothing is ours.
-  if (!legacy && leader && !ours(leader.started, record, 'win32')) return [];
+  if (leader && !(legacy && !Number.isFinite(leader.started)) && !ours(leader.started, record, 'win32')) return [];
   // Windows keeps a dead parent's pid on its children, so a process older than its supposed parent is not its child.
   const since = new Map([[record.pid, leader ? leader.started : legacy ? -Infinity : record.started - slackMs('win32')]]); let changed = true;
   while (changed) { changed = false; for (const r of rows) if (since.has(r.parent) && !since.has(r.pid) && !(r.started < since.get(r.parent))) { since.set(r.pid, r.started); changed = true; } }
@@ -67,30 +75,29 @@ function posixStart(record, kill, exec) {
 function owned(child, platform, kill, exec) {
   if (!valid(child?.pid)) return false;
   if (platform === 'win32') return true;
-  if (!Number.isFinite(child.started)) return true; // its number alone: watched, never ended (`unproven`)
   const started = posixStart(child, kill, exec);
   return !Number.isFinite(started) || ours(started, child, 'posix');
 }
 const treeAlive = (child, platform, kill, exec, table) => (platform !== 'win32' ? exists(-child.pid, kill) : windowsTree(child, exec, table).some((pid) => exists(pid, kill)));
 /** `table`: a command's shared read (`sharedTable`), else Windows' table is read here. */
 export function childAlive(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
-  const child = childRecord(home);
+  const child = recordOf(home);
   return owned(child, platform, kill, exec) && treeAlive(child, platform, kill, exec, table);
 }
 /**
  * A turn recorded before start times were kept (souls#6704) is known by its number alone, which the system may have given
- * to another program since. While something runs under that number: `{pid, say}`, what it is and what the owner can do.
- * Else null. Nothing is ended by such a number.
+ * to another program since. While something runs under that number that did not start after the record was written:
+ * `{pid, say}`, what it is and what the owner can do. Else null. Nothing is ended by such a number.
  */
 export function unproven(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
-  const child = childRecord(home);
-  if (!valid(child?.pid) || Number.isFinite(child.started) || !treeAlive(child, platform, kill, exec, table)) return null;
+  const child = recordOf(home);
+  if (!child || Number.isFinite(child.started) || !owned(child, platform, kill, exec) || !treeAlive(child, platform, kill, exec, table)) return null;
   const since = platform === 'win32' ? (table ? table() : windowsTable(exec)).find((r) => r.pid === child.pid)?.started : posixStart(child, kill, exec);
   return { pid: child.pid, say: `An away turn from an older client was recorded only by its process number, ${child.pid}. ${Number.isFinite(since) ? `The process with that number started at ${new Date(since).toISOString()}` : 'Something still runs under that number'}, and it may be another program, so it was left running. Your owner can look at it: if it is an old agent turn, end it; if it is not, remove the file away/child.json in this home.` };
 }
 export async function stopOwnedChild(home, options = {}) {
   const { platform = process.platform, kill = process.kill, exec = execFileSync, waitMs = 2000 } = options;
-  const child = childRecord(home); if (!child) return true;
+  const child = recordOf(home); if (!child) return true;
   if (unproven(home, { platform, kill, exec })) return false;
   // The leader's identity is read once: a reused pid is treated as already gone, and nothing is killed.
   const mine = owned(child, platform, kill, exec);

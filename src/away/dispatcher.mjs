@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { clientOf, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { TAKEN } from '../home/taken.mjs';
 import { jobLoaded, launchError } from './install.mjs';
+import { unproven } from './process.mjs';
 import { lock, readState, writeState, withControl } from './state.mjs';
 import { costCap, keptSpending, ownerBudget, startedAt } from './budget.mjs';
 import { settingsView } from './settings.mjs';
@@ -109,14 +110,16 @@ export async function awayStatus(options) {
   // `enabled` is the saved switch; `job.loaded` is what the OS scheduler holds now (null: it could not say).
   const loaded = state.job ? await (o.jobLoaded ?? jobLoaded)({ ...o, job: state.job }) : false;
   const missing = state.enabled && loaded === false, launch = state.enabled ? launchError(o.home) : null;
-  const running = state.enabled && loaded === true && !launch, b = ownerBudget(state, o.now());
+  // A turn known by its number alone holds the owner's one turn until that number is free: no other starts meanwhile.
+  const left = unproven(o.home, options), running = state.enabled && loaded === true && !launch && !left, b = ownerBudget(state, o.now());
   const budget = { ...b, hourLeft: Math.max(0, b.hour - b.deliveredLastHour), dayLeft: Math.max(0, b.day - b.deliveredLast24h) };
   const cost = costOf(state, read, o.now());
   const restingReason = launch?.reason ?? state.restingReason ?? cost.restingReason ?? b.restingReason;
   const view = awayView(state, { log, unread, budget, cost, souls, loaded, running, restingReason });
   return { ok: true, beta: true, enabled: state.enabled, running, job: view.job, fallback: FALLBACK, cost: { ...cost, nextAt: cost.nextAt ? new Date(cost.nextAt).toISOString() : null },
     ...(missing ? { code: 'away-job-not-loaded', say: 'Away is switched on, but its background job is not loaded, so no away turn can start. Run away on again.' }
-      : launch ? { code: launch.reason, say: 'Away is switched on, but its job could not find node or the Soul client (moved or upgraded), so no away turn can start. Run away on again.' } : {}),
+      : launch ? { code: launch.reason, say: 'Away is switched on, but its job could not find node or the Soul client (moved or upgraded), so no away turn can start. Run away on again.' }
+        : left ? { code: 'away-turn-unproven', say: `No away turn starts until this is settled. ${left.say}` } : {}),
     restingReason, failedStarts: state.failedStarts ?? 0,
     budget, settings: settingsView(state), runs: view.runs, tokens: tokenSummary(log, { now: o.now(), enabledAt: state.enabled ? state.enabledAt ?? null : null, state }),
     souls, summary: view.summary, recent, lines: recent.map(plainRow), discardedLogRows: droppedLogRows(o.home), unreadableLogRows: unread,
