@@ -10,7 +10,7 @@ const SHIP = thing([10_000, 9000, 6000], [[2500, 0, 2500, 3000, 0, 0, 9000], [-2
 
 test('a ship nobody can board is told so, and the rows are for its own deck', () => {
   const { use } = nothingToDo([SHIP], { god: 'G' });
-  assert.match(use.say, /^Souls can walk up to it, no more; one only to look at is complete so$/);
+  assert.match(use.say, /^Souls can walk up to it and nothing else\. If it is only to be looked at, it is complete\.$/);
   assert.match(use.more, /G help ways/);
   // what it advises is JSON that goes into the record as it stands, and then nothing more is said
   const rows = JSON.parse(`{${use.up.slice(use.up.indexOf('"floors"'))}}`);

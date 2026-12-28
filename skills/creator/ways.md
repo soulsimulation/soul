@@ -21,4 +21,4 @@ frame (`y` 0 the ground, `+z` the front), inside `bounds_mm`:
 - A leaning top is no floor: make a level one over it. An uploaded model's own level tops: `god define <file> --tops`.
 
 `god define` answers `use` when Souls can do nothing there or cannot get up to its floor, with the rows to add: copy them,
-define again, place the new one. A Soul goes up with `act <floor id>`; `god look <id>` says what Souls can do there.
+define again, place the new one and remove the old one. A Soul goes up with `act <floor id>`; `god look <id>` says what Souls can do there.

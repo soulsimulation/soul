@@ -80,7 +80,7 @@ export function nothingToDo(records, { god = 'god' } = {}) {
   // `say` is there only where its record gives a Soul nothing: no act, no seat, no floor, no part to play
   if (!useOf('this', record, { boxes, god })?.say) return {};
   const up = wayUp(record);
-  return { use: { say: 'Souls can walk up to it, no more; one only to look at is complete so',
+  return { use: { say: 'Souls can walk up to it and nothing else. If it is only to be looked at, it is complete.',
     ...(up ? { up: `to let them on top, ${up.floors[0].top_mm / 1000} m up, add to its geometry${up.ladders ? ' (and draw the ladder: only what is in looks is seen)' : ''}: ${JSON.stringify(up).slice(1, -1)}` } : {}),
     more: `${god} help ways: up, in and on; ${god} help acts: what is done there` } };
 }

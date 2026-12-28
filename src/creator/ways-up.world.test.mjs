@@ -107,7 +107,7 @@ test('a ship nobody can board: told at check and at define, and with the rows it
   const plain = fileOf('plain', SHIP), checked = cli(GOD, godHome, ['check', 'define', plain]), defined = cli(GOD, godHome, ['define', plain]);
   for (const a of [checked, defined]) {
     assert.equal(a.ok, true, JSON.stringify(a));
-    assert.match(a.use?.say ?? '', /^Souls can walk up to it, no more/, JSON.stringify(a));
+    assert.match(a.use?.say ?? '', /^Souls can walk up to it and nothing else\./, JSON.stringify(a));
   }
   const rows = JSON.parse(`{${defined.use.up.slice(defined.use.up.indexOf('"floors"'))}}`);
   assert.equal(rows.floors[0].top_mm, 3000, 'the free deck, not the house over it');

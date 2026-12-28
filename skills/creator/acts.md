@@ -98,5 +98,5 @@ When: a whole thing to copy; what moves, glows, does something.
 - An effect moves only the Soul or what it holds: a bar that lifts is a `slide` row.
 - A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
 
-A floor, ladder or stairs of its own: `help ways`. The rest (pouring, vehicles), 200 KB, only if it is not here:
+A floor, ladder or stairs of its own: `help ways`. The rest (pouring, taking, vehicles), 200 KB, only if it is not here:
 https://github.com/soulsimulation/soulsimulation/blob/main/docs/soul-actions/entry-format.md
