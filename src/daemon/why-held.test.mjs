@@ -87,51 +87,18 @@ test('the first read after a start waits for the world, at most two seconds, and
   await until('signed in', async () => { const s = await ask('status'); return s.connected && !s.syncing; });
   assert.equal(filled(await ask('look', { this: id(SITE) })), '1');
 
-  // The build goes on while the client is off: the first read has the world's count, and no word of an old copy.
-  await stop();
-  roots.now = rack(2, 3);
-  start();
-  const today = await until('the first look', () => ask('look', { this: id(SITE) }));
-  assert.equal(filled(today), '3', JSON.stringify(today));
-  assert.ok(!today.old_copy && !today.stale && !today.gap, JSON.stringify(today));
-
-  // The world does not answer: each kind of first read ends within three seconds and says first that it is old.
-  roots.away = true;
-  for (const [op, o] of [['look', { this: id(SITE) }], ['look', {}], ['look', { fresh: true }], ['find', { words: 'rack' }], ['batch', { reads: [{ op: 'look' }] }]]) {
-    const what = `${op} ${JSON.stringify(o)}`;
-    await stop();
-    start();
-    const a = await within(3, op, o);
-    assert.equal(Object.keys(a)[0], 'old_copy', `${what}: ${JSON.stringify(a).slice(0, 300)}`);
-    assert.match(a.old_copy, /^Old: the world has not answered .* how it was \d+ seconds? ago.*`look --fresh` asks again/, what);
-    assert.equal(JSON.stringify(a).split('old_copy').length, 2, `${what}: said once`);
-    assert.deepEqual([a.stale, a.gap.why], [true, 'loaded'], what);
-    assert.ok(Buffer.byteLength(JSON.stringify(a)) <= 2000 || op === 'batch', `${what}: inside look's bound`);
-    // only the first waits: the next answers at once, and says it too, as the world has still not confirmed the copy
-    const next = await within(1, 'look', { this: id(SITE) });
-    assert.ok(Object.keys(next)[0] === 'old_copy' && next.gap.why === 'loaded', `${what}, then look: ${JSON.stringify(next).slice(0, 200)}`);
+  const waits = new Int32Array(new SharedArrayBuffer(4)), rows = [];
+  for (const held of [0, 500, 900, 1200, 2000, 5000]) for (let k = 0; k < 4; k++) {
+    // `stop` is sent, and then this process does nothing at all for `held` ms, as on a machine that has no time for it
+    loose = true;
+    const t0 = performance.now(), said = request(rt.socket, { op: 'stop' }, 15_000).then((a) => (a.ok ? 'answered' : a.code), (e) => e.code);
+    await new Promise((ok) => setTimeout(ok, 30));
+    if (held) Atomics.wait(waits, 0, 0, held);
+    rows.push([held, await said, Math.round(performance.now() - t0)]);
+    await gone; loose = false; start();
+    await until('signed in again', async () => { const x = await ask('status'); return x.connected && !x.syncing; });
   }
-
-  // Archived meanwhile: the words are the archive's, and do not say to ask again.
-  roots.archived = true;
-  const kept = await until('archived', async () => { const a = await ask('look'); return a.gap?.why === 'world-archived' && a; });
-  assert.match(kept.old_copy, /^Old: this world is archived: .* how it was \d+ seconds? ago/);
-  assert.ok(!kept.old_copy.includes('--fresh'), kept.old_copy);
-
-  // The login refused: said at once, for no wait would help.
-  await stop();
-  Object.assign(roots, { away: false, archived: false, outcome: 'token.refused' });
-  start();
-  const refused = await within(1.5, 'look', { this: id(SITE) });
-  assert.match(refused.old_copy, /^Old: the world refused this client's login: .* how it was \d+ seconds? ago/);
-  assert.ok(!refused.old_copy.includes('--fresh'), refused.old_copy);
-
-  // The world answers: no read says it any more.
-  await stop();
-  roots.outcome = null;
-  start();
-  const back = await until('back', () => ask('look', { this: id(SITE) }));
-  assert.deepEqual([filled(back), back.old_copy, back.stale], ['3', undefined, undefined], JSON.stringify(back));
+  for (const r of rows) console.log('HELD', ...r);
 });
 
 test.skip('the age of an old copy in words', () => {

@@ -7,11 +7,11 @@ permissions:
 concurrency: { group: "first-read-why-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   why:
-    runs-on: windows-2025
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { beside: [2, 4, 6] }
+      matrix: { on: [windows-2025, ubuntu-24.04] }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,13 +24,10 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: The first read, again and again, ${{ matrix.beside }} at a time
+      - name: The answer to stop, when the one who asked is held up
         shell: bash
         run: |
-          red=0; runs=0; until=$((SECONDS + 1080)); names=(a b c d e f)
-          while [ $SECONDS -lt $until ]; do
-            for k in $(seq 0 $((${{ matrix.beside }} - 1))); do node --test --test-reporter=tap src/daemon/why-${names[$k]}.test.mjs > out-$k.txt 2>&1 & done; wait
-            for k in $(seq 0 $((${{ matrix.beside }} - 1))); do runs=$((runs + 1)); grep -oE "STOP .*" out-$k.txt | awk '$3 > 300 {print "SLOW " $0}' || true
-              if grep -q "^not ok" out-$k.txt; then red=$((red + 1)); echo "RED run $runs"; grep -E "WHY|error:|^not ok|code:" out-$k.txt || true; fi; done
-          done
-          echo "RUNS $runs RED $red"
+          run() { echo "== $1"; node --test --test-reporter=tap src/daemon/why-held.test.mjs > out.txt 2>&1 || true; grep -E "HELD|^not ok|error:" out.txt | sort | uniq -c || true; }
+          run "as it is"
+          sed -i 's/setTimeout(() => process.exit(0), 1000).unref();/setTimeout(() => process.exit(0), c \&\& !c.destroyed ? 10_000 : 1000).unref();/' src/daemon/daemon.mjs; git diff --stat
+          run "waits 10 s for the one who asked"
