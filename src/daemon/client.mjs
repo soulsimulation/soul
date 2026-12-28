@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -241,7 +241,18 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * `startReady` is for tests.
  */
 export async function call(home, soul, req, how) {
-  try { return await started(home, soul, req, how); } catch (e) { throw e.code === 'client-blocked' ? blocked(e.rule, allowAsk(home, soul)) : e; }
+  try { return await started(home, soul, req, how); } catch (e) {
+    const rule = e.code === 'client-blocked' ? e.rule : homeShut(home, e);
+    throw rule ? blocked(rule, allowAsk(home, soul)) : e;
+  }
+}
+/** The code by which this computer's rules keep a command from writing in the home, though its folders are this user's to
+ *  write: a sandbox that lets a chat write in its own folder only, met before the socket. Null for a folder whose own
+ *  rights are shut, which no yes to a sandbox opens, and on Windows, whose codes mean a file held as well. */
+function homeShut(home, e) {
+  const code = e.lock ?? e.code, locks = join(home, 'locks');
+  if (process.platform === 'win32' || ![...KEPT_FROM, 'EROFS'].includes(code)) return null;
+  try { const s = statSync(existsSync(locks) ? locks : home); return s.isDirectory() && s.uid === process.getuid() && (s.mode & 0o300) === 0o300 ? code : null; } catch { return null; }
 }
 async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
   const rt = runtimeOf(home, soul);

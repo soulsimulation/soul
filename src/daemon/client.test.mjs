@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
 import { allowAsk } from './allow-ask.mjs';
-import { EXIT_KEPT_FROM, atSocket, runtimeOf } from '../home/home.mjs';
+import { EXIT_KEPT_FROM, Refused, atSocket, runtimeOf } from '../home/home.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
 const servers = [];
@@ -81,20 +81,50 @@ test('a client that may not listen here is refused after its one start, not wait
 });
 
 test('the question for the owner of a kept client names all that a yes allows, and what a no means', () => {
-  const home = makeHome('asks'), file = join(home, 'config.json');
-  const worlds = { one: { url: 'http://127.0.0.1:7544' }, two: { url: 'https://example.test' }, unused: { url: 'https://unused.test' } };
-  writeFileSync(file, JSON.stringify({ worlds, souls: { s_a: { name: 'Wren', world: 'one' } } }));
+  const home = makeHome('asks'), file = join(home, 'config.json'), one = 'http://127.0.0.1:7544', two = 'https://example.test';
+  const worlds = { one: { url: one }, two: { url: two }, unused: { url: 'https://unused.test' } }, token = { token: 'made-up' };
+  const put = (souls, clientSite, logins = {}) => {
+    writeFileSync(file, JSON.stringify({ worlds, souls, clientSite }));
+    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: logins }), { mode: 0o600 });
+  };
+  const wren = { name: 'Wren', world: 'one' }, moss = { name: 'Moss', world: 'two' };
+  put({ s_a: wren }, one);
   const ask = allowAsk(home, 's_a');
-  for (const words of ['for Wren outside your app\'s sandbox?', '`soul.mjs`', home, 'only to http://127.0.0.1:7544,', 'updates itself', 'writes only in that folder', 'its commands in this chat', 'its background part', 'also when this chat is closed',
-    'a listener that wakes me here', 'Say "quit" at any time and I end all three', 'With a no, Wren does not move']) assert.ok(ask.includes(words), `${words}: ${ask}`);
+  for (const words of ['for Wren outside your app\'s sandbox?', '`soul.mjs`', home, `only to ${one}, updates itself from there, and writes only in that folder;`, 'its commands in this chat', 'its background part', 'also when this chat is closed',
+    'while this chat is open, a listener that wakes me here, a turn of mine each time', 'others call or invite Wren', 'something happens that Wren waits for', 'You can have it without the listener: say so.',
+    'Say "quit" at any time and I end all of it', 'With a no, Wren does not move, and messages from its page wait.']) assert.ok(ask.includes(words), `${words}: ${ask}`);
   assert.match(ask, /^May I run [^?]*\? Outside it, your app no longer limits /, 'what the owner gives away comes first');
-  assert.doesNotMatch(ask, /unused|copies/);
+  assert.doesNotMatch(ask, /unused|copies|build/);
   writeFileSync(join(home, '..', 'SKILL.md'), 'a copy of the guide');
   assert.match(allowAsk(home, 's_a'), /writes only in that folder and in the copies of its guide beside it;/);
-  writeFileSync(file, JSON.stringify({ worlds, souls: { s_a: { name: 'Wren', world: 'one' }, s_b: { name: 'Moss', world: 'two' }, s_gone: { name: 'Old', world: 'unused', retiredAt: 1 } } }));
-  assert.match(allowAsk(home, 's_a'), /for Wren and your other Soul here outside .* only to http:\/\/127\.0\.0\.1:7544 and https:\/\/example\.test, .* keeps them connected/);
+  put({ s_a: wren, s_b: moss, s_gone: { name: 'Old', world: 'unused', retiredAt: 1 } }, two);
+  assert.match(allowAsk(home, 's_a'), /for Wren and your other Soul here outside .* only to http:\/\/127\.0\.0\.1:7544 and https:\/\/example\.test, updates itself from https:\/\/example\.test, .* keeps them connected/);
+  put({ s_a: wren }, 'https://updates.test');
+  assert.match(allowAsk(home, 's_a'), /only to http:\/\/127\.0\.0\.1:7544, and to https:\/\/updates\.test for its updates, and writes/, 'the site it updates from need not be a world\'s');
   writeFileSync(file, 'half a fi');
-  assert.match(allowAsk(home, 's_a'), /for your Soul outside .* the Souls world it is paired with/);
+  assert.match(allowAsk(home, 's_a'), /for your Soul outside .* only to the world it is paired with, updates itself from there, /);
+  // who builds in a world has a login and no Soul: no page, no listener; with both, one question names both
+  put({}, two, { c_x: { two: token } });
+  const build = allowAsk(home, 'c_x');
+  assert.match(build, /^May I run one program outside your app's sandbox, to build in https:\/\/example\.test\? .* With a no, I can't build there\.$/);
+  assert.doesNotMatch(build, /Soul\b|listener|page/);
+  put({ s_a: wren }, two, { s_a: { one: token }, c_x: { two: token } });
+  for (const id of ['s_a', 'c_x']) assert.match(allowAsk(home, id), /^May I run one program for Wren outside your app's sandbox, and to build in https:\/\/example\.test\? .* a listener .* wait; I can't build there\.$/);
+});
+
+test('a home this computer\'s rules keep from a command, though its folders are the user\'s to write, asks the same question, with no word about rights', async () => {
+  const home = makeHome('kept'), locks = join(home, 'locks');
+  mkdirSync(locks, { mode: 0o700 });
+  const startReady = (code) => async () => { throw Object.assign(new Refused('home-unreadable', 'make this home\'s folder `locks` one you can write to'), { lock: code }); };
+  if (process.platform !== 'win32') {
+    for (const code of ['EPERM', 'EACCES', 'EROFS']) {
+      await assert.rejects(call(home, 's_kept', { op: 'look' }, { startReady: startReady(code) }), (e) => { assert.deepEqual([e.code, e.rule, e.ask], ['client-blocked', code, allowAsk(home, 's_kept')]); assert.doesNotMatch(e.message, /write to|folder/); return true; });
+    }
+  }
+  await assert.rejects(call(home, 's_kept', { op: 'look' }, { startReady: startReady('ENOSPC') }), { code: 'home-unreadable' }, 'a full disk is no rule');
+  if (process.platform === 'win32' || process.getuid() === 0) return;
+  chmodSync(locks, 0o500);
+  try { await assert.rejects(call(home, 's_kept', { op: 'look' }), { code: 'home-unreadable' }, 'a folder whose own rights are shut opens by no yes to a sandbox'); } finally { chmodSync(locks, 0o700); }
 });
 
 test('a start that says nothing twice and answers the third time succeeds', async () => {
