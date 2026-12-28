@@ -57,6 +57,13 @@ test('#10090: `help acts` holds a whole record to copy, and it and the refusal g
   for (const [topic, most] of [['acts', 9000], ['kinds', 2500]]) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= most, topic);
 });
 
+test('soulsimulation/soulsimulation#11484: every record of `help own-things` is one as it stands', () => {
+  const records = [...creatorPageText('own-things').matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(withoutNotes(m[1])));
+  assert.deepEqual(records.map((r) => r.kind), ['mine:fan', 'mine:lookout', 'mine:stand']);
+  for (const r of records) assert.deepEqual(validateEntry(r), [], r.kind);
+  assert.ok(creatorPageText('acts').includes('`help own-things`'));
+});
+
 test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is something an undo can do, and does not lead back to it', () => {
   for (const code of ['edit.would-bury', 'edit.would-cut-off', 'edit.in-use']) {
     const no = { ok: false, code, detail: 'held' };

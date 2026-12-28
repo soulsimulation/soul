@@ -38,8 +38,6 @@ to sit by a fire near where Souls arrive. Then
 yes, then run it; look again. Tell them in one line what is new and where. Next time, start with `god status`
 and `god describe`.
 
-**Read when needed.** `god help <topic>` prints a page of the index below.
-
 ## A wish: rough first
 
 Let something stand within half a minute: no other page, no long plan first.
@@ -97,12 +95,15 @@ things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: 
 
 ## Pages
 
+`god help <topic>`:
+
 - `places-and-parts`: names and words of places, parts, things.
 - `make`: a kind in another size or colour.
 - `model`: any shape, written by code.
 - `kinds`: plain shapes of your own (a kit).
 - `shapes`: every shape and its fields.
 - `acts`: what moves, glows, does something.
+- `own-things`: a fan, a platform, a stand to copy.
 - `activities`: from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.

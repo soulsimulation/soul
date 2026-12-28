@@ -70,9 +70,10 @@ test('souls#6455: the guide never tells an agent to dump the world, redirect, pi
 
 // `acts` alone is longer: it stands in for a 200 KB description that six of eight agents fetched before they made their
 // first thing that moves, and it holds one whole thing to copy, its seat with it (soulsimulation/soulsimulation#11484).
-test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 9,000', () => {
+// `own-things` is three small records more, of what sent creators to read our source: each whole, so it can be run as it stands.
+test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 9,000, `own-things` under 5,000', () => {
   assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
-  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= (p === 'acts' ? 9000 : 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
+  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= ({ acts: 9000, 'own-things': 5000 }[p] ?? 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
   assert.deepEqual(over, [], 'pages longer than that');
 });
 

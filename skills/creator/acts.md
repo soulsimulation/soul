@@ -2,7 +2,7 @@
 When: what moves, glows, does something.
 
 - Look first: `node ~/.souls/soul.mjs god find <words> --has form:ring`. Place a kind that does it, if there is one.
-- Else write a record (`souls-entry/1`), this whole page is what most need. Here is a loom: each `//` line says
+- Else write a record (`souls-entry/1`). Here is a loom: each `//` line says
   what the next part is; put your own thing's there, and `node ~/.souls/soul.mjs god define loom.json --place --at 3,4`
   makes the kind and puts one there. Whole numbers only: mm, millidegrees, µs, thousandths; `y` 0 the ground, `+z` the front.
   ```json
@@ -98,5 +98,6 @@ When: what moves, glows, does something.
 - An effect moves only the Soul or what it holds: a bar that lifts is a `slide` row.
 - A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
 
-The rest (pouring, taking, vehicles, stairs, doors), 200 KB, only if this page does not have it:
+Small whole records (turns by itself, is walked on, holds things): `help own-things`.
+The rest (pouring, vehicles, doors), 200 KB, only if neither page has it:
 https://github.com/soulsimulation/soulsimulation/blob/main/docs/soul-actions/entry-format.md
