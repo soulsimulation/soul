@@ -304,8 +304,8 @@ test('#11609: a filled pond is said to be there still, and the command said take
   assert.ok(Math.abs(await heightOn('-90,60')) < 0.05, 'level again in its middle');
   done(god('remove', pond));
   await gone(pond);
-  assert.match(done(god('land', 'ramp', '--path', '[[-110,0],[-70,0]]', '--height', '3', '--width', '12')).did, /^a ramp 40 m long and 12 m wide, 3 m up to its end at -70,0/);
-  assert.ok(Math.abs(await heightOn('-90,0') - 1.5) < 0.3, 'half way up at half its length');
+  assert.match(done(god('land', 'ramp', '--path', '[[-110,-140],[-70,-140]]', '--height', '3', '--width', '12')).did, /^a ramp 40 m long and 12 m wide, 3 m up to its end at -70,-140/);
+  assert.ok(Math.abs(await heightOn('-90,-140') - 1.5) < 0.3, 'half way up at half its length');
   const bench = placed(god('place', 'eden:bench', '--in', ground, '--at', '-90,-60')), hill = done(god('land', 'knoll', '--near', bench, '--radius', '16', '--height', '4')), at = /, its middle at ([-\d.]+,[-\d.]+)/.exec(hill.did)?.[1];
   assert.ok(hill.did.startsWith(`beside ${bench}, round `) && at, hill.did);
   assert.ok(await heightOn(at) > 3, 'the knoll is there');
