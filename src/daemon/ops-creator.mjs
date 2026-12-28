@@ -30,7 +30,7 @@ import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
-import { freeIn, heldUp, offSpot, RAISED_MM, solidsOf, stepAside, TAKEN } from '../creator/free-place.mjs';
+import { freeIn, heldUp, INSIDE_MM, inTurn, offSpot, OUTSIDE_MM, RAISED_MM, solidsOf, spotsRound, stepAside, TAKEN } from '../creator/free-place.mjs';
 import { checkedInParts, mostOf, partsOf, sendParts, splits, tooMany, withoutThoseAlong } from '../creator/many-edits.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { throughWall } from '../creator/through-wall.mjs';
@@ -1258,8 +1258,9 @@ async function asideOf(no, ops, req) {
     const up = rows.get(String(op.in ?? (row ? row.parent : [...rows.values()].find(isGround)?.id)));
     if (!up) return {};
     const parent = String(up.id), indoors = !isGround(up), entryOf = (k) => kindFacts(k, {}, entries).entry;
-    const made = typeof op.kind === 'object' ? ops.find((o) => o?.op === 'define' && (o.name ?? 1) === op.kind.defined)?.entry : null, record = made ? (typeof made === 'string' ? JSON.parse(made) : made) : entryOf(op.kind);
-    const half = ((op.yaw ?? 0) / 1000) * (Math.PI / 360), turned = op.yaw === undefined && row ? row.rot : [Math.cos(half), 0, Math.sin(half), 0].map((v) => Math.round(v * 2 ** 30));
+    const madeHere = (kind) => { const made = typeof kind === 'object' ? ops.find((o) => o?.op === 'define' && (o.name ?? 1) === kind.defined)?.entry : null; return made ? (typeof made === 'string' ? JSON.parse(made) : made) : entryOf(kind); };
+    const record = madeHere(op.kind), rotOf = (o) => { const h = ((o.yaw ?? 0) / 1000) * (Math.PI / 360); return [Math.cos(h), 0, Math.sin(h), 0].map((v) => Math.round(v * 2 ** 30)); };
+    const turned = op.yaw === undefined && row ? row.rot : rotOf(op);
     const thing = { ...(row ? space.find(String(row.id)) : { kind: op.kind, solids: solidsOf(record), scale: Number(op.fields?.[23] ?? 1_000_000) }), rot: turned };
     const off = offSpot(space, guardsIn({ rows, nodes, space, entryOf, claim: req.claim })(), thing, { parent, indoors, from: op.at });
     // what may hold up a thing over the ground or its floor: the one it is in, and what stands beside it there
@@ -1267,10 +1268,17 @@ async function asideOf(no, ops, req) {
     const shape = (r, at, rot) => ({ at, q: rot.map((v) => Number(v) / 2 ** 30), boxes: boxesOf(entryOf(r.entry ?? r.kind), own(r, 12)), scale: Number(own(r, 23) ?? 1e6) / 1e6 });
     const beside = [...rows.values()].filter((r) => String(r.parent) === parent && r !== row && !r.soul && r.pos && (r.slot === undefined || r.slot === null));
     const things = [...beside.map((r) => shape(r, r.pos.map(Number), r.rot ?? level)), ...(indoors ? [shape(up, [0, 0, 0], level)] : [])];
-    const over = indoors ? op.at[1] : op !== asked ? asked.at[1] : op.at[1] - ((await liftOf()).lift?.(...[0, 2].map((k) => op.at[k] * 1000)) ?? 0) / 1000, raised = over > RAISED_MM && heldUp(things, um(op.at));
+    const high = indoors ? undefined : (await liftOf()).lift, heightAt = (x, z) => { const h = high(x * 1000, z * 1000); return h === null ? null : h / 1000; }, ground = high ? heightAt(op.at[0], op.at[2]) ?? 0 : 0;
+    const over = indoors ? op.at[1] : op !== asked ? asked.at[1] : op.at[1] - ground, raised = over > RAISED_MM && heldUp(things, um(op.at));
     const guard = (to) => off(to) ?? (raised && !heldUp(things, um(to)) ? 'air' : null);
-    const step = stepAside(op, no, { parent, indoors, close: req.aside.close?.includes(no.op), guard });
-    return step ? { aside: { op: no.op, from: op.at, ...step } } : {};
+    const close = req.aside.close?.includes(no.op);
+    // what the same edit puts down is not in the copy yet, and is in the way all the same
+    for (const [k, o] of ops.entries()) if (k !== no.op && o?.op === 'place' && Array.isArray(o.at) && (o.slot ?? null) === null) space.add({ id: `placed-${k}`, name: 'a thing of this edit', kind: typeof o.kind === 'string' ? o.kind : 'its own', parent: rows.has(String(o.in)) ? String(o.in) : parent, pos: um(o.at.map(Number)), rot: rotOf(o), solids: solidsOf(madeHere(o.kind)) });
+    // read before the spots tried below stand in the plan; what stands on something keeps to the world's own spot: the plan has no tops
+    const round = raised ? null : spotsRound(space, thing, { parent, indoors, from: op.at, entryOf, ...(high ? { lift: (x, z) => { const h = heightAt(x, z); return h === null ? null : h - ground; } } : {}) });
+    const step = stepAside(op, no, { parent, indoors, close, guard });
+    if (!step) return {};
+    return { aside: { op: no.op, from: op.at, ...(round ? inTurn(step, round, () => round.near(indoors || close ? INSIDE_MM : OUTSIDE_MM, guard, step.no ? [] : [step])) : step) } };
   } catch { return {}; } // words that cannot be worked out leave the refusal as it is
 }
 /** `place --each` and `place --scatter` (creator/many-places.mjs): one of a kind beside each thing picked, or so many over

@@ -400,9 +400,10 @@ test('a chair at a spot that is taken in a room stands beside it, up to half a m
   const [x, , z] = ((c) => (c.length === 3 ? c : [c[0], 0, c[1]]))(space.toLocal(room.id, space.planOf(room.id).centre).map((v) => v / 1000));
   const put = (at, ...more) => god('place', 'eden:chair', '--in', room.id, '--at', at.map((v) => v.toFixed(2)).join(','), ...more);
   let at = null, first = null;
-  for (const [dx, dz] of [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]]) {
+  for (const [dx, dz] of [[0, -1.5], [0, 1.5], [0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) {
     const a = put([x + dx, z + dz], '--exact');
-    if (a.ok) { at = [x + dx, z + dz]; first = placed(a); break; }
+    if (a.ok && a.through_wall) god('remove', placed(a)); // a narrow room
+    else if (a.ok) { at = [x + dx, z + dz]; first = placed(a); break; }
   }
   assert.ok(at, 'a free spot in the room');
   await waitFor(() => god('describe', first).at, 10_000);
