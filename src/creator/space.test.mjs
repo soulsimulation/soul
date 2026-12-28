@@ -281,6 +281,18 @@ test('look x,z: a picture of the ground there, from a corner nothing stands befo
   } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
 });
 
+test('where no picture can be made, look with no name says in words what was just made, and the setup step; a spot with its width too', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'look-words-')), { ask: rest } = asking(); let rows = [{ id: 'b-1' }, { id: 'b-3', last: true }, { id: 'b-9', last: true, gone: true }], around = null;
+  const how = { home, pw: null, cwd: home, env: { SOULS_PAGE: 'https://soul.example/w/local' }, ask: async (r) => (r.op === 'made' ? { ok: true, rows, made_at: Date.now(), sure: true, around } : rest(r)) };
+  const l = await runLook([], how);
+  assert.deepEqual([l.picture, l.words.of.id, /^no-browser: /.test(l.why), /look again/.test(l.next)], [null, 'b-3', true, true]);
+  assert.deepEqual((await runLook(['0,-2,60'], how)).words.nearest[0].name, 'bench 3');
+  rows = []; around = [0, -2, 50];
+  assert.equal((await runLook([], how)).words.nearest[0].name, 'bench 3', 'shaped ground, by where it is');
+  around = null;
+  await assert.rejects(runLook([], how), { code: 'no-browser' });
+});
+
 test('a look is drawn by daylight unless another hour is asked for, says which, and says when what it shows gives light', async () => {
   const home = mkdtempSync(join(tmpdir(), 'look-day-')), { ask } = asking(), urls = [], was = globalThis.v2;
   let shown = { id: 's.1', name: 'kitchen', role: 'place' };

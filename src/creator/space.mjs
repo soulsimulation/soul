@@ -1003,16 +1003,16 @@ const OWN_HOUR = /[?&]hour=|#.*\bt=/;
 export const givesLight = (record) => [...(record?.looks?.table ?? []).filter((r) => r?.do === 'glow'), ...(record?.looks?.shape?.shapes ?? []).filter((s) => s?.glow)].length > 0;
 
 /** What a look's answer says of its light: the hour drawn, and at noon whether what it shows, or a thing in it, gives light
- *  itself, which nobody can judge by day. `lit`: of these kinds, those that give light. */
-async function lightOf(o, id, ask, lit) {
+ *  itself, which nobody can judge by day. `ids`: what it shows. `lit`: of these kinds, those that give light. */
+async function lightOf(o, ids, ask, lit) {
   if (!o.hour && OWN_HOUR.test(o.page ?? '')) return { hour: 'the page\'s', is: 'the hour or moment the page you gave has' };
   if (!o.hour) return { hour: 'now', is: 'the hour as it is in the world' };
   if (!o.noon) return { hour: o.hour, is: 'the light of the hour you asked for, not of the world\'s now' };
   const day = { hour: o.hour, is: 'by daylight; --now shows the hour as it is' };
-  if (!id || !ask || !lit) return day;
-  const copy = await copyOf(ask).catch(() => null), key = String(id).replace(/\.(\d+)$/, '-$1'), of = (copy?.nodes ?? []).filter((n) => n.id === key || n.parent === key);
+  if (!ids.length || !ask || !lit) return day;
+  const copy = await copyOf(ask).catch(() => null), keys = new Set(ids.map((id) => String(id).replace(/\.(\d+)$/, '-$1'))), of = (copy?.nodes ?? []).filter((n) => keys.has(n.id) || keys.has(n.parent));
   const gives = new Set(of.length ? await lit([...new Set(of.map((n) => plainKind(n.kind)))]).catch(() => []) : []), hits = of.filter((n) => gives.has(plainKind(n.kind)));
-  return hits.length ? { ...day, is: `by daylight; ${hits.some((n) => n.id === key) ? 'it' : 'a thing in it'} gives light: add --now or --hour 21:00 to see it` } : day;
+  return hits.length ? { ...day, is: `by daylight; ${keys.size === 1 && hits.some((n) => keys.has(n.id)) ? 'it' : 'a thing in it'} gives light: add --now or --hour 21:00 to see it` } : day;
 }
 
 /** The names most like `asked`: of those that share the most words with it, the ones with the fewest letters changed; with no
@@ -1082,13 +1082,16 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
   try {
     const page = pageOf(o, home, env);
     const drawn = await shoot({ ...o, whole: message === null && !o.eyes && !o.face }, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
-    const light = await lightOf(o, drawn.spot?.role === 'soul' ? null : drawn.spot?.id, ask, lit);
+    const light = await lightOf(o, o.made ? o.made.rows.filter((r) => !r.gone).map((r) => r.id) : drawn.spot && drawn.spot.role !== 'soul' ? [drawn.spot.id] : [], ask, lit);
     return { ...drawn, light, ...(about ? { about } : {}) };
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
     const step = { ...(about ? { about } : {}), ...(e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {}) };
     if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
-    return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
+    // the words are of one thing or spot: of what was just made the newest that stands, of a spot its middle
+    const newest = o.last && (o.made.rows.findLast((r) => r.last && !r.gone) ?? o.made.rows.findLast((r) => !r.gone))?.id, spot = o.around ?? (o.last && !newest ? o.made.around : null);
+    if (o.last && !newest && !spot) throw e;
+    return { ...(await lookInWords({ ...o, name: spot ? spot.slice(0, 2).join(',') : newest || o.name }, `${e.code}: ${e.message}`, ask)), ...step };
   }
 }
 

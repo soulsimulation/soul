@@ -1441,7 +1441,6 @@ async function worldBatch(req) {
   return worldOps(copy, req.world, worldNowOrReal());
 }
 
-/** A creator's commands, as `answer` gives them (#6098 moved them out of its switch as they were). */
 /** What this creator has just made or changed, for a look at it (soulsimulation/soulsimulation#11473): its things by id with the edit each
  *  came from, where land was shaped (`around`: x, z and how wide, m), when, and whether where they stand says all of the
  *  last edit (`sure`; a colour, words or the weather do not show so). A wish takes many edits: those of one build, and
@@ -1479,6 +1478,7 @@ function madeNow(rows) {
   return { rows: things.filter(([id]) => together.has(id) && (rows.has(id) || last.has(id))).map(([id]) => { const r = rows.get(id), now = last.has(id) ? { last: true } : {}; return r ? { id, ...now, ...(r.pos ? { pos: [...r.pos].map(Number) } : {}) } : { id, ...now, gone: true }; }) };
 }
 
+/** A creator's commands, as `answer` gives them (#6098 moved them out of its switch as they were). */
 export async function creatorOp(req) {
   switch (req.op) {
     case 'made': {
