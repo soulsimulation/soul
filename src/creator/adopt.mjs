@@ -16,7 +16,7 @@
 // - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
 //   them (`geometry.solids_mm`), so the thing is solid; the world's measured walkable tops as floors (`withTops`,
 //   souls#6468). Without `--like` it is solid scenery with a card.
-// - **`--like <kind>`** borrows that kind's forms, state, links, its look's tags and what `find` knows it by, from the home's library, and fits its
+// - **`--like <kind>`** borrows that kind's forms, state, links, how it is driven, its look's tags and what `find` knows it by, from the home's library, and fits its
 //   slots and points to the model by what they are, never by the kind's name: each slot a body sits or lies in goes on
 //   the model's seat (its largest flat top 350 to 550 mm up, measured here from its triangles: SEATDEF, a seat's height
 //   comes from the model, never typed in), spread along the seat's length, its stand point 450 mm out the way the
@@ -44,6 +44,8 @@ import { join, resolve as absolute } from 'node:path';
 export const LIMITS = { bytes: WORLD.bytes, triangles: WORLD.triangles, side: WORLD.side };
 /** A seat's height band, mm, and how far a stand point is from it. */
 export const SEAT_MM = [350, 550], STAND_MM = 450;
+/** What a world before soulsimulation/soulsimulation#11169 says of a record with a `vehicle` section. */
+const NOT_DRIVEN_YET = /has no vehicle section|nothing a creator makes can be driven/;
 /** The smallest flat top this measures, mm² (a stool's seat is about 0.1 m²). */
 const TOP_LEAST_MM2 = 20_000;
 /** Namespaces that are the world's, never a god's own. */
@@ -291,6 +293,8 @@ export function fitRecord({ kind, facts, like = null, about, model = 'upload:pen
     points[k] = { ...p, at_mm: [x, 0, z] };
   }
   const borrowed = Object.fromEntries(['state', 'links', 'forms', 'card'].filter((k) => like[k] !== undefined).map((k) => [k, like[k]]));
+  // soulsimulation/soulsimulation#11169: how the borrowed kind is driven goes along, a longer one turning wider, so that one like a boat is rowed and one like a car is driven
+  if (like.vehicle) borrowed.vehicle = { ...like.vehicle, ...(like.vehicle.turn_mm ? { turn_mm: Math.min(Math.max(round(like.vehicle.turn_mm * s[2]), 1), 1_000_000) } : {}) };
   // souls#11074: what the borrowed kind's look says it is goes along, so that one like a boat lies in the water as a boat does
   const tags = like.looks?.shape?.tags;
   return {
@@ -417,12 +421,20 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   if (off.length) record.looks.gives_off = off;
   if (lights) record.looks.lights = lights;
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
-  writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
-  const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  const define = () => {
+    writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
+    return ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  };
+  let defined = await define(), still;
+  if (NOT_DRIVEN_YET.test(defined.detail ?? '') && record.vehicle) {
+    delete record.vehicle;
+    still = `this world runs an older release, where nothing a creator makes can be driven: Souls get in and out of it, and it stays where it is put. When the world is newer, the same command under another --name makes one that goes`;
+    defined = await define();
+  }
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, ...floors,
     ...(off.length ? { gives_off: `kept from the record before (${off.length}): see that it still comes from the right spot` } : {}), ...lightsSaid(record.looks.lights, lights),
-    defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
+    ...(still ? { still } : {}), defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
     ...advice(a, record) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
   if (a.place) {

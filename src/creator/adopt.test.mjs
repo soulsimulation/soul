@@ -120,6 +120,39 @@ test('--like a boat says that it is one, so that it lies in the water; the look 
   assert.deepEqual(fitRecord({ kind: 'mine:post', facts: hull }).record.looks, { model: 'upload:pending' }, 'like nothing, it says nothing');
 });
 
+test('--like what is driven is driven: from the same place, at the same speed, a longer one turning wider (soulsimulation/soulsimulation#11169)', () => {
+  const model = (long) => glbFacts(boxesGlb([[-0.6, 0, -long / 2, 0.6, 0.45, long / 2]])), made = (name, like, long) => fitRecord({ kind: `mine:${name}`, facts: model(long), like }).record;
+  const boat = kindOf('vehicles/rowing_boat.json'), car = kindOf('vehicles/open_car.json'), chair = kindOf('seating/office_chair.json'), long = car.geometry.bounds_mm[2] / 1000;
+  assert.deepEqual(made('skiff', boat, 3).vehicle, boat.vehicle);
+  assert.deepEqual(made('buggy', car, long).vehicle, car.vehicle);
+  assert.deepEqual(made('coach', car, 2 * long).vehicle, { ...car.vehicle, turn_mm: 2 * car.vehicle.turn_mm });
+  for (const e of [made('skiff', boat, 3), made('buggy', car, long)]) assert.ok(e.slots[e.vehicle.drive] && e.forms[e.vehicle.steer], 'the place and the form it names are borrowed too');
+  assert.equal('vehicle' in made('stool', chair, 0.6), false, 'what is not driven is not');
+});
+
+test('a world of an older release, which takes nothing of a creator\'s own to drive, gets it without, and the answer says so', async () => {
+  const home = join(dir, 'older', '.souls'), file = join(dir, 'hull.glb');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(file, boxesGlb([[-0.6, 0, -1.5, 0.6, 0.45, 1.5]]));
+  const allowed = { ok: true, hash: HASH, state: 'allowed', format: 'glb', tops: { version: 1, floors: [], higher: [] } };
+  const run = async (old) => {
+    const asked = [], ask = async (r) => { asked.push(r); return r.op === 'upload' ? allowed : old && JSON.parse(r.ops[0].entry).vehicle ? { ok: false, code: 'kind.invalid', detail: old } : { ok: true }; };
+    const said = await runAdopt({ file, kind: 'mine:hull', like: 'eden:rowing_boat' }, { home, ask, library: [kindOf('vehicles/rowing_boat.json')], keepUpload, withTops });
+    return { said, defines: asked.filter((r) => r.op === 'edit').map((r) => JSON.parse(r.ops[0].entry)), saved: JSON.parse(readFileSync(ownRecord(home, 'mine:hull'), 'utf8')) };
+  };
+  for (const old of ['nothing a creator makes can be driven or steered yet: leave the vehicle section out', 'a creator\'s kind has no vehicle section']) {
+    const { said, defines, saved } = await run(old);
+    assert.equal(said.ok, true, JSON.stringify(said));
+    assert.deepEqual(defines.map((e) => 'vehicle' in e), [true, false]);
+    assert.deepEqual([saved, said.record], [defines[1], defines[1]], 'what is kept is what the world has');
+    assert.match(said.still, /older release.*stays where it is put/);
+  }
+  const now = await run(null);
+  assert.deepEqual([now.defines.length, now.said.still, 'vehicle' in now.saved], [1, undefined, true]);
+  const wrong = await run('vehicle.speed_mm_s: its speed in whole millimetres a second, 1 to 30000');
+  assert.deepEqual([wrong.said.ok, wrong.defines.length], [false, 1], 'a fault in it is said, never hidden');
+});
+
 test('A3: --like a seat on a model with no seat-high top is refused adopt.no-seat', () => {
   assert.throws(() => fitRecord({ kind: 'mine:chair', facts: glbFacts(boxesGlb(TABLE)), like: kindOf('seating/chair.json') }),
     (e) => e.code === 'adopt.no-seat' && /350 to 550 mm/.test(e.message) && /750 mm/.test(e.message) && /nothing was defined/.test(e.message));
