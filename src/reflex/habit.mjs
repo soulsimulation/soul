@@ -22,7 +22,7 @@
 
 import { isGesture } from '../check/offers.mjs';
 import { Refused, matches, parseWhen } from '../match/match.mjs';
-import { cleanName, cleanText, nameSaid, whyShown } from '../soul/clean.mjs';
+import { cleanName, cleanText, nameSaid, saidWords, whyShown } from '../soul/clean.mjs';
 
 const HOUR_MS = 3_600_000;
 export const EVERY_LEAST_MS = HOUR_MS, EVERY_MOST_MS = 30 * 24 * HOUR_MS;
@@ -30,6 +30,8 @@ export const SPACING_MS = 20_000;
 export const REST_MS = 600_000;
 export const WITHIN_M = 10, WITHIN_MOST_M = 50;
 export const HABITS_MOST = 10;
+/** The longest place a habit walks to, and the longest words it waits for: its owner is shown them whole. */
+const WORDS_MOST = 80;
 /** How many Souls a habit remembers having answered; the ones answered longest ago are let go first. */
 const SEEN_KEPT = 1000;
 const FIRED_KEPT = 20;
@@ -44,6 +46,9 @@ export function lengthOf(text) {
 }
 export const lengthSaid = (ms) => (ms % (24 * HOUR_MS) === 0 ? `${ms / (24 * HOUR_MS)}d` : ms % HOUR_MS === 0 ? `${ms / HOUR_MS}h` : `${Math.round(ms / 60_000)}m`);
 
+/** A gesture at something other than whoever caused it: refused before anybody is asked, so its words reach no question. */
+const notIts = (act) => { const word = act.split(':')[0]; return new Refused('habit-act-not-its-own', `a gesture is made alone (${word}) or at who caused it (${word}:them)`); };
+
 /** Checks a habit as `rule add` gives it (`{when, act, every?, within?}`) and gives it back in one form. */
 export function parseHabit(rule) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new Refused('habit-not-a-rule', 'a habit is an object');
@@ -54,6 +59,8 @@ export function parseHabit(rule) {
   }
   const act = String(rule.act ?? ''), m = HAS_THING.exec(act);
   if (!m) throw new Refused('habit-act', 'one act: a gesture (`wave`), one at who caused it (`wave:them`), or a walk (`walk:them`, `walk:<place>`)');
+  if (m[2] !== undefined && m[2] !== 'them' && m[1] !== 'walk') throw notIts(act);
+  if ([m[2], ...Object.values(when.fields ?? {})].some((v) => typeof v === 'string' && [...v].length > WORDS_MOST)) throw new Refused('habit-words-long', `a place, or words it waits for, are at most ${WORDS_MOST} characters: your owner is asked with all of them`);
   if (m[2] === 'them' && when.event.includes(IDLE)) throw new Refused('habit-nobody', 'nobody causes `idle`: an act with no `them` (`stretch`)');
   if (m[1] === 'walk' && when.event.includes(ARRIVED)) throw new Refused('habit-walks-to-walks', 'a walk does not answer a walk, or two Souls would follow each other about: a gesture (`wave:them`), or wake "<why>"');
   const every = rule.every === undefined ? EVERY_LEAST_MS : lengthOf(rule.every);
@@ -80,7 +87,7 @@ export function habitAct(act, forms, them = 'them') {
   if (!f || !isGesture(f) || f.effects?.length || (on === undefined && takes(f))) {
     throw new Refused('habit-act-not-its-own', `${act}: a habit is a gesture of your Soul's own body (wave, wave:them, nod:them, clap) or a walk. Anything with another body, a thing, or what somebody owns takes a turn: wake "<why>"`);
   }
-  if (on !== undefined && on !== 'them') throw new Refused('habit-act-not-its-own', `${act}: a gesture is made alone (${word}) or at who caused it (${word}:them)`);
+  if (on !== undefined && on !== 'them') throw notIts(act);
   return { act: on === undefined ? form : `${form}:${thing}`, walk: false };
 }
 
@@ -165,7 +172,7 @@ const clock = (ms, now) => {
 const EVENTS = { 'souls:said': 'words are said near it', 'souls:activity-proposed': 'something is opened near it' };
 /** What else an event must be for a habit to answer, all of it: its owner says yes to these words, so nothing is left out. */
 const onlyWhen = (r, skip) => [r.when.toMe ? 'only what is meant for it alone' : null,
-  ...Object.entries(r.when.fields ?? {}).filter(([k]) => k !== skip).map(([k, v]) => (k === '1' && r.when.event.includes('souls:said') ? `only the words "${cleanText(String(v))}"` : `only with "${cleanText(String(v))}" as its field ${k}`))].filter(Boolean).map((t) => `, ${t}`).join('');
+  ...Object.entries(r.when.fields ?? {}).filter(([k]) => k !== skip).map(([k, v]) => (k === '1' && r.when.event.includes('souls:said') ? `only the words ${saidWords(v)}` : `only with ${saidWords(v)} as its field ${k}`))].filter(Boolean).map((t) => `, ${t}`).join('');
 /** A habit's `when` in words. */
 export function habitWhen(r) {
   const who = r.when.from?.length ? r.when.from.join(' or ') : 'a Soul';
@@ -174,11 +181,13 @@ export function habitWhen(r) {
   return `when ${r.when.event.map((e) => EVENTS[e] ?? e).join(' or ')}${r.when.from?.length ? `, by ${who}` : ''}${onlyWhen(r)}`;
 }
 
-/** What a habit does and when, without what became of it. */
-export function habitDoes(r) {
-  const [, word, on] = HAS_THING.exec(r.act);
-  return `${habitWhen(r)}: ${word.replace(/[_-]/g, ' ')}${on === 'them' ? (word === 'walk' ? ' up to them' : ' at them') : on ? ` to ${on}` : ''}`;
+/** A habit's act in words. A place stands in quotes: whoever wrote the command chose its words, and an owner is asked with them. */
+export function habitActSaid(act) {
+  const [, word, on] = HAS_THING.exec(act);
+  return `${word.replace(/[_-]/g, ' ')}${on === 'them' ? (word === 'walk' ? ' up to them' : ' at them') : on ? ` to ${saidWords(on)}` : ''}`;
 }
+/** What a habit does and when, without what became of it. */
+export const habitDoes = (r) => `${habitWhen(r)}: ${habitActSaid(r.act)}`;
 /** What a habit does, how often, and what became of it, in one line an owner reads. */
 export function habitSaid(r, now) {
   const said = [`By itself, ${habitDoes(r)}, at most once in ${lengthSaid(r.every)}${r.when.event.includes(IDLE) ? '' : ' for the same Soul'}.`];
