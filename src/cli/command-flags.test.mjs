@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { KEYED } from '../daemon/intents.mjs';
-import { FLAGS, rowOf } from './command-flags.mjs';
+import { FLAGS, WORDS, rowOf } from './command-flags.mjs';
 import { BARE_FLAGS, LOCAL, OPS, VALUE_FLAGS, requestOf } from './request.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const refusal = (words) => { const r = requestOf(words); assert.ok(r.refused === undefined || (r.req === undefined && r.local === undefined), words.join(' ')); return r; };
+const refusal = (words) => { const r = requestOf(words); assert.ok(r.refused === undefined || (r.req === undefined && r.local === undefined && r.home === undefined), words.join(' ')); return r; };
 
 test('a flag the command has no use for is refused by name with its own flags, and nothing is sent', () => {
   for (const [words, flag, says] of [
@@ -49,6 +49,34 @@ test('every command has its row, and every shared flag outside it is refused', (
     refused++;
   }
   assert.ok(refused > 700, `${refused}`);
+});
+
+test('a word the command does not take is refused by name with its form, and nothing is sent', () => {
+  for (const [words, word, says] of [
+    [['set-down', 'h:1', 'on', 't:1', 'x=1', 'z=0'], 'x=1 z=0', /set-down <held id> \[here\|on\|next_to\] \[<thing id>\]; for one end of a long top, first walk to that end/],
+    [['set-down', 'h:1', 'on', 't:1', 'east', 'end', '--wait', '--key', 'k'], 'east end', /nothing was sent/],
+    [['quit', 'Ivy'], 'Ivy', /named in front: <name> <command>$/], [['look', 'the', 'table'], 'table', /inspect <id or name>$/], [['whatson', 'tomorrow'], 'tomorrow', /whatson \[--hours <n>\]$/],
+    [['pair', 'http://w', '--name', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['carry', 'set-down', 'c:1', '3,4'], '3,4', /carry to <crew id> <x>,<z>$/], [['converse', 'decline', 'c:1', 'not now'], 'not now', /whisper <name>/],
+    [['stop', '3', 'please'], 'please', /act <verb>:<id>/], [['catalog', 'chairs'], 'chairs', /find <words> --kinds$/], [['history', 'park'], 'park', /--at <place>/],
+    [['revoke', 'Ivy', 'Bell', '--as', 'home'], 'Bell', /in quotes$/], [['retire', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['logout', 'Ivy'], 'Ivy', /logout \[--as <alias>\]$/],
+  ]) {
+    const r = refusal(words);
+    assert.equal(r.refused, 'unknown-word', `${words.join(' ')}: ${JSON.stringify(r)}`);
+    assert.ok(r.detail.startsWith(`${JSON.stringify(word)}: `) && r.detail.length <= 220, r.detail);
+    assert.match(r.detail, says);
+  }
+});
+
+test('every command says how many words it takes, takes that many, and refuses one more', () => {
+  for (const op of [...OPS, ...LOCAL]) assert.ok(Object.hasOwn(WORDS, op) || ['automation', 'away'].includes(op), `${op} has no row`);
+  for (const [row, most] of Object.entries(WORDS)) {
+    if (!most) continue;
+    const [op, sub] = row.split(' '), full = [op, ...(sub ? [sub] : []), ...Array(most[0] - (sub ? 1 : 0)).fill('7')];
+    assert.notEqual(requestOf(full).refused, 'unknown-word', full.join(' '));
+    assert.equal(refusal([...full, '8']).refused, 'unknown-word', `${full.join(' ')} 8`);
+  }
+  // a flag's value is no word, and an empty word an unset variable leaves is none
+  for (const words of [['carry', 'grip', 'l:1', 'side', '2', '--from', '1', '--out', '1'], ['pair', 'http://w', '--name', 'Ivy Bell', '--look', 'punk', '--wait', '--within', '9'], ['start', '--within', '5'], ['digest', '--source', 'x'], ['status', ''], ['revoke', 'Ivy Bell', '--as', 'home'], ['retire', 'wait'], ['export', 'Ivy', '--out', 'x'], ['list', '--account', '--as', 'home'], ['accounts', '--use', 'home']]) assert.equal(requestOf(words).refused, undefined, words.join(' '));
 });
 
 test('reflex add keeps its hours and its most times, wherever they stand', () => {

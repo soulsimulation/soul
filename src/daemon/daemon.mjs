@@ -208,6 +208,7 @@ import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
 import { moveForm, moveVerdict, onGround, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
+import { restsOn } from './on-top.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { byId } from '../view/where.mjs';
 import { browse } from './browse.mjs';
@@ -4514,7 +4515,10 @@ async function answer(req, conn = null) {
       // place of the seat it took and how far it was, from its end's entry, which can trail the receipt too
       const byKind = done && String(r.target ?? '').includes('@') && r.verbs.some((v) => /:sit$/.test(v));
       const satIn = () => afarFor(satEnded, after, before);
-      for (const until = Date.now() + 1000; ((walked && !endOf()) || (aimed && !afar()) || (byKind && !satIn())) && keeper.entrySeq < before - 1 && Date.now() < until;) {
+      // where a thing set down rests on a top: as the copy shows it, which can trail the receipt too
+      const [put, by] = done && r.verbs.includes('hands:set-down') ? [String(r.target ?? ''), r.command?.split(' ')[3] ?? null] : [];
+      const rests = () => (put ? restsOn(rowsOf(copy), heldKinds(), put, by) : null);
+      for (const until = Date.now() + 1000; ((walked && !endOf()) || (aimed && !afar()) || (byKind && !satIn()) || (put && !rests())) && keeper.entrySeq < before - 1 && Date.now() < until;) {
         await new Promise((ok) => { const t = setTimeout(ok, Math.max(until - Date.now(), 0)); entryWaiters.push(() => { clearTimeout(t); ok(); }); });
       }
       const away = walked ? endOf() : null;
@@ -4524,6 +4528,8 @@ async function answer(req, conn = null) {
       const far = done ? afar() : null;
       if (far) got.receipt.from_afar = readableDetail(far, rowsOf(copy).values(), heldKinds());
       const sat = byKind ? satIn() : null;
+      const top = rests();
+      if (top) got.receipt.rests = top;
       if (sat) got.receipt.sat_in = readableDetail(sat, rowsOf(copy).values(), heldKinds());
       // What this Soul's body holds once the act is done (a book a shelf's `take` put in its hand): its id for the next act.
       const refused = r.answers.at(-1)?.answer === 'refused';

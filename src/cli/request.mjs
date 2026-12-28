@@ -9,7 +9,7 @@ import { placeWords } from '../view/where.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
-import { notAFlag, rowOf, unusedOf } from './command-flags.mjs';
+import { notAFlag, rowOf, unusedOf, wordsOver } from './command-flags.mjs';
 import { MOVED, ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
 import { ownerOnly } from '../away/owner.mjs';
@@ -325,7 +325,8 @@ export function requestOf(argv, env = process.env) {
       || Object.keys(req.params).some(key => !/^(0|[1-9]\d*)$/.test(key))) return invalid();
     return { soul, req, wait: true, exact: true };
   }
-  if (HOME_COMMANDS.includes(argv[0])) return { home: argv[0], args: argv.slice(1) };
+  // `revoke Ivy Bell` with no quotes would end Ivy: a word too many is refused here too
+  if (HOME_COMMANDS.includes(argv[0])) return wordsOver(argv[0], argv.slice(1)) ?? { home: argv[0], args: argv.slice(1) };
   // #5950, #5951: a note or a session report to the Souls developers, by the Soul's own token (`../feedback/`); no daemon
   // needed.
   if (argv[0] === 'feedback' || argv[0] === 'report') {
@@ -363,6 +364,9 @@ export function requestOf(argv, env = process.env) {
   // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
   const row = OWN_READERS.includes(op) ? null : rowOf(args), stray = row === null ? undefined : strayOf(row, rest);
   if (stray !== undefined) return notAFlag(row, stray, USAGES[row]);
+  // and so is a word it does not take: `set-down <held> on <table> x=1` put the thing in the middle and said done
+  const over = wordsOver(op, rest);
+  if (over) return over;
   // souls#7215: `rule`, the one verb for what happens later: the Soul's schedule here, or a wake rule or a reflex its
   // client keeps (./rule.mjs).
   if (op === 'rule') {
