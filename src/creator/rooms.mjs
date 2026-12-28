@@ -5,8 +5,10 @@
 
 /** mm: an inner wall; an inner door (the library's own size); a doorway from the corner of its room; the clear floor before a door. */
 const THIN = 120, DOOR = 1_200, CORNER = 150, CLEAR = 900;
-/** mm: a body stands this far, from its middle, from what is beside it; the squares its way is asked on. */
-const BODY = 340, STEP = 100;
+/** mm: a body stands this far, from its middle, from what is beside it (it needs 340: half a square to spare, so that a way found here is one wherever it is asked from); the squares its way is asked on. */
+const BODY = 390, STEP = 100;
+/** How much of the free floor of each room a body has to reach. */
+export const MOST = 0.93;
 /** The plans tried for a storey; the best of them that are looked at closer; the flights looked at in all, and the storeys planned over one, before the best so far is taken. */
 const TRIED = 6_000, CLOSER = 24, IN_ALL = 600, ABOVE = 40;
 /**
@@ -179,11 +181,11 @@ function plans(ground, names, main, { over, door, climbs, stair }, some, small) 
 }
 
 /** Whether a body on `path` keeps clear of the rails. */
-const clear = (path, rails) => rails.every(([x, z, hx, hz, yaw]) => { const a = (yaw * Math.PI) / 180_000, c = Math.cos(a), s = Math.sin(a); return path.every((p) => Math.hypot(Math.max(0, Math.abs((p[0] - x) * c - (p[1] - z) * s) - hx), Math.max(0, Math.abs((p[0] - x) * s + (p[1] - z) * c) - hz)) >= BODY - 10); });
+const clear = (path, rails) => rails.every(([x, z, hx, hz, yaw]) => { const a = (yaw * Math.PI) / 180_000, c = Math.cos(a), s = Math.sin(a); return path.every((p) => Math.hypot(Math.max(0, Math.abs((p[0] - x) * c - (p[1] - z) * s) - hx), Math.max(0, Math.abs((p[0] - x) * s + (p[1] - z) * c) - hz)) >= BODY - 50); });
 
 /**
- * What a body reaches on the floor `on` (boxes) from `from`, clear of `solid` (boxes `[x, z, hx, hz, turn]`): a question
- * `(point) => whether it is there`, within 0.25 m.
+ * What a body reaches on the floor `on` (boxes) from `from`, clear of `solid` (boxes `[x, z, hx, hz, turn]`):
+ * `there(point)`, whether it is there, within 0.25 m, and `share(boxes)`, how much of the floor free for it in `boxes` it reaches.
  */
 function reached(on, solid, from) {
   const all = round(on), w = Math.ceil(wide(all) / STEP) + 1, d = Math.ceil(deep(all) / STEP) + 1, free = new Uint8Array(w * d), next = [];
@@ -198,7 +200,8 @@ function reached(on, solid, from) {
   const near = ([x, z], f) => { for (let j = Math.max(0, Math.round(row(z)) - 2); j <= Math.min(d - 1, Math.round(row(z)) + 2); j++) for (let i = Math.max(0, Math.round(col(x)) - 2); i <= Math.min(w - 1, Math.round(col(x)) + 2); i++) if (f(j * w + i)) return true; return false; };
   near(from, (c) => { if (free[c] === 1) { free[c] = 2; next.push(c); } return false; });
   while (next.length) { const c = next.pop(), i = c % w; for (const [n, ok] of [[c - 1, i > 0], [c + 1, i < w - 1], [c - w, c >= w], [c + w, c + w < w * d]]) if (ok && free[n] === 1) { free[n] = 2; next.push(n); } }
-  return (p) => near(p, (c) => free[c] === 2);
+  const share = (rs) => { let got = 0, all = 0; for (const r of rs) for (let j = Math.ceil(row(r[1])); j <= row(r[3]); j++) for (let i = Math.ceil(col(r[0])); i <= col(r[2]); i++) { const v = free[j * w + i]; if (v) all++; if (v === 2) got++; } return all ? got / all : 0; };
+  return { there: (p) => near(p, (c) => free[c] === 2), share };
 }
 
 /**
@@ -249,8 +252,8 @@ export function divided(inner, storeys, doors, climb, stair, seed = 11_620) {
         });
         if (ways.includes(null)) continue;
         const gaps = ways.map((w) => gapOf(w)), solid = [...wall(floor, gaps), ...rails, ...(flight?.low ?? []).map((r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, wide(r) / 2, deep(r) / 2])];
-        const there = reached([...landed, ...gaps], solid, start), goals = [...ins.map((w) => inside(w)), ...ways.flatMap((w) => [1, -1].map((s) => inside({ ...w, up: s }, 700))), ...(flight ? [flight.path[0]] : [])];
-        if (!goals.every(there)) continue;
+        const { there, share } = reached([...landed, ...gaps], solid, start), goals = [...ins.map((w) => inside(w)), ...ways.flatMap((w) => [1, -1].map((s) => inside({ ...w, up: s }, 700))), ...(flight ? [flight.path[0]] : [])];
+        if (!goals.every(there) || !rooms.every((l) => share(l) >= MOST)) continue;
         const mine = { rooms, home, ways, ins, over: below?.over ?? [], flight }, rest = k < up ? place(k + 1, flight) : { score: 0, made: [] };
         if (rest && (!best || plan.score + rest.score < best.score)) best = { score: plan.score + rest.score, made: [mine, ...rest.made] };
         if (best && (k === up || planned > ABOVE)) return best;

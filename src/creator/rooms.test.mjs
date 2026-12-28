@@ -10,19 +10,21 @@ const within = (ring, [x, z]) => { let odd = false; ring.forEach((a, i) => { con
 const apart = ([x, z, hx, hz, yaw], [px, pz]) => { const a = (yaw / 180_000) * Math.PI, dx = px - x, dz = pz - z, u = dx * Math.cos(a) - dz * Math.sin(a), v = dx * Math.sin(a) + dz * Math.cos(a); return Math.hypot(Math.max(0, Math.abs(u) - hx), Math.max(0, Math.abs(v) - hz)); };
 
 /**
- * The rooms a body gets into from outside, asked of what the world gets and of nothing else: squares of 0.1 m, on a floor
- * piece or in a doorway, 0.3 m clear of every box between a step's height and a head's; up a flight along its path.
+ * The rooms of which a body from outside gets to most of the free floor, asked of what the world gets and of nothing else: squares of 0.1 m, on a floor
+ * piece or in a doorway, 0.34 m clear of every box between a step's height and a head's; up a flight along its path.
  */
 function visited({ section: s, solids }) {
   const got = new Set(), start = s.openings.find((o) => o.to === 'outside'), turn = (o, d) => { const a = (o.yaw / 180_000) * Math.PI; return [o.at[0] - Math.sin(a) * d, o.at[1] - Math.cos(a) * d]; };
   let from = [turn(start, 600)];
   for (let k = 0; from.length; k++) {
     const y = s.floors.find((f) => f.level === k).y, pieces = s.floors.filter((f) => f.level === k), ways = s.openings.filter((o) => o.level === k && o.kind !== 'window' && o.to !== 'outside'), there = solids.filter((b) => b[5] < y + 1_800 && b[6] > y + 220);
-    const stands = (p) => (pieces.some((f) => within(f.polygon, p)) || ways.some((o) => Math.abs(turn(o, 0)[0] - p[0]) <= (o.yaw % 180_000 ? 70 : o.width / 2) && Math.abs(turn(o, 0)[1] - p[1]) <= (o.yaw % 180_000 ? o.width / 2 : 70))) && there.every((b) => apart(b, p) >= 300);
+    const stands = (p) => (pieces.some((f) => within(f.polygon, p)) || ways.some((o) => Math.abs(turn(o, 0)[0] - p[0]) <= (o.yaw % 180_000 ? 70 : o.width / 2) && Math.abs(turn(o, 0)[1] - p[1]) <= (o.yaw % 180_000 ? o.width / 2 : 70))) && there.every((b) => apart(b, p) >= 340);
     const seen = new Set(), next = from.map((p) => p.map((v) => Math.round(v / 100))), key = (p) => p.join();
     for (const p of next) for (const n of [p, ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map((d) => [p[0] + d[0], p[1] + d[1]])]) { if (seen.has(key(n)) || !stands(n.map((v) => v * 100))) continue; seen.add(key(n)); next.push(n); }
     const near = (p) => [...seen].some((c) => { const [a, b] = c.split(',').map(Number); return Math.hypot(a * 100 - p[0], b * 100 - p[1]) < 260; });
-    for (const r of s.rooms.filter((x) => x.floor === k)) { const ring = r.polygon.map((p) => [p[0] + r.pose[0], p[1] + r.pose[2]]), own = [...seen].filter((c) => within(ring, c.split(',').map((v) => v * 100))).length; if (own > 60) got.add(r.id); }
+    for (const r of s.rooms.filter((x) => x.floor === k)) { const ring = r.polygon.map((p) => [p[0] + r.pose[0], p[1] + r.pose[2]]), xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]); let own = 0, all = 0;
+      for (let i = Math.ceil(Math.min(...xs) / 100); i <= Math.max(...xs) / 100; i++) for (let j = Math.ceil(Math.min(...zs) / 100); j <= Math.max(...zs) / 100; j++) { const p = [i * 100, j * 100]; if (!within(ring, p) || !stands(p)) continue; all++; if (seen.has(key([i, j]))) own++; }
+      if (all && own >= 0.85 * all) got.add(r.id); }
     from = s.stairs.filter((f) => f.from === k && near(f.path[0]) && climbed(f, solids)).map((f) => f.path.at(-1));
   }
   return got;
@@ -42,6 +44,9 @@ function wrong(b) {
   const made = building(b), { section: s } = made, got = visited(made), out = s.rooms.filter((r) => !got.has(r.id)).map((r) => `nobody gets into ${r.id}`);
   const ids = [...s.rooms, ...s.openings, ...s.stairs].map((x) => x.id); if (new Set(ids).size !== ids.length) out.push('two parts of one name');
   for (const r of s.rooms) if (s.rooms.some((x) => x !== r && x.floor === r.floor) && !s.openings.some((o) => o.from === r.id && o.kind !== 'window') && !s.openings.some((o) => o.to === r.id)) out.push(`${r.id} has no door`);
+  // a window lies between its own room and the outside
+  const room = (id) => { const r = s.rooms.find((x) => x.id === id); return r.polygon.map((p) => [p[0] + r.pose[0], p[1] + r.pose[2]]); };
+  for (const o of s.openings.filter((x) => x.kind === 'window' || x.to === 'outside')) { const a = (o.yaw / 180_000) * Math.PI, p = (d, e) => [o.at[0] + Math.sin(a) * d + Math.cos(a) * e, o.at[1] + Math.cos(a) * d - Math.sin(a) * e], e = o.width / 2; if (![-e, 0, e].every((x) => within(room(o.from), p(-400, x)) && !s.rooms.some((r) => r.floor === o.level && within(room(r.id), p(400, x))))) out.push(`${o.id} is not in the outer wall of ${o.from}`); }
   if (made.shapes.length > SHAPES_MOST || made.solids.length > 256 || s.floors.length > 32 || s.openings.length > 64 || s.doors.length > 24) out.push(`too much: ${made.shapes.length} shapes, ${made.solids.length} boxes, ${s.floors.length} floors, ${s.openings.length} openings`);
   for (const p of made.shapes) if (p.polygon && (p.polygon.length > 64 || p.polygon.length < 3)) out.push(`an outline of ${p.polygon.length} points`);
   if (/-?\d+\.\d+|null/.test(JSON.stringify([s, made.solids]))) out.push('a number that is not whole');
@@ -50,6 +55,16 @@ function wrong(b) {
 
 test('twelve houses as people ask for them: a body gets into every room, and each has a door (one alone on its storey has the stairs)', () => {
   for (const [name, b] of Object.entries(HOUSES)) assert.deepEqual(wrong(b), [], name);
+});
+
+test('nobody is shut in on a landing, and no part of a room is cut off by the stairs', () => {
+  for (const b of [
+    { size: [6.7, 6.7], storeys: [['hall', 'hall', 'library'], 'living room'], wall: { thick: 0.15 } },
+    { size: [10.4, 7.2], storeys: ['gym', { rooms: ['kitchen', 'library', 'office', 'shop', 'bath', 'gym'], high: 3.6 }, ['library', 'hall']] },
+    { size: [7.6, 5.5], storeys: ['hall', 'bedroom', 'attic'], stairs: { wide: 1.4 }, wall: { thick: 0.3 } },
+    ...[[7.6, 5.5, 1.2, 0.2], [4, 6.2, 1.4, 0.15], [3.7, 8.7, 1.4, 0.2], [5.4, 4.7, 1.2, 0.2]].map(([w, d, wide, thick]) => ({ size: [w, d], storeys: ['hall', 'bedroom', 'attic'], stairs: { wide }, wall: { thick } })),
+  ]) { let bad = []; const no = said(() => { bad = wrong(b); }); assert.ok(!no || /^kit\.building no room (for|to walk to) .*: (size \[|make)/.test(no), no); assert.deepEqual(bad, [], JSON.stringify(b)); }
+  assert.equal(building({ size: [8, 6], storeys: [['constructor', 'hall']] }).section.rooms[0].id, 'constructor');
 });
 
 test('any list of rooms is built so, or refused with a size that would do', () => {

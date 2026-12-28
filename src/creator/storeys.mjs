@@ -4,7 +4,7 @@
 // open where the flight below comes through. The world makes the rooms, the ways and a door that opens of it when a thing
 // of the kind is placed.
 
-import { CORNER, DOOR, THIN, boxes, boxesIn, divided, middleOf, outlines, round, squares } from './rooms.mjs';
+import { CORNER, DOOR, MOST, THIN, boxes, boxesIn, divided, middleOf, outlines, round, squares } from './rooms.mjs';
 
 const refuse = (detail, shapes = false) => Object.assign(new Error(detail), { code: 'kit.building', shapes });
 /** mm: the floor a body comes in on; a floor's thickness; the head a flight needs over it; a flight's own thickness. */
@@ -106,6 +106,17 @@ function walks(polygon, inner, boxes, from, to) {
     if (x) visit(c - 1); if (x < wide - 1) visit(c + 1); if (c >= wide) visit(c - wide); if (c + wide < seen.length) visit(c + wide);
   }
   return false;
+}
+
+/** Whether a body from `from` gets to `to`, if one is named, and reaches most of what is free for it on the whole floor `polygon`, with half a square to `spare` and with none; asked on 120 squares a side at most. */
+function roams(polygon, inner, boxes, from, to, spare = 50) {
+  const low = [0, 1].map((k) => Math.min(...polygon.map((p) => p[k]))), size = [0, 1].map((k) => Math.max(...polygon.map((p) => p[k])) - low[k]), step = Math.max(100, Math.ceil(Math.max(...size) / 120)), wide = Math.ceil(size[0] / step) + 1, deep = Math.ceil(size[1] / step) + 1;
+  const free = Uint8Array.from({ length: wide * deep }, (_, c) => { const p = [low[0] + (c % wide) * step, low[1] + Math.floor(c / wide) * step]; return within(polygon, p) && inner.every((a, i) => beside(a, inner[(i + 1) % inner.length], p) >= BODY + spare) && boxes.every((s) => apart(s, p) >= BODY + spare) ? 1 : 0; });
+  const near = (c, p) => len(add([low[0] + (c % wide) * step, low[1] + Math.floor(c / wide) * step], p, -1)) <= Math.max(STEP_ON, step);
+  const next = [], visit = (c) => { if (free[c] === 1) { free[c] = 2; next.push(c); } }; let got = 0, all = 0;
+  free.forEach((v, c) => { if (v) all++; if (v && near(c, from)) visit(c); });
+  while (next.length) { const c = next.pop(), x = c % wide; got++; if (x) visit(c - 1); if (x < wide - 1) visit(c + 1); if (c >= wide) visit(c - wide); if (c + wide < free.length) visit(c + wide); }
+  return all > 0 && got >= MOST * all && (!spare || roams(polygon, inner, boxes, from, to, 0)) && (!to || free.some((v, c) => v === 2 && near(c, to)));
 }
 
 /** `[x, z, half length, half thickness, turn, bottom, top]` from `a` to `b`, and as a shape. */
@@ -225,7 +236,7 @@ function built(b, most, windows = 8) {
         const door = crossed(s + on);
         if (door) { way ??= door; continue; }
         const f = flight(s + on), here = [...floor.boxes, ...f.treads(steps).filter((t) => t[5] < y0 + 1_800 && t[6] > y0 + 220)];
-        if (floor.from.every((p) => walks(floor.polygon, inner, here, p, f.path[0])) && walks(f.polygon, inner, f.posts, f.path.at(-1))) { made = f; s += on; }
+        if (floor.from.every((p) => walks(floor.polygon, inner, here, p, f.path[0])) && walks(f.polygon, inner, f.posts, f.path.at(-1)) && roams(floor.polygon, inner, here, floor.from[0], f.path[0]) && (k < up - 1 || roams(f.polygon, inner, f.posts, f.path.at(-1)))) { made = f; s += on; }
       }
       if (!made) throw refuse(way ? `the stairs would cross the ${way.side} door: make the building larger, or put that door on another side` : `no room to walk to the stairs ${names}, or on from their top: make the building larger, the storey lower, or stairs.wide less`);
       const { path, polygon, posts, rail } = made;
@@ -329,7 +340,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
   made.forEach((storey, k) => {
     const y = base[k], end = y + storeys[k].high, ceil = k < up ? end - SLAB : end, cuts = [];
     const ids = storey.rooms.map((r, j) => {
-      const name = storeys[k].rooms[j], word = name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs)/.test(word) ? `room-${word}` : (RECIPE[word] ?? word) || 'room';
+      const name = storeys[k].rooms[j], word = name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs)/.test(word) ? `room-${word}` : (Object.hasOwn(RECIPE, word) ? RECIPE[word] : word) || 'room';
       let id = stem; for (let n = 2; used.has(id); n++) id = `${stem}-${n}`; used.add(id);
       const same = (named.get(name) ?? 0) + 1; named.set(name, same); const say = same > 1 ? `${name} ${same}` : name;
       const mid = middleOf(round(r)), ring = outlines(r)[0].toReversed().map((p) => at(add(p, mid, -1)));
@@ -356,7 +367,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
     storey.rooms.forEach((r, j) => { for (const q of r) for (const o of [0, 1]) for (const u of [-1, 1]) {
       const line = q[u > 0 ? o + 2 : o], a = 1 - o, beyond = u > 0 ? [line + THIN, line + THIN + 10] : [line - THIN - 10, line - THIN], strip = o ? [q[0], beyond[0], q[2], beyond[1]] : [beyond[0], q[1], beyond[1], q[3]];
       for (const f of boxes(squares([strip], net.map((x) => [Math.max(x[0], strip[0]), Math.max(x[1], strip[1]), Math.min(x[2], strip[2]), Math.min(x[3], strip[3])]).filter((x) => x[0] < x[2] && x[1] < x[3])))) {
-        let parts = [[f[a], f[a + 2]]]; for (const w of storey.ins) if (w.k === o && w.up === u && Math.abs(w.line - line) < THIN) parts = parts.flatMap(([p, e]) => [[p, w.at - w.door.wide / 2 - 100], [w.at + w.door.wide / 2 + 100, e]]);
+        let parts = [[f[a], f[a + 2]]]; for (const w of storey.ins) if (w.k === o && w.up === u && Math.abs(w.line - line) < THIN) parts = parts.flatMap(([p, e]) => [[p, Math.min(e, w.at - w.door.wide / 2 - 100)], [Math.max(p, w.at + w.door.wide / 2 + 100), e]]);
         for (const [p, e] of parts) if (e - p >= glass.wide + 2 * CORNER) walls.push({ room: j, k: o, up: u, line, from: p, to: e, has: 0 });
       }
     } });
