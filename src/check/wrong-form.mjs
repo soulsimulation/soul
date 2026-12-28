@@ -157,7 +157,9 @@ function noneThere(form, words, { none, at }, ctx) {
   const told = (a.found[0].why ?? []).filter((l) => !ASKED.test(l) && !NOT_ITS.test(l)).flatMap((l) => tokensOf(l.replace(/^\w+:/, '')));
   if (a.unmatched?.length && told.length && !itself) return null; // "the big mug" beside a mug: refused already, with the mug to try
   const own = [...told, ...cardWordsOf(ctx.kinds[row.entry ?? row.kind])], said = tokensOf(none), name = tokensOf(row.name);
-  if (said.every((w) => hit(w, own, false)) || (name.length && name.every((w) => hit(w, said, false)))) return null; // "the big greens-bowl" is the greens-bowl
+  // "the kitchen chair by the table": a word may be of what the thing is in, where another is its own; never of the place said, which tells only where
+  const over = []; for (let r = ctx.rows.get(row.parent), n = 0; r && n < 64; r = ctx.rows.get(r.parent), n++) if (!at.includes(r)) over.push(...tokensOf(r.name));
+  if ((said.some((w) => hit(w, own, false)) && said.every((w) => hit(w, own, false) || hit(w, over, false))) || (name.length && name.every((w) => hit(w, said, false)))) return null; // "the big greens-bowl" is the greens-bowl
   const on = new Set(at.map((p) => p.id)), there = [...ctx.rows.values()].filter((r) => on.has(r.parent) && r.soul === undefined && r.name).slice(0, CHOICES_MOST).map((r) => `${nameSaid(r.name)} (${r.id})`);
   return `nothing here is called ${JSON.stringify(none)}${there.length ? `; ${nameSaid(at[0].name)} holds ${there.join(', ')}` : ''}`;
 }

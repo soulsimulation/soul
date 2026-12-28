@@ -130,3 +130,13 @@ test('a thing that is gone, named with its table: nothing is sent, the reason sa
   assert.equal(does('the big bowl on prep-table'), null, 'refused as before');
   assert.match(says('the big bowl on prep-table').message, /prep-table holds greens-bowl \(/);
 });
+
+test('a word of the room it is in may be said with a thing\'s own; a word of the table alone does not make the bowl on it another bowl', () => {
+  const { ctx, does } = kitchen([thing(40, 'chair 4', 'chair', 10), thing(41, 'spoon 7', 'spoon', 10)]);
+  ctx.rows.delete(id(30));
+  assert.equal(does('the kitchen chair by the table', 'sit'), `sit:${id(40)}`);
+  assert.equal(does('the kitchen spoon on the table', 'grab'), `grab:${id(41)}`);
+  assert.notEqual(does('the kitchen spoon on the table'), `take:${id(20)}`, 'never the bowl of "spoonfuls"');
+  assert.equal(does('prep-bowl on prep-table'), null, 'the bowl there is the greens-bowl');
+  assert.equal(does('kitchen fork on the table'), null, 'nothing of its own');
+});
