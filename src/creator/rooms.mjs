@@ -111,8 +111,8 @@ const chance = (seed) => () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_
 
 /**
  * Plans of a storey, the best first: `ground` (boxes, half an inner wall into the outer ones) divided among `names`. `main`
- * is the room of the stairs; `over`, what a flight from below comes up through and the floor one steps off on, lies in it; `door`, how wide a way in it
- * takes in its front wall; `climbs`, whether a flight goes up in it. `small` counts the rooms that came out too small.
+ * is the room of the stairs; `over`, what a flight from below comes up through and the floor one steps off on, lies in it;
+ * `door`, how wide a way in it takes in its front wall; `climbs`, whether a flight goes up in it. `small` counts the rooms that came out too small.
  */
 function plans(ground, names, main, { over, door, climbs, stair }, some, small) {
   const needs = names.map(needsOf), all = round(ground), found = [], kept = new Set(), area = (rs) => rs.reduce((s, r) => s + m2(r), 0);
@@ -126,7 +126,7 @@ function plans(ground, names, main, { over, door, climbs, stair }, some, small) 
       const b = round(rs), whole = area(rs) > m2(b) - 0.01;
       if (who.length === 1) {
         const [i] = who;
-        if (!whole && names.length > 1 && (needs[i].through >= 20)) return false;
+        if (!whole && names.length > 1 && needs[i].through >= 20) return false;
         const net = whole ? [grown(b, -THIN / 2)] : boxesIn(moved(outlines(rs)[0], THIN / 2));
         if (net.some((r) => Math.min(wide(r), deep(r)) < (whole ? needs[i].narrow * 1000 : 1_300)) || area(net) < needs[i].least) { small.set(i, (small.get(i) ?? 0) + 1); return false; }
         rooms[i] = net; return true;
@@ -158,7 +158,8 @@ function plans(ground, names, main, { over, door, climbs, stair }, some, small) 
     if (door && !rooms[main].some((x) => all[3] - x[3] <= THIN && wide(x) >= door + 2 * CORNER)) continue;
     // who is reached from where: from the main room on, through what one likes to walk through
     const meet = (a, b) => { for (const k of [0, 1]) { const o = 1 - k, lo = Math.max(a[o], b[o]) + CORNER, hi = Math.min(a[o + 2], b[o + 2]) - CORNER; if (hi - lo >= DOOR) for (const [p, q, up] of [[a, b, 1], [b, a, -1]]) if (Math.abs(q[k] - p[k + 2] - THIN) < 2) return { k, line: p[k + 2] + THIN / 2, lo, hi, up }; } return null; };
-    /* the longest wall two rooms share */ const span = (a, b) => a.flatMap((p) => b.map((q) => meet(p, q))).reduce((m, n) => (n && (!m || n.hi - n.lo > m.hi - m.lo) ? n : m), null);
+    // the longest wall two rooms share
+    const span = (a, b) => a.flatMap((p) => b.map((q) => meet(p, q))).reduce((m, n) => (n && (!m || n.hi - n.lo > m.hi - m.lo) ? n : m), null);
     const cost = names.map((_, i) => (i === main ? 0 : Infinity)), by = Array(names.length), open = new Set(names.keys()); let score = 0;
     while (open.size) {
       const a = [...open].reduce((x, y) => (cost[y] < cost[x] ? y : x)); if (cost[a] === Infinity) break;
@@ -203,10 +204,12 @@ function reached(on, solid, from) {
 /**
  * Divides a building's storeys. `inner`, what its outer walls enclose, all right corners; `storeys`, each `{ rooms: [names],
  * high }`; `doors`, its ways in `{ side, wide }`; `climb(room, k, s)`, a flight up from storey `k` in the box `room`, `s` mm
- * on along its walls: `{ all, over, path, foot, head, low, rails(home) }` (how long the walls are, the boxes it is open over, its way, the
- * parts of that on which a body meets the rails of the storey it leaves and of the one it comes to, its steps a body on the floor meets, the rails round the opening in the box `home` upstairs), or null where it does not fit there; `stair` its width.
+ * on along its walls: `{ all, over, path, foot, head, low, rails(home) }` (how long the walls are, the boxes it is open over, its
+ * way, the parts of that on which a body meets the rails of the storey it leaves and of the one it comes to, its steps a
+ * body on the floor meets, the rails round the opening in the box `home` upstairs), or null where it does not fit there;
+ * `stair` its width.
  * Gives each storey's `{ rooms: [[box]], ways: [{ from, to, at, k, up }], ins: [{ door, room, at, k, up }], over, flight }`;
- * a refusal's words come as `{ small: names, stairs }`.
+ * or, where nothing fits, `{ no, storey, room }`: the storey it failed at, and the room that most often came out too small.
  */
 export function divided(inner, storeys, doors, climb, stair, seed = 11_620) {
   const some = chance(seed), net = boxesIn(inner), ground = net.length === 1 ? [grown(net[0], THIN / 2)] : boxesIn(moved(inner, THIN / 2)), all = round(ground), up = storeys.length - 1;

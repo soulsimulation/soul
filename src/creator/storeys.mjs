@@ -147,11 +147,11 @@ function built(b, most, windows = 8) {
   const storeys = list.map((s, k) => {
     const o = typeof s === 'string' ? { name: s } : Array.isArray(s) ? { rooms: s } : s;
     known(o, ['name', 'rooms', 'high'], `.storeys[${k}]`);
-    const names = o.rooms ?? [o.name], several = o.rooms !== undefined;
-    if (several && (o.name !== undefined || !Array.isArray(names) || !names.length || names.length > 8)) throw refuse(`building.storeys[${k}] is a name, or a list of 1 to 8 rooms' names`);
-    if (names.some((n) => typeof n !== 'string' || !n.trim())) throw refuse(`building.storeys[${k}] has a name${several ? ' for each room' : ''}`);
+    const names = o.rooms ?? [o.name], listed = o.rooms !== undefined;
+    if (listed && (o.name !== undefined || !Array.isArray(names) || !names.length || names.length > 8)) throw refuse(`building.storeys[${k}] is a name, or a list of 1 to 8 rooms' names`);
+    if (names.some((n) => typeof n !== 'string' || !n.trim())) throw refuse(`building.storeys[${k}] has a name${listed ? ' for each room' : ''}`);
     const rooms = names.map((n) => n.trim().slice(0, 60));
-    return { name: rooms.join(', '), rooms, several, high: mm(o.high ?? 3, `storeys[${k}].high`, 2.6, 12) };
+    return { name: rooms.join(', '), rooms, several: rooms.length > 1, high: mm(o.high ?? 3, `storeys[${k}].high`, 2.6, 12) };
   });
   const up = storeys.length - 1, stairs = b.stairs ?? {}, w = b.wall ?? {};
   known(stairs, ['wide'], '.stairs'); known(w, ['thick'], '.wall');
@@ -279,6 +279,9 @@ function built(b, most, windows = 8) {
 /** The key of a room's recipe where people use another word for it (`god furnish` goes by the start of a room's id). */
 const RECIPE = { bathroom: 'bath', 'living-room': 'living', lounge: 'living', parlor: 'parlour', corridor: 'hall', hallway: 'hall' };
 
+/** The plan of a building, for when it is made again with fewer windows. */
+const PLANNED = new WeakMap();
+
 /** The storeys divided into rooms (`rooms.mjs`): what `built` makes of a building that has several on a storey. */
 function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, middle, base, top, section, solids, shapes, sills, text }) {
   if (b.round !== undefined || inner.some((p, i) => { const u = along(inner, i); return Math.min(Math.abs(u[0]), Math.abs(u[1])) > 1e-6; })) throw refuse('rooms inside a storey take straight walls with right corners: building.size, or a polygon along x and z');
@@ -313,7 +316,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
     const part = (h) => 1 + (bends * h) / rise;
     return { all: w.all, over, path, foot: path.slice(0, Math.ceil(part(RAIL)) + 1), head: path.slice(Math.floor(part(rise - 1_900))), low, rails, treads, many, y0, y };
   };
-  const made = divided(lay(inner), storeys, doors, climb, wide);
+  const made = PLANNED.get(b) ?? divided(lay(inner), storeys, doors, climb, wide); PLANNED.set(b, made);
   if (made.no) {
     // the smallest building of that form in which all find room, said with the refusal
     const named = b.size ? `size [${b.size}]` : 'this polygon', grow = [1.1, 1.2, 1.35, 1.5, 1.75, 2].find((f) => { const ring = inset(outline(b.size ? { size: b.size.map((v) => Math.ceil(v * f * 2) / 2) } : { polygon: b.polygon.map((p) => p.map((v) => v * f)) }, 0).ring, thick); return ring && !divided(lay(ring), storeys, doors, climb, wide).no; });
@@ -326,7 +329,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
   made.forEach((storey, k) => {
     const y = base[k], end = y + storeys[k].high, ceil = k < up ? end - SLAB : end, cuts = [];
     const ids = storey.rooms.map((r, j) => {
-      const name = storeys[k].rooms[j], word = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs)/.test(word) ? `room-${word}` : (RECIPE[word] ?? word) || 'room';
+      const name = storeys[k].rooms[j], word = name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs)/.test(word) ? `room-${word}` : (RECIPE[word] ?? word) || 'room';
       let id = stem; for (let n = 2; used.has(id); n++) id = `${stem}-${n}`; used.add(id);
       const same = (named.get(name) ?? 0) + 1; named.set(name, same); const say = same > 1 ? `${name} ${same}` : name;
       const mid = middleOf(round(r)), ring = outlines(r)[0].toReversed().map((p) => at(add(p, mid, -1)));
@@ -340,7 +343,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
       const { door: d } = w, id = `door-${++leaf}`, place = at(w.k ? [w.at, w.line + (w.up * thick) / 2] : [w.line + (w.up * thick) / 2, w.at]), yaw = turned(w.k, w.up);
       section.openings.push({ id, kind: d.leaf ? 'door' : 'arch', at: place, yaw, width: d.wide, height: d.high, level: 0, from: ids[w.room].id, to: 'outside' });
       if (d.leaf) section.doors.push({ opening: id, pose: [place[0], 0, place[1], yaw], open: d.open, ...(d.scale === 1000 ? {} : { scale: d.scale }) });
-      cuts.push({ box: inWall(w, d.wide / 2, true), lo: 0, hi: d.high + FOOT, side: w });
+      cuts.push({ box: inWall(w, d.wide / 2, true), lo: 0, hi: d.high + FOOT });
     }
     for (const w of storey.ways) {
       const id = `door-${++leaf}`, place = at(w.k ? [w.at, w.line] : [w.line, w.at]), yaw = turned(w.k, w.up);
