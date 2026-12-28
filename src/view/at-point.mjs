@@ -13,7 +13,8 @@ export const endMetres = (mm) => Math.round(mm / 100) / 10;
 
 /** What a walk's end entry (`souls:move-ended`) says of where it ended, by its fields: how far off its target (7, mm),
  *  the other body nearest its point where a crowd held it off (11), and the thing whose doorway or stair the point lies
- *  in, with that passage's kind (9 and 10: the world keeps it free). */
+ *  in, with that passage's kind (9 and 10: the world keeps it free), or the thing that stands at the point, with `thing`
+ *  (soulsimulation#11675: the walk went beside it). */
 export function walkEnd(fields) {
   return { mm: Number(fields[7]), ...(fields[11] != null ? { by: fields[11] } : {}), ...(fields[9] != null ? { of: String(fields[9]), way: textOf(fields[10]) } : {}) };
 }
@@ -27,6 +28,7 @@ export function pointCheck(answer, end, name) {
   // said of the walk, in the past: a receipt is read again later, when the Soul stands elsewhere
   const said = (id) => `${nameSaid(name(id), UNKNOWN_HERE)} (${id})`, off = `the walk ended ${endMetres(end.mm).toFixed(1)} m from that point`;
   if (end.by) return { in_place: false, why: `${off}: ${said(end.by)} was there, and this was as near as there was room` };
+  if (end.of && end.way === 'thing') return { in_place: false, why: `${off}: ${said(end.of)} stood there, and this was beside it` };
   if (end.of) return { in_place: false, why: `${off}: it lies in the ${end.way ?? 'passage'} of ${said(end.of)}, which is kept free, and this was the nearest free spot by the way your walk took. Name a point clear of it` };
   return { in_place: false, why: `${off}. Name another point, or walk to a thing near it` };
 }

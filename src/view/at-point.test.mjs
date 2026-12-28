@@ -25,6 +25,12 @@ test('held off by another body, by a passage of a thing the copy does not name, 
   assert.match(pointCheck(DONE, walkEnd({ 7: 900 }), name).why, /^the walk ended 0\.9 m from that point\. Name another/);
 });
 
+test('a table stands at the point: the walk went beside it, and no passage is told (soulsimulation#11675)', () => {
+  const end = walkEnd({ 7: 920, 9: 'cd-7', 10: hex('thing') });
+  assert.deepEqual(pointCheck(DONE, end, (id) => ({ 'cd-7': 'dining table' })[id]), { in_place: false, why: 'the walk ended 0.9 m from that point: "dining table" (cd-7) stood there, and this was beside it' });
+  assert.match(pointCheck(DONE, end, name).why, /: one your copy does not name \(cd-7\) stood there/);
+});
+
 test('refused short of the point is not in place; where the world has not said where it ended, nothing is said', () => {
   assert.deepEqual(pointCheck({ answer: 'refused', reason: 'walk.stopped-short' }, null, name), { in_place: false });
   for (const [answer, end] of [[{ answer: 'refused', reason: 'claim-taken' }, null], [DONE, null], [DONE, { mm: NaN }], [{ answer: 'accepted' }, { mm: 0 }], [undefined, null]]) assert.equal(pointCheck(answer, end, name), null);
