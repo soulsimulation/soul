@@ -12,7 +12,7 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { takeDownLine } from '../together/join.mjs';
+import { ownSlotsOf, takeDownLine } from '../together/join.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
@@ -90,7 +90,8 @@ export function suggestionFor(r) {
   // of its offers (a `leave_<role>` of a role the Soul does not hold)
   // (a thing the world says to look for first is its own next step, soulsimulation#10067)
   const joined = r.answers.at(-1)?.step?.find ? undefined : joinTry(r, t.entry);
-  if (joined !== undefined) return joined ?? freed; // a place in a game (`play`) is held for a moment as a seat is
+  // a place in a game (`play`) is held for a moment as a seat is, and one that is taken has free ones beside it too
+  if (joined !== undefined) return (r.answers.at(-1)?.reason === 'place-taken' ? freePlace(r, t, verb) : null) ?? joined ?? freed;
   // soulsimulation#8631: an amount refused (too little, no room): the way the world's words name, never a sibling offer
   // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
   const amount = amountTry(r, t.offers);
@@ -206,7 +207,10 @@ function freePlace(r, t, verb) {
   const takes = Object.entries(t.entry?.forms?.[verb]?.takes ?? {}).find(([, x]) => x?.type === 'slot' && (!x.select || x.select.in === 'this')), args = r.args ?? {};
   if (!takes) return null;
   const [word, { of }] = takes, slots = t.entry.slots ?? {}, detail = String(r.answers.at(-1)?.detail ?? ''), plain = (p) => argWords({ [word]: p.slot }) !== null;
-  const places = thingParts(t.row, t.entry, (id) => [...rowsOf(copy).values()].filter((x) => x.parent === id)).filter((p) => p.slot && slots[p.slot]?.admits === 'body' && (!of || of.includes(p.slot)));
+  // an act that gives its doer a role keeps to that role's places: a full dance floor never sends a dancer to the deck
+  const own = (t.entry.forms[verb].effects ?? []).flatMap((e) => (e.change === 'link' && e.from === 'actor' && ownSlotsOf(t.entry.roles?.[e.link])) || []);
+  const places = thingParts(t.row, t.entry, (id) => [...rowsOf(copy).values()].filter((x) => x.parent === id))
+    .filter((p) => p.slot && slots[p.slot]?.admits === 'body' && (!of || of.includes(p.slot)) && (!own.length || own.includes(p.slot)));
   if (!places.length) return null;
   const bare = args[word] === undefined, named = bare ? null : argWords({ [word]: args[word] })?.split('=')[1], number = Number(/^slot (\d+) of /.exec(detail)?.[1]);
   const lost = places.find((p) => (bare ? p.part.slot === number || p.slot === detail : [p.slot, p.id].includes(named)));
