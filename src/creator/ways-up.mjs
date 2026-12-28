@@ -7,6 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cleanEntry } from '../soul/clean.mjs';
 import { useOf } from './what-for.mjs';
 
 /** The least top a way up is written for, each way, mm: room to walk about (the world cuts a floor back by 341 mm at each
@@ -128,7 +129,9 @@ export function nothingToDo(records, { god = 'god' } = {}) {
     more: `${god} help ways: up, in and on; ${god} help acts: what is done there` } };
 }
 
-/** The same of a kind `make` made: read from the record it kept in this home (`saved`), which is the file the rows go into. */
+/** The same of a kind `make` made: read from the record it kept in this home (`saved`), which is the file the rows go into.
+ *  The world has the kind by now: a file that cannot be read leaves this out, never the rest of the answer. */
 export function nothingToDoMade(said, home, words) {
-  return said?.ok !== false && said?.saved ? nothingToDo([JSON.parse(readFileSync(join(home, said.saved), 'utf8'))], words) : {};
+  if (said?.ok === false || !said?.saved) return {};
+  try { return nothingToDo([cleanEntry(JSON.parse(readFileSync(join(home, said.saved), 'utf8')))], words); } catch { return {}; }
 }

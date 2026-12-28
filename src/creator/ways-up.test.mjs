@@ -116,7 +116,7 @@ test('make says it in the same words, from the record it kept, with the rows for
     assert.deepEqual([rows.floors[0].size_mm[0], rows.ladders.length], [12_000, 1], 'as wide as it was made, not as what it is like');
     assert.deepEqual(nothingToDoMade(await made('mine:long_raft', raft), home), {});
     const refused = await made('mine:long_ship', ship, false);
-    assert.deepEqual([refused.ok, nothingToDoMade(refused, home), nothingToDoMade({ ok: true, sent: false }, home)], [false, {}, {}]);
+    assert.deepEqual([refused.ok, nothingToDoMade(refused, home), nothingToDoMade({ ok: true, sent: false }, home), nothingToDoMade({ ok: true, saved: 'kinds-own/none.json' }, home)], [false, {}, {}, {}]);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
