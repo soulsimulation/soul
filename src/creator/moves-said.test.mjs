@@ -9,7 +9,7 @@ const timed = (per_s, more) => ({ n: 28, type: 'timed', unit: 'count', default: 
 const turn = (part, field, more) => ({ part, field, do: 'rotate', axis: 'z', range: [0, BIG], to: [0, BIG], ...more });
 const kind = (state, table, forms = {}, roles = [...new Set(table.map((r) => r.part))]) => ({ kind: 'mine:thing', state, forms, looks: { shape: { shapes: roles.map((role) => ({ kind: 'box', role })) }, table } });
 const act = (...effects) => ({ who: 'anyone', starts: 'act', effects: effects.map((e) => ({ change: 'set', ...e })) });
-const YET = /^not every world's page draws this yet: two pictures of it \(`god look <its id>`\), some seconds apart or before and after the act, show whether this one does$/;
+const YET = /^not every world's page draws this yet: two pictures of it \(`god look <its id>`\), far enough apart in time for it to have moved, or before and after the act, show whether this one does$/;
 /** The lines, without the last one on what not every world's page draws. */
 const lines = (e, release = null) => (movesSaid(e, release).moves ?? []).filter((l) => !YET.test(l));
 

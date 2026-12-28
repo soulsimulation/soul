@@ -12,7 +12,7 @@ import { PART_NAMES } from './kit.mjs';
  *  to move parts of any name (soulsimulation/soulsimulation#11571, #11653). Of a later one this client promises nothing. */
 const STILL_IN = [0, 202];
 /** Said once in an answer, last, where the page may or may not draw a movement of it. */
-const NOT_EVERY_PAGE = 'not every world\'s page draws this yet: two pictures of it (`god look <its id>`), some seconds apart or before and after the act, show whether this one does';
+const NOT_EVERY_PAGE = 'not every world\'s page draws this yet: two pictures of it (`god look <its id>`), far enough apart in time for it to have moved, or before and after the act, show whether this one does';
 /** The most lines said; of more it is only said how many there are. */
 export const MOVES_MOST = 8;
 const DAY = '@time_of_day', DAY_S = 86_400;
