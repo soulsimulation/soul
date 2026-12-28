@@ -1614,7 +1614,7 @@ export function requestOf(argv) {
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
   const put = ['define', 'define-kit'].includes(verb === 'check' ? rest[0] : verb) ? putOf(rest) : null;
-  const putAs = (ops) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
+  const putAs = (ops, more = under) => (put && verb !== 'check' ? { put: { kind: recordIn(ops[0].entry)?.kind, record: recordIn(ops[0].entry), where: put, under: more } } : put ? { say: { note: 'the record alone was checked, not the place' } } : {});
   if (verb === 'define-kit') {
     const { not_carried } = definitionOf(verb, rest), ops = opsOf(verb, rest);
     return { req: { op: 'edit', ops, ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}), ...putAs(ops) };
@@ -1652,7 +1652,7 @@ export function requestOf(argv) {
   const turned = !!relation && Object.keys(relation).every((k) => k === 'facing'); // it says which way, not where
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
-  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops) };
+  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
@@ -2096,7 +2096,7 @@ const kindsOf = (home, creator) => kindsIn(kindsDir(home, creator && worldsOf(ho
  * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
  * resolved on the copy's plan with the new record's footprint), as `place` sends it.
  */
-export async function placeAdopted(kind, record, where, ask, home, creator) {
+export async function placeAdopted(kind, record, where, ask, home, creator, under = {}) {
   const d = await ask({ op: 'describe' }, 15_000);
   if (d.ok === false) return d;
   let words;
@@ -2108,12 +2108,12 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   }
   if (where.facing !== undefined) words.push('--facing', where.facing);
   const p = requestOf(words);
-  let req = p.req, chose;
+  let req = { ...p.req, ...under }, chose;
   try {
     if (p.relation) {
       const s = await ask({ op: 'space', now: true }, 15_000); // the copy `describe` has just had confirmed
       if (s.ok === false) return s;
-      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind]: record } }));
+      ({ chose, ...req } = resolve(req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind.split('@')[0]]: record, [kind]: record } }));
     }
   } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
   const scoped = helperClaim(home, creator);
@@ -2693,7 +2693,7 @@ if (isMain(import.meta.url)) {
     }
     let answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
     // #11484: the thing itself, once the world has its kind
-    if (asked.put && asked.put.kind) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (where) => placeAdopted(asked.put.kind, asked.put.record, where, ask, home, creator));
+    if (asked.put && asked.put.kind) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, where, ask, home, creator, asked.put.under));
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;

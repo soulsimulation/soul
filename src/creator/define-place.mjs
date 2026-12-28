@@ -7,6 +7,8 @@
 //   and a wait between them; `make` and `adopt` have always done both. The define goes the way it goes without
 //   `--place`; the thing is placed as theirs are (souls-god.mjs placeAdopted), once the world has the kind.
 // - The very same record is there already (`kind.collision`): that is no reason not to place it.
+// - What is placed is the revision this record is, by its full name. The plain name means the newest one, and that is
+//   another when a maker goes back to an earlier record.
 // - A line that starts with `//` is a note to whoever reads the record (`help acts` says beside each part what to change
 //   there). It is taken out before the record is read, so the page's own text is a record as it stands. A JSON string
 //   holds no line break, so such a line is never a part of one.
@@ -30,11 +32,14 @@ export function putOf(words) {
   return { at: xz, ...where };
 }
 
-/** The answer to a define with a place asked: the define's own, and `placed`, the place's; `place(where)` puts it. */
+/** The full name of what this record is in the world: the one just defined, or the one the refusal says is there. */
+const revisionOf = (answer, kind) => answer.defines?.[0] ?? /^(\S+@\S+) is defined already/.exec(answer.detail ?? '')?.[1] ?? kind;
+
+/** The answer to a define with a place asked: the define's own, and `placed`, the place's; `place(kind, where)` puts it. */
 export async function definedAndPlaced(answer, kind, where, place) {
   const there = answer.code === 'kind.collision';
   if (answer.ok === false && !there) return answer;
-  const placed = await place(where), said = there ? { ok: true, kind, already: 'the very same kind was defined before' } : answer;
+  const placed = await place(revisionOf(answer, kind), where), said = there ? { ok: true, kind, already: 'the very same kind was defined before' } : answer;
   // the kind stands, the thing does not: said as a refusal, with what is left to do
   return placed.ok === false ? { ...said, ok: false, code: placed.code, detail: `${kind} is defined; it was not placed: ${placed.detail ?? placed.code}`, placed } : { ...said, placed };
 }

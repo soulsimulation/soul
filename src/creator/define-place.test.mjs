@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { drawable } from './kit.mjs';
-import { CREATOR_PAGES_DIR, requestOf } from './souls-god.mjs';
+import { CREATOR_PAGES_DIR, placeAdopted, requestOf } from './souls-god.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'define-place-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -75,14 +75,31 @@ test('#11484: `check place` takes --yaw as `place` does', () => {
 });
 
 test('placed once the world has the kind, the same one again too; a refused kind places nothing, a refused place says the kind is there', async () => {
-  const spots = [], place = (a) => async (where) => { spots.push(where); return a; };
+  const spots = [], place = (a) => async (kind, where) => { spots.push([kind, where]); return a; };
   const made = { ok: true, defines: ['mine:loom@1'] }, at = { at: [3, 4] };
   assert.deepEqual(await definedAndPlaced(made, 'mine:loom', at, place({ ok: true, names: { 1: '1-9' } })), { ...made, placed: { ok: true, names: { 1: '1-9' } } });
   const again = await definedAndPlaced({ ok: false, code: 'kind.collision' }, 'mine:loom', at, place({ ok: true }));
   assert.deepEqual([again.ok, again.kind, again.code, again.placed.ok], [true, 'mine:loom', undefined, true]);
   const bad = { ok: false, code: 'kind.invalid', detail: 'n' };
   assert.equal(await definedAndPlaced(bad, 'mine:loom', at, place({ ok: true })), bad);
-  assert.equal(spots.length, 2);
+  assert.deepEqual(spots, [['mine:loom@1', at], ['mine:loom', at]]);
   const no = await definedAndPlaced(made, 'mine:loom', at, place({ ok: false, code: 'space.taken', detail: 'a wall' }));
   assert.deepEqual([no.ok, no.code, no.detail, no.defines], [false, 'space.taken', 'mine:loom is defined; it was not placed: a wall', made.defines]);
+});
+
+test('an earlier record again is placed as that revision, not as the newest of its name', async () => {
+  const kinds = [], place = async (kind) => { kinds.push(kind); return { ok: true }; }, at = { at: [3, 4] };
+  // in the words of this client's own check, and of the world's
+  for (const more of ['', ': place it by that name']) await definedAndPlaced({ ok: false, code: 'kind.collision', detail: `mine:loom@1a2b is defined already${more}` }, 'mine:loom', at, place);
+  assert.deepEqual(kinds, ['mine:loom@1a2b', 'mine:loom@1a2b']);
+});
+
+test('the thing goes under the claim and the build its kind was defined under, by its full name', async () => {
+  const f = file('c.json', TEXT), { put } = requestOf(['define', f, '--place', '--at', '3,4', '--build', 'shop', '--step', 'looms', '--claim', '12']);
+  const { req } = requestOf(['define', f, '--build', 'shop', '--step', 'looms', '--claim', '12']);
+  const sent = [], ask = async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: [{ id: '1-1', kind: 'eden:ground@1' }], kinds: {} } : { ok: true, names: { 1: '1-9' } }; };
+  assert.equal((await placeAdopted(`${put.kind}@1a2b`, put.record, put.where, ask, dir, undefined, put.under)).ok, true);
+  const { ops: [op], build, step, claim } = sent.at(-1);
+  assert.deepEqual([op.kind, build, step, claim], ['mine:loom@1a2b', 'shop', 'looms', req.claim]);
+  assert.ok(claim);
 });
