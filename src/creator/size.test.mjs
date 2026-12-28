@@ -12,9 +12,8 @@ test('place --at --size is the rectangle round --at; a size under one place, a l
   assert.deepEqual(requestOf(['place', 'eden:dance_floor', '--at', '10,0,5', '--size', '4x4']).req.world,
     { verb: 'place', kind: 'eden:dance_floor', rect: '10,5,4,4' });
   assert.equal(requestOf(['place', 'eden:dance_floor', '--at', '-3.5,0,2', '--size', '16x12.5', '--in', 'g-1']).req.world.rect, '-3.5,2,16,12.5');
-  assert.equal(requestOf(['place', 'eden:dance_floor', '--at', '10,0,5', '--size', '4']).req.world.rect, '10,5,4,4', 'one number is both sides');
   for (const bad of [['place', 'k', '--size', '4x4'], ['place', 'k', '--at', '1,0,1', '--size', `${SIZE_LEAST_M / 2}x4`],
-    ['place', 'k', '--at', '1,0,1', '--size', '4x'], ['place', 'k', '--at', '1,1', '--size', '4x4'], ['place', 'k', '--at', '1,0,1', '--size', '4x4', '--rect', '0,0,1,1']]) {
+    ['place', 'k', '--at', '1,0,1', '--size', '4x'], ['place', 'k', '--at', '1,0,1', '--size', '4'], ['place', 'eden:oak_tree', '--at', '1,0,1', '--size', '8', 'm'], ['place', 'eden:oak_tree', '--size=8m', '--at', '1,0,1'], ['place', 'k', '--at', '1,1', '--size', '4x4'], ['place', 'k', '--at', '1,0,1', '--size', '4x4', '--rect', '0,0,1,1']]) {
     assert.throws(() => requestOf(bad), (e) => e.code === 'usage', bad.join(' '));
   }
 });
