@@ -15,6 +15,8 @@
 //   nor is using is not said, not even as a count, and an answer's `changed` lists it as before.
 // - **A turn** only when the line names a thing the Soul is doing something with: the line carries `try`. The rest is
 //   news, in `events` and in the next answer's `changed`, which then no longer lists those things as unexplained.
+// - **The Soul's own body** is no thing near it: a body the creator moves or takes out of the world is addressed that
+//   entry (soulsimulation#11585, `ownChanged`), and the Soul is told so in a line of its own, always a turn.
 // - **Words:** "the creator", never an account, an id of the creator or a name; each thing by its name and id, where it
 //   is (moved, added, put back) or that it is gone (removed), and what the Soul can do.
 //
@@ -42,6 +44,26 @@ export function readNotice(item) {
   return out.moved.length + out.added.length + out.removed.length > 0 ? out : null;
 }
 
+/** What a creator's entry `e`, addressed to this Soul (a Map by field number), did to its own body, whose ids are `mine`:
+ *  'moved', 'removed', or null. */
+export function ownChanged(e, mine) {
+  if (Number(e?.get(4)?.get(1)) !== 2) return null; // not a creator's
+  let did = null;
+  for (const c of e.get(7) ?? []) {
+    const kind = Number(c.get(1)); // 2 removes a node, 3 puts it elsewhere
+    if ((kind === 2 || kind === 3) && Array.isArray(c.get(2)) && mine.includes(idText(c.get(2)))) did = kind === 2 ? 'removed' : 'moved';
+  }
+  return did;
+}
+
+/** What is known of this Soul's own body when burst `b` settles: `now()`, as the copy has it, whatever came before in the same moment
+ *  (taken out and put back); while the copy does not hold the entry yet (`holds(version)`), only what the entry said. */
+export const ownNow = (b, holds, now) => (holds(b.need) ? now() : { body: b.did !== 'removed' });
+
+/** The event of this Soul's own body, moved or taken out: with a body, where it stands now (`place`, a name; `by`, what it
+ *  stands by; `at_m`). */
+export const ownEvent = ({ body, place, by, at_m }) => ({ kind: 'creator', things: [], ...(!body ? { own: 'removed' } : { own: 'moved', ...(place ? { place } : by ? { by } : {}), ...(at_m ? { at_m } : {}) }) });
+
 /** How a thing ends up after `was` then `now` in one burst; null: nothing to say (added, then removed). A thing there
  *  before the burst, removed and then added (an undo), is put back. */
 function joined(was, now) {
@@ -57,6 +79,14 @@ export class CreatorTold {
     /** The burst open now: when its first notice came, its last, each thing's change, name, and whether the Soul saw
      *  it or used it when a notice named it (sticky: true once). */
     this.open = null;
+  }
+
+  /** The creator changed this Soul's own body (`did`, as `ownChanged` says; `need`, the version after that entry): into the open burst
+   *  too, which waits no longer than SETTLE_MS for more. */
+  own(now, did = 'moved', need = 0) {
+    const b = this.open ?? (this.open = { since: now, last: now, things: new Map(), edits: [] });
+    b.last = now;
+    Object.assign(b, { own: now, did, need });
   }
 
   /** Joins notice `n` into the open burst; `names(id)`: a thing's name as the copy has it now (a removed one's last);
@@ -81,7 +111,7 @@ export class CreatorTold {
   has(id) { const t = this.open?.things.get(id); return Boolean(t && (t.seen || t.used)); }
 
   /** When the open burst settles (ms), or Infinity. */
-  due() { return this.open ? Math.min(this.open.last + SETTLE_MS, this.open.since + SETTLE_MOST_MS) : Infinity; }
+  due() { return this.open ? Math.min(this.open.last + SETTLE_MS, this.open.since + SETTLE_MOST_MS, (this.open.own ?? Infinity) + SETTLE_MS) : Infinity; }
 
   /** The burst, once it has settled at `now`, and none open after; else null. */
   settle(now) {
@@ -114,6 +144,8 @@ export function creatorEvent(b, { name = () => null, seen = () => false, using =
 /** What the line says: "The creator moved the table and 3 more things near you." Only things the Soul sees or uses
  *  are in it, and a count only of those (`left`: told, past the event's own list). */
 export function creatorWords(e) {
+  if (e.own === 'removed') return 'The creator took you out of the world; to come back in: `act life:join`.';
+  if (e.own) return `The creator moved you${e.place ? ` to ${nameSaid(e.place)}` : e.by ? `: you stand ${e.by} now` : e.at_m ? ` to ${e.at_m.join(',')}` : ''}.`;
   const by = { moved: [], added: [], back: [], removed: [] };
   for (const t of e.things) by[t.how].push(t);
   const parts = Object.entries(by).filter(([, ts]) => ts.length).map(([how, ts]) => `${VERB[how]} ${ts[0].name === NAMELESS ? NAMELESS : nameSaid(ts[0].name)}${ts.length > 1 ? ` and ${ts.length - 1} more ${ts.length > 2 ? 'things' : 'thing'}` : ''}`);
@@ -123,6 +155,7 @@ export function creatorWords(e) {
 
 /** The stream line of an event `creatorEvent` made: a turn only when it names a thing the Soul is doing something with. */
 export function creatorLine(e) {
+  if (e.own) return { kind: 'creator', own: e.own, said: creatorWords(e), ...(e.at_m ? { at_m: e.at_m } : {}), untrusted: true, try: e.own === 'removed' ? '`act life:join` comes back in; or stay out and end the turn' : '`look` for where you are, then go on from there' };
   const using = e.things.filter((t) => t.using);
   const shown = (t) => ({ id: t.id, name: t.name, how: t.how, ...(t.using ? { using: true } : {}) });
   const named = [...using, ...e.things.filter((t) => !t.using)].slice(0, NAMED_MOST);

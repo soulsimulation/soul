@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decode } from '../brief/copy.mjs';
-import { CreatorTold, EVENT_EDITS_MOST, EVENT_THINGS_MOST, EXPLAINS_MS, Explained, NAMED_MOST, SETTLE_MOST_MS, SETTLE_MS, Using, changedWith, creatorEvent, creatorWords, readNotice } from './creator-told.mjs';
+import { CreatorTold, EVENT_EDITS_MOST, EVENT_THINGS_MOST, EXPLAINS_MS, Explained, NAMED_MOST, SETTLE_MOST_MS, SETTLE_MS, Using, changedWith, creatorEvent, creatorWords, ownChanged, ownEvent, ownNow, readNotice } from './creator-told.mjs';
 import { changedBlock } from '../brief/brief.mjs';
 import { NextQueue } from './next-queue.mjs';
 import { STREAM_ALL, STREAM_KINDS, kindsOf, lineOf, needsTurn } from './stream-lines.mjs';
@@ -197,4 +197,56 @@ test('#8823: what a Soul uses: its seat, what it holds, what its acts name, what
   // Put down: no longer held, still its own to hear of; with the seat and a walk's goal.
   assert.deepEqual([...u.now(rows([]), body, { seat: 'bench-1', targets: ['chair-2', undefined] })].sort(), ['bench-1', 'chair-2', 'cup-1']);
   assert.deepEqual([...u.now(rows([]), null)].sort(), ['cup-1'], 'no body in the copy: only what it put down');
+});
+
+// An entry as the world addresses it (replica/effects.rs): 4 its actor (2: a creator), 7 its changes (2: a node removed,
+// 3: put elsewhere, 6: a link let go).
+const node = (n) => [Buffer.alloc(16, 0x88), n];
+const entry = (actor, ...changes) => new Map([[1, 40], [4, new Map([[1, actor], [2, node(99)]])], [7, changes.map(([kind, n]) => new Map([[1, kind], [2, node(n)]]))]]);
+
+test('soulsimulation#11585: a creator\'s entry at this Soul\'s own body is its own news; no other is', () => {
+  const mine = [id(5), id(7)];
+  assert.equal(ownChanged(entry(2, [3, 7]), mine), 'moved');
+  assert.equal(ownChanged(entry(2, [6, 30], [2, 7]), mine), 'removed');
+  assert.equal(ownChanged(entry(2, [3, 20]), mine), null, 'a thing');
+  assert.equal(ownChanged(entry(1, [3, 7]), mine), null, 'a Soul\'s act');
+  assert.equal(ownChanged(new Map([[1, 40], [4, new Map([[1, 2]])], [7, null]]), mine), null);
+  assert.equal(ownChanged(null, mine), null);
+});
+
+test('soulsimulation#11585: the Soul is told where it is, or how it comes back, and it is a turn', () => {
+  const said = (at) => lineOf(ownEvent(at));
+  assert.equal(said({ body: true, place: 'square', by: 'by fountain', at_m: [12.3, -4] }).said, 'The creator moved you to square.');
+  assert.equal(said({ body: true, by: 'by fountain', at_m: [12.3, -4] }).said, 'The creator moved you: you stand by fountain now.');
+  assert.equal(said({ body: true, at_m: [12.3, -4] }).said, 'The creator moved you to 12.3,-4.');
+  assert.equal(said({ body: true }).said, 'The creator moved you.');
+  const out = said({ body: false });
+  assert.equal(out.said, 'The creator took you out of the world; to come back in: `act life:join`.');
+  for (const l of [out, said({ body: true })]) assert.equal(needsTurn(l), true);
+});
+
+test('soulsimulation#11585: while the copy does not hold the entry yet, only what the entry said is told: never "moved" to one taken out', () => {
+  const t = new CreatorTold(), now = () => ({ body: true, place: 'square', at_m: [1, 2] });
+  t.own(1000, 'removed', 41);
+  const b = t.settle(1000 + SETTLE_MS), said = (holds) => creatorWords(ownEvent(ownNow(b, holds, now)));
+  assert.match(said((v) => v < 41), /^The creator took you out of the world/);
+  assert.equal(said((v) => v <= 41), 'The creator moved you to square.', 'put back since: as the copy has it');
+  t.own(9000, 'moved', 50);
+  assert.equal(creatorWords(ownEvent(ownNow(t.settle(9000 + SETTLE_MS), () => false, now))), 'The creator moved you.', 'not where it stood before');
+});
+
+test('soulsimulation#11585: it is said within SETTLE_MS while things near it go on changing, and waits beside their line', () => {
+  const t = new CreatorTold();
+  t.add(readNotice(items.added3), 0, names, all);
+  t.own(1000);
+  t.add(readNotice(again('added3', 9)), 2500, names, all);
+  assert.equal(t.due(), 1000 + SETTLE_MS);
+  assert.ok(t.settle(1000 + SETTLE_MS).own);
+  const q = new NextQueue(), things = { kind: 'creator', said: 'x', things: [], try: 'look' };
+  q.add(lineOf(ownEvent({ body: true })));
+  q.add(things);
+  q.add({ ...things, said: 'y' });
+  assert.deepEqual(q.items.map((i) => i.line.said), ['The creator moved you.', 'y']);
+  q.add(lineOf(ownEvent({ body: false })));
+  assert.deepEqual(q.items.map((i) => i.line.own ?? i.line.said), ['y', 'removed'], 'the newest of its own');
 });
