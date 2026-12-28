@@ -165,6 +165,15 @@ test('taken away it is gone with its rooms, and undone it stands again', () => {
   assert.equal(nodes().filter((n) => /:room/.test(n.kind) && /reading/i.test(JSON.stringify(node(n.id)))).length, 1);
 });
 
+/** Whether the body is in `room`: held by it or by a thing there, or on its floor within its walls (the world has a body that walks stand on the floor). */
+function isIn(room) {
+  const b = spot(), on = b.in?.[0]?.id, r = node(room.id);
+  if (on === room.id || nodes().find((n) => n.id === on)?.parent === room.id) return true;
+  if (on !== r.in?.[0]?.id || Math.abs(b.at[1] - r.at[1]) > 0.5) return false;
+  const x = (b.at[0] - r.at[0]) * 1000, z = (b.at[2] - r.at[2]) * 1000, ring = r.fields[11];
+  return ring.reduce((odd, [ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]; return (az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax ? !odd : odd; }, false);
+}
+
 /** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
 const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
 for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the furnished ${name}, and out again`, async () => {
@@ -181,9 +190,9 @@ for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey
   for (const room of rooms) {
     const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
     assert.equal(cup.ok, true, JSON.stringify(cup));
-    const id = Object.values(cup.names)[0], went = act(`walk:${id}`), here = () => { const b = spot().in?.[0]?.id; return b === room.id || nodes().find((n) => n.id === b)?.parent === room.id; };
+    const id = Object.values(cup.names)[0], went = act(`walk:${id}`);
     assert.notEqual(went.ok, false, `${name}, ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(went)}`);
-    await waitFor(here, 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
+    await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
   }
   await walksOut(`${x},${z + 10}`);
 });
