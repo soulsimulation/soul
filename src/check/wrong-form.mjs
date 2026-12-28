@@ -167,6 +167,8 @@ const inOneWord = (words) => String(words).split(/\s+/).map(tokensOf).filter((w)
 const POINTS = /^(?:it|its|this|that|these|those|them|one|ones|thing|things|something|anything|everything|all)$/;
 /** What nobody carries off (a door, a sofa) is not gone from where it stands. */
 const stays = (row, ctx) => !MOVES.carry.has(ctx.kinds[row.entry ?? row.kind]?.motion?.how);
+/** "Something to eat on the table" names no thing that could be gone: what is there will do. */
+const SOMETHING = /\b(?:some|any)thing\b/i;
 const thingRow = (row) => row && row.soul === undefined && !row.members;
 /** The sentence of a refusal: nothing is called so, and what is at that place, `first` before all. */
 function noneCalled(none, at, ctx, first = null) {
@@ -187,12 +189,14 @@ function noneThere(form, words, { none, at }, ctx) {
     const { told, name, own, fits, theirs } = wordsOf(row, why, at, ctx);
     return whole.every((w) => w.every(among(told))) && ((said.some(own) && said.every(fits)) || (name.length > 0 && name.every(among(said)) && !said.some(theirs))); // "the big greens-bowl" is the greens-bowl
   };
-  if (itself && (ctx.hands?.[form] ?? form) === 'pick_up' && !calledWithPlace(row)) {
+  // "something to drink from the counter", which gives a coffee: its own act, not the counter picked up
+  const some = SOMETHING.test(none), draws = some && itself && givesOf(ctx.kinds[row.entry ?? row.kind], ctx.kinds).some((g) => g.verb === form);
+  if (itself && !draws && (ctx.hands?.[form] ?? form) === 'pick_up' && !calledWithPlace(row)) {
     const on = (r) => { for (let p = r?.parent, n = 0; p && n < 64; p = ctx.rows.get(p)?.parent, n++) if (at.some((x) => x.id === p)) return true; return false; };
     const b = said.every((w) => POINTS.test(w)) ? null : ctx.findOne(none, by), fit = (b?.found ?? []).slice(0, b?.tied || 1 + at.length).filter((f) => { const r = ctx.rows.get(f.id); return thingRow(r) && on(r) && isIt(r, f.why); }).map((f) => ctx.rows.get(f.id));
     return fit.length ? { things: b.tied ? fit : fit.slice(0, 1) } : noneCalled(none, at, ctx);
   }
-  if (!thingRow(row) || a.read?.length || (itself && by)) return null; // "sit down on the bench": the bench
+  if (!thingRow(row) || a.read?.length || (itself && by) || some) return null; // "sit down on the bench": the bench
   const why = a.found[0].why;
   if (stays(row, ctx) && said.some(among(wordsOf(row, why, at, ctx).told))) return null; // "the mill-door on the mill"
   if (a.unmatched?.length && !itself && wordsOf(row, why, at, ctx).told.length) return null; // "the big mug" beside a mug: refused already, with the mug to try
@@ -204,7 +208,7 @@ function noneThere(form, words, { none, at }, ctx) {
  *  "prep-table bowl" is: there the word is the table's whole name. What nobody carries off is not gone: the mill-door is the door of the mill.
  *  And what is to be taken up is not the thing whose name only begins the name said: `stage-bass-bass_guitar` is no `stage-bass`. */
 function noneSo(verb, form, words, ctx) {
-  if (!ctx.findOne || saidId(words) || /\b(?:some|any)thing\b/i.test(String(words))) return null; // "something on the stall" names no thing that could be gone
+  if (!ctx.findOne || saidId(words) || SOMETHING.test(String(words))) return null; // "something on the stall" names no thing that could be gone
   const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), on = ctx.rows.get(row?.parent);
   const name = tokensOf(row?.name), its = thingRow(row) ? wordsOf(row, a.found[0].why, thingRow(on) ? [on] : [], ctx).own : null;
   const longer = its && name.length && inOneWord(words).some((w) => w.length > name.length && name.every((t, k) => t === w[k]) && !/^\d+$/.test(w.at(-1)) && !(w.slice(name.length).every(its) && kindSaid(row).some((k) => k.at(-1) === w.at(-1))));

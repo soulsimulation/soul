@@ -2,6 +2,7 @@
 // Soul's hand: the act went to what the search found for it on that table, not to what the words before the place name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { needsAnId, oneMatch } from './wrong-form.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
 import { find, verbsOf } from '../find/find.mjs';
@@ -292,4 +293,19 @@ test('"something on the stall" names no thing, so it is answered as before: the 
   }
   for (const w of ['market rack', 'the pear on the market rack', 'some pear on the market rack']) assert.equal(does(w), null, w);
   assert.match(says('some pear on the market rack').message, /nothing here is called "some pear"/);
+});
+
+test('"something to eat on the table" is what is there to eat; "something to drink from the counter" its coffee, though an apple lies on it', () => {
+  // The world's own entries: its apple has no `eat`, only its description tells of eating.
+  for (const f of ['food/apple', 'kitchen/cup_of_coffee', 'furniture/counter', 'furniture/table']) { const e = JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${f}.json`, import.meta.url), 'utf8')); kinds[e.kind] = e; }
+  const own = (n, name, kind, on) => thing(n, name, kind, on, { kind: `eden:${kind}` });
+  const list = [own(95, 'long-table', 'table', 3), own(96, 'my-apple', 'apple', 95), own(97, 'long-counter', 'counter', 3), own(98, 'red-apple', 'apple', 97)];
+  for (const more of [list, [...list].reverse()]) {
+    const { does } = kitchen(more);
+    for (const w of ['something to eat on the long-table', 'something to eat at the long-table', 'anything to eat on the long-table']) assert.equal(does(w), `take:${id(96)}`, w);
+    assert.equal(does('something to eat on the long-table', 'bite'), `bite:${id(96)}`);
+    for (const w of ['something to drink from the long-counter', 'something to eat from the long-counter']) assert.equal(does(w), `take:${id(97)}`, w);
+  }
+  // The apple is elsewhere: it is not taken for something on this table.
+  assert.equal(kitchen([list[0], own(96, 'my-apple', 'apple', 10)]).does('something to eat on the long-table'), null);
 });
