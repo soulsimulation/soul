@@ -46,6 +46,10 @@ test('#10090: `help acts` holds a whole record to copy, and it and the refusal g
   const page = creatorPageText('acts'), record = JSON.parse(withoutNotes(/```json\n([\s\S]*?)```/.exec(page)[1]));
   assert.deepEqual([record.format, Object.keys(record.forms)], ['souls-entry/1', ['sit', 'weave', 'rest']]);
   assert.deepEqual(validateEntry(record), [], 'what the page writes out is a record as it stands');
+  // what the page says to leave out can be: a bench with its seat alone, and a statue
+  const { state: _s, looks: { table: _t, ...looks }, ...rest } = record, { sit } = record.forms;
+  const bench = { ...rest, looks, forms: { sit } }, { points: _p, slots: _l, forms: _f, ...statue } = bench;
+  for (const plain of [bench, statue]) assert.deepEqual(validateEntry(plain), [], Object.keys(plain).join(' '));
   const mill = JSON.parse(`{${/`("unit": "count", "default": \{[^`]*)`/.exec(page)[1]}}`);
   assert.deepEqual(validateEntry({ ...record, state: { ...record.state, mill: { n: 30, type: 'timed', audience: { rule: 'everyone' }, ...mill } } }), [], 'and its field that always moves');
   for (const text of [page, FIX['kind.invalid']]) assert.ok(text.includes(ENTRY_FORMAT), text);

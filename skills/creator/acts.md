@@ -65,6 +65,8 @@ When: a whole thing of your own to copy; what moves, glows, does something.
    "text": {"card": "A loom: sit on its bench and weave, row by row.", "busy": "The shuttle is still running.", "art": "art"},
    "card": {"text": "card", "category": "art"}}
   ```
+- Leave out what nobody asked for: a bench has only `sit`, and no `state`, `table`, lamp or sound; a statue has no `points`,
+  `slots` or `forms` either.
 - Rough first: a few shapes, placed, then `look <id>`. Then finer: `define ... --place` again, and `remove` the old one.
 - A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`: from the seat, as it is in reach; one who stands walks up to the point.
 
@@ -86,14 +88,14 @@ When: a whole thing of your own to copy; what moves, glows, does something.
 ## What it does
 
 - `state`: `bool`, `int` (`min`, `max`), `enum` (`values`), `timed`; `n` from 28. A thing starts otherwise by
-  `place <kind> --state weaving=true`: so you can look at each state. No timer runs then: this one goes on; remove it.
+  `place <kind> --state weaving=true`: so you can look at each state. No timer runs then: remove it after.
 - `needs`, all of them: `state` (`is`, `not`, `at_least`, `at_most`), `within_reach` (a `point`), `slot_free` (a `slot`),
   `hand` (`free` true). `says`: a key of `text`, what a refused Soul reads.
 - `steps`: `walk_to` (a `point`), `wait` (`us`), `sit`, `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump`
   `at` a point the hand reaches, 600 mm; a first `move` walks up to it). With no step at the thing an act is done from anywhere, however far.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
-- There are no dice: nothing is drawn by chance. In an order (three bells): an `int` counts the steps, each form needs its own number.
-- An effect moves only what the Soul holds, or the Soul itself: a bar that lifts is a `slide` row, not a thing put elsewhere.
+- There are no dice: nothing is drawn by chance. In an order: an `int` counts the steps, each form needs its number.
+- An effect moves only the Soul or what it holds: a bar that lifts is a `slide` row.
 - A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
 
 The rest (pouring, taking, vehicles, stairs, doors), 200 KB, only if this page does not have it:
