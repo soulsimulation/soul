@@ -290,6 +290,8 @@ export function rollbackHome(home, { running } = {}) {
     Object.assign(restored, { skippedClient: left, client: prev });
     delete restored.previousClient;
     delete restored.previousSkill;
+    // The checksum goes back with its skill, or the next install takes the text put back for an owner's edit. One that was edited stays told as one.
+    if (skillBytes && restored.skillSha256 && !config.skillEdited) restored.skillSha256 = createHash('sha256').update(skillBytes).digest('hex');
     putJson(configFile, restored, 0o600);
     rmSync(join(home, BEFORE), { force: true }); // in here: one left behind would be a later rollback's config
   } catch (e) {
