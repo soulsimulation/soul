@@ -15,20 +15,19 @@ changed, none is, and it is named. Past 256: in parts, `undo` as said.
 
     node ~/.souls/soul.mjs god select --kind eden:bench --in park --replace eden:log
 
-- Which: `--kind` (`eden:bench` is that kind only; `bench` any kind with that in its name), `--name <words>`, `--in <id
+- Which: `--kind` (`eden:bench` is that kind only; `bench` any with that in its name; a `revision` is that one), `--name <words>`, `--in <id
   or area name>`, `--area x0,z0,x1,z1`, `--near x,z --radius m`, `--ids a,b`; together, all of them hold.
   `--not a,b` leaves those out. With nothing to do, it lists.
-- `check select ...` with the same words changes nothing, and says what it would (`expect` too).
+- `check select ...`, the same words, changes nothing and says what it would (`expect` too).
 - Over 20 things, those in them counted: the first answer is `select.how-many`, with what would change and
-  `expect`. Tell the person; on their yes send the same words with `--expect <expect>`. It holds for those things and
+  `expect`. Tell the person; on their yes send the same with `--expect <expect>`. It holds for those things and
   that change only. At most 512.
-- A Soul's own things (`own`) stay, and the answer names them; `--owned` takes them too, when the person
-  said so.
+- A Soul's own things (`own`) stay, the answer names them; `--owned` takes them too, if the person said so.
 - `--line-up`: onto the straight line that fits them; `--spread [--gap m]`: evenly apart; both together, a row.
   `--between x0,z0,x1,z1`: from one point to the other. `--face <x,z or id>` or `--yaw r` goes with them.
 - `--replace <kind> [--keep-title] [--drop-contents]`: the new one stands where the old one did. No such kind? `find`,
   or make one (`help kinds`).
-- `--by dx,dz [--yaw r]`: all of them that far over. `--set <state>=<v>`: `god select --kind eden:candle --set lit=true`.
+- `--by dx,dz [--yaw r]`: all that far over. `--set <state>=<v>`: `god select --kind eden:candle --set lit=true`.
   `--recolor '#rrggbb' [--part p]`.
 
 New ones, at most 256, spots chosen; no room: `left_out`; over 20, the same yes:

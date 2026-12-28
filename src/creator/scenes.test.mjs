@@ -298,6 +298,8 @@ test('scene place: one edit, all or none; scene.kind-missing and scene.no-room s
   assert.deepEqual(sent.map((r) => r.op), ['space'], 'no edit');
   const unknown = await runScene({ act: 'place', scene: 'bandstand' }, ask, { entries });
   assert.equal(unknown.code, 'scene.unknown');
+  assert.equal(loadScene('Dance hall').name, loadScene('dance-hall').name, 'a name as it is said');
+  assert.throws(() => loadScene('../dance-hall'), (e) => e.code === 'scene.unknown');
   const list = await runScene({ act: 'list' });
   assert.deepEqual(list.scenes.map((s) => s.name), SHIPPED);
 });

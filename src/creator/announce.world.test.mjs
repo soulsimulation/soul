@@ -106,13 +106,19 @@ const notices = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:cale
 const onFor = (words) => waitFor(() => (cli(SOULS, soulHome, ['whatson']).on ?? []).find((r) => r.title === words), 20_000);
 const ground = () => cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
 
-test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson lists the notice where the thing is', async () => {
+test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson lists the notice as the thing\'s', async () => {
   const g = ground(), before = notices().length;
   const names = placed(cli(GOD, godHome, ['place', 'eden:dance_floor', '--in', g.id, '--at', '24,0,24', '--announce', 'Dancing here tonight']));
   assert.deepEqual(Object.keys(names).sort(), ['1', '2', '3'], 'the thing, its notice and the notice\'s place link (#8543), in one edit');
   const floor = cli(GOD, godHome, ['describe', names[1]]), notice = cli(GOD, godHome, ['describe', names[2]]);
   assert.match(notice.kind, /:calendar_entry/);
-  assert.deepEqual([notice.in?.[0]?.id ?? notice.in, notice.at], [floor.in?.[0]?.id ?? floor.in, floor.at], 'the notice is in the thing\'s parent, at its spot');
+  assert.equal(notice.in?.[0]?.id ?? notice.in, floor.in?.[0]?.id ?? floor.in, 'the notice is in the thing\'s parent');
+  const off = Math.hypot(notice.at[0] - floor.at[0], notice.at[2] - floor.at[2]);
+  assert.ok(off > 0 && off < 8, `beside the floor, ${off} m from its middle`);
+  // a solid thing: with the notice at its own spot the world refused both, wherever it was put
+  const table = placed(cli(GOD, godHome, ['place', 'eden:table', '--at', '34,24', '--announce', 'A new table']));
+  assert.deepEqual([34, 24], [0, 2].map((k) => cli(GOD, godHome, ['describe', table[1]]).at[k]), 'the table where it was asked for');
+  assert.equal(cli(GOD, godHome, ['undo']).ok, true);
   assert.equal(notices().length, before + 1);
   const row = await onFor('Dancing here tonight');
   console.log(`whatson: ${JSON.stringify(row)}`);

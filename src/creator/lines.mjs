@@ -124,7 +124,7 @@ export function readable(lines, requestOf) {
     try {
       const asked = requestOf(withEarlier(l.words, (t) => (titles.some((x) => same(x, t)) ? '1' : undefined))), s = sortOf(asked);
       // what the line asks for, as it is read: `place eden:cup 3,4` names no flag, and `--color` is `--colour`
-      l.asks = { plan: PLANNED.some((k) => asked.relation?.[k] !== undefined), exact: asked.exact === true, ...(l.meant || asked.read_as ? { read_as: [l.meant, asked.read_as].filter(Boolean).join('; ') } : {}) };
+      l.asks = { plan: PLANNED.some((k) => asked.relation?.[k] !== undefined) || (asked.relation?.beside !== undefined && asked.relation.dist === undefined), exact: asked.exact === true, ...(l.meant || asked.read_as ? { read_as: [l.meant, asked.read_as].filter(Boolean).join('; ') } : {}) };
       if (s.no) no = `${l.words.slice(0, 2).join(' ')} goes alone: ${s.no}`;
     } catch (e) { no = e.message; code = e.code; }
     if (no) wrong.push({ line: l.line, said: l.words.join(' ').slice(0, 160), ...(code ? { code } : {}), detail: no });

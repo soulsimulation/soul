@@ -36,5 +36,5 @@ As operations, all or none (past 256, in parts): `god batch '<json list>'`, each
 - `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]`: copies of it and all in it, the first a step away
   unless `--at`; with `--claim`, each edit goes under it.
 - `move <id> [<id> ...] --by dx,dz [--yaw r]`: each that far over, with what is in it; on open ground, at the same
-  height above it. Moved into another room or `--in <id> [--at x,y,z]`, one has a new id (`moved.now`), its
+  height above it. Moved into another room or `--in <id> [--at x,y,z | --slot n]`, one has a new id (`moved.now`), its
   words and state; not with things in it. Of several, `off_floor` says how.

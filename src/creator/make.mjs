@@ -21,9 +21,10 @@
 // - Kept as adopt keeps its record (`kinds-own/`), defined, and placed when asked. `--instead <id>` puts it where that
 //   thing stands, with its title and state, and takes that one away, in one edit.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { commandPrefix } from '../cli/help-text.mjs';
 import { cleanName, otherNameWrong } from '../soul/clean.mjs';
 import { ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
@@ -345,6 +346,36 @@ export async function exported(ask) {
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
+/** Millimetres as metres, as a command takes them. */
+const inM = (mm) => Math.round(mm) / 1000, SAID_MOST = 6;
+/**
+ * Why the thing `id` of `nodes` (`describe`'s) cannot be taken away for another now, or null: it is not there, a Soul is
+ * in it, or things stand on it. Asked before the kind is made: refused after that, the kind stood in the world, unsaid,
+ * and the next `undo` took back something else. `rise`: how much higher the new one is, as a factor; `spots`: how many
+ * places for things it has, which take a thing by their number and nowhere else. `at`: mm.
+ */
+function notNow(id, nodes, rise, spots) {
+  const n = nodes.find((x) => String(x.id) === String(id));
+  if (!n) return refused('edit.node-missing', `${id} is not in the copy. Nothing was made`);
+  const its = nodes.filter((x) => String(x.parent) === String(n.id)), of = `${n.id} (${plainOf(n.kind)})`;
+  if (its.some((x) => plainOf(x.kind) === 'souls:body')) return refused('edit.in-use', `a Soul is in ${of}. Nothing was made`, { fix: 'send the same again once the Soul has left it: describe <id> shows who is in it' });
+  if (!its.length) return null;
+  const god = `${commandPrefix()} god`, some = its.slice(0, SAID_MOST), more = its.length - some.length, at = Array.isArray(n.at) ? n.at : [0, 0, 0];
+  const down = some.map((x, i) => `${god} move ${x.id} --in ${n.parent} --at ${inM(at[0] + 2000 + i * 500)},${inM(at[2])}`);
+  const back = some.map((x, i) => `${god} move <its id now> --in <the new id>${i < spots ? ` --slot ${i + 1}` : Array.isArray(x.at) ? ` --at ${[x.at[0], x.at[1] * rise, x.at[2]].map(inM).join(',')}` : ''}`);
+  return refused('move.has-contents', `${of} holds ${some.map((x) => `${x.id} (${plainOf(x.kind)})`).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Nothing was made`, {
+    holds: its.map((x) => String(x.id)), first: down, then_back: back, fix: `take ${its.length === 1 ? 'it' : 'them'} down (\`first\`), send the same again, then put ${its.length === 1 ? 'it' : 'them'} on the new one (\`then_back\`). What is moved into another thing gets a new id: \`moved.now\` of its answer, and \`placed.names\` of make\'s for the new one`,
+  });
+}
+
+/** The world keeps one measure of some kinds under one name (engine/physical.rs): of a seat for several, a thing carried by a crew, a part. */
+const ANOTHER = /another physical revision/;
+/** `kind` with the next number no kind of `names` has: mine:seat, mine:seat_2, mine:seat_3. */
+function nextName(kind, names) {
+  const base = kind.replace(/_\d+$/, ''), taken = new Set(names.map(plainOf));
+  for (let i = 2; ; i++) if (!taken.has(`${base}_${i}`)) return `${base}_${i}`;
+}
+
 /**
  * `make`, in order: the kind it is like found and its record written (a refusal stops here, nothing sent), saved,
  * defined, placed when asked. `io`: `ask`, `library()` (the home's kinds and the creator's own, a list), `place`
@@ -365,16 +396,26 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
     if (Array.isArray(rows)) tint = Object.fromEntries(rows.filter((r) => Array.isArray(r) && Number.isInteger(r[1])).map(([p, c]) => [p === WHOLE ? '*' : String(p).slice(5), hex(c)]));
   }
   if (!like) throw unknown(a.like, near);
-  const { kinds } = await ask({ op: 'describe' }), { size_m, record: written, left_out, added } = makeRecord(a, like, { other, tint, near });
+  const { kinds, nodes } = await ask({ op: 'describe' }), { size_m, record: written, left_out, added } = makeRecord(a, like, { other, tint, near });
   const record = withFullNames(written, Object.keys(kinds ?? {}));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
   const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(added ? { added } : {}), ...(left_out.length ? { left_out } : {}) };
+  if (a.instead && Array.isArray(nodes)) {
+    const slots = Object.values(record.slots ?? {}), old = other(nodes.find((x) => String(x.id) === String(a.instead))?.kind ?? '')?.geometry?.bounds_mm?.[1], no = notNow(a.instead, nodes, old ? record.geometry.bounds_mm[1] / old : 1, slots.every((x) => x?.admits === 'thing') ? slots.length : 0);
+    if (no) throw no;
+  }
   if (a.dry) return { ok: true, sent: false, ...said, note: 'nothing was made: the same without check makes it' };
+  const file = ownRecord(home, a.kind), was = existsSync(file) ? readFileSync(file) : null;
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
-  writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');
+  writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  if (defined.ok === false && defined.code === 'kind.invalid' && ANOTHER.test(defined.detail ?? '')) {
+    if (was) writeFileSync(file, was); else rmSync(file, { force: true }); // what stands under the name is what the file says
+    const name = nextName(a.kind, [...Object.keys(kinds ?? {}), ...all.map((e) => e.kind)]);
+    return { ...said, ok: false, code: 'kind.other-size', detail: `${a.kind} is in this world in another size, and the world keeps one size of it under one name, as others may be built to fit it. Nothing was made`, fix: `send the same with --name ${name}` };
+  }
   // the very same is there already: it is placed, as asked
   if (defined.ok === false && !(defined.code === 'kind.collision' && (a.place || a.instead))) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', saved };
   const put = a.instead ? await instead(a.instead, a.kind, record) : a.place ? await place(a.kind, record, a.place) : null;
-  return { ok: put?.ok !== false, ...said, saved, defined, ...(put ? { placed: put } : { next: `place ${a.kind} --in <id> --at <x,z>` }), ...(put?.ok === false ? { code: put.code, detail: put.detail } : {}) };
+  return { ok: put?.ok !== false, ...said, saved, defined, ...(put ? { placed: put } : { next: `place ${a.kind} --in <id> --at <x,z>` }), ...(put?.ok === false ? { code: put.code, detail: put.detail, fix: `${a.kind} is made; only its place was refused, as \`detail\` says: see to that, then send the same again` } : {}) };
 }

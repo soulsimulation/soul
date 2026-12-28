@@ -362,7 +362,9 @@ test('soulsimulation/soulsimulation#9634: adopt --place stands the new thing on 
     const a = await placeAdopted('mine:post', record, where, ask, home);
     assert.equal(a.ok, true, JSON.stringify(a));
     const [op] = sent.at(-1).ops;
-    assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', 'g-1', 0, true], JSON.stringify(where));
+    // at a point no parent is named, as with `place`: the daemon puts it on the floor or deck there, else in the ground
+    assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', where.at ? undefined : 'g-1', 0, true], JSON.stringify(where));
+    if (where.at && !where.facing) assert.deepEqual(op, requestOf(['place', 'mine:post', '--at', '3,4']).req.ops[0], 'the same edit as place sends');
     if (where.facing) assert.equal(op.yaw, 90_000, 'turned east (soulsimulation/soulsimulation#11101)');
   }
   rmSync(home, { recursive: true, force: true });

@@ -25,6 +25,8 @@ When: plain shapes of your own (a kit).
 - **Revisions:** a changed record is a new revision, a new full name; what stands keeps the old, unless you
   define with `--instead <id>`: it takes the place of that thing and all others of its revision; one `undo`.
   `now`: its new id; `stayed`: what did not change, why. A building's part: only if none is built in.
-  `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it.
+  `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it. The rest
+  of the old (`older`): `select --kind <name> --replace <name> --keep-title`.
+  The record is gone? `describe <kind or id> --record` puts it in `.souls/kinds-own/`.
 - **Removing:** `remove <its souls:kind id>` once none is left and no form creates it, or in the batch that removes
   the last (`kind.in-use`).

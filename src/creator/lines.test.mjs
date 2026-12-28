@@ -304,3 +304,24 @@ test('a line that colours a part its thing has not is left out by its number, an
   const row = await run('place eden:stool --at 0,0 --row 200 --gap 1 --colour red\nplace eden:cup --at 1,5', worldOf(), { ask });
   assert.match(row.refused[0].detail, /400 operations.*Send it by itself/);
 });
+
+// The page's own example (help batches): a stool beside a market stall, which is 2.4 m wide, stood in it at 1 m.
+test('--beside with no --dist is clear of what is beside: 1 m, or more for something larger; --dist is as asked', async () => {
+  const size = (kind, x, z) => ({ kind, geometry: { bounds_mm: [x, 900, z] } });
+  const entries = { 'eden:market_stall': size('eden:market_stall', 2400, 1400), 'eden:stool': size('eden:stool', 360, 360), 'eden:bench': size('eden:bench', 1600, 550) };
+  const w = worldOf();
+  const at = async (...lines) => {
+    const sent = [], ask = async (q) => { if (q.op === 'edit') sent.push(...q.ops); return w.asks(q); };
+    const a = await runLines(linesOf(lines.join('\n')), { requestOf, resolve, ask, world: async ({ planned }) => ({ nodes: w.nodes, ...(planned ? { space: w.nodes.map((x) => ({ ...x, pos: x.at.map((v) => v * 1000), rot: [2 ** 30, 0, 0, 0] })) } : {}), kinds: {}, entries, ground: 'g-1' }) });
+    assert.equal(a.ok, true, JSON.stringify(a));
+    return sent.filter((o) => o.op === 'place').at(-1).at;
+  };
+  const stall = 'place eden:market_stall --at 65,53 --title "fruit stall"';
+  assert.deepEqual(await at(stall, 'place eden:stool --beside "fruit stall" --dir w'), [63600, 0, 53000], '1.2 m of stall, 0.18 m of stool');
+  assert.deepEqual(await at(stall, 'place eden:stool --beside "fruit stall" --dir n'), [65000, 0, 52000], 'along its short side 1 m is clear');
+  assert.deepEqual(await at(stall.replace(' --title', ' --yaw 1.5708 --title'), 'place eden:stool --beside "fruit stall" --dir n'), [65000, 0, 51600], 'the stall turned');
+  assert.deepEqual(await at(stall, 'place eden:bench --beside "fruit stall" --dir w'), [62900, 0, 53000], 'the thing\'s own size counts');
+  assert.deepEqual(await at(stall, 'place eden:bench --beside "fruit stall" --dir w --yaw 1.5708'), [63500, 0, 53000], 'as it is turned');
+  assert.deepEqual(await at(stall, 'place eden:stool --beside "fruit stall" --dir w --dist 0.5'), [64500, 0, 53000], 'as asked');
+  assert.deepEqual(await at('place eden:stool --at 5,5 --title s', 'place eden:stool --beside s'), [6000, 0, 5000]);
+});

@@ -144,7 +144,9 @@ export function scenesHere(mine, dir = SCENES_DIR) {
 /** A scene by its name (a file of the first of `dirs` that has it) or by a path to a file: checked, never placed yet. */
 export function loadScene(asked, dirs = SCENES_DIR) {
   const all = [].concat(dirs);
-  const byName = /^[a-z0-9][a-z0-9-]*$/.test(String(asked ?? '')) ? all.map((d) => join(d, `${asked}.json`)).find(existsSync) : null;
+  // a name as it is said, too: "market stall", Market_Stall
+  const named = [String(asked ?? ''), String(asked ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-')].filter((n) => /^[a-z0-9][a-z0-9-]*$/.test(n));
+  const byName = named.flatMap((n) => all.map((d) => join(d, `${n}.json`))).find(existsSync) ?? null;
   const file = byName ?? (existsSync(String(asked ?? '')) && String(asked).endsWith('.json') ? resolve(String(asked)) : null);
   if (!file) throw refused('scene.unknown', `no scene ${asked}: ${[...new Set(all.flatMap((d) => sceneList(d).map((s) => s.name)))].join(', ') || 'none here'}`);
   let s;
