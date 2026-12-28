@@ -7,8 +7,8 @@ its seat and every word of it: `help acts`. Lengths are whole mm, `y` 0 the grou
 ## It moves: a fan
 
 `turn` goes on by itself at its `rate` a second (90000 millidegrees: once in 4 s); `on` turns the lever once. To turn
-from the start with nobody near: `per_s` 90000 and no `forms`. A page before release 0.203
-draws it standing still.
+from the start with nobody near: `per_s` 90000 and no `forms`. Not every world's page draws
+it turning yet.
 
 ```json
 {"format": "souls-entry/1", "owner": "thing", "kind": "mine:fan",
