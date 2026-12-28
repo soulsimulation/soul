@@ -107,6 +107,7 @@ const LOOSE = 'stands in a sentence: put it in backticks';
 /** Code that is no command to send, with why. */
 const NAMES = new Map([
   ['look set', 'a command by its name, in a sentence that says what it does'],
+  ['rule add', 'a command by its name: any that somebody else wrote'],
   ['next --now', 'the client reads the words after `next` itself (`souls.mjs`), where `--now` stands alone; the reader used here has another `--now`, with a line'],
   ['wait <n>m', 'a plan\'s step (the tool `soul_plan`), not a command'],
   ['wake "<note>"', 'a plan\'s step (the tool `soul_plan`), not a command'],
