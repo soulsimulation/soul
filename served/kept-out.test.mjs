@@ -1,5 +1,6 @@
 // soulsimulation#10892: the served client in a chat app's sandbox that refuses its folder or every connection: one line of
-// JSON and exit 1, no stack, no "check your connection". The refusals are a preload's; on a Mac also a real sandbox's.
+// JSON and exit 1, no stack, no "check your connection". The refusals are a preload's; on a Mac also a real sandbox's, on Linux a
+// real network of its own.
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -16,14 +17,14 @@ before(() => { build({ out, version: '0.4.2' }); });
 after(() => removeDir(dir));
 
 /** The start page's `pair`, or other `words`, by a client fetched to `~/.souls/soul.mjs` of a person of its own. */
-async function pair(name, { preload = '', profile, shut, words = ['pair', 'https://world.invalid/w/eden', '--name', 'Fern', '--wait'] } = {}) {
+async function pair(name, { preload = '', profile, inside = [], shut, words = ['pair', 'https://world.invalid/w/eden', '--name', 'Fern', '--wait'] } = {}) {
   const person = join(dir, name), souls = join(person, '.souls'), pre = join(dir, `${name}.mjs`);
   mkdirSync(souls, { recursive: true });
   writeFileSync(join(souls, 'soul.mjs'), readFileSync(join(out, 'soul.mjs')));
   writeFileSync(pre, preload);
   if (shut) { writeFileSync(join(souls, '.gitignore'), '*\n'); chmodSync(souls, 0o500); } // with its .gitignore it is no new folder, whose mode the client sets
   const node = [process.execPath, '--import', pathToFileURL(pre).href, join(souls, 'soul.mjs'), ...words];
-  const [cmd, ...args] = profile ? ['/usr/bin/sandbox-exec', '-p', profile, ...node] : node;
+  const [cmd, ...args] = profile ? ['/usr/bin/sandbox-exec', '-p', profile, ...node] : [...inside, ...node];
   const p = spawn(cmd, args, { cwd: person, env: { PATH: process.env.PATH, HOME: person, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   p.stdout.on('data', (d) => { stdout += d; }); p.stderr.on('data', (d) => { stderr += d; });
@@ -81,4 +82,12 @@ test('in a real sandbox of this Mac, a world\'s builder and a cast: the question
   assert.deepEqual([cast.code, cast.ask?.startsWith('May I run one program for your Souls, Mira, Bo, Cass, Dov and Eli, outside')], ['client-blocked', true], JSON.stringify(cast));
   const shut = (await pair('mac-god-folder', { profile: '(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))', words: god })).answer;
   assert.match(shut.detail, /Your app's sandbox does that: ask your owner whether `soul\.mjs` may run outside it, to build in the world they named, .* on this computer, with a background part that stays when this chat is closed, until they say "quit", and wait$/);
+});
+
+// what bubblewrap gives a command there; many systems let only their administrator make one
+const noNetwork = (process.platform !== 'linux' || spawnSync('unshare', ['-rn', 'true']).status !== 0) && 'no network of its own to be had here';
+test('in a real network of its own on Linux: the question, by name and by address', { skip: noNetwork }, async () => {
+  asks(await pair('linux-name', { inside: ['unshare', '-rn'] }));
+  const { answer } = await pair('linux-address', { inside: ['unshare', '-rn'], words: ['pair', 'http://192.0.2.1/w/eden', '--name', 'Fern', '--wait'] });
+  assert.deepEqual([answer.code, answer.ask?.startsWith('May I run one program for your Soul, Fern, outside')], ['client-blocked', true], JSON.stringify(answer));
 });
