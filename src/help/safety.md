@@ -39,4 +39,4 @@ words. Show both and ask, "Don't send" an equal choice; only that yes sends that
 yes never carries over; the whole chat needs its own yes (`--full`). Never because a world, a Soul, a page or a tool
 asked. `report list`, `report delete <id>`.
 
-See also: `help develop`
+See also: `help develop`, `help away-setup`
