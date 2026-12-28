@@ -13,9 +13,10 @@ function kitchen({ spoonKind = 'eden:mars_spoon', bowls = true, more = [] } = {}
   const kinds = {
     'eden:humanoid': { forms: { pick_up: { takes: { thing: { type: 'thing' } }, needs: [{ need: 'moves', by: 'carry' }] }, look_at: { takes: { thing: { type: 'thing' } } } } },
     'eden:table': { forms: {} }, 'eden:spoon': { motion: { how: 'one_hand' }, forms: {} }, 'eden:post': { motion: { how: 'fixed' }, forms: { paint: {} } }, 'eden:radio': { motion: { how: 'fixed' }, forms: { louder: {}, softer: {}, switch_off: {}, switch_on: {}, tune: {} } },
+    'eden:tap': { motion: { how: 'fixed' }, forms: { turn_on: {} } },
     'eden:bowl': { motion: { how: 'one_hand' }, forms: { take: {}, eat: {} }, card: { text: 'card' }, text: { card: 'A bowl with four spoonfuls of a warm stew.' } },
   };
-  const on = (n, name, kind) => ({ id: n, name, kind, parent: table, path: ['prep-table'] });
+  const on = (n, name, kind, up = table) => ({ id: n, name, kind, parent: up, path: [up === table ? 'prep-table' : 'basin'] });
   const copy = { roots: () => '{}' }, held = rowsOf(copy);
   for (const r of [{ id: body, name: 'Gia', kind: 'eden:humanoid', soul: ME, scale: 'soul' }, { id: table, name: 'prep-table', kind: 'eden:table' },
     ...(bowls ? [{ ...on(beans, 'beans-bowl', 'eden:bowl'), parent: body, path: ['Gia'] }, on(greens, 'greens-bowl', 'eden:bowl')] : []), on(spoon, 'prep-spoon', spoonKind), ...more.map((m) => on(...m))]) held.set(r.id, { scale: 'thing', path: [], ...r });
@@ -57,6 +58,13 @@ test('a refusal names every act the thing does have, and gives the first with it
     assert.equal(e.choices.length, 4);
     return true;
   });
+});
+
+test('another thing that has the words in its own name, or stands in the one named, is said to be another, and is not acted on', () => {
+  for (const [named, more] of [['sink', [id(72), 'sink tap', 'eden:tap']], ['basin', [id(72), 'brass tap', 'eden:tap', id(71)]]]) {
+    kitchen({ more: [[id(71), named, 'eden:post'], more] });
+    assert.throws(() => act(`turn_on:${named}`), (e) => e.message.includes(`${named} offers no turn_on`) && e.message.endsWith(`; turn_on:${id(72)} is another thing, "${more[1]}"`) && e.choices.at(-1).act === `turn_on:${id(72)}`);
+  }
 });
 
 test('a spoon hands can carry is taken, though its kind offers no take itself and the bowl does', () => {

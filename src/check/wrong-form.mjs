@@ -360,14 +360,17 @@ const offersNo = (name, form, own) => `${nameSaid(name)} offers no ${form} (it o
 const awaySays = (ctx) => (ctx.away ? `. An act of your Soul's own body needs it in the world. ${ctx.away.say}` : '');
 
 /** The refusal where `words` name things (`namedInstead`) and `verb` can be done to none of them, or to several: it speaks
- *  of these alone, and no other thing is named as the one to send. */
+ *  of these, and beside them only of what stands in the one named or has all the words in its own name ("sink tap" for
+ *  "sink"), said to be another thing. */
 function namedCannot(verb, words, named, ctx) {
   const can = named.filter((r) => r.can).slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres, dir: r.dir }));
   if (can.length) return Object.assign(helped('act-needs-an-id', `${verb}:${words} names ${can.length} things, so nothing was sent; send one: ${line(can)}`, can, 'intent.not-a-form-on-a-node'), { named: true });
   const [{ id, name }] = named, row = ctx.rows.get(id), entry = ctx.kinds[row.entry ?? row.kind];
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
-  const acts = [...own.slice(0, CHOICES_MOST - 1).map((o) => ({ act: o.act, name })), { act: `walk:${id}`, name }];
-  const e = helped('act-not-offered', `nothing was sent: ${offersNo(name, snakeOf(verb), own)}${awaySays(ctx)}`, acts, 'bad_input');
+  const its = tokensOf(words), other = offeringIt(words, snakeOf(verb), ctx).find((r) => r.soul === undefined && (ctx.rows.get(r.id)?.parent === id || its.every((w) => hit(w, tokensOf(r.name)))));
+  const also = other ? [{ act: `${verb}:${other.id}`, name: other.name }] : [];
+  const acts = [...own.slice(0, CHOICES_MOST - 1 - also.length).map((o) => ({ act: o.act, name })), { act: `walk:${id}`, name }, ...also];
+  const e = helped('act-not-offered', `nothing was sent: ${offersNo(name, snakeOf(verb), own)}${other ? `; ${also[0].act} is another thing, ${nameSaid(other.name)}` : ''}${awaySays(ctx)}`, acts, 'bad_input');
   delete e.try; e.choices = acts; e.named = true;
   return e;
 }
