@@ -88,16 +88,16 @@ export function flickers(form, deep = 0.012) {
 }
 
 /** Wide surfaces that lean one way at two heights or more, with next to none that are level: a ship turned whole, its decks with it. In words, or null: a roof
- *  slopes at one height, or over walls that are level. A world's floors are level, so nobody stands on such a deck (soulsimulation/soulsimulation#11745). */
-export function leans(form) {
-  const ways = new Map();
+ *  slopes at one height, or over walls that are level. A thing's floors are level, so nobody stands on such a deck (soulsimulation/soulsimulation#11745). */
+export function leans(form, command = 'node ~/.souls/soul.mjs') {
+  const ways = new Map(), flat = 'level';
   let level = 0;
   for (const { at, index } of form.pieces) {
     for (let i = 0; i < index.length; i += 3) {
       const [a, b, c] = [0, 1, 2].map((k) => at.slice(index[i + k] * 3, index[i + k] * 3 + 3)), u = b.map((x, k) => x - a[k]), v = c.map((x, k) => x - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n), up = n[1] / l;
       if (!(l > 0) || up < Math.cos(LEANS[1])) continue;
-      if (up > Math.cos(LEANS[0])) { level += l / 2; continue; }
-      const way = n.map((x) => x / l), key = `${Math.round(way[0] * 50)} ${Math.round(way[2] * 50)}`, high = Math.round(a.reduce((s, x, k) => s + x * way[k], 0) * 10) / 10;
+      if (up > Math.cos(LEANS[0])) level += l / 2;
+      const way = n.map((x) => x / l), key = up > Math.cos(LEANS[0]) ? flat : `${Math.round(way[0] * 50)} ${Math.round(way[2] * 50)}`, high = Math.round(a.reduce((s, x, k) => s + x * way[k], 0) * 10) / 10;
       if (!ways.has(key)) ways.set(key, { up, decks: new Map() });
       const { decks } = ways.get(key), d = decks.get(high) ?? { high, area: 0, lo: [Infinity, Infinity], hi: [-Infinity, -Infinity] };
       for (const p of [a, b, c]) for (const [k, x] of [p[0], p[2]].entries()) d.lo[k] = Math.min(d.lo[k], x), d.hi[k] = Math.max(d.hi[k], x);
@@ -105,12 +105,14 @@ export function leans(form) {
     }
   }
   const size = (d) => d.hi.map((x, k) => x - d.lo[k]), sum = (l) => l.reduce((s, d) => s + d.area, 0);
-  const [most] = [...ways.values()].map(({ up, decks }) => ({ up, decks: [...decks.values()].filter((d) => d.area >= 4 && Math.min(...size(d)) >= 2) })).sort((a, b) => sum(b.decks) - sum(a.decks));
+  const wide = ({ decks }) => [...decks.values()].filter((d) => d.area >= 4 && Math.min(...size(d)) >= 2);
+  if (ways.has(flat) && wide(ways.get(flat)).length) return null; // a deck is level already
+  const [most] = [...ways.values()].map((w) => ({ up: w.up, decks: wide(w) })).sort((a, b) => sum(b.decks) - sum(a.decks));
   if (!most?.decks.length || sum(most.decks) < 15 || level > sum(most.decks) / 10) return null;
   const highs = most.decks.map((d) => d.high);
   if (Math.max(...highs) - Math.min(...highs) < 1) return null;
   const degrees = Math.round((Math.acos(most.up) * 180) / Math.PI), [w, d] = size(most.decks.sort((a, b) => b.area - a.area)[0]).map(Math.round);
-  return `its wide surfaces lean ${degrees} degrees, the largest ${w} by ${d} m, and a Soul stands on a level floor only. If someone is meant to stand there, keep that deck level and tilt only the hull around it: join(hull.turn(...), deck). How it becomes a floor: \`god help assets\`, \`--tops\``;
+  return `its wide surfaces lean ${degrees} degrees, the largest ${w} by ${d} m, and a thing's floors are level: no Soul can stand on these. If someone is meant to stand there, keep that deck level and tilt only the hull around it: join(hull.turn(...), deck). How it becomes a floor, with a stair up to it: \`${command} god help assets\`, \`--tops\``;
 }
 /** From how far to how far off level a surface leans as a deck does, radians: less is as good as level, more is a slope or a roof. */
 const LEANS = [2, 20].map((d) => (d * Math.PI) / 180);
@@ -155,7 +157,7 @@ export function make(name, form, { about, soft = 0.65, near, folder = dirname(re
   if (!/^[a-z0-9][a-z0-9_]{0,40}$/.test(name)) throw new Error('make: a name of small letters, digits and _');
   const made = finished(form);
   made.mesh = soft ? shaded(made.mesh, soft) : made.mesh;
-  const bytes = fileOf(made, name), file = inFolder(folder, `${name}.glb`), look = inFolder(folder, `${name}-look.png`), wrong = wrongWith(form, { bytes: bytes.length, materials: made.materials.length }), heavy = lighter(form, bytes.length), leaning = leans(form);
+  const bytes = fileOf(made, name), file = inFolder(folder, `${name}.glb`), look = inFolder(folder, `${name}-look.png`), wrong = wrongWith(form, { bytes: bytes.length, materials: made.materials.length }), heavy = lighter(form, bytes.length), leaning = leans(form, command);
   mkdirSync(folder, { recursive: true });
   put(file, bytes);
   picture(look, drawn(made, { side: 560 }));

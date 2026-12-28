@@ -111,11 +111,12 @@ test('small round things take few sides by themselves, and a heavy model says wh
 // soulsimulation/soulsimulation#11745: three ships of three makers were turned whole, so that nobody could stand on a deck of theirs, and no answer said so.
 test('a ship turned whole is told that nobody stands on its decks; one whose deck is level, and a roof, are not', () => {
   const hull = M.join(M.box(6, 4, 20), M.box(5, 2, 14).at(0, 4, 0), M.box(4, 2, 9).at(0, 6, 0)), sunk = hull.turn(0, 0, 10);
-  assert.match(M.leans(sunk), /^its wide surfaces lean 10 degrees, the largest \d+ by \d+ m, and a Soul stands on a level floor only\. If someone is meant to stand there, keep that deck level and tilt only the hull around it: join\(hull\.turn\(\.\.\.\), deck\)/);
+  assert.match(M.leans(sunk), /^its wide surfaces lean 10 degrees, the largest \d+ by \d+ m, and a thing's floors are level: no Soul can stand on these\. If someone is meant to stand there, keep that deck level and tilt only the hull around it: join\(hull\.turn\(\.\.\.\), deck\)\. How it becomes a floor, with a stair up to it: `node ~\/\.souls\/soul\.mjs god help assets`, `--tops`$/);
   assert.match(M.leans(hull.turn(0, 12, 0)), /lean 12 degrees/, 'the bow down, as well as to one side');
   assert.match(M.leans(sunk.turn(40)), /lean 10 degrees/, 'whichever way it lies');
   // what the line says to do, done: it is silent
   assert.equal(M.leans(M.join(sunk, M.box(6, 0.2, 12).at(0, 9, 0))), null, 'a level deck on the leaning hull');
+  assert.equal(M.leans(M.join(sunk, M.box(3, 0.2, 5).at(0, 9, 0))), null, 'and a small one');
   assert.equal(M.leans(hull), null, 'nothing leans');
   assert.equal(M.leans(hull.turn(0, 0, 1)), null, 'as good as level');
   assert.equal(M.leans(hull.turn(0, 0, 35)), null, 'a slope nobody takes for a deck');
