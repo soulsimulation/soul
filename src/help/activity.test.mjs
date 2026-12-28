@@ -159,4 +159,9 @@ test('soulsimulation#11169: help <an act of the body\'s own> says that act first
   assert.deepEqual([activityHelp('', 'pick up', kinds).howto[0].acts, activityHelp('', 'bow', kinds).howto[0].acts], [['act pick_up:<its id>'], ['act bow']]);
   assert.deepEqual(activityHelp('', 'push ups', kinds).howto.map((h) => h.kind), ['eden:humanoid', 'eden:group_push_ups']);
   assert.equal(activityHelp('', 'frobnicate', kinds), null);
+  // A creator's own kind is held by its full name, its plain one too, and before the world's (`kindsHeld`): never one's body.
+  const mine = { format: 'souls-entry/1', kind: 'my:body', owner: 'family', card: {}, text: {}, forms: { read_your_mail: { who: 'anyone' }, bow: { who: 'anyone', takes: { gold: { type: 'thing' } } } } };
+  const held = { [`my:body@${'a'.repeat(64)}`]: mine, 'my:body': mine, ...kinds };
+  assert.deepEqual([activityHelp('', 'read your mail', held), activityHelp('', 'bow', held)], [null, activityHelp('', 'bow', kinds)]);
+  assert.equal(activityHelp('', 'bow', { ...kinds, 'eden:bird': { ...mine, kind: 'eden:bird' } }), null, 'of two families it is not known which is one\'s own');
 });

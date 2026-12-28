@@ -97,20 +97,19 @@ export function entriesNamed(kinds, words) {
 }
 
 /** An act of the body's own, by its exact name (`push`, `pick up`), from its family's entry; null when it has none.
- *  soulsimulation/soulsimulation#11169: `help push` told of push-ups only, the kinds whose name has the word. */
+ *  soulsimulation/soulsimulation#11169: `help push` told of push-ups only, the kinds whose name has the word. The family is
+ *  the served one, when there is exactly one (as `withBody`): never a kind a creator defined, held by its full name too. */
 function ownAct(kinds, words) {
-  const name = wordsOf(words).join('_');
-  for (const e of Object.values(kinds)) {
-    const f = e?.owner === 'family' && Object.hasOwn(e.forms ?? {}, name) ? e.forms[name] : null;
-    if (!f || f.who === 'world') continue;
-    // what it is done to is its target; the world chooses what has a `select` by itself
-    const takes = Object.entries(f.takes ?? {}).filter(([, t]) => !t?.select), at = takes.find(([, t]) => t?.type === 'thing');
-    const args = takes.filter((t) => t !== at).map(([k, t]) => ` ${k}=<${t?.type ?? 'value'}>`).join(''), needs = needsOf(e, f);
-    const held = at && (f.effects ?? []).some((x) => x.change === 'reparent' && x.what?.arg === at[0] && x.into === 'actor_hand');
-    return { kind: e.kind, what: 'an act of your own body', ...(held ? { how: ['It is in your hand then and goes where you go, until `set-down <its id> here`.'] } : {}),
-      acts: [`act ${name}${at ? ':<its id>' : ''}${args}`], ...(needs?.length ? { needs } : {}) };
-  }
-  return null;
+  const name = wordsOf(words).join('_'), made = new Set(Object.entries(kinds).filter(([k]) => k.includes('@')).map(([, e]) => e));
+  const families = [...new Set(Object.values(kinds))].filter((e) => e?.owner === 'family' && !made.has(e));
+  const e = families.length === 1 ? families[0] : null, f = Object.hasOwn(e?.forms ?? {}, name) ? e.forms[name] : null;
+  if (!f || f.who === 'world') return null;
+  // what it is done to is its target; the world chooses what has a `select` by itself
+  const takes = Object.entries(f.takes ?? {}).filter(([, t]) => !t?.select), at = takes.find(([, t]) => t?.type === 'thing');
+  const args = takes.filter((t) => t !== at).map(([k, t]) => ` ${k}=<${t?.type ?? 'value'}>`).join(''), needs = needsOf(e, f);
+  const held = at && (f.effects ?? []).some((x) => x.change === 'reparent' && x.what?.arg === at[0] && x.into === 'actor_hand');
+  return { kind: e.kind, what: 'an act of your own body', ...(held ? { how: ['It is in your hand then and goes where you go, until `set-down <its id> here`.'] } : {}),
+    acts: [`act ${name}${at ? ':<its id>' : ''}${args}`], ...(needs?.length ? { needs } : {}) };
 }
 
 /** `help <activity>`: the how-to of each entry the words name (at most HOWTO_MOST), or null when none does. `kinds`:
