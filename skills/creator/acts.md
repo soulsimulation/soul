@@ -88,13 +88,13 @@ When: a whole thing of your own to copy; what moves, glows, does something.
 ## What it does
 
 - `state`: `bool`, `int` (`min`, `max`), `enum` (`values`), `timed`; `n` from 28. A thing starts otherwise by
-  `place <kind> --state weaving=true`: so you can look at each state. No timer runs then: remove it after.
+  `place <kind> --state weaving=true`, to look at each state. No timer runs then: remove it after.
 - `needs`, all of them: `state` (`is`, `not`, `at_least`, `at_most`), `within_reach` (a `point`), `slot_free` (a `slot`),
   `hand` (`free` true). `says`: a key of `text`, what a refused Soul reads.
 - `steps`: `walk_to` (a `point`), `wait` (`us`), `sit`, `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump`
   `at` a point the hand reaches, 600 mm; a first `move` walks up to it). With no step at the thing an act is done from anywhere, however far.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
-- There are no dice: nothing is drawn by chance. In an order: an `int` counts the steps, each form needs its number.
+- Nothing is drawn by chance. In an order: an `int` counts the steps, each form needs its number.
 - An effect moves only the Soul or what it holds: a bar that lifts is a `slide` row.
 - A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
 
