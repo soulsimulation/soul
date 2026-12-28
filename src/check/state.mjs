@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { shownEntries, shownEntry } from '../soul/clean.mjs';
+import { arePlain, shownEntries, shownEntry } from '../soul/clean.mjs';
 import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
@@ -27,7 +27,7 @@ export function kindsIn(dir, body) {
   for (const f of names) {
     try {
       const e = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-      if (e?.format === 'souls-entry/1' && typeof e.kind === 'string') kinds[e.kind] = e;
+      if (e?.format === 'souls-entry/1' && typeof e.kind === 'string' && arePlain(e.kind)) kinds[e.kind] = e;
     } catch { /* not an entry */ }
   }
   return withBody(kinds, body);

@@ -29,6 +29,7 @@
 
 import { endianness } from 'node:os';
 import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
+import { quotedWords } from '../../cli/command-names.mjs';
 import { shapeOps } from '../shapes.mjs';
 import { overlap } from '../space.mjs';
 import { bentBridge, bentBy, bridgeOf } from './bridge.mjs';
@@ -417,7 +418,7 @@ function furtherOn(a, dx, dz) {
   else if (a.area !== undefined) { words.area = JSON.stringify(list(a.area, 'area', 3).map(by)); said.push(a.spot === undefined ? `--area '${words.area}'` : `--at ${by(pt(a.spot, 'at'))} --size ${a.span}`); }
   else for (const f of ['rect', 'circle']) if (a[f] !== undefined) { const [x, z, ...size] = String(a[f]).split(',').map(Number); said.push(`--${f} ${words[f] = [...by([x, z]), ...size].join(',')}`); }
   for (const f of ['width', 'depth', 'level', 'edge']) if (a[f] !== undefined) said.push(`--${f} ${a[f]}`);
-  if (typeof a.title === 'string' && a.title !== a.land) said.push(`--title '${a.title.replaceAll("'", "'\\''")}'`);
+  if (typeof a.title === 'string' && a.title !== a.land) said.push(`--title ${quotedWords(a.title)}`);
   return [words, said.join(' ')];
 }
 /** The command for the same water at the nearest free ground, or null: level enough, on the ground's tiles, with no thing,
