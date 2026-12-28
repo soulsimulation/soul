@@ -197,7 +197,7 @@ test('"set me up" leads to one question and one command, before any claim, and t
 test('the entry is a ladder, smallest step first, and each rung leads to its page', () => {
   const rungs = journey.slice(0, journey.indexOf('Four rules, at every step:')).split('\n').filter((l) => /^\d\. \*/.test(l));
   assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', undefined, 'addon', undefined]);
-  assert.match(rungs[4], /`develop guide engine`; to keep it, `develop guide fork`/, 'any other rule is the engine');
+  assert.match(rungs[4], /\*Another rule:\* `develop guide fork` \(Rust\)\. A fault to prove: `develop guide engine`\./, 'another rule is a core of their own; the engine\'s page proves a fault');
   assert.match(rungs[3], /`apps\/web`[^]*`--page`[^]*No Rust\./, 'the page alone needs no engine');
   assert.match(journey, /Something went wrong: `develop guide tips`\./);
   // What needs no build says so, and a world is made from a release: main has no published programs once it has moved on.
@@ -209,6 +209,11 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   // Every command of a world at home names whose it is: `<f>/soul`, `<f>/god`, never the owner's own client.
   const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // the one line that names the owner's own client
   assert.ok(pages.film.includes(older));
+  // `yours` is the page from there to the owner's own Soul and worlds: both clients, each named for what it is.
+  assert.match(pages.setup, /The Soul there is a stand-in: their own is not touched, and\s+what works you give it afterwards \(`develop guide yours`\)/);
+  assert.match(pages.yours, /^# develop guide yours\nWhen: .*\n\n\*\*The Soul in the world at home is a stand-in\.\*\*/);
+  for (const what of ['A habit,', 'A thing, a corner, an activity:', 'A pace:']) assert.ok(pages.yours.includes(`- **${what}**`), what);
+  assert.match(journey, /"My Soul" should do or have it:\* `develop guide yours`/);
   for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '')), step);
 });
 

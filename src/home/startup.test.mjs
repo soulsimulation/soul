@@ -11,6 +11,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { installStartJob, jobLoaded, removeJob, startJobOf } from '../away/install.mjs';
 import { automationCommand } from './automation.mjs';
+import { call, restToWake } from '../daemon/client.mjs';
 import { notStartedSinceBoot, setStartup, startupAsk, startupOf, startupRun, startupSouls } from './startup.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
 import { addEntry } from '../schedule/schedule.mjs';
@@ -119,6 +120,17 @@ test('a habit, a standing yes and a wake rule are work of its own too, while the
   const home = newHome(Object.keys(saved));
   for (const [soul, s] of Object.entries(saved)) writeFileSync(runtimeOf(home, soul).state, typeof s === 'string' ? s : JSON.stringify(s));
   assert.deepEqual(startupSouls(home), ['s_habit', 's_yes', 's_wake']);
+});
+
+test('a command that starts a Soul wakes the others with a rule that have no process; the start of all asks each itself', async () => {
+  const home = newHome(['s_one', 's_habit', 's_runs', 's_none', 's_quit']), woken = [];
+  for (const s of ['s_one', 's_habit', 's_runs', 's_quit']) writeFileSync(runtimeOf(home, s).state, JSON.stringify({ habits: { rules: [{ id: 'h1' }] } }));
+  writeFileSync(runtimeOf(home, 's_quit').quit, '{}');
+  writeFileSync(runtimeOf(home, 's_runs').lock, JSON.stringify({ pid: process.pid, soul: 's_runs' }) + '\n');
+  assert.deepEqual(await restToWake(home, 's_one'), ['s_habit']);
+  const stop = Object.assign(new Error('it ended'), { code: 'stop-here' });
+  await assert.rejects(call(home, 's_one', { op: 'status' }, { startReady: async () => { throw stop; }, wakeRest: (...a) => woken.push(a) }), { code: 'stop-here' });
+  assert.deepEqual(woken, [], 'a start that failed wakes nobody');
 });
 
 test('doctor\'s reading: a repeating rule whose client has not run since the computer started', () => {

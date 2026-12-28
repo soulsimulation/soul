@@ -182,7 +182,7 @@ export async function automationCommand(args, { home, env = process.env, ...rest
   }
   // souls#7216: the owner's answer to starting with the computer; `run` is what the start entry runs (no model, no turn).
   if (sub === 'startup' && more.length === 1 && ['yes', 'no', 'run'].includes(more[0])) {
-    if (more[0] === 'run') return startupRun(home, { call: rest.call ?? ((h, soul, req) => call(h, soul, req)) });
+    if (more[0] === 'run') return startupRun(home, { call: rest.call ?? ((h, soul, req) => call(h, soul, req, { wakeRest: null })) });
     if (unattended) return { ok: false, code: 'automation-owner-only', detail: 'only your owner says whether Souls start with the computer' };
     try { return await setStartup(home, more[0], { script: CLIENT, env, ...(rest.startup ?? {}) }); }
     catch (e) { return { ok: false, code: e.code ?? 'startup-failed', detail: String(e.message ?? e).slice(0, 200) }; }

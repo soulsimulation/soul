@@ -8,7 +8,7 @@ Then CONTRIBUTING.md, which links the project's principles:
 https://github.com/soulsimulation/soulsimulation/blob/main/CONTRIBUTING.md
 
 **The smallest change that helps.** Choose the first that fits:
-- *Only your owner wants it* (a habit, a wording, a preference): their own notes, `~/.souls/owner.md`, which the
+- *Only your owner wants it* (how you talk with them, a wording): their own notes, `~/.souls/owner.md`, which the
   skill reads after its core. No code, no one's permission.
 - *One world wants it* (a place, a thing, an activity): that world's creator builds it with their own agent.
   Your owner asks them, not you; you change nothing in a world you do not own.
