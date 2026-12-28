@@ -156,13 +156,13 @@ export const COMMAND_PAGES = new Map(Object.entries(TEACHES).flatMap(([page, com
 
 /**
  * The page that teaches a command, printed when the command's own word is asked for (`help shoot`, `shoot --help`), under a
- * line that says so and gives its `usage`, if it has one; null for a word that is no command. The core is not printed so:
- * it is long, and who asks has read it (soulsimulation/soulsimulation#11484: seven of nine strangers were only told which page).
+ * line that says so, whose it is (`of`, where another program answers) and its `usage`, if it has one; null for a word that
+ * is no command. The core is not printed so: it is long, and who asks has read it (soulsimulation/soulsimulation#11484: seven of nine strangers were only told which page).
  */
-export function taughtBy(command, usage = null) {
+export function taughtBy(command, { usage = null, of = '' } = {}) {
   const page = COMMAND_PAGES.get(command);
   if (page === undefined || page === 'skill') return null;
-  return `\`${command}\` is a command${usage ? `: ${usage}` : ''}. This page, \`help ${page}\`, teaches it.\n\n${pageText(page)}`;
+  return `\`${command}\` is a command${of}${usage ? `: ${usage}` : ''}. This page, \`help ${page}\`, teaches it.\n\n${pageText(page)}`;
 }
 
 /**

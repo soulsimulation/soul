@@ -26,7 +26,7 @@ test('a word help has no page for: the page that is nearly it, else those that u
   }
   // a command of the Soul's own program: the page that teaches it, printed; a verb of `god` keeps its forms
   const page = (word) => spawnSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), 'help', word], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir } }).stdout;
-  assert.match(page('recordings'), /^`recordings` is a command\. This page, `help pictures`, teaches it\.\n\n# help pictures/);
+  assert.match(page('recordings'), /^`recordings` is a command of the Soul's own program, not of `god`\. This page, `help pictures`, teaches it\.\n\n# help pictures/);
   assert.match(page('undo'), /^god undo /);
   assert.equal(noPage('zzyzx', [['acts', 'a loom']]), 'no page "zzyzx", and none uses that word');
   assert.equal(noPage('(', [['acts', 'a (loom)']]), 'no page "("');
@@ -62,7 +62,8 @@ test('an id that is gone, and a name typed for one: `god search`, which lists th
   assert.match(missing('bank-bench is not in the copy'), /god search "bank-bench"` gives the ids of the things here by that name or kind$/);
   assert.match(missing('old bench is not in the copy. Nothing was made'), /god search "old bench"`/);
   assert.match(missing('mine:chair is not a thing in the copy; describe lists them'), /god search "?mine:chair"?`/);
-  for (const gone of [ID, '68', 'undefined', 'x'.repeat(200)]) assert.equal(missing(`${gone} is not in the copy`), FIX['edit.node-missing'], gone);
+  assert.match(missing('bed is not in the copy'), /god search "?bed"?`/, 'a word of a to f alone is a word');
+  for (const gone of [ID, `s_${'a1'.repeat(16)}-1`, `c_${'ab'.repeat(16)}-4`, '68', 'undefined', 'x'.repeat(200)]) assert.equal(missing(`${gone} is not in the copy`), FIX['edit.node-missing'], gone);
 });
 
 test('a section only the library has: which to take out, and `make`; a building\'s words stay their own', () => {

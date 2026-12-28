@@ -19,7 +19,7 @@ When: ground, weather, sky, hours, owners, arrival, welcome, customs.
   `place ... --state lit=true` sets one at placing; `stock <id> [n]`, `place ... --stocked [n]`: its stock
   (letters) full, or n.
 - `own <id> <soul id|god|none>`, `access <id> private|public|none`, `zone <name> <use> --rect ...`: who owns a thing or
-  place; a private one; a land-use zone. `history --at <place> | --thing <id> | --soul <name>`: what happened there.
+  place; a private one; a land-use zone. `history [--at <place> | --thing <id> | --soul <name>]`: what happened.
 - `arrival <place>` or `arrival --clear`: where new Souls arrive, round the middle of a place (an area or line on the
   open ground: its `describe` id or facts id, `site`), from the next birth; `--clear`: the host's. Built over
   later: the host's spot, or the entry (`help refusals`).

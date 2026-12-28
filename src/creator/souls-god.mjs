@@ -2504,7 +2504,7 @@ if (isMain(import.meta.url)) {
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.forms !== undefined) { printWhole(inShape(asked.forms)); process.exit(0); }
     if (asked.help !== undefined) {
-      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : formsOf(asked.help) ?? taughtBy(asked.help));
+      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : formsOf(asked.help) ?? taughtBy(asked.help, { of: ' of the Soul\'s own program, not of `god`' }));
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
       else if (text === null) { out({ ok: false, code: 'help-topics', detail: noPage(asked.help, [...CREATOR_PAGES.map((t) => [t, creatorPageText(t)]), ...PAGES.filter((t) => !CREATOR_PAGES.includes(t) && !t.includes('/')).map((t) => [t, pageText(t)])]), topics: creatorIndex() }); process.exit(1); }
       else printWhole(inShape(text));

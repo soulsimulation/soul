@@ -692,7 +692,7 @@ export function help(home, named, topic, command = false) {
   const howto = command ? null : activityHelp(home, topic);
   if (howto) return howto;
   // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
-  const taught = COMMAND_WORDS.has(topic) ? taughtBy(topic, USAGES[topic]) : null;
+  const taught = COMMAND_WORDS.has(topic) ? taughtBy(topic, { usage: USAGES[topic] }) : null;
   if (taught) return { ok: true, topic: COMMAND_PAGES.get(topic), text: inShape(taught) };
   if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
   // A word some pages use: those pages, all of them up to PAGES_NAMED. A long phrase is cut, so that they fit in the 200 characters shown.
