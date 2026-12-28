@@ -164,7 +164,7 @@ function wrapped(at, index, more) {
 }
 
 /** A block `w` wide, `h` high, `d` deep. `bevel`: metres off every edge (default a little, so that edges catch the light; 0: none). */
-export function box(w, h, d, { bevel = Math.min(w, h, d) * 0.08, skin } = {}) {
+export function box(w, h, d, { bevel = Math.min(w, h, d) < 0.006 ? 0 : Math.min(w, h, d) * 0.08, skin } = {}) {
   const [a, b, c] = [number(w, 'box: w') / 2, number(h, 'box: h') / 2, number(d, 'box: d') / 2], e = clamp(bevel, 0, Math.min(a, b, c) * 0.99), at = [], index = [];
   if (!e) return extrude([[-a, 0], [a, 0], [a, h], [-a, h]], d, { bevel: 0, skin });
   // three corners at each corner of the block, one on each face
@@ -205,12 +205,15 @@ const smoothed = (points, steps, closed) => {
   return out;
 };
 
+/** How many sides a circle of radius `r` metres needs before its corners show: a millimetre or two off a small one, under a centimetre off one of 3 m; 40 at most. */
+const sidesOf = (r, least = 8) => clamp(Math.round(Math.min(14 + Math.sqrt(r) * 22, Math.PI / Math.acos(1 - Math.min(0.0012 / Math.max(r, 1e-4) + 0.006 / Math.max(r, 1), 1)))), least, 40);
+
 /** Turned on a lathe: `profile` [[radius, height], ...] from the foot up (then down inside again for a bowl or a bell).
  *  `smooth`: steps between two points (1: straight). `arc`: degrees of the circle. */
 export function lathe(profile, { sides, smooth = 1, arc = 360, skin, crease = 40 } = {}) {
   if (!Array.isArray(profile) || profile.length < 2) wrong('lathe: a profile of 2 or more [radius, height]');
   const p = smoothed(profile, smooth, false).map(([r, y]) => [Math.max(0, r), y]), most = Math.max(...p.map((q) => q[0]));
-  const n = sides ?? clamp(Math.round(14 + Math.sqrt(most) * 22), 12, 56), around = 2 * Math.PI * most * arc / 360, at = [], across = [], index = [];
+  const n = sides ?? sidesOf(most), around = 2 * Math.PI * most * arc / 360, at = [], across = [], index = [];
   let down = 0;
   for (const [i, [r, y]] of p.entries()) {
     if (i) down += Math.hypot(r - p[i - 1][0], y - p[i - 1][1]);
@@ -234,7 +237,7 @@ export function rod(r, h, { r2 = r, bevel = Math.min(r, r2 || r, h) * 0.08, ...m
   return lathe([[0, 0], [r - bevel, 0], [r, bevel], [r2, h - bevel], [Math.max(r2 - bevel, 0), h], [0, h]], { crease: 50, ...more });
 }
 /** A ball, or an egg: half its width, height and depth. It lies with its middle at y `ry`. */
-export function ball(rx, ry = rx, rz = rx, { sides = 24, skin } = {}) {
+export function ball(rx, ry = rx, rz = rx, { sides = sidesOf(Math.max(rx, ry, rz)), skin } = {}) {
   const rows = Math.max(4, Math.round(sides / 2)), p = Array.from({ length: rows + 1 }, (_, i) => [Math.sin(i / rows * Math.PI), 1 - Math.cos(i / rows * Math.PI)]);
   const f = lathe(p.map(([r, y]) => [r < 1e-6 ? 0 : r, y]), { sides, crease: 80, skin }), k = (rx + rz) / 2;
   return new Form(f.scale(rx, ry, rz).pieces.map((q) => ({ ...q, round: q.round * k, across: q.across.map((x) => x * k) })));
@@ -245,15 +248,16 @@ export function ball(rx, ry = rx, rz = rx, { sides = 24, skin } = {}) {
  * `smooth`: steps between two points. `square`: 2 is round, 4 a cushion, 12 a beam. `section`: its own outline [[x, y], ...] for a width
  * of 1. `ends`: 'round', 'flat' or 'open'. `up`: which way its height points at the start.
  */
-export function tube(path, width, { sides = 10, smooth = 5, closed = false, square = 2, section, ends = 'round', up, twist = 0, skin, crease = 40 } = {}) {
+export function tube(path, width, { sides, smooth = 5, closed = false, square = 2, section, ends = 'round', up, twist = 0, skin, crease = 40 } = {}) {
   if (!Array.isArray(path) || path.length < 2) wrong('tube: a path of 2 or more [x, y, z]');
   const p = smoothed(path, smooth, closed), n = p.length, way = p.map((_, i) => unit(less(p[closed ? (i + 1) % n : Math.min(i + 1, n - 1)], p[closed ? (i + n - 1) % n : Math.max(i - 1, 0)])));
   const wide = (t) => {
     const w = typeof width === 'function' ? width(t) : width, two = Array.isArray(w) ? w : [w, w];
     return [Math.max(number(two[0], 'tube: width'), 1e-4) / 2, Math.max(number(two[1], 'tube: height'), 1e-4) / 2];
   };
-  const ring = section ?? Array.from({ length: sides }, (_, j) => {
-    const a = j / sides * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), e = 2 / square;
+  const thick = Math.max(...Array.from({ length: 9 }, (_, t) => Math.max(...wide(t / 8)))), many = sides ?? (square > 2 ? 10 : Math.min(sidesOf(thick, 5), 16));
+  const ring = section ?? Array.from({ length: many }, (_, j) => {
+    const a = j / many * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), e = 2 / square;
     return [Math.sign(c) * Math.abs(c) ** e / 2, Math.sign(s) * Math.abs(s) ** e / 2];
   });
   const m = ring.length, turnedAt = (x, y, d) => [x * Math.cos(d * RAD) - y * Math.sin(d * RAD), x * Math.sin(d * RAD) + y * Math.cos(d * RAD)];
@@ -276,11 +280,11 @@ export function tube(path, width, { sides = 10, smooth = 5, closed = false, squa
       across.push(j / m * round, -v);
     }
   };
-  const caps = !closed && ends === 'round' ? 3 : 0, first = Math.min(...wide(0)), last = Math.min(...wide(1));
+  const first = Math.min(...wide(0)), last = Math.min(...wide(1)), rounds = (r) => (closed || ends !== 'round' ? 0 : r < 0.002 ? 1 : r < 0.03 ? 2 : 3), [caps, tips] = [first, last].map(rounds);
   for (let c = 0; c < caps; c++) lay(0, Math.sin(c / caps * Math.PI / 2) || 1e-3, -first * Math.cos(c / caps * Math.PI / 2));
   for (let i = 0; i < n; i++) lay(i);
   if (closed) lay(0, 1, 0, all);
-  for (let c = caps - 1; c >= 0; c--) lay(n - 1, Math.sin(c / caps * Math.PI / 2) || 1e-3, last * Math.cos(c / caps * Math.PI / 2));
+  for (let c = tips - 1; c >= 0; c--) lay(n - 1, Math.sin(c / tips * Math.PI / 2) || 1e-3, last * Math.cos(c / tips * Math.PI / 2));
   const rows = at.length / 3 / (m + 1);
   if (closed) for (let j = 0; j <= m; j++) for (let k = 0; k < 3; k++) at[((rows - 1) * (m + 1) + j) * 3 + k] = at[j * 3 + k];
   for (let i = 0; i + 1 < rows; i++) {
@@ -430,7 +434,7 @@ export function sheet(f, { across: m = 16, along: n = 16, thick = 0.01, skin, cr
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * (m + 1) + j, b = a + m + 1; index.push(...(back ? [a, a + 1, b + 1, a, b + 1, b] : [a, b + 1, a + 1, a, b, b + 1])); }
     return piece(at, across, index, { skin, crease });
   };
-  if (!thick) return join(face(0, false), face(0, true));
+  if (!thick) return skin?.both ? face(0, false) : join(face(0, false), face(0, true)); // two skins in one place would flicker if each were seen from both sides
   const edge = [...P[0].map((_, j) => [0, j]), ...P.slice(1).map((_, i) => [i + 1, m]), ...P[0].slice(1).map((_, j) => [n, m - 1 - j]), ...P.slice(1).map((_, i) => [n - 1 - i, 0])], at = [], across = [], index = [];
   let run = 0;
   for (const [e, [i, j]] of edge.entries()) {

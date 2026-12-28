@@ -87,6 +87,21 @@ export function flickers(form, deep = 0.012) {
   return found;
 }
 
+/** What a thing of which many stand usually weighs: a stall, a cart, a tree. */
+export const USUAL = { triangles: 12_000, bytes: 500_000 };
+/** Where a heavy model's triangles are, in words, the most first: a hint, since one statue in the middle of a place may weigh more. Null when it is as light as usual. */
+export function lighter(form, bytes) {
+  if (form.triangles <= USUAL.triangles * 1.25 && bytes <= USUAL.bytes * 1.5) return null;
+  const like = new Map(), pictures = new Map();
+  for (const p of form.pieces) {
+    const n = p.index.length / 3, k = `${p.skin?.name ?? 'plain'} ${n}`, [lo, hi] = new Form([p]).box, had = like.get(k) ?? { many: 0, n, skin: p.skin?.name ?? 'plain', size: 0 };
+    like.set(k, { ...had, many: had.many + 1, size: Math.max(had.size, ...hi.map((x, i) => x - lo[i])) });
+    if (p.skin?.draw) pictures.set(p.skin, p.skin.points);
+  }
+  const most = [...like.values()].sort((a, b) => b.many * b.n - a.many * a.n).slice(0, 4).map((g) => `${g.many * g.n} in ${g.many === 1 ? 'one part' : `${g.many} parts`} of ${g.skin} (${g.many === 1 ? '' : 'each '}${g.n}, ${m(g.size)} m)`), large = [...pictures].filter(([, n]) => n > 256).length;
+  return `usual for a thing of which many stand: about ${USUAL.triangles} triangles and ${USUAL.bytes / 1e6} MB. This has ${form.triangles} and ${m(bytes / 1e6)} MB: fine for one that stands alone; for many, take from where it is not seen: ${most.join('; ')}. Fewer \`sides\`, \`smooth\`, \`across\` and \`along\` in small parts${large ? `, and \`points: 256\` in ${large === 1 ? 'the skin' : `the ${large} skins`} of more` : ''}`;
+}
+
 /** What an agent would want to mend, in words. */
 export function wrongWith(form, { bytes, materials }) {
   const said = [], [lo, hi] = form.box, floats = loose(form), by = new Map();
@@ -112,13 +127,13 @@ export function make(name, form, { about, soft = 0.65, near, folder = dirname(re
   if (!/^[a-z0-9][a-z0-9_]{0,40}$/.test(name)) throw new Error('make: a name of small letters, digits and _');
   const made = finished(form);
   made.mesh = soft ? shaded(made.mesh, soft) : made.mesh;
-  const bytes = fileOf(made, name), file = inFolder(folder, `${name}.glb`), look = inFolder(folder, `${name}-look.png`), wrong = wrongWith(form, { bytes: bytes.length, materials: made.materials.length });
+  const bytes = fileOf(made, name), file = inFolder(folder, `${name}.glb`), look = inFolder(folder, `${name}-look.png`), wrong = wrongWith(form, { bytes: bytes.length, materials: made.materials.length }), heavy = lighter(form, bytes.length);
   mkdirSync(folder, { recursive: true });
   put(file, bytes);
   picture(look, drawn(made, { side: 560 }));
   if (near) picture(inFolder(folder, `${name}-near.png`), drawn(made, { near, sides: ['front', 'left'], side: 760 }));
   const [wide, high, deep] = form.size.map(m), said = {
-    ok: true, file, size_m: { wide, high, deep }, triangles: form.triangles, bytes: bytes.length, skins: made.materials.length, seconds: m((performance.now() - from) / 1000), ...(wrong.length ? { mend: wrong } : {}),
+    ok: true, file, size_m: { wide, high, deep }, triangles: form.triangles, bytes: bytes.length, skins: made.materials.length, seconds: m((performance.now() - from) / 1000), ...(wrong.length ? { mend: wrong } : {}), ...(heavy ? { lighter: heavy } : {}),
     look, then: `Open the picture: front, left side, behind, above; the grey person is 1.7 m. Mend what does not look like it, run this again, then place it.`,
     next: `${command} god adopt ${oneWord(file)} --name mine:${name} --about ${quotedWords(about ?? '<how it looks>')} --place --at <x,z>`,
   };

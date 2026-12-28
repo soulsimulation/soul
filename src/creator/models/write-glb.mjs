@@ -60,15 +60,19 @@ export function glbOf({ mesh, materials, pictures, name = 'model' }) {
         return false;
       })
     ) {
-      const c = new Uint16Array(n * 4);
+      // one byte a colour where that is less than two hundredths off; a dark one needs two, or it would change its hue
+      const fine = from.some((v) => {
+          for (let k = 0; k < 3; k++) if (mesh.tint[v * 4 + k] < 0.1 && mesh.tint[v * 4 + k] > 0.0005) return true;
+          return false;
+        }), most = fine ? 65535 : 255, c = new (fine ? Uint16Array : Uint8Array)(n * 4);
       let clear = false;
       from.forEach((v, i) => {
-        for (let k = 0; k < 4; k++) c[i * 4 + k] = Math.round(Math.min(Math.max(mesh.tint[v * 4 + k], 0), 1) * 65535);
-        if (c[i * 4 + 3] < 65400) clear = true;
+        for (let k = 0; k < 4; k++) c[i * 4 + k] = Math.round(Math.min(Math.max(mesh.tint[v * 4 + k], 0), 1) * most);
+        if (c[i * 4 + 3] < most * 0.998) clear = true;
       });
       attributes.COLOR_0 = clear
         ? w.accessor(c, 'VEC4', { normalized: true }, { target: 34962 })
-        : w.accessor(c, 'VEC3', { normalized: true }, { target: 34962, byteStride: 8 });
+        : w.accessor(c, 'VEC3', { normalized: true }, { target: 34962, byteStride: fine ? 8 : 4 });
     }
     parts.push({
       attributes,
