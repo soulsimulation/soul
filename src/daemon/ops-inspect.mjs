@@ -42,6 +42,9 @@ function areaMiddle(id) {
   return spot?.ring ? [spot[0], spot[2]].map((um) => Math.round(um / 1e4) / 100) : null;
 }
 
+/** The world's answers to an act its own Soul ended (`stop`), also where the act had already sat it down. */
+const OWN_STOP = new Set(['act.stopped', 'act.stopped-still-seated']);
+
 /**
  * R1b: for an act the world refused, one other offer of the thing or place it named first (`thingOf`'s offers, from
  * this machine's kind entries) that would work: the first the form rules pass on the copy (`yes`), else the first they
@@ -56,6 +59,7 @@ function areaMiddle(id) {
  */
 export function suggestionFor(r) {
   if (r.answers.at(-1)?.reason === ARCHIVED) return null; // soulsimulation#9693: nothing can be done in an archived world
+  if (OWN_STOP.has(r.answers.at(-1)?.reason)) return null; // this Soul (or its owner) ended it: nothing is left to mend
   const target = String(r.target ?? '').split(' ')[0];
   const same = againTry(r);
   if (same !== undefined) return same;
