@@ -1,5 +1,5 @@
 # god help movements
-When: one of your own.
+When: a movement of your own.
 
 A kind's record (`help acts`) or a short activity file (`help activities`) may bring movements in `moves`, by name; its own
 steps and roles then use the name:
