@@ -205,7 +205,8 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.throws(() => opsOf('hours', ['aa-3']), /hours <id> --open/);
   // A creator's look is G10's shot of a place, thing or Soul by name or id; its usage is checked before anything runs.
   assert.deepEqual(requestOf(['look', 'market', '--out', 'm.jpg', '--size', '640x360']), { look: ['market', '--out', 'm.jpg', '--size', '640x360'], creator: undefined });
-  assert.throws(() => requestOf(['look']), (e) => e.code === 'usage');
+  assert.deepEqual(requestOf(['look']).look, [], 'with no name: what was just made (soulsimulation/soulsimulation#11473)');
+  assert.throws(() => requestOf(['look', 'market', '--from', 'up']), (e) => e.code === 'usage');
   assert.throws(() => requestOf(['look', 'market', '--out', 'm.gif']), /png or .jpg/);
   assert.throws(() => requestOf(['look', 'picture', 'f.png']), /look <place/);
   assert.deepEqual(requestOf(['free', '10x8', '--near', 'plaza']), { space: 'free', args: ['10x8', '--near', 'plaza'], creator: undefined });

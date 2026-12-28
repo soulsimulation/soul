@@ -302,7 +302,10 @@
 //   souls-god.mjs taxonomy                       categories with counts, and what kinds offer (the --has names)
 //                                                these four read the world's kinds in the home; no daemon, no server;
 //                                                --lines prints them as lines instead of JSON
-//   souls-god.mjs look <place|thing|soul|id|x,z> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]
+//   souls-god.mjs look                            all you just made, in one call from all four sides and near: the usual way to
+//                                                 see your work. f.png, and beside it f-near.png, f-north.png and so on
+//   souls-god.mjs look <place|thing|soul|id> [--eyes] | look <x,z[,wide]>   one thing whole, or a spot so many metres wide
+//                 [--from north|southeast|...] the side to stand on  [--out f.png|.jpg] [--size WxH] [--page <url>]
 //                                                a picture of it, drawn here from the public stream (souls.mjs shoot);
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
@@ -1543,7 +1546,7 @@ export function requestOf(argv) {
     return { show: absolute(file), ...(to === undefined ? {} : { out: absolute(to) }), creator };
   }
   if (verb === 'look') {
-    const how = 'look <place|thing|soul|id|x,z|file.glb|kit.json> [--eyes] [--now | --hour HH:MM] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
+    const how = 'look (what you just made, all sides in one call) | look <place|thing|soul|id|x,z[,wide]|file.glb|kit.json> [--eyes] [--from north|east|south|west] [--now | --hour HH:MM] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
     if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
     try { if (message === undefined) parseLook(rest); else parseShoot(['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }

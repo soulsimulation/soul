@@ -48,7 +48,7 @@ test('a turn in a JSON batch is radians too; the world\'s own thousandths of a d
 
 test('help <command> answers with the command\'s forms where no page has its name', () => {
   const said = (...words) => execFileSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), ...words], { encoding: 'utf8' });
-  assert.match(said('help', 'look'), /^god look <place\|thing/);
+  assert.match(said('help', 'look'), /^god look +all you just made[^]*\ngod look <place\|thing/);
   assert.match(said('help', 'place'), /^# god help furnish/, 'a page first');
 });
 
