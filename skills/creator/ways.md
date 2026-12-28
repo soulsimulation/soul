@@ -1,5 +1,5 @@
 # god help ways
-When: Souls are to go up on a thing of yours, into it, or stand on it.
+When: up on a thing, into it.
 
 A thing Souls can do nothing with is complete when it is only to be looked at. Else its record (`help acts`) says what
 is walked on and climbed, in `geometry`: a ship's deck, a stage, a tower's platform. All in whole mm, in the thing's own
@@ -13,7 +13,8 @@ frame (`y` 0 the ground, `+z` the front), inside `bounds_mm`:
 
 - `floors`: each a level rectangle `size_mm` about its middle `at_mm`, at the height where it is drawn. Its edge, 0.34 m, is
   not stood on, so give 0.9 m each way at least; and 1.8 m of air above it.
-- `ladders`: up the `front` (+z) or `back` (-z) of the bounds, `at_mm` along x, foot 0.6 m out. Its `top_mm` is a floor's.
+- `ladders`: up the `front` (+z) or `back` (-z) of the bounds, `at_mm` along x, foot 0.6 m out. Its `top_mm` is a floor's, and that
+  floor's edge lies at most 0.65 m behind that side of the bounds; further in, only stairs reach it.
 - `stairs` instead: `[{"from_mm": [x, z], "to_mm": [x, z], "bottom_mm": 0, "top_mm": 3000, "width_mm": 1200}]`, a flight or
   a gangway from its foot to the floor's edge. No box of `solids_mm` where one walks.
 - Neither is drawn by itself: put rungs, steps and the floor in `looks`. A floor up to 0.44 m high needs no way up.

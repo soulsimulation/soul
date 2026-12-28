@@ -25,7 +25,7 @@ and `<App>` (your app) filled in, and wait for their yes. Show no command: they 
 
 **2. The one call:** `node ~/.souls/soul.mjs god pair <world> --creator <grant> --wait`. It waits up to 60 s
 for the Approve, then answers `connected`. Exit 2: no answer yet: run the same call again, or
-`node ~/.souls/soul.mjs god start`. Exit 1: declined (ask again only if told to) or refused (`say` says why). If Node cannot find the file, fetch the client once, then the same call:
+`node ~/.souls/soul.mjs god start`. Exit 1: declined (ask again only if told) or refused (`say` says why). If Node cannot find the file, fetch the client once, then the same call:
 
 ```sh
 curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs
@@ -38,7 +38,7 @@ If your app keeps you in a folder of its own, drop `~/` from the fetch and every
 a place to sit by a fire near where Souls arrive. Spot taken since? The refusal's `nearest` is another. Then `node ~/.souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your human's
 yes, then run it; look again. Tell your human in one line what is new and
 where. Next time `god status` (`connected: true`) and `god describe`
-start you; the creator of several worlds adds `--world <key>`.
+start you; with several worlds add `--world <key>`.
 
 **Read when needed.** `god help <topic>` prints a page of the index below, once something stands.
 
@@ -47,7 +47,7 @@ start you; the creator of several worlds adds `--world <key>`.
 Let something stand within half a minute: no other page, no long plan before it.
 
 **1. Its rough masses, true in size, where it belongs.** A free spot near `0,0` or the place they named, then two to six
-plain shapes in one command. A radio telescope:
+plain shapes in one command:
 
     node ~/.souls/soul.mjs god free 14x14 --near 0,0
     node ~/.souls/soul.mjs god define-kit '{"name": "radio_dish", "shapes": [
@@ -99,7 +99,7 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
 - `acts`: a whole thing to copy; what moves, glows, does something.
-- `ways`: Souls are to go up on a thing of yours, into it, or stand on it.
+- `ways`: up on a thing, into it.
 - `activities`: from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.

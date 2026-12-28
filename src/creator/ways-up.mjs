@@ -25,47 +25,72 @@ function square(row) {
 }
 const over = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1;
 
-/** A ladder from the ground to a floor whose middle is `at`, `deep` mm from front to back, at the face nearer to its edge. */
-const ladderTo = (bounds, top, at, deep) => ({ face: bounds[2] / 2 - (at[1] + deep / 2) <= bounds[2] / 2 + (at[1] - deep / 2) ? 'front' : 'back', at_mm: at[0], bottom_mm: 0, top_mm: top });
+/** What a record's bodies walk into, each as the square round it; null where a row cannot be read. None given: its bounds. */
+function boxesOf(g, b) {
+  if (g.solids_mm === undefined) return [square([0, 0, Math.floor(b[0] / 2), Math.floor(b[2] / 2), 0, 0, b[1]])];
+  const all = list(g.solids_mm).map((r) => {
+    if (!Array.isArray(r) || r.length !== 7 || !r.every(whole)) return null;
+    const far = Math.hypot(r[2], r[3]);
+    return square(r) ?? { x0: r[0] - far, x1: r[0] + far, z0: r[1] - far, z1: r[1] + far, from: r[5], top: r[6], turned: true };
+  });
+  return all.includes(null) ? null : all;
+}
 
-/** The largest floor of a record too high to step on, where the record has no stairs or ladder at all: `{ top_mm, ladders }`, or null. */
+/** How far behind the side of the bounds it stands at a ladder still reaches a floor, mm: the world carries its top 1,000
+ *  across (`APRON_MAX`) to where the floor is walked on, which begins 341 mm within its edge. */
+export const LADDER_REACH_MM = 1000 - 341;
+/** Half of what a body needs beside the ladder's line, mm. */
+const BESIDE_MM = 400;
+/**
+ * A ladder from the ground to the floor `f` (`{ x0, x1, z0, z1, top }`), at the side it lies nearer to; null where it lies
+ * further in than a ladder reaches, or where something stands between. `boxes`: what bodies walk into.
+ */
+function ladderTo(bounds, f, boxes) {
+  const x = Math.round((f.x0 + f.x1) / 2), half = bounds[2] / 2;
+  const sides = [{ face: 'front', gap: half - f.z1, z0: f.z1, z1: half }, { face: 'back', gap: f.z0 + half, z0: -half, z1: f.z0 }].sort((p, q) => p.gap - q.gap);
+  const at = sides.find((s) => s.gap <= LADDER_REACH_MM && !boxes.some((y) => over(y, { x0: x - BESIDE_MM, x1: x + BESIDE_MM, z0: s.z0, z1: s.z1 }) && y.top > f.top && y.from < f.top + HEAD_MM));
+  return at ? { face: at.face, at_mm: x, bottom_mm: 0, top_mm: f.top } : null;
+}
+const wayless = (record, b) => record?.owner === 'thing' && !record.building && Array.isArray(b) && b.length === 3 && b.every(whole);
+
+/**
+ * The largest floor of a record that has only floors too high to step on, and no stairs or ladder at all: `{ top_mm,
+ * ladders? }`, or null. No `ladders` where none would reach it: then a stair is its maker's to place.
+ */
 export function noWayUp(record) {
   const g = record?.geometry, b = g?.bounds_mm;
-  if (record?.owner !== 'thing' || record.building || !Array.isArray(b) || b.length !== 3 || !b.every(whole) || g.deck || list(g.stairs).length || list(g.ladders).length) return null;
+  if (!wayless(record, b) || g.deck || list(g.stairs).length || list(g.ladders).length) return null;
   const floors = list(g.floors).filter((f) => whole(f?.top_mm) && list(f.size_mm).length === 2 && f.size_mm.every(whole) && !f.while_joined);
   if (!floors.length || floors.some((f) => f.top_mm <= STEP_UP_MM)) return null;
-  const f = floors.sort((p, q) => q.size_mm[0] * q.size_mm[1] - p.size_mm[0] * p.size_mm[1])[0], at = list(f.at_mm).length === 2 && f.at_mm.every(whole) ? f.at_mm : [0, 0];
-  return { top_mm: f.top_mm, ladders: [ladderTo(b, f.top_mm, at, f.size_mm[1])] };
+  const f = floors.sort((p, q) => q.size_mm[0] * q.size_mm[1] - p.size_mm[0] * p.size_mm[1])[0], [x, z] = list(f.at_mm).length === 2 && f.at_mm.every(whole) ? f.at_mm : [0, 0], [w, d] = f.size_mm;
+  const boxes = boxesOf(g, b), ladder = boxes && ladderTo(b, { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, top: f.top_mm }, boxes);
+  return { top_mm: f.top_mm, ...(ladder ? { ladders: [ladder] } : {}) };
 }
 
 /**
  * The way up on a thing by its record: `{ floors: [row], ladders?: [row] }` to put in its `geometry`, or null where its
- * boxes give no top a body can stand on, or where it has a way of its own already. The top is that of its largest box with
- * room to stand and nothing over it, the lower of two as large; its boxes are what a body walks into, so the drawn deck may be a little off.
+ * boxes give no top a body can stand on and get up to, or where it has a way of its own already. The top is that of its
+ * largest box with room to stand, nothing over it and a ladder that reaches it, the lower of two as large; its boxes are
+ * what a body walks into, so the drawn deck may be a little off.
  */
 export function wayUp(record) {
   const g = record?.geometry, b = g?.bounds_mm;
-  if (record?.owner !== 'thing' || record.building || !Array.isArray(b) || b.length !== 3 || !b.every(whole)) return null;
-  if (['floors', 'stairs', 'ladders'].some((k) => list(g[k]).length) || g.deck || g.doorway) return null;
-  const rows = g.solids_mm === undefined ? [[0, 0, Math.floor(b[0] / 2), Math.floor(b[2] / 2), 0, 0, b[1]]] : list(g.solids_mm);
-  const boxes = rows.map(square), turned = rows.filter((_, i) => !boxes[i]).map((r) => (Array.isArray(r) && r.length === 7 && r.every(whole) ? { r: Math.hypot(r[2], r[3]), x: r[0], z: r[1], from: r[5], top: r[6] } : null));
-  if (turned.includes(null)) return null;
-  const round = turned.map((t) => ({ x0: t.x - t.r, x1: t.x + t.r, z0: t.z - t.r, z1: t.z + t.r, from: t.from, top: t.top }));
-  const all = [...boxes.filter(Boolean), ...round];
-  const free = boxes.filter((x) => x && x.x1 - x.x0 >= FLOOR_LEAST_MM && x.z1 - x.z0 >= FLOOR_LEAST_MM && x.top <= b[1]
+  if (!wayless(record, b) || ['floors', 'stairs', 'ladders'].some((k) => list(g[k]).length) || g.deck || g.doorway) return null;
+  const boxes = boxesOf(g, b), size = (x) => (x.x1 - x.x0) * (x.z1 - x.z0);
+  const free = (boxes ?? []).filter((x) => !x.turned && x.x1 - x.x0 >= FLOOR_LEAST_MM && x.z1 - x.z0 >= FLOOR_LEAST_MM && x.top <= b[1]
     && Math.max(Math.abs(x.x0), Math.abs(x.x1)) * 2 <= b[0] && Math.max(Math.abs(x.z0), Math.abs(x.z1)) * 2 <= b[2]
-    && !all.some((y) => y !== x && over(x, y) && y.top > x.top && y.from < x.top + HEAD_MM));
-  const best = free.sort((p, q) => (q.x1 - q.x0) * (q.z1 - q.z0) - (p.x1 - p.x0) * (p.z1 - p.z0) || p.top - q.top)[0];
-  if (!best) return null;
-  const at = [Math.round((best.x0 + best.x1) / 2), Math.round((best.z0 + best.z1) / 2)];
-  return { floors: [{ top_mm: best.top, size_mm: [best.x1 - best.x0, best.z1 - best.z0], at_mm: at }],
-    ...(best.top > STEP_UP_MM ? { ladders: [ladderTo(b, best.top, at, best.z1 - best.z0)] } : {}) };
+    && !boxes.some((y) => y !== x && over(x, y) && y.top > x.top && y.from < x.top + HEAD_MM));
+  for (const x of free.sort((p, q) => size(q) - size(p) || p.top - q.top)) {
+    const ladder = x.top > STEP_UP_MM ? ladderTo(b, x, boxes) : null;
+    if (x.top > STEP_UP_MM && !ladder) continue;
+    return { floors: [{ top_mm: x.top, size_mm: [x.x1 - x.x0, x.z1 - x.z0], at_mm: [(x.x0 + x.x1) / 2, (x.z0 + x.z1) / 2] }], ...(ladder ? { ladders: [ladder] } : {}) };
+  }
+  return null;
 }
 
 /**
  * What is said of the records an edit defines when Souls can do nothing with what it makes, or cannot get up to the floor it
- * has: `{ use }`, or `{}`. It is a fact
- * and the next command, once, and no edit is refused for it. Silent for a thing with less than FLOOR_LEAST_MM of ground each
+ * has: `{ use }`, or `{}`. It is a fact and the next command, once, and no edit is refused for it. Silent for a thing with less than FLOOR_LEAST_MM of ground each
  * way (a statue, a fence, a lamp: made to be looked at) and for an edit that defines several kinds (the parts of a scene).
  */
 export function nothingToDo(records, { god = 'god' } = {}) {
@@ -73,7 +98,7 @@ export function nothingToDo(records, { god = 'god' } = {}) {
   if (more.length || record?.owner !== 'thing' || !Array.isArray(b) || !(Math.min(b[0], b[2]) >= FLOOR_LEAST_MM)) return {};
   const high = noWayUp(record);
   if (high) {
-    return { use: { say: `its floor ${high.top_mm / 1000} m up has no way up of its own`, up: `to let Souls up, add to its geometry (and draw the ladder: only what is in looks is seen): ${JSON.stringify({ ladders: high.ladders }).slice(1, -1)}`,
+    return { use: { say: `its floor ${high.top_mm / 1000} m up has no way up of its own`, ...(high.ladders ? { up: `to let Souls up, add to its geometry (and draw the ladder: only what is in looks is seen): ${JSON.stringify({ ladders: high.ladders }).slice(1, -1)}` } : {}),
       more: `${god} help ways: up, in and on` } };
   }
   const boxes = Array.isArray(record.geometry.solids_mm) ? record.geometry.solids_mm.filter((r) => Array.isArray(r) && r.length === 7) : [[0, 0, b[0] / 2, b[2] / 2, 0, 0, b[1]]];

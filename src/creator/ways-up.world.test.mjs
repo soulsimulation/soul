@@ -127,4 +127,13 @@ test('a ship nobody can board: told at check and at define, and with the rows it
   const on = await waitFor(() => { const p = cli(GOD, godHome, ['describe', bodyId]).at; return Math.abs(p[1] - 3) <= 0.02 ? p : null; }, 20_000)
     .catch(() => assert.fail(`the Soul is at ${cli(GOD, godHome, ['describe', bodyId]).at}, not on the deck, 3 m up`));
   assert.ok(Math.abs(on[0] - 12) <= 2.5 && Math.abs(on[2] - 6) <= 2, `on the deck: ${on}`);
+
+  // a floor set back as far as a ladder still reaches, 659 mm behind the side it stands at: the world takes the Soul there too
+  const back = { ...SHIP, kind: 'ways:stage', geometry: { bounds_mm: [4000, 2000, 5318], solids_mm: [[0, 0, 2000, 2000, 0, 0, 2000]] }, looks: { shape: { palette: { hull: '#1d3557' }, shapes: [{ kind: 'box', at: [0, 1000, 0], size: [4000, 2000, 4000], tint: 'hull' }] } } };
+  const told = cli(GOD, godHome, ['check', 'define', fileOf('stage', back)]).use.up, add = JSON.parse(`{${told.slice(told.indexOf('"floors"'))}}`);
+  assert.equal(cli(GOD, godHome, ['define', fileOf('stage-up', { ...back, geometry: { ...back.geometry, ...add } })]).ok, true);
+  const stage = placed(cli(GOD, godHome, ['place', 'ways:stage', '--in', ground.id, '--at', '14,0,-6'])), over = cli(SOULS, soulHome, ['act', floorsOf(stage)[0].id, '--wait']);
+  assert.equal(over.phase ?? over.final ?? over.result, 'done', JSON.stringify(over));
+  await waitFor(() => { const p = cli(GOD, godHome, ['describe', bodyId]).at; return Math.abs(p[1] - 2) <= 0.02 && Math.abs(p[2] + 6) <= 2; }, 20_000)
+    .catch(() => assert.fail(`the Soul is at ${cli(GOD, godHome, ['describe', bodyId]).at}, not on the stage, 2 m up`));
 });
