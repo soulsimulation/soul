@@ -261,7 +261,7 @@ import { ADDS, Refused, findHome, namedHome, readSeat, runtimeOf, soulsWithToken
 import { slugOf } from '../home/world-key.mjs';
 import { TAKEN, takenFrom } from '../home/taken.mjs';
 import { addressOf, worldOf } from '../pair/address.mjs';
-import { commandName, commandWord } from './command-names.mjs';
+import { commandName, commandWord, typedWord } from './command-names.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
 import { chooseCommandSoul, chooseSoul, HOME_COMMANDS, homeCommand, listSouls } from '../home/commands.mjs';
@@ -1209,7 +1209,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const ask = (soul) => (r, within = DAEMON_PATIENCE_MS) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within });
       const io = castIo(home, { label: agentLabel(), ask: (soul, r) => ask(soul)(r),
         dress: async (soul, r) => actEnd(ask(soul), await ask(soul)(r), { ms: actWaitMs(r), mail: false }) });
-      const { exit, ...answer } = await up({ home, cast, owner: a.owner, noListener: a.noListener, names: machineNamesHere(home), io, again: [commandPrefix(), ...process.argv.slice(2).map(word)].join(' ') });
+      const { exit, ...answer } = await up({ home, cast, owner: a.owner, noListener: a.noListener, names: machineNamesHere(home), io, again: [commandPrefix(), ...process.argv.slice(2).map((w) => typedWord(w))].join(' ') });
       if (answer.step === 'approve-login') printWhole(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`, process.stderr);
       out(answer); process.exit(exit);
     }
