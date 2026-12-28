@@ -426,9 +426,10 @@ import { leadOn } from './lead-on.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
-import { CHECK_WITHIN_MS, readConfig, releaseKept, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
+import { CHECK_WITHIN_MS, readConfig, releaseKept, servedBy, servedIsNewer, siteOf, worldConfig } from '../upgrade/served.mjs';
 import { fromAnywhereNote } from './from-anywhere.mjs';
-import { drawable, kitEntry } from './kit.mjs';
+import { forPage, worldSays } from './whole-kit.mjs';
+import { drawable, idleRows, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
@@ -451,7 +452,7 @@ import { exported, insteadOps, makeOf, runMake } from './make.mjs';
 import { definedInstead } from './define-instead.mjs';
 import { askedPastThere, definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recordRead } from './record-read.mjs';
-import { movesOfDefines } from './moves-said.mjs';
+import { movesOfDefines, unseenTold } from './moves-said.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -2825,7 +2826,11 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask: sent, missed, went, inBuild, building } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, asked.land && ['edit', 'check'].includes(req.op) ? { ...req, land: asked.land } : req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : req.op === 'edit' || ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
+    // soulsimulation/soulsimulation#11577: a definition is written for the page its world has; the world is asked only when the thing has what older pages don't draw
+    const plainer = new Set(), page = pageOfWorld(home, answersFor ?? worldsOf(home, creator)[0] ?? '');
+    const fitting = { world: worldSays(() => worldConfig(siteOf(page), 3 * CHECK_WITHIN_MS)), say: (t) => plainer.add(t) };
+    const { ask: sent, missed: notSaid, went, inBuild, building } = askInSession(sessions, async (req, ms = 60_000) => call(home, creator, await forPage(asked.land && ['edit', 'check'].includes(req.op) ? { ...req, land: asked.land } : req, fitting), { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : req.op === 'edit' || ['land', 'expand'].includes(req.world?.verb) ? 150_000 : ms }));
+    const missed = () => ({ ...notSaid(), ...(plainer.size ? { plainer: [...plainer].join(' ') } : {}) });
     const ask = asked.check ? onlyChecks(sent) : sent;
     if (asked.check && asked.req?.op === 'edit') asked.req = { ...asked.req, op: 'check' };
     asking = ask;
@@ -2890,6 +2895,9 @@ if (isMain(import.meta.url)) {
       req = { ...req, ops: req.ops.map((o) => { if (o?.op !== 'define') return o; const t = withKeptTops(o, home); said.push(t.say); return t.op; }) };
       asked.say = { ...asked.say, ...said[0] };
     }
+    // soulsimulation/soulsimulation#11572: a looks row that names no part of the thing changes nothing, and nobody would say so
+    const idle = Array.isArray(req?.ops) ? req.ops.filter((o) => o?.op === 'define').map((o) => { const e = recordIn(o.entry); return idleRows(e, unseenTold(e)); }).filter(Boolean) : [];
+    if (idle.length) asked.say = { ...asked.say, looks: idle.join(' ') };
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
     let moved = null, left = null;
@@ -2995,7 +3003,7 @@ if (isMain(import.meta.url)) {
       // soulsimulation/soulsimulation#10890: `list` reads the copy of every world this home is the creator of, each by its own seat
       withScenes();
       const to = (id) => (r, ms = 120_000) => call(home, id, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }), worldOf = (id) => worldsOf(home, id)[0];
-      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
+      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), world: fitting.world, helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
         worlds: asked.pack.act === 'list' ? godSeats(home).map((id) => ({ world: worldOf(id), ask: to(id) })) : [] });
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;

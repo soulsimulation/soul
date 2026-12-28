@@ -2,7 +2,8 @@
 // 27 and 28 Dec 2026: a windmill, a pocket watch, a music box on a rainy corner.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOVES_MOST, staysStill, movesOfDefines, movesSaid } from './moves-said.mjs';
+import { idleRows } from './kit.mjs';
+import { MOVES_MOST, staysStill, movesOfDefines, movesSaid, unseenTold } from './moves-said.mjs';
 
 const BIG = 9_000_000_000_000;
 const timed = (per_s, more) => ({ n: 28, type: 'timed', unit: 'count', default: { value: 0, per_s, set_us: 0 }, min: 0, max: BIG, ...more });
@@ -111,4 +112,15 @@ test('a batch that defines several says of which each is, and the release is ask
   assert.deepEqual([two.length, YET.test(two[2])], [3, true], 'what not every page draws is said once, last');
   assert.deepEqual(movesOfDefines([{ op: 'place', kind: 'mine:thing' }, null], () => assert.fail('not asked')), {});
   assert.deepEqual(movesOfDefines([{ op: 'define', entry: '{' }], () => null), {});
+});
+
+test('a part no shape has is told once: in the line of its movement, or, with none, by its looks row', () => {
+  const both = kind({ turn: timed(9000), lit: { type: 'bool', default: true } }, [turn('sail', 'turn'), { part: 'lamp', field: 'lit', do: 'show' }], {}, ['mill']);
+  assert.match(movesSaid(both, '0.203').moves[0], /no shape has that name as its `role`$/);
+  assert.deepEqual([...unseenTold(both)], ['sail']);
+  const said = idleRows(both, unseenTold(both));
+  assert.ok(said.includes('lamp') && !said.includes('sail'), said);
+  const alone = kind({ turn: timed(9000) }, [turn('sail', 'turn')], {}, ['mill']);
+  assert.equal(idleRows(alone, unseenTold(alone)), null);
+  assert.deepEqual([null, {}, { looks: { table: [turn('sail', 'turn')] } }].map((e) => unseenTold(e).size), [0, 0, 0]);
 });

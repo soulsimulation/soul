@@ -7,13 +7,15 @@ import { join as path } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { answer } from '../catalog.mjs';
+import { kitEntry } from '../kit.mjs';
 import { requestOf } from '../souls-god.mjs';
+import { plain } from '../whole-kit.mjs';
 import { drawn } from './draw.mjs';
 import { fileOf, finished } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
 import * as M from './making.mjs';
 import { readModel } from './read.mjs';
-import { show } from './shown.mjs';
+import { formOf, show } from './shown.mjs';
 import { startModel, wayTo } from './workshop.mjs';
 
 const dir = realpathSync(mkdtempSync(path(tmpdir(), 'souls-model-'))), CLIENT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -158,6 +160,42 @@ test('god model: a script in the home that works as it is, is never written over
   assert.match(spawnSync(process.execPath, [said.script], { encoding: 'utf8' }).stderr, /the Soul client moved: run `god model <name>` once more/);
   assert.throws(() => startModel('shapes', { home, command: 'x' }), { code: 'usage' });
   assert.throws(() => requestOf(['model', 'shapes']), { code: 'usage' });
+});
+
+test('soulsimulation/soulsimulation#11577: god look draws a hull, a hole, a swept outline, a part of a round and words where they stand', async () => {
+  const sq = (a) => [[-a, -a], [a, -a], [a, a], [-a, a]], one = (s) => whole(formOf({ name: 'x', shapes: [{ at: [0, 0, 0], ...s }] })), at = (s) => formOf({ name: 'x', shapes: [{ at: [0, 0, 0], ...s }] }).box;
+  for (const way of [sq, (a) => sq(a).reverse()]) near(one({ kind: 'loft', h: 1, polygon: way(1), top: way(0.5) }).volume, 7 / 3, 0.001);
+  for (const hole of [sq(0.3), sq(0.3).reverse()]) near(one({ kind: 'extrude', h: 0.5, round: 0, polygon: sq(1), holes: [hole] }).volume, 1.82, 0.001);
+  for (const profile of [sq(0.05), sq(0.05).reverse()]) near(one({ kind: 'sweep', path: [[0, 0, 0], [0, 0, 1], [0, 0, 2]], profile }).volume, 0.02, 0.01);
+  // a quarter goes from the front to the right, as a page lays it; a ball's from its left to the front
+  const box = (s) => at(s).map((p) => p.map((x) => Math.round(x * 100) / 100 + 0));
+  assert.deepEqual(box({ kind: 'cyl', r: 1, h: 1, arc: Math.PI / 2, segments: 16 }), [[0, -0.5, 0], [1, 0.5, 1]]);
+  assert.deepEqual(box({ kind: 'lathe', profile: [[1, 0], [0, 1]], arc: Math.PI / 2, segments: 16 }), [[0, 0, 0], [1, 1, 1]]);
+  assert.deepEqual(box({ kind: 'sphere', r: 1, arc: Math.PI / 2, segments: 16 }), [[-1, -1, 0], [0, 1, 1]]);
+  assert.deepEqual(box({ kind: 'torus', r: 1, r2: 0.001, arc: Math.PI / 2, segments: 16 }).map((p) => p.slice(0, 2)), [[0, 0], [1, 1]]);
+  // words stand out of the side they are named for, whichever way the box was turned
+  const sign = (more, side) => at({ kind: 'box', size: [2, 1, 0.1], round: 0, ...more, faces: [{ side, text: 'IVY' }] });
+  assert.ok(sign({}, 'back')[0][2] < -0.05 && sign({}, 'back')[1][2] === 0.05 && sign({ yaw: Math.PI }, 'front')[1][2] > 0.05 && sign({}, 'top')[1][1] > 0.5);
+  const file = path(dir, 'sign.json'), kit = (faces) => writeFileSync(file, JSON.stringify({ name: 'sign', shapes: [{ kind: 'box', at: [0, 1, 0], size: [2, 1, 0.1], ...faces }] }));
+  kit({ faces: [{ text: 'IVY' }] });
+  assert.match((await show(file)).letters, /each letter of a side as a bar/);
+  kit({});
+  assert.equal('letters' in await show(file), false);
+});
+
+test('soulsimulation/soulsimulation#11577: what an older page gets of a loft holds as much and lies where it lay, turned, stretched or mirrored', () => {
+  const foot = [[-1, -0.4], [1, -0.4], [1.2, 0.6], [-1, 0.6]], top = [[-0.2, -0.3], [0.9, -0.3], [0.9, 0.2], [-0.2, 0.2]];
+  for (const more of [{}, { yaw: 1.1, pitch: -0.7, roll: 2.2 }, { scale: [1.5, 0.6, 1] }, { scale: [-1, 1.4, 1], roll: 0.8 }, { scale: [1, -1, 0.7], yaw: -2, pitch: 0.4 }]) {
+    const record = kitEntry({ name: 'hull', shapes: [{ kind: 'loft', at: [0.5, 1, -2], h: 1.6, polygon: foot, top, ...more }] }).entry, [a, b] = [record, plain(record).record].map(formOf);
+    near(whole(b).volume, whole(a).volume, 0.01);
+    for (const side of [0, 1]) for (const k of [0, 1, 2]) assert.ok(Math.abs(a.box[side][k] - b.box[side][k]) < 0.15, `${JSON.stringify(more)}: ${a.box} and ${b.box}`);
+  }
+});
+
+test('soulsimulation/soulsimulation#11577: what an older page gets of an outline with two holes is that outline, also where both slits leave from one corner', () => {
+  const s = { kind: 'extrude', at: [0, 0, 0], h: 1, round: 0, polygon: [[0.52, -0.19], [-0.12, -0.58], [-0.75, -0.29], [-0.45, 0.44], [0.67, 0.37]], holes: [[[-0.385, 0.33], [-0.41, 0.325], [-0.4, 0.3]], [[-0.13, 0.21], [-0.27, 0.13], [-0.16, 0.07]]] };
+  const { entry } = kitEntry({ name: 'plate', shapes: [s] });
+  near(whole(formOf(plain(entry).record)).volume, whole(formOf(entry)).volume, 0.001);
 });
 
 test('god look <file>: a kit and a model from four sides, with no world and no browser', async () => {

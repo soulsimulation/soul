@@ -54,10 +54,36 @@ test('shapes are measured as they are drawn: turned, and shown at first', () => 
   const turned = boxOf(box([0, 0, 0], [1000, 100, 200], 'a', { yaw: 90_000 }));
   assert.deepEqual(turned.hi.map(Math.round), [100, 50, 500]);
   assert.deepEqual([boxOf({ kind: 'ring', at: [0, 950, 0], r: 400, r2: 30 }).hi, boxOf({ kind: 'torus', at: [0, 950, 0], r: 400, r2: 30 }).hi], [[430, 980, 430], [430, 1380, 30]], 'a ring lies flat, a torus stands');
-  assert.deepEqual(boxOf({ kind: 'extrude', at: [0, 100, 0], polygon: [[0, 0], [10, 0], [10, 10]], h: 50 }).hi, [10, 150, 10]);
+  assert.deepEqual(boxOf({ kind: 'extrude', at: [0, 100, 0], polygon: [[0, 0], [10, 0], [10, 10]], h: 50, round: 0 }).hi, [10, 150, 10]);
   const e = { state: { lit: { default: false }, n: { default: 2 }, side: { default: 'front' } } };
   for (const [when, is] of [['@lit', false], ['!@lit', true], ['@n>=2', true], ['@n<2', false], ['@side=front|back', true], ['@side!=front', false], ['@n>=1&@lit', false]]) assert.equal(shownAtFirst(e, { when }), is, when);
   assert.equal(topOf({ looks: { shape: { shapes: [{ kind: 'sphere', at: [0, 0, 0], r: 500 }] } } }), null);
+  // a loft's is its `top`, not its foot: a lean-to's lies to one side, a roof that ends in a ridge has none
+  const sq = [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]], loft = (top) => topOf({ looks: { shape: { shapes: [{ kind: 'loft', at: [0, 0, 0], polygon: sq, top, h: 900 }] } } });
+  assert.deepEqual(loft([[400, -1000], [1000, -1000], [1000, 1000], [400, 1000]])?.x, [400, 1000]);
+  assert.equal(loft([[-1000, -5], [1000, -5], [1000, 5], [-1000, 5]]), null);
+});
+
+// The page's own table of drawn tops (soulsimulation/soulsimulation#11572, apps/web/src/gen-mesh/kit-tops.json): each shape's point at 100, and the height its top is drawn at.
+const FLAT = [[-400, -400], [400, -400], [400, 400], [-400, 400]], LESS = FLAT.map((p) => p.map((v) => v * 0.75));
+const TOPS = [
+  [{ kind: 'box', size: [800, 60, 800] }, 130], [{ kind: 'rbox', size: [800, 60, 800] }, 130], [{ kind: 'cyl', r: 400, h: 60 }, 130], [{ kind: 'cyl', r: 400, r2: 300, h: 60 }, 130],
+  [{ kind: 'cone', r: 400, h: 60 }, 130], [{ kind: 'capsule', r: 40, h: 60 }, 170], [{ kind: 'sphere', r: 50 }, 150], [{ kind: 'wedge', size: [800, 60, 800] }, 161], [{ kind: 'arch', size: [800, 60, 200] }, 130],
+  [{ kind: 'ring', r: 400, r2: 30 }, 126], [{ kind: 'torus', r: 60, r2: 20 }, 176], [{ kind: 'lathe', profile: [[400, 0], [400, 60]] }, 160], [{ kind: 'extrude', polygon: FLAT, h: 60 }, 190],
+  [{ kind: 'loft', polygon: FLAT, top: LESS, h: 60 }, 160], [{ kind: 'sweep', path: [[-300, 0, 0], [300, 0, 0]], r: 30 }, 130],
+];
+
+test('a shape is as high as the page draws it, the rounded edge of an extrude and a wedge counted in', () => {
+  // a round one has flat sides on a page, and a wedge's slanted edge goes a little further
+  for (const [s, top] of TOPS) assert.ok(Math.abs(boxOf({ ...s, at: [0, 100, 0] }).hi[1] - top) <= ({ ring: 5, torus: 5, wedge: 12 }[s.kind] ?? 0), `${s.kind}: ${boxOf({ ...s, at: [0, 100, 0] }).hi[1]}, drawn ${top}`);
+  const stage = { kind: 'extrude', at: [0, 0, 0], polygon: FLAT, h: 60 }, box = (s, round) => { const { lo, hi } = boxOf(s, round); return [lo[0], lo[1], hi[1], hi[2]]; };
+  assert.deepEqual(box(stage), [-430, -30, 90, 430], 'on every side, below too');
+  assert.deepEqual(box({ ...stage, h: 5 }), [-430, -30, 35, 430], 'a thin one as much');
+  assert.deepEqual([box({ ...stage, round: 0 }), box(stage, 5), box({ ...stage, round: 12 }, 0)], [[-400, 0, 60, 400], [-400, 0, 60, 400], [-412, -12, 72, 412]]);
+  // what is put on it stands on what is drawn, and within its level face
+  const kind = (shape) => ({ looks: { shape: { shapes: [stage], ...shape } } });
+  assert.deepEqual([topOf(kind()).y, topOf(kind()).x], [90, [-400, 400]]);
+  assert.equal(topOf(kind({ round: 0 })).y, 60);
 });
 
 test('a whole colour is the largest part\'s, and the others keep their light and dark', () => {

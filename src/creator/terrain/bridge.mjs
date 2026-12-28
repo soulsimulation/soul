@@ -9,7 +9,7 @@
 //
 // In the thing's own frame, z runs along the bridge from its first end to its second, y is 0 at the lower bank.
 
-import { SHAPES_MOST } from '../kit.mjs';
+import { PLAIN_MOST } from '../whole-kit.mjs';
 
 /** A flight rises this much for each metre it runs. */
 const SLOPE = 0.45;
@@ -32,9 +32,9 @@ const mm = (v) => Math.round(v * 1000);
 const to50 = (v) => Math.round(v * 20) / 20;
 
 /** The record of a bridge, its boards, posts and uprights as far apart as the most shapes a page draws of one kind need
- *  (`SHAPES_MOST`): of a kind with more it draws nothing but one box of its whole size. */
+ *  (`PLAIN_MOST`): of a kind with more it draws nothing but one box of its whole size. */
 export function bridgeRecord(b) {
-  for (let far = 1; ; far *= 1.1) { const r = recordOf(b, far); if (r.looks.shape.shapes.length <= SHAPES_MOST) return r; }
+  for (let far = 1; ; far *= 1.1) { const r = recordOf(b, far); if (r.looks.shape.shapes.length <= PLAIN_MOST) return r; }
 }
 /** The record of a bridge: `length` m between its ends, `width` m to walk on, its deck `over` m over the higher bank,
  *  its second end `rise` m over its first (below it, when negative). */
