@@ -1,5 +1,5 @@
 # god help packs
-When: a thing of yours from another world.
+When: your thing from another world.
 
 Think of it before you build: "the chair from my other world", or a common thing you may have made there already.
 

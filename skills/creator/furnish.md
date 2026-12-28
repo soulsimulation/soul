@@ -6,13 +6,13 @@ When: buildings, placing beside, on, in rows.
   yours, one `undo` takes it all back. On open ground, at its height: a Soul where a
   wall or floor would go refuses it. Its rooms get furniture (`--bare`: none). `no_way_in`: uneven ground, use `fix`.
 - `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: its
-  own style (one of 39), or `--style`. Each piece goes in free space, clear of
+  own style (of 39), or `--style`; yours by room names. Each piece goes in free space, clear of
   doorways and stairs; one that does not fit is named. A double bed with no room gives way
-  to `eden:bunk`, else `no bed fits` and why. What is there stays. `check furnish <id>` sends none.
+  to `eden:bunk`, else `no bed fits` and why. What is there stays. `check furnish` sends none.
 - Where things go (metres, no browser): `where <x,z or name>` (room, areas, things near),
   `clear <x,z or name> --size WxD` (`blocked_by`), `free WxD --near <x,z or name>`
   (the nearest, its ground in words; `--most 5 --within 200`: several, off paths). A name with its place, in edits too: `"wardrobe in Rosa's house"`, `"sofa near 12,40"`. Several fit:
-  `name-ambiguous`, nothing sent; `choices`; `try`: your command with the first.
+  `name-ambiguous`; `choices`; `try`: your command with the first.
 - `place <kind> --at x,z` stands on what lies there: a room's floor, a deck (pier, bridge; under it: x,y,z), the ground.
   By relation, as `move`: `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
   north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,

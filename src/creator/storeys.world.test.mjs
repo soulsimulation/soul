@@ -9,7 +9,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -61,12 +61,16 @@ const cli = (path, home, args) => {
 };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
-  mkdirSync(home, { recursive: true });
+  mkdirSync(join(home, 'kinds'), { recursive: true });
+  for (const [to, from] of kindFiles()) cpSync(from, join(home, 'kinds', to));
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, ...(id.startsWith('s_') ? { souls: { [id]: { name: `Wren ${name}`, world: 'local' } } } : {}) }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   return home;
 }
+
+/** The library's records, by a name for each: a house is furnished from all of them. */
+const kindFiles = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
 
 let soulHome, godHome, bodyId;
 before(async () => {
@@ -74,8 +78,7 @@ before(async () => {
   assert.equal(made.code, 0, made.out);
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
-  writeFileSync(join(entries, 'body-humanoid.json'), readFileSync(join(KINDS, 'body/humanoid.json')));
-  for (const rel of ['kitchen/cup.json', 'seating/chair.json', 'doors/door.json']) writeFileSync(join(entries, rel.replace('/', '-')), readFileSync(join(KINDS, rel)));
+  for (const [to, from] of kindFiles()) cpSync(from, join(entries, to));
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const soulToken = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[0];
@@ -165,25 +168,46 @@ test('taken away it is gone with its rooms, and undone it stands again', () => {
   assert.equal(nodes().filter((n) => /:room/.test(n.kind) && /reading/i.test(JSON.stringify(node(n.id)))).length, 1);
 });
 
+/** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): steps at the piece `id`, the last one shows it was used. */
+const USE = {
+  washbasin: ['walk', 'turn_on'], sink: ['walk', 'turn_on'], stove: ['walk', 'switch_on'], bathtub: ['walk', 'fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'],
+  bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'],
+};
+const used = {};
+/** The Soul uses the piece in `room` whose kind it has used least so far; none there is `null`. */
+async function uses(room) {
+  const all = nodes(), here = (n) => { for (let p = n; p; p = all.find((x) => x.id === p.parent)) if (p.id === room.id) return true; return false; };
+  const kind = (n) => n.kind.replace(/@.*/, '').replace(/^.*:/, ''), it = all.filter((n) => USE[kind(n)] && here(n)).toSorted((a, b) => (used[kind(a)] ?? 0) - (used[kind(b)] ?? 0))[0];
+  if (!it) return null;
+  const k = kind(it);
+  for (const step of USE[k]) { const did = step === 'write' ? cli(SOULS, soulHome, ['act', `${step}:${it.id}`]) : act(`${step}:${it.id}`); assert.notEqual(did.ok, false, `${step} ${k}: ${JSON.stringify(did)}`); }
+  if (['sit', 'lie'].includes(USE[k].at(-1))) { await waitFor(() => JSON.stringify(spot().in ?? '').includes(it.id), 40_000).catch(() => assert.fail(`the Soul is not on the ${k}: ${JSON.stringify(spot())}`)); act('rise'); }
+  used[k] = (used[k] ?? 0) + 1;
+  return k;
+}
+
 /** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
 const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
-for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the furnished ${name}, and out again`, async () => {
+for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the ${name}, furnished as it is placed, uses a thing there, and comes out again`, async () => {
   const x = -30 - 24 * (k % 6), z = 24 * Math.floor(k / 6), file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify({ name, building }));
   const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
   assert.equal(said.ok, true, JSON.stringify(said));
-  tower = place(`mine:${name}`, `${x},${z}`);
-  const rooms = within(/:room/), want = building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s]));
+  const put = cli(GOD, godHome, ['place', `mine:${name}`, '--in', groundId(), '--at', `${x},${z}`]);
+  assert.match(put.furnished ?? '', /^its rooms got \d+ things/, JSON.stringify(put));
+  console.log(`# ${name}: ${put.furnished}`);
+  tower = Object.values(put.names)[0];
+  const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s]));
   assert.equal(rooms.length, want.length);
-  const put = cli(GOD, godHome, ['furnish', tower]);
-  assert.equal(put.ok, true, JSON.stringify(put));
-  console.log(`# ${name}: ${put.says ?? ''}`);
+  const did = [];
   for (const room of rooms) {
     const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
     assert.equal(cup.ok, true, JSON.stringify(cup));
     const id = Object.values(cup.names)[0], went = act(`walk:${id}`), here = () => { const b = spot().in?.[0]?.id; return b === room.id || nodes().find((n) => n.id === b)?.parent === room.id; };
     assert.notEqual(went.ok, false, `${name}, ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(went)}`);
     await waitFor(here, 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
+    did.push(`${room.name ?? room.id}: ${await uses(room)}`);
   }
+  console.log(`# ${name}, used: ${did.join(', ')}`);
   await walksOut(`${x},${z + 10}`);
 });

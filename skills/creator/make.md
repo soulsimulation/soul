@@ -1,5 +1,5 @@
 # god help make
-When: a thing like one there is, other size or colour.
+When: a thing like another, other size or colour.
 
 - `node ~/.souls/soul.mjs god describe <kind>` before you place or change one: `size_m`, `parts` with their colours,
   how many Souls it seats, what it holds, `top_m` (how high its top is), what its `state` takes, what Souls do with it.

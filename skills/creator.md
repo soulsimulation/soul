@@ -83,7 +83,7 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 | `place <kind> --at x,z [--in <id>] [--title '<name>']` | a thing on what lies there; `names["1"]`: its id |
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and all in it |
-| `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
+| `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`; `help scenes`) |
 | `check <verb> ...` | the same, on your copy: nothing sent |
 | `undo [--edit <n>]` · `redo` | the newest edit undone, or one of `undo --list`; redone |
@@ -94,17 +94,17 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 ## Pages
 
 - `places-and-parts`: names of places and parts, a thing's words.
-- `make`: a thing like one there is, other size or colour.
-- `model`: any shape no kind has, written by code.
+- `make`: a thing like another, other size or colour.
+- `model`: any shape, written by code.
 - `kinds`: shapes of your own (a kit); the library's.
-- `houses`: a house or tower of your own, with storeys.
+- `houses`: a house of your own, with storeys.
 - `shapes`: every shape and its fields.
 - `acts`: a whole thing to copy; what moves, glows, does something.
 - `activities`: from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.
 - `scenes`: whole places, saving your own, day at night, events.
-- `packs`: a thing of yours from another world.
+- `packs`: your thing from another world.
 - `assets`: your models, pictures, tints.
 - `export`: a world to a file; a reviewed batch; a naming pass.
 - `import`: an export into a world.

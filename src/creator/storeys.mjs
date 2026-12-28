@@ -182,6 +182,7 @@ function built(b, most, windows = 8) {
   const section = { floors: [], rooms: [], openings: [], stairs: [], doors: [] }, solids = [], shapes = [], sills = [], text = {};
   const plan = { b, most, windows, storeys, up, thick, wide, doors, outer, inner, middle, base, top, from, section, solids, shapes, sills, text };
   if (storeys.some((s) => s.several)) return finished({ ...plan, ...roomed(plan) });
+  const used = new Set(), called = storeys.map((s) => idOf(s.name, used));
   const inside = (i) => len(add(inner[(i + 1) % n], inner[i], -1));
 
   // the ways out, each in the middle of the wall that faces its way
@@ -197,7 +198,7 @@ function built(b, most, windows = 8) {
     ways.set(i, d);
     const [x, z] = at(lerp(middle[i], middle[(i + 1) % n], 0.5)), id = `door-${k + 1}`, yaw = faces(out(outer, i));
     enters.push(add([x, z], out(outer, i), -thick / 2 - BODY - 60));
-    section.openings.push({ id, kind: d.leaf ? 'door' : 'arch', at: [x, z], yaw, width: d.wide, height: d.high, level: 0, from: 'room-0', to: 'outside' });
+    section.openings.push({ id, kind: d.leaf ? 'door' : 'arch', at: [x, z], yaw, width: d.wide, height: d.high, level: 0, from: called[0], to: 'outside' });
     if (d.leaf) section.doors.push({ opening: id, pose: [x, 0, z, yaw], open: d.open, ...(d.scale === 1000 ? {} : { scale: d.scale }) });
   });
 
@@ -252,7 +253,7 @@ function built(b, most, windows = 8) {
   }
   section.floors.unshift({ level: 0, y: FOOT, polygon: tidy(inner), tag: 'storey-0' });
   shapes.push(flat(tidy(middle), 0, FOOT, 'floor'));
-  storeys.forEach((s, k) => { text[`room_${k}`] = s.name; section.rooms.push({ id: `room-${k}`, name: `room_${k}`, floor: k, pose: [0, base[k], 0, 0], height: s.high - SLAB, polygon: tidy(inner) }); });
+  storeys.forEach((s, k) => { text[`room_${k}`] = s.name; section.rooms.push({ id: called[k], name: `room_${k}`, floor: k, pose: [0, base[k], 0, 0], height: s.high - SLAB, polygon: tidy(inner) }); });
 
   const glass = windowsOf(b.windows, walk(inner).all), asks = Number.isInteger(b.windows) || b.windows?.each !== undefined ? glass.each : 0; glass.each = Math.min(glass.each, windows);
   // the walls, each in upright pieces from the ground to the top: whole ones, one over each door, one with each row of windows
@@ -276,7 +277,7 @@ function built(b, most, windows = 8) {
       if (!glazed) continue;
       const w = at(add([x, z], u, c)), [l, r] = [add(m, u, c - half), add(m, u, c + half)];
       gaps.forEach(([lo, hi], k) => {
-        section.openings.push({ id: `window-${section.openings.length}`, kind: 'window', at: w, yaw, width: glass.wide, height: hi - lo, sill: glass.sill, level: k, from: `room-${k}`, inRoom: [w[0], 0, w[1], yaw] });
+        section.openings.push({ id: `window-${section.openings.length}`, kind: 'window', at: w, yaw, width: glass.wide, height: hi - lo, sill: glass.sill, level: k, from: called[k], inRoom: [w[0], 0, w[1], yaw] });
         sills.push(drawn(wall(add(l, u, -80), add(r, u, 80), thick + 120, lo - 60, lo), 'trim'));
       });
       shapes.push(drawn(wall(l, r, 40, gaps[0][0], gaps.at(-1)[1]), 'glass'));
@@ -289,6 +290,14 @@ function built(b, most, windows = 8) {
 
 /** The key of a room's recipe where people use another word for it (`god furnish` goes by the start of a room's id). */
 const RECIPE = { bathroom: 'bath', 'living-room': 'living', lounge: 'living', parlor: 'parlour', corridor: 'hall', hallway: 'hall' };
+
+/** The id of the room `name`, by which `god furnish` knows what goes in it; one that is `used` gets a number. */
+function idOf(name, used) {
+  const word = name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs|storey)/.test(word) ? `room-${word}` : (Object.hasOwn(RECIPE, word) ? RECIPE[word] : word) || 'room';
+  let id = stem; for (let n = 2; used.has(id); n++) id = `${stem}-${n}`;
+  used.add(id);
+  return id;
+}
 
 /** The plan of a building, for when it is made again with fewer windows. */
 const PLANNED = new WeakMap();
@@ -340,8 +349,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
   made.forEach((storey, k) => {
     const y = base[k], end = y + storeys[k].high, ceil = k < up ? end - SLAB : end, cuts = [];
     const ids = storey.rooms.map((r, j) => {
-      const name = storeys[k].rooms[j], word = name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), stem = /^(floor|outside|door|window|stairs)/.test(word) ? `room-${word}` : (Object.hasOwn(RECIPE, word) ? RECIPE[word] : word) || 'room';
-      let id = stem; for (let n = 2; used.has(id); n++) id = `${stem}-${n}`; used.add(id);
+      const name = storeys[k].rooms[j], id = idOf(name, used);
       const same = (named.get(name) ?? 0) + 1; named.set(name, same); const say = same > 1 ? `${name} ${same}` : name;
       const mid = middleOf(round(r)), ring = outlines(r)[0].toReversed().map((p) => at(add(p, mid, -1)));
       text[`room_${k}_${j}`] = say; section.rooms.push({ id, name: `room_${k}_${j}`, floor: k, pose: [mid[0], y, mid[1], 0], height: storeys[k].high - SLAB, polygon: ring });

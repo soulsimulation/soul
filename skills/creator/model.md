@@ -1,5 +1,5 @@
 # god help model
-When: any shape no kind has, written by code.
+When: any shape, written by code.
 
 The library's kind is right? Place it. Nearly? `help make`. Plain blocks in flat colours do? A kit (`help kinds`).
 What people will look at (a statue, a full stall, a boat, a ruin): write a script, 20 to 150 lines, with
