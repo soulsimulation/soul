@@ -191,8 +191,8 @@ function close(x, y, z, p, A, B, C) {
   return ex * ex + ey * ey + ez * ez;
 }
 
-/** `n` places spread evenly over the surface: `[triangle, a, b]` each, by the golden steps (no chance in it). */
-export function spread({ at, index }, n) {
+/** `n` places spread evenly over the surface: `[triangle, a, b]` each, by the golden steps (no chance in it). With `weight`, a loose part gets as many as if it were that much larger. */
+export function spread({ at, index }, n, weight = null) {
   const m = index.length / 3, sum = new Float64Array(m + 1);
   for (let t = 0; t < m; t++) {
     const A = index[t * 3] * 3,
@@ -204,7 +204,7 @@ export function spread({ at, index }, n) {
       vx = at[C] - at[A],
       vy = at[C + 1] - at[A + 1],
       vz = at[C + 2] - at[A + 2];
-    sum[t + 1] = sum[t] + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    sum[t + 1] = sum[t] + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2 * (weight ? weight[index[t * 3]] ** 2 : 1);
   }
   const t = new Uint32Array(n), a = new Float32Array(n), b = new Float32Array(n), total = sum[m];
   let k = 0;
@@ -249,12 +249,14 @@ function through(n, shape, each) {
  * `{ most, usual, nearly, turned, other }`: the largest distance found between the two surfaces, the middle one, the one 99 of 100
  * stay under (all in the model's own length; a loose part that is gone counts as its own size), and by how many degrees the surface's direction is off on the average; `other`: the share of places that show another material;
  * `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
+ * `weighted`: places and distances by what each loose part counts (`weight`, reduce.mjs), not evenly.
  */
-export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now) } = {}) {
+export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now), weighted = false } = {}) {
+  const counts = weighted ? was.weight : null;
   let d = new Float32Array(points * 2), asked = 0, there = 0;
   let turn = 0, seen = 0, other = 0;
   [[was, now, nowShape], [now, was, wasShape]].forEach(([one, two, shape], way) => {
-    const s = spread(one, points);
+    const s = spread(one, points, weighted ? one.weight : null);
     const done = through(points, shape, (i) => {
       const t = s.t[i] * 3,
         A = one.index[t] * 3,
@@ -265,7 +267,9 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
         a = 1 - b - c,
         on = (p, k) => a * p[A + k] + b * p[B + k] + c * p[C + k],
         q = shape.nearest(on(one.at, 0), on(one.at, 1), on(one.at, 2));
-      d[asked++] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
+      d[asked] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
+      if (counts) d[asked] *= counts[was.index[way ? q.t * 3 : t]];
+      asked++;
       if (!way && one.skin && two.skin && one.skin[one.index[t]] !== two.skin[two.index[q.t * 3]]) other++;
       if (way || !one.towards || !two.towards) return;
       const u = q.t * 3,
@@ -288,7 +292,7 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
   through(Math.ceil(n / step), nowShape, (i) => {
     const v = i * step;
     const q = nowShape.nearest(was.at[v * 3], was.at[v * 3 + 1], was.at[v * 3 + 2]);
-    const x = was.reach ? Math.min(q.d, was.reach[v]) : q.d;
+    const x = (was.reach ? Math.min(q.d, was.reach[v]) : q.d) * (counts ? counts[v] : 1);
     if (x > far) far = x;
   });
   d = d.subarray(0, asked).sort();

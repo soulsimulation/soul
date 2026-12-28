@@ -13,7 +13,8 @@ import { openGlb } from './glb.mjs';
 import { readJpeg, writeJpeg } from './jpeg.mjs';
 import { LIGHT, LIMITS, RICH } from './limits.mjs';
 import { boxOf, facesOf } from './model.mjs';
-import { joined, reduced } from './reduce.mjs';
+import { apart } from './measure.mjs';
+import { joined, reduced, shared, tidy } from './reduce.mjs';
 import { readPng, writePng } from './png.mjs';
 import { modelOf } from './read-gltf.mjs';
 import { takeAnswers } from './index.mjs';
@@ -107,6 +108,65 @@ test('where two materials meet nothing is torn, and no part is stretched from on
     const top = (glass) => boxOf(model.pieces.filter((p) => (model.materials[p.material].see === 'through') === glass));
     assert.ok(top(true)[0][1] > 0.5 && top(false)[1][1] < 0.62, 'each keeps to its half');
   }
+});
+
+test('a small detailed thing keeps its shape beside a large plain one', async () => {
+  const n = 40, wide = 22, floor = { at: [], index: [] }, lumpy = ball(110), small = 0.3;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) floor.at.push((i / n - 0.5) * wide, 0.05 * Math.sin(i * 0.9) * Math.cos(j * 0.7) - 0.05, (j / n - 0.5) * wide);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const k = i * (n + 1) + j;
+      floor.index.push(k, k + 1, k + n + 1, k + n + 1, k + 1, k + n + 2);
+    }
+  }
+  const head = { at: lumpy.at.map((x, i) => x * small + (i % 3 === 1 ? 0.2 : 0)), index: lumpy.index },
+    path = glb('head.glb', [{ ...head, material: 0 }, { ...floor, material: 1 }], [paint(0.9, 0.5, 0.4), paint(0.2, 0.3, 0.3)]);
+  const only = (bytes) => { // the head alone, both standing on the same ground
+    const m = joined(back(bytes).model.pieces.map((p) => ({ ...p, material: 0 })), wide), low = m.at.reduce((l, y, i) => (i % 3 === 1 ? Math.min(l, y) : l), Infinity);
+    return tidy({ ...m, at: m.at.map((y, i) => (i % 3 === 1 ? y - low : y)), weight: null }, m.index.filter((_, i) => m.reach[m.index[i - i % 3]] < 1));
+  };
+  const { rich, report } = await convert(path), off = apart(only(readFileSync(path)), only(rich));
+  assert.ok(report.source.triangles < LIMITS.triangles, 'it may keep every one');
+  assert.ok(off.nearly < 0.002 && off.most < 0.006, `the head, 30 cm high, is ${off.nearly * 1000} mm off nearly everywhere, ${off.most * 1000} at worst`);
+  assert.ok(report.rich.triangles < report.source.triangles / 3, `and still ${report.rich.triangles} triangles do`);
+});
+
+/** One mesh of many loose parts. `each(i)`: `{ at, index }` of the i-th. */
+const together = (n, size, each) => {
+  const at = [], index = [];
+  for (let i = 0; i < n; i++) {
+    const p = each(i), o = at.length / 3;
+    for (const x of p.at) at.push(x);
+    for (const x of p.index) index.push(x + o);
+  }
+  return joined([{ at: Float32Array.from(at), index: Uint32Array.from(index), material: 0 }], size);
+};
+/** The parts of `m` larger than `most`, or the others, as a mesh of its own. */
+const partsOf = (m, most, larger = true) => {
+  const j = joined([{ at: m.at, towards: m.towards, index: m.index, material: 0 }], 10);
+  return tidy({ ...j, weight: null }, j.index.filter((_, i) => (j.reach[j.index[i - i % 3]] > most) === larger));
+};
+
+test('many small parts take nothing from the thing they are in, and get what it leaves', async () => {
+  const body = ball(42), big = 10, screw = ball(4), small = 0.04, leaf = { at: [0, 0, 0, 0.3, 0, 0, 0.3, 0, 0.2, 0, 0, 0.2], index: [0, 1, 2, 0, 2, 3] };
+  const beside = (n, part, scale) =>
+    together(n + 1, big, (i) => {
+      if (!i) return { at: body.at.map((x) => x * big), index: body.index };
+      const h = 2 * (i - 0.5) / n - 1, r = 0.62 * big * Math.sqrt(1 - h * h), a = i * 2.399963, to = [r * Math.cos(a), big * (0.6 + 0.62 * h), r * Math.sin(a)];
+      return { at: part.at.map((x, k) => x * scale + to[k % 3]), index: part.index };
+    });
+  for (const [name, m] of [['200 screws', beside(200, screw, small)], ['1,000 screws', beside(1000, screw, small)], ['4,000 screws', beside(4000, screw, small)], ['3,000 leaves', beside(3000, leaf, 1)]]) {
+    const was = partsOf(m, 1), alone = (x) => apart(was, partsOf(x, 1)).nearly;
+    for (const target of [LIGHT, RICH]) {
+      const even = alone(await reduced({ ...m, weight: null }, target.triangles, big)), now = (await shared(m, target.triangles, big, target)).mesh;
+      assert.ok(now.index.length / 3 <= target.triangles, `${name}, ${target.name}: ${now.index.length / 3} triangles`);
+      assert.ok(alone(now) <= Math.max(even * 1.6, target.shift * big * 1.1), `${name}, ${target.name}: the large thing ${alone(now) * 1000} mm off, evenly ${even * 1000}`);
+    }
+  }
+  // Taken evenly every screw goes and most of the room stays unused.
+  const m = beside(1000, screw, small), roomy = (await shared(m, 40_000, big, RICH)).mesh;
+  assert.equal(partsOf(await reduced({ ...m, weight: null }, 40_000, big), 1, false).index.length, 0);
+  assert.ok(partsOf(roomy, 1, false).index.length / 3 > 30_000, `${partsOf(roomy, 1, false).index.length / 3} triangles of screws`);
 });
 
 test('twenty paints are drawn in one part, and six small pictures from one sheet with their own colours', async () => {
