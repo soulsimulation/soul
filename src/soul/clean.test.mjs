@@ -101,7 +101,7 @@ const CLEANS = /\b(?:clean(?:Name|Text|Entry|All|About)|unticked|shownKindWords|
 /** The same for words that come in as JSON: from the world's services, a file kept earlier or a command. */
 const PARSES = /\.json\(\)|\bJSON\.parse\(/;
 const KNOWN = {
-  'src/brief/copy.mjs': [10, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed'],
+  'src/brief/copy.mjs': [11, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed; of a wood\'s plants two numbers are kept'],
   'src/brief/customs.mjs': [1, 'a row\'s words, cleaned as the row was made, cut to their room'],
   'src/check/state.mjs': [2, 'parsed here, cleaned as an entry two lines on (`cleanEntry`); the entries as they are, for a creator\'s own edit (`kindsNamed`)'],
   'src/creator/area-cover.mjs': [1, 'cleaned where it is a name (`named`)'],
@@ -143,7 +143,7 @@ const KNOWN_JSON = Object.fromEntries([
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/models/shown 1, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 4, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, clock/weather 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 4, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, clock/weather 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
     'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 19, daemon/ops-creator 16'],
   ['a page that shows what this computer\'s own client answered',
