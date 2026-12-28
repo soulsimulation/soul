@@ -68,15 +68,16 @@ const placeOf = (p) => {
 
 /**
  * The moments of the home: `souls` are listSouls's rows ({id, name, world}). Rows newest first, each with every event
- * in it. `day` keeps one calendar day; `days` the newest n days that have any.
+ * in it. `day` keeps one calendar day; `days` the newest n days that have any; `of` the rows that Soul was in, told whole,
+ * under the ids they have in the whole list.
  */
-export function momentsOf(home, souls, { day = null, days = DAYS, env = {} } = {}) {
+export function momentsOf(home, souls, { day = null, days = DAYS, of = null, env = {} } = {}) {
   const events = [];
   const on = new Map();
   for (const s of souls) {
     const dir = join(home, 'souls', s.id), places = placesOf(dir);
     on.set(s.id, readRecordings(dir).on);
-    for (const d of soulDay(dir, { days: day ? 366 : days }).days) {
+    for (const d of soulDay(dir, { days: day || of ? 366 : days }).days) {
       if (day && d.day !== day) continue;
       for (const e of d.entries) {
         const p = placeOfEntry(e, places);
@@ -94,7 +95,7 @@ export function momentsOf(home, souls, { day = null, days = DAYS, env = {} } = {
     const fresh = { first: e, last: e.at, events: [e] };
     rows.push(fresh); if (key) open.set(key, fresh);
   }
-  const shaped = rows.map((r) => shapeRow(home, r, on, env));
+  const shaped = rows.map((r) => shapeRow(home, r, on, env)).filter((r) => !of || r.souls.some((s) => s.id === of));
   const kept = [...new Set(shaped.map((r) => r.day))].sort((a, b) => b.localeCompare(a)).slice(0, day ? 1 : days);
   return shaped.filter((r) => kept.includes(r.day)).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
@@ -180,7 +181,7 @@ export function fitRows(rows) {
 }
 
 /** `moments …` for the home's Souls (`souls`, listSouls's rows). `served(world, day)` is for tests. */
-export async function momentsCommand(home, args, { souls, served = null, env = {} } = {}) {
+export async function momentsCommand(home, args, { souls, of = null, served = null, env = {} } = {}) {
   const at = (flag) => { const k = args.indexOf(flag); if (k < 0) return undefined; const v = args[k + 1]; if (v === undefined || v.startsWith('--')) throw fail('moments-usage', USAGE); return v; };
   const day = at('--day') ?? null, daysWord = at('--days');
   const known = new Set(['--day', '--days', '--json']);
@@ -188,7 +189,7 @@ export async function momentsCommand(home, args, { souls, served = null, env = {
   if (day !== null && !/^\d{4}-\d\d-\d\d$/.test(day)) throw fail('moments-usage', '--day is YYYY-MM-DD');
   const days = daysWord === undefined ? DAYS : Number(daysWord);
   if (!Number.isSafeInteger(days) || days < 1 || days > DAYS_MOST) throw fail('moments-usage', `--days is 1 to ${DAYS_MOST}`);
-  const rows = await markServed(home, momentsOf(home, souls, { day, days, env }), { served });
+  const rows = await markServed(home, momentsOf(home, souls, { day, days, of, env }), { served });
   if (args.includes('--json')) return { ok: true, moments: rows.map(({ worldUs: _w, ...r }) => r) };
   return fitRows(rows);
 }

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { homeCommand, listSouls } from '../home/commands.mjs';
-import { ANSWER_MOST, ROW_ID, TOGETHER_MS, fitRows, momentsCommand, momentsOf, servedDay } from './moments.mjs';
+import { ANSWER_MOST, ROW_ID, TOGETHER_MS, fitRows, momentsCommand, momentsOf, rowById, servedDay } from './moments.mjs';
 import { recordingsDir } from './recordings.mjs';
 import { recordingsCommand } from './recall.mjs';
 
@@ -106,6 +106,28 @@ test('events at one place more than two minutes apart are two rows; --day and --
   assert.deepEqual(rows[0].souls.map((s) => s.name), ['Bo']);
   assert.deepEqual(momentsOf(home, souls(home), { day: '2026-12-03' }).map((r) => r.place.name), ['The pond']);
   assert.ok(momentsOf(home, souls(home), { days: 1 }).every((r) => r.day === '2026-12-04'));
+});
+
+test('a Soul may be named with a command of the home\'s: its own moments, told whole under the same ids; news and what pictures need answer as without it', async () => {
+  const home = homeWith(), all = momentsOf(home, souls(home)), of = async (...args) => (await homeCommand(home, 'moments', ['--json', ...args])).moments;
+  const his = await of('--soul', BO);
+  assert.deepEqual(his.map((r) => r.id), all.filter((r) => r.souls.some((s) => s.id === BO)).map((r) => r.id));
+  assert.deepEqual(his.map((r) => r.place.name), ['Gate', 'Music hall']);
+  assert.deepEqual(his[1].souls.map((s) => s.name).sort(), ['Bo', 'Mira'], 'who else was there is told too');
+  assert.deepEqual((await of('--soul', 'mira')).map((r) => r.place.name), ['Yard', 'Music hall', 'The pond'], 'by its name too');
+  await assert.rejects(of('--soul', 'Cy'), { code: 'no-such-soul' });
+  await assert.rejects(of('--soul'), { code: 'moments-usage' });
+  // Mira was somewhere on eight newer days: the day the two met is not among her newest seven, and is Bo's newest
+  const met = (soul, time) => arrive(`arrival:garden:met:${soul}`, time, 'garden-7', 'Music hall', '2026-11-20');
+  const apart = homeWith({ [MIRA]: [met(MIRA, '09:00:00'), ...Array.from({ length: 8 }, (_, k) => arrive(`arrival:garden:${k}:yard`, '10:00:00', 'garden-9', 'Yard', `2026-12-0${k + 1}`))], [BO]: [met(BO, '09:01:00')] });
+  const asked = async (soul) => (await homeCommand(apart, 'moments', ['--json', '--soul', soul])).moments, [one] = await asked(BO);
+  assert.deepEqual(one.souls.map((s) => s.name), ['Mira', 'Bo'], 'the other is told however long ago it was for her');
+  assert.equal(rowById(apart, souls(apart), one.id)?.id, one.id, 'and its id films it');
+  assert.equal((await asked(MIRA)).length, 7, 'her newest seven days');
+  const plain = async (command, ...args) => homeCommand(home, command, args).catch((e) => ({ refused: e.code }));
+  assert.deepEqual(await plain('news', '--soul', BO), await plain('news'));
+  assert.deepEqual(await plain('recordings', 'setup', '--soul', BO), await plain('recordings', 'setup'));
+  assert.notEqual((await plain('recordings', 'setup')).code, 'usage');
 });
 
 test('the answer fits 2,000 characters with the rest counted; --json gives all; a world that no longer serves the day says so', async () => {

@@ -404,6 +404,14 @@ async function openDashboard(home, { within = 15_000, trace = null } = {}) {
   return { ok: true, url: said.url, ...(said.log ? { log: said.log } : {}), pid: child.pid, note: 'Give your owner this address to open in their browser; `log` is its Log page, every command, answer, word and wake, live. The page runs on this computer only and reads only this home; it closes after an hour unused, and `dashboard` again gives a new address.' };
 }
 
+/** The Soul named with a command that is the home's and no one Soul's (`Mira moments` comes as `--soul <id>`), and the words
+ *  without it: `{ id, rest }`. A command that needs none answers as it does without the name. A name nobody here has is refused. */
+function soulNamed(home, args) {
+  const k = args.indexOf('--soul'), named = args[k + 1];
+  if (k < 0 || !named || named.startsWith('--')) return { rest: args };
+  return { id: chooseSoul(home, named), rest: args.filter((_, i) => i !== k && i !== k + 1) };
+}
+
 export async function homeCommand(home, command, args = [], options = {}) {
   const asAt = args.indexOf('--as'), as = asAt < 0 ? undefined : args[asAt + 1];
   if (['login', 'accounts', 'logout'].includes(command)) return accountCommand(home, command, args);
@@ -457,15 +465,19 @@ export async function homeCommand(home, command, args = [], options = {}) {
     if (rest.length) throw new Refused('dashboard-usage', 'dashboard [--json] [--trace <session file>]');
     return openDashboard(home, { ...options, trace });
   }
-  if (command === 'news') return newsCommand(home, args);
+  if (command === 'news') return newsCommand(home, soulNamed(home, args).rest);
   // K51 (#6203): every Soul of the home in one line each; a read that starts no client.
   if (command === 'cast') return (await import('./cast.mjs')).castCommand(home, args, { souls: listSouls(home) });
   // #6086 (K35): the owner's yes to recordings, and pictures of remembered moments made from the world's history.
   // K56 (#6208): the cast's shot list, every Soul of the home's notable moments in one list; a read of the home's records.
-  if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home), env: process.env });
+  // With a Soul named, those it was in.
+  if (command === 'moments') {
+    const { id, rest } = soulNamed(home, args);
+    return (await import('../shoot/moments.mjs')).momentsCommand(home, rest, { souls: listSouls(home), of: id, env: process.env });
+  }
   if (command === 'recordings') {
     // souls#6569: what pictures need on this computer, the home's and no one Soul's; with the owner's yes, the missing piece.
-    if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, args.slice(1), { env: process.env });
+    if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, soulNamed(home, args.slice(1)).rest, { env: process.env });
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { playwrightFor, recordingsCommand } = await import('../shoot/recall.mjs');
     // soulsimulation/soulsimulation#10889: any past moment from any place is the world's, not a Soul's: none is chosen,
