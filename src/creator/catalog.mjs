@@ -295,6 +295,15 @@ const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')
 const raises = (command) => / eden:(?:hill|mountain) /.test(command);
 const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` ${raises(r.dig) ? 'Raise it' : 'Dig it'}: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
 
+/** What `find` leaves out by its filters though its name was asked for, with the command that finds it; null for nothing. */
+function leftByFilter(entries, q, { category, has, undrawn }) {
+  for (const f of [...(category && has.length ? [{ has }, { category }] : []), {}]) {
+    const hits = found(entries, q, { has: [], ...f, undrawn }).hits.slice(0, 25), one = byName(hits) && hits[0].row;
+    if (one) return `${one.kind} is there, in ${one.category ?? 'no category'}: \`${commandPrefix()} god find ${q}${f.category ? ` --category ${f.category}` : ''}${(f.has ?? []).map((h) => ` --has ${h}`).join('')}\``;
+  }
+  return null;
+}
+
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
 export function answer(verb, args, entries, { scenes = [] } = {}) {
   const a = [...args];
@@ -312,9 +321,11 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
   if (verb === 'find') {
     if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all] [--undrawn]' };
     const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25);
-    const own = q && !byName(hits) ? { your_own: yourOwn(words(q)) } : {};
+    // a kind of that name which the filters left out is there: nobody has to make one
+    const past = q && !byName(hits) && (category || has.length) ? leftByFilter(entries, q, { category, has, undrawn }) : null;
+    const own = past ? { without: past } : q && !byName(hits) ? { your_own: yourOwn(words(q)) } : {};
     if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out, ...own };
-    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.${own.your_own ? ` Or: ${own.your_own}.` : ''} One that does something: \`${commandPrefix()} god help acts\` has a whole one to copy.`;
+    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.${own.without ? ` ${own.without}.` : own.your_own ? ` Or: ${own.your_own}.` : ''} One that does something: \`${commandPrefix()} god help acts\` has a whole one to copy.`;
     return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
   }
   if (verb === 'recommend') {

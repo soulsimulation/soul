@@ -3,7 +3,7 @@
 // fixtures: the words as souls-god reads them, and the batch each makes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENTRY, announceAt, requestOf, withAnnounce } from './souls-god.mjs';
+import { ENTRY, announceAt, noticeBeside, requestOf, withAnnounce } from './souls-god.mjs';
 
 const refusal = (f) => { try { f(); } catch (e) { return e; } assert.fail('not refused'); };
 const NOW = 7_000_000_000, HOUR = 3_600_000_000;
@@ -57,4 +57,44 @@ test('announce <id>: the notice in the thing\'s parent at its spot; a thing held
   assert.deepEqual(announceAt('aa-5', nodes), { into: 'aa-1', at: [3000, 0, 3000] });
   assert.equal(refusal(() => announceAt('zz-9', nodes)).code, 'edit.node-missing');
   assert.equal(refusal(() => announceAt('aa-0', nodes)).code, 'announce.no-spot');
+});
+
+// A stool with a notice was refused at every spot: the notice stood in it, and the free spot the refusal named was refused the same way.
+const ENTRIES = { 'eden:calendar_entry': { kind: 'eden:calendar_entry', geometry: { bounds_mm: [700, 1120, 640] } }, 'eden:stool': { kind: 'eden:stool', geometry: { bounds_mm: [360, 450, 360] } }, 'eden:table': { kind: 'eden:table', geometry: { bounds_mm: [1200, 735, 800] } }, 'eden:cup': { kind: 'eden:cup', geometry: { bounds_mm: [90, 95, 90] } } };
+const worldOf = (space) => ({ nodes: space.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => c / 1000) } : {}) })), kinds: {}, space, entries: ENTRIES });
+const GROUND = [{ id: 'aa-0', kind: 'souls:place', parent: null }, { id: 'aa-1', kind: 'eden:ground@1', parent: 'aa-0', pos: [0, 0, 0] }];
+const noticed = (words, world) => { const a = requestOf(words); return noticeBeside(withAnnounce(a.req.ops, { ...a.announce, start: NOW }), world); };
+/** How far apart two boxes on the plan are along the axis they are clear on, mm; 0 or less: they stand through each other. */
+const apart = (a, b) => { const [p, q] = [a, b].map((o) => ENTRIES[o.kind].geometry.bounds_mm); return Math.max(Math.abs(a.at[0] - b.at[0]) - (p[0] + q[0]) / 2, Math.abs(a.at[2] - b.at[2]) - (p[2] + q[2]) / 2); };
+
+test('place --announce: the notice stands beside the thing, not in it, clear of what is there, still tied to it', () => {
+  const [stool, board, link] = noticed(['place', 'eden:stool', '--in', 'aa-1', '--at', '14,0,24', '--announce', 'A new stool'], worldOf(GROUND));
+  assert.deepEqual(stool.at, [14000, 0, 24000], 'the thing where it was asked for');
+  assert.ok(apart(stool, board) > 0, `${board.at}`);
+  assert.ok(Math.hypot(board.at[0] - 14000, board.at[2] - 24000) < 1500, 'next to it');
+  assert.deepEqual([board.in, board.name, board.fields[ENTRY.words].words], ['aa-1', 2, 'A new stool']);
+  assert.deepEqual(link, tie(2, 1));
+  // a table where the notice would go first: it goes round it
+  const table = { id: 'aa-7', kind: 'eden:table', parent: 'aa-1', pos: [14_900_000, 0, 24_000_000], solids: [[0, 0, 600, 400, 0]] };
+  const [, beside] = noticed(['place', 'eden:stool', '--in', 'aa-1', '--at', '14,0,24', '--announce', 'A new stool'], worldOf([...GROUND, table]));
+  assert.ok(apart(beside, { kind: 'eden:table', at: [14900, 0, 24000] }) > 0, `${beside.at}`);
+});
+
+test('--announce: with no parent named the notice names none either; of a row it is clear of each; a cup\'s is beside its table', () => {
+  const [, free] = noticed(['place', 'eden:stool', '--at', '14,24', '--announce', 'x'], worldOf(GROUND));
+  assert.ok(!('in' in free) && free.on_ground === true, JSON.stringify(free));
+  const row = noticed(['place', 'eden:table', '--in', 'aa-1', '--at', '0,0,0', '--row', '3', '--gap', '1.5', '--announce', 'Tables'], worldOf(GROUND));
+  const things = row.filter((o) => o.kind === 'eden:table'), board = row.find((o) => o.kind === ENTRY.kind);
+  assert.equal(things.length, 3);
+  for (const t of things) assert.ok(apart(t, board) > 0, `${t.at} and ${board.at}`);
+  const table = { id: 'aa-7', kind: 'eden:table', parent: 'aa-1', pos: [5_000_000, 0, 5_000_000], solids: [[0, 0, 600, 400, 0]] };
+  const [, cups] = noticed(['place', 'eden:cup', '--in', 'aa-7', '--at', '0,0.735,0', '--announce', 'Tea'], worldOf([...GROUND, table]));
+  assert.equal(cups.in, 'aa-1');
+  assert.ok(apart(cups, { kind: 'eden:table', at: [5000, 0, 5000] }) > 0, `${cups.at}`);
+});
+
+test('--announce with no room for the notice places nothing, and says it is the notice', () => {
+  const wall = { id: 'aa-9', kind: 'eden:table', parent: 'aa-1', pos: [0, 0, 0], solids: [[0, 0, 40000, 40000, 0]] };
+  const e = refusal(() => noticed(['place', 'eden:stool', '--in', 'aa-1', '--at', '0,0,0', '--announce', 'x'], worldOf([...GROUND, wall])));
+  assert.match(e.message, /^the notice: .*nothing was placed/);
 });

@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#11484: `define ... --place`, and a record with notes in it. No world, no daemon.
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -114,4 +114,16 @@ test('the thing goes under the claim and the build its kind was defined under, b
   const { ops: [op], build, step, claim } = sent.at(-1);
   assert.deepEqual([op.kind, build, step, claim], ['mine:loom@1a2b', 'shop', 'looms', req.claim]);
   assert.ok(claim);
+});
+
+test('a record make or adopt kept is defined by the name their answers give it, wherever that is typed', () => {
+  const was = process.env.SOULS_HOME, home = join(dir, 'home', '.souls');
+  mkdirSync(join(home, 'kinds-own'), { recursive: true });
+  writeFileSync(join(home, 'kinds-own', 'mine.loom.json'), TEXT);
+  process.env.SOULS_HOME = home;
+  try {
+    assert.equal(requestOf(['define', 'kinds-own/mine.loom.json']).req.ops[0].op, 'define');
+    assert.equal(refused(['define', 'kinds-own/mine.other.json']).code, 'file-unreadable');
+    assert.equal(refused(['define', 'kinds-own/../config.json']).code, 'file-unreadable', 'a record kept there, nothing else of the home');
+  } finally { if (was === undefined) delete process.env.SOULS_HOME; else process.env.SOULS_HOME = was; }
 });

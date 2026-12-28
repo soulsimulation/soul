@@ -186,3 +186,13 @@ test('souls#6723: a form scores below a whole synonym: "make" is the workbench (
   assert.deepEqual(search(library, 'sit', { limit: 3 }).map((h) => h.row.kind), ['eden:log', 'eden:pew', 'eden:sofa']);
   assert.deepEqual(recommend(library, 'a place to sit').needs.map((n) => [n.for, n.picks.map((p) => p.kind)]), [['sit', ['eden:log', 'eden:pew', 'eden:sofa']]]);
 });
+
+test('find: a kind of that name left out by a filter is named with the command that finds it, not "make your own"', () => {
+  const lib = [entry('eden:chair', 'furniture', 'A wooden chair.', { slots: { seat: { admits: 'body', posture: 'sit' } } }), entry('eden:pew', 'seating', 'A pew.')];
+  const said = answer('find', ['chair', '--category', 'seating', '--has', 'slot:sit'], lib);
+  assert.deepEqual([said.matches, 'your_own' in said], [[], false]);
+  assert.match(said.without, /^eden:chair is there, in furniture: `.*god find chair --has slot:sit`$/);
+  assert.match(answer('find', ['chair', '--category', 'seating', '--lines'], lib), /eden:chair is there, in furniture: `.*god find chair`\./);
+  assert.match(answer('find', ['chair', '--has', 'form:ring'], lib).without, /god find chair`$/);
+  assert.ok(answer('find', ['rowboat', '--category', 'seating'], lib).your_own, 'none anywhere: your own');
+});

@@ -545,7 +545,7 @@ export const FIX = {
   'kind.audience': 'define a kind for everyone (no audience)',
   'kind.namespace': 'name it in your own namespace (not souls: or eden:, nor one the world\'s own kinds use)',
   'kind.field-reserved': 'number your kind\'s state fields from 28 to 79: lower numbers are a thing\'s own facts (27 names the entry it borrows) and higher ones the engine\'s (marks, a tint, schedules)',
-  'kind.collision':'that kind is defined already: place it by the full name describe lists',
+  'kind.collision': 'nothing is wrong: the very same is defined already, by the name `detail` says. Place it by that whole name; by the short one the form defined last is placed',
   'kind.model': 'looks.model names an upload as "upload:1220<64 hex>", the hash upload answered',
   'kind.model-unknown': 'upload the model first (souls-god upload <file>) and name the hash it answers; a held upload cannot be used until it is released',
   'kind.in-use': 'remove the things of that kind first, and change or remove a kind whose form creates it, or do it in the same batch',
@@ -985,10 +985,18 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
   throw usage(`one of ${VERBS.join(', ')}`);
 }
 
+/** `kinds-own/<name>.json` as the answers of `make` and `adopt` name a record they keep (`saved`): in the home, wherever `define` is typed. */
+function keptRecord(name) {
+  if (!/^kinds-own\/[^/\\]+\.json$/.test(name) || existsSync(name)) return name;
+  const file = join(findHome({ cwd: process.cwd(), env: process.env, homedir: homedir() }), name);
+  return existsSync(file) ? file : name;
+}
+
 /** #3697: the record a define or define-kit sends, read from its file, and what a kit did not carry. */
 export function definitionOf(verb, words) {
   const args = [...words];
   const ns = takeOpt(args, '--ns');
+  args[0] &&= keptRecord(args[0]);
   if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : `${verb} <${verb === 'define-kit' ? 'kit' : 'activity'}.json> [--ns <namespace>]`);
   let text;
   if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
@@ -1247,7 +1255,7 @@ export function announceVerbOf(words) {
 
 /**
  * souls#6475: the batch with a notice at its first placed thing appended: a calendar entry in that thing's parent at its
- * spot (always `at`: a notice is at the thing, not beside a notice board), from `start` (world µs) for `minutes`, under
+ * spot (`noticeBeside` then finds the free one next to it), from `start` (world µs) for `minutes`, under
  * the next free name, linked `place` to the thing (#8543). The place must have a spot (`--at`, or a relation that chose one).
  */
 export function withAnnounce(ops, { words, minutes, start }) {
@@ -1260,6 +1268,41 @@ export function withAnnounce(ops, { words, minutes, start }) {
   // a thing with no parent named: its notice stands in what lies there too
   const beside = ({ in: into, ...o }) => (thing.in === undefined ? o : { ...o, in: into });
   return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...beside(o), ...(thing.on_ground ? { on_ground: thing.on_ground } : {}), name })), ...tie];
+}
+
+/** What stands in others and has no foot of its own to put a notice beside: a cup is announced beside its table. */
+const FLOORS = /:(place|world|ground|floor|room)$/;
+/**
+ * `withAnnounce`'s batch with its notice beside the placed thing, at the nearest free spot, as `announce <id>` puts one
+ * (souls#7997): a notice is a solid board, and at the thing's own spot the world refuses both, whatever spot one asks for
+ * (`edit.overlaps-thing`). What the batch places is not in the copy yet, so its footprints are laid on its plan first.
+ * `world`: the copy's `describe`, its `space` and the kinds' entries, as `resolve` takes them.
+ */
+export function noticeBeside(ops, world) {
+  const k = ops.findLastIndex((o) => o.op === 'place' && o.kind === ENTRY.kind), thing = ops.find((o) => o.op === 'place');
+  if (k < 0 || thing === ops[k]) return ops;
+  const ground = world.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id ?? null, of = (n) => `placed-${n}`;
+  const space = [...world.space], nodes = [...world.nodes], named = new Set();
+  ops.forEach((o, i) => {
+    if (o.op !== 'place' || i === k || !Array.isArray(o.at)) return;
+    const parent = o.in === undefined ? ground : named.has(o.in) ? of(o.in) : String(o.in), id = of(o.name ?? `at ${i}`), half = ((o.yaw ?? 0) * Math.PI) / 360_000;
+    const b = world.entries?.[String(o.kind).split('@')[0]]?.geometry?.bounds_mm, plan = Array.isArray(b) ? [Math.ceil(b[0] / 2), Math.ceil(b[2] / 2)] : [500, 500];
+    named.add(o.name);
+    nodes.push({ id, kind: String(o.kind), parent, at: o.at });
+    space.push({ id, kind: String(o.kind), parent, pos: o.at.map((c) => c * 1000), rot: [Math.cos(half), 0, Math.sin(half), 0].map((c) => Math.round(c * 2 ** 30)), solids: [[0, 0, ...plan, 0]] });
+  });
+  const by = new Map(nodes.map((n) => [String(n.id), n]));
+  let near = by.get(of(thing.name ?? `at ${ops.indexOf(thing)}`));
+  while (by.get(String(near?.parent)) && !FLOORS.test(String(by.get(String(near.parent)).kind).split('@')[0])) near = by.get(String(near.parent));
+  const { name, in: into, on_ground, ...notice } = ops[k];
+  let got;
+  try { got = resolve({ op: 'edit', ops: [notice] }, { near: near.id, dist: EVENT_NEAR_M }, { ...world, nodes, space }).ops[0]; } catch (e) {
+    e.message = `the notice: ${e.message}; nothing was placed`;
+    throw e;
+  }
+  // a spot with no parent named stands in what lies there, as the thing itself does
+  const { in: found, on_ground: grounded, name: _, ...put } = got, free = thing.in === undefined && String(found) === String(ground);
+  return ops.with(k, { ...put, name, ...(free ? {} : { in: found }), ...(grounded ? { on_ground: grounded } : {}) });
 }
 
 /** souls#6475: the notice at a thing in `nodes` (describe's, mm): in its parent at its spot, or at its nearest holder's with one. */
@@ -2685,9 +2728,15 @@ if (isMain(import.meta.url)) {
         process.exit(1);
       }
     }
-    // souls#6475: place's or batch's --announce: the notice at the placed thing, in the same edit (one undo takes both)
+    // souls#6475: place's or batch's --announce: the notice beside the placed thing, in the same edit (one undo takes both)
     if (req?.ops && asked.announce && asked.announce.node === undefined) {
-      try { req = { ...req, ops: withAnnounce(req.ops, { ...asked.announce, start: await nowOf() }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
+      try {
+        const noticed = withAnnounce(req.ops, { ...asked.announce, start: await nowOf() });
+        const d = await ask({ op: 'describe' }, 15_000), s = await ask({ op: 'space', now: true }, 15_000), no = [d, s].find((a) => a?.ok === false);
+        if (no) { out(withFix(no)); process.exit(1); }
+        const kinds = kindsHere(), own = noticed.some((o) => o.op === 'place' && !kinds[String(o.kind).split('@')[0]]) ? Object.fromEntries((await ownKinds()).reverse().map((e) => [String(e.kind), e])) : {};
+        req = { ...req, ops: noticeBeside(noticed, { ...d, space: s.nodes ?? [], entries: { ...kinds, ...own } }) };
+      } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message, ...(e.nearest ? { nearest: e.nearest } : {}) })); process.exit(1); }
     }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
@@ -2773,7 +2822,7 @@ if (isMain(import.meta.url)) {
         said = await runMake(asked.make, { home, ask, library: async () => [...await ownKinds(), ...Object.values(kindsHere())], near: (words) => nearKinds(Object.values(kindsHere()), words),
           place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator),
           instead: async (id, kind, record) => ask({ op: 'edit', ops: await insteadOps(id, kind, record, ask, kindsHere()), ...(scoped ? { claim: scoped } : {}) }) });
-      } catch (e) { said = { ok: false, code: e.code ?? 'make.failed', detail: String(e.message ?? e).slice(0, 600), ...(e.near ? { near: e.near } : {}) }; }
+      } catch (e) { said = { ok: false, code: e.code ?? 'make.failed', detail: String(e.message ?? e).slice(0, 600), ...Object.fromEntries(['near', 'holds', 'first', 'then_back', 'fix'].filter((k) => e[k]?.length).map((k) => [k, e[k]])) }; }
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
