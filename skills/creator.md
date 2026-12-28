@@ -99,6 +99,7 @@ detail (`help shapes`; any shape: `help model`); what it does (`help acts`). Sen
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
 - `acts`: a whole thing to copy; what moves, glows, does something.
+- `ways`: Souls are to go up on a thing of yours, into it, or stand on it.
 - `activities`: from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.

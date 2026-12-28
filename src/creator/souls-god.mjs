@@ -408,6 +408,7 @@ import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
 import { insteadOps, makeOf, runMake } from './make.mjs';
+import { nothingToDo } from './ways-up.mjs';
 import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
@@ -2389,9 +2390,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'ways', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', climb: 'ways', floor: 'ways', floors: 'ways', stairs: 'ways', ladder: 'ways', ladders: 'ways', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
@@ -2704,7 +2705,7 @@ if (isMain(import.meta.url)) {
         place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator) });
       const same = said.defined?.defines ? await sameName(ask, await ask({ op: 'describe' }).catch(() => ({})), said.defined.defines) : [];
       if (same.length) said.same_name = same;
-      out(withFix({ ...said, ...missed() }));
+      out(withFix({ ...said, ...(said.ok === false ? {} : nothingToDo([said.record], { god: `${commandPrefix()} god` })), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2818,7 +2819,7 @@ if (isMain(import.meta.url)) {
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
     const said = await withNoWayIn(answer, asked.creator, levelNear);
-    out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : { ...undrawnNote(req, kindsHere, answer), ...nothingToDo((req?.ops ?? []).filter((o) => o?.op === 'define').map((o) => recordIn(o.entry)), { god: `${commandPrefix()} god` }) }), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)
