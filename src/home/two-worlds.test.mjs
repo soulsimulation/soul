@@ -14,10 +14,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gateway } from '../../test/stand-in-gateway.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { placeAdopted, resolve } from '../creator/souls-god.mjs';
+import { kindsIn } from '../check/state.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { encode } from '../history/day.mjs';
 import { refreshEntries } from '../pair/pair.mjs';
 import { runtimeOf } from './home.mjs';
+import { kindsDir } from './kinds-dir.mjs';
 
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1'), PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const id = (n) => `${HEX}-${n}`, at = (n) => [SCOPE, n], map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
@@ -119,7 +121,7 @@ test('a creator\'s field by its name and an import are read by their own world\'
     writeFileSync(join(home, 'kinds', `${world}.kinds`), 'x');
     const { bind, creatorOp } = await import(`../daemon/ops-creator.mjs?${world}`), editsWaiting = new Map();
     bind({
-      ageAfter: async () => ({}), answer: creatorOp, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home,
+      ageAfter: async () => ({}), answer: creatorOp, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => kindsIn(kindsDir(home, world)), home,
       INTENT_MOST: 1 << 20, note() {}, queued: [], save() {}, scope: SCOPE, seat: { world, grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0, unanswered: [] }, unhex: () => new Uint8Array(),
       send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1 })),
       wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => `souls:kind@1220${'e'.repeat(64)}`, wireEdit: (...a) => { sent[world] = JSON.parse(a.at(-1)); return new Uint8Array(8); } },

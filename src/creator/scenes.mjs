@@ -742,6 +742,11 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (answer.ok === false) return { ...answer, ...said, req };
   const things = Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[i + 1] ?? null]));
   const furnished = a.dry ? [] : await furnishAfter(markedOf(ops, things), ask);
+  if (answer.furnish && furnished.some((f) => f.ok)) { // the world's answer to the scene itself: all its rooms were empty then
+    const { bareHouses, bareSaid } = await import('./furnish.mjs'), own = () => entries; // (its recipes: only for such a one)
+    delete answer.furnish;
+    Object.assign(answer, bareSaid(bareHouses(made.ops, answer.names, own, own).filter((h) => !furnished.some((f) => f.ok && f.thing === h.thing))));
+  }
   const undo = furnished.some((f) => f.ok) ? `one undo takes back each furnishing (${furnished.filter((f) => f.ok).length}), then one the scene` : 'one undo takes the whole scene back';
   return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo }), ...(furnished.length ? { furnished } : {}), req };
 }
