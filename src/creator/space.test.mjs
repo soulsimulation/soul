@@ -46,7 +46,7 @@ test('the arguments, as today\'s', () => {
   assert.deepEqual(parseSpace('where', ['3,-4']), { verb: 'where', at: '3,-4', page: null });
   assert.deepEqual(parseSpace('clear', ['plaza', '--size', '10x8']).size, [10, 8]);
   assert.deepEqual(parseSpace('free', ['10x8', '--near', 'plaza']), { verb: 'free', at: 'plaza', size: [10, 8], page: null });
-  for (const [v, a] of [['where', []], ['clear', ['1,1']], ['clear', ['1,1', '--size', '10']], ['free', ['10x8']], ['reach', ['a', 'b']]]) {
+  for (const [v, a] of [['where', []], ['clear', ['1,1']], ['clear', ['1,1', '--size', '10']], ['free', ['plaza']], ['reach', ['a', 'b']]]) {
     assert.throws(() => parseSpace(v, a), { code: 'usage' }, `${v} ${a.join(' ')}`);
   }
 });

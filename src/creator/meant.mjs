@@ -168,6 +168,14 @@ export function asMeant(given, verbs) {
   }
   if (words[0] === 'remove' && words.length > MANY_AT_ONCE + 1 && !words.slice(1).some(isFlag)) words = ['select', '--ids', words.slice(1).join(','), '--remove'];
   if (words[0] === 'recolor') words = recolorWords(words.slice(1), flags);
+  // when a place is open is `hours`' to set (soulsimulation/soulsimulation#11610)
+  if (words[0] === 'about' && ['--open', '--hours', '--closed'].some((w) => words.includes(w))) {
+    if (words.some((w) => ['--title', '--alias', '--use', '--what', '--set', '--clear'].includes(w))) throw usage(`two commands: \`hours ${isFlag(words[1]) ? '<id>' : words[1]} --open 09:00-17:00\` sets when it is open, \`about\` the rest. Nothing was sent`);
+    words = ['hours', ...words.slice(1).map((w) => (w === '--hours' ? '--open' : w))];
+    flags.push('that as `hours`');
+  }
+  // the creator's own name for itself, and the way round that a person says it
+  if (words[0] === 'own') words = words.filter((w) => w !== '--to').map((w, k) => { if (k !== 2 || w !== 'me') return w; flags.push('me as god, the creator'); return 'god'; });
   // `set <id> on=true`, `set <id> --state on=true`, `set <id> --on true`
   if (words[0] === 'set' && words.length > 2) {
     const [, id, ...more] = words, [first, ...value] = more[0] === '--state' ? more.slice(1) : [more[0].replace(/^--/, ''), ...more.slice(1)];
