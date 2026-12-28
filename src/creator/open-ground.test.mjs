@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { runSpace } from './space.mjs';
+import { ringsFrom } from './open-ground.mjs';
 
 // Wishes of round two, made small. The ground of a world with a mill at 0,0, a path past it, a wood round both and a meadow
 // further off: what `free` answers whoever wants a place near the mill.
@@ -50,6 +51,12 @@ test('wood on every side: the nearest off the path is given, and the answer says
   assert.equal(a.world, 'takes');
   assert.ok(!hits(a.at, [12, 12], [-90, 5, 90, 9]), `${a.at}: less than a metre of the lane`);
   assert.equal(a.across.at(-1), 'old wood: about 4 trees, bushes or rocks');
+  // --most keeps its order, and says of each spot what is in it
+  const many = await free([mill, path, { ...wood, outline: box(-200, -200, 200, 200) }], ['14x14', '--near', '0,0', '--most', '3']);
+  assert.deepEqual(many.spots.map((s) => s.across), Array(3).fill(['old wood: about 4 trees, bushes or rocks']), JSON.stringify(many.spots));
+  // something small looks farther out at some thousand spots, not at a quarter of a million
+  const spots = [...ringsFrom({ point: [0, 0], fills: [], rooms: [] }, [1, 1], 60, 250)];
+  assert.ok(spots.length > 5000 && spots.length < 15_000, `${spots.length} spots`);
   // and paved from end to end, a spot on the paving rather than none
   const paved = await free([{ ...path, line: [[-200_000, 0], [200_000, 0]], width: 400_000 }], ['14x14', '--near', '0,0']);
   assert.deepEqual([paved.at, paved.across, paved.nearer], [[0, 0], ['mill lane'], undefined]);

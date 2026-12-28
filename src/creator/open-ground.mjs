@@ -20,7 +20,7 @@ const RANKS = [3, 12], LAID_IS = 1.5;
 export const ASKED_OF = [6, 2, 2, Infinity];
 /** The parts of the size asked for that are tried where it does not fit, and how often the world is asked about each answer. */
 const PARTS = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3], ASKS = 3;
-const NAMED_MOST = 3;
+const NAMED_MOST = 3, FAR_STEP = 4;
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const called = (x) => cleanName(x.name || x.id);
@@ -58,9 +58,10 @@ export function groundOf({ ways = [], waters = [], woods = [] }, sz) {
   };
 }
 
-/** The spots of rings round the point from `from` to `to` m, free on the plan, nearest first; the steps as large as the thing allows. */
-function* ringsFrom(input, sz, from, to) {
-  const step = Math.max(1, Math.floor(Math.min(...sz) / 5)), [x0, z0] = input.point;
+/** The spots of rings round the point from `from` to `to` m, free on the plan, ring by ring outward: a step of a fifth of the thing, and
+ *  FAR_STEP m at least, or something small looks at a quarter of a million spots. */
+export function* ringsFrom(input, sz, from, to) {
+  const step = Math.max(FAR_STEP, Math.floor(Math.min(...sz) / 5)), [x0, z0] = input.point;
   for (let k = Math.max(1, Math.floor(from / Math.SQRT2 / step)); k * step <= to; k++) {
     const ring = [];
     for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
