@@ -18,7 +18,7 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
   ```
   `<f>/god define-activity <file> --ns mine`, `<f>/god place mine:story_mat --in <g> --at -10,12`; then
   `<f>/soul join <its id> teller`, and `leave <its id>` (a second Soul to listen: `develop guide bench`). A two-word synonym: `story_time`.
-  A listener needs a free seat near it (a Soul on it: `act rise` first): `<f>/god place eden:chair --in <g> --at -8,13 --facing <its id>`.
+  A listener needs a seat near it, a free one or its own (refused there: `act rise` first): `<f>/god place eden:chair --in <g> --at -8,13 --facing <its id>`.
   Without a model: a plain block of its `bounds_mm`; places lie at most 10 cm outside.
   Turns, a count: `docs/soul-actions/new-activity.md` and `entry-format.md` in the sources, and `content/activities/`.
 - **How fast all Souls here walk** (one alone: `develop guide yours`; metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
