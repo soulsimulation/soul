@@ -145,3 +145,31 @@ test('--exact is a word of place, move and batch, and of each line of one; of no
   assert.equal(requestOf(['batch', 'market.txt', '--exact']).lines.exact, true);
   assert.throws(() => requestOf(['remove', '1-7', '--exact']), { code: 'usage' });
 });
+
+test('in a room the whole thing stays within its outline and out of the walls: the world makes one that stands half in a wall', () => {
+  const Q = [2 ** 30, 0, 0, 0], node = (id, kind, parent, x, z, more = {}) => ({ id, kind, parent, pos: [x * 1e6, 0, z * 1e6], rot: Q, ...more });
+  const walls = [[0, -1900, 3000, 100], [0, 1900, 3000, 100], [-2900, 0, 100, 2000], [2900, 0, 100, 2000]].map(([x, z, hx, hz]) => [x, z, hx, hz, 0, 0, 2500]);
+  const room = { id: '4', kind: 'eden:room@1', parent: '3', outline: [[-2800, -1800], [2800, -1800], [2800, 1800], [-2800, 1800]] }, chair = { kind: 'eden:chair', rot: Q, solids: [[0, 0, 250, 250, 0, 0, 800]] };
+  for (const [turned, ring] of [[Q, true], [[Math.round(Math.cos(0.3) * 2 ** 30), 0, Math.round(Math.sin(0.3) * 2 ** 30), 0], true], [Q, false]]) {
+    const space = copySpace([node('1', 'eden:ground@1', null, 0, 0), node('2', 'eden:house@1', '1', 20, 20, { rot: turned, solids: walls }), node('3', 'eden:floor@1', '2', 0, 0, { level: 0 }), ...(ring ? [room] : []), node('5', 'eden:chair@1', ring ? '4' : '3', -2.5, 0, { solids: chair.solids })]);
+    const near = spotsRound(space, chair, { parent: ring ? '4' : '3', indoors: true, from: [-2500, 0, 100], entryOf: () => undefined }).near(500);
+    assert.ok(near.length > 0);
+    for (const { to: [x, , z] } of near) assert.ok(x - 250 >= -2800 && Math.abs(z) + 250 <= 1800, `${x},${z} reaches into the wall`);
+  }
+});
+
+test('each kind is looked up once; the seats of a thing whose kind comes in the same edit are read from its own record', () => {
+  const Q = [2 ** 30, 0, 0, 0], ground = { id: '1', kind: 'eden:ground@1', parent: null, pos: [0, 0, 0], rot: Q }, asked = [];
+  const crates = Array.from({ length: 400 }, (_, k) => ({ id: `c${k}`, kind: `a:k${k % 4}@1`, parent: '1', pos: [(5 + (k % 20)) * 1e6, 0, (5 + Math.floor(k / 20)) * 1e6], rot: Q, solids: [[0, 0, 100, 100, 0, 0, 500]] }));
+  const record = { points: { front: { role: 'stand', at_mm: [0, 0, 600] } }, slots: { seat: { admits: 'body', stand: 'front', at_mm: [0, 400, 0] } } };
+  const wall = { id: 'w', kind: 'a:k0@1', parent: '1', pos: [0, 0, 1e6], rot: Q, solids: [[0, 0, 3000, 50, 0, 0, 2000]] }, thing = { kind: { defined: 1 }, rot: Q, solids: [[0, 0, 200, 200, 0, 0, 500]] };
+  const round = (more) => spotsRound(copySpace([ground, ...crates, wall]), thing, { parent: '1', indoors: false, from: [0, 0, 0], entryOf: (k) => { asked.push(k); return undefined; }, ...more });
+  assert.deepEqual([round({}).reachable([0, 0, 400]), round({ record }).reachable([0, 0, 400])], [true, false], 'nobody could get to its seat');
+  assert.ok(asked.length <= 2 * 6, `${asked.length} looked up`);
+});
+
+test('a refusal that is no fault of the spot ends it: no other spot is asked about', async () => {
+  const next = [{ to: [3000, 700, 5000], by_mm: 1000 }], { said, sent } = await asked([{ ...no(3.42, 4), aside: { ...aside, next } }, { ok: false, code: 'agent.slow-down', detail: 'too many' }, { ok: true }]);
+  assert.equal(sent.length, 2);
+  assert.match(said.detail, /the world refused that too: too many$/);
+});

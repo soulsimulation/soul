@@ -392,7 +392,7 @@ export function overlap(p, q) {
   return false;
 }
 /** Whether the polygon `p` lies wholly in the polygon `q`: no corner out of it, and no edge or corner of `q` in it (a U's thin wall). */
-const lies = (p, q) => p.every((c) => inside(q, c)) && !q.some((c) => inside(p, c)) && !p.some((a, i) => q.some((c, j) => segs(a, p[(i + 1) % p.length], c, q[(j + 1) % q.length])));
+export const lies = (p, q) => p.every((c) => inside(q, c)) && !q.some((c) => inside(p, c)) && !p.some((a, i) => q.some((c, j) => segs(a, p[(i + 1) % p.length], c, q[(j + 1) % q.length])));
 const discHits = (poly, c, r) => inside(poly, c) || offLine([...poly, poly[0]], c) < r;
 const r1 = (n) => Math.round(n * 10) / 10;
 const named = (x) => ({ id: String(x.id).replace(/\.(\d+)$/, '-$1'), name: x.name });
@@ -460,7 +460,7 @@ function fillsAt(input, rect, box, { f, r, box: its }) {
  *  outline asked about). */
 export const blocking = (input, p, sz) => blockingPlan(input, rectOf(p, sz));
 /** The same for the plan `rect` (its corners), turned as the thing is. */
-function blockingPlan(input, rect) {
+export function blockingPlan(input, rect) {
   const box = boxOf(rect), out = new Map();
   for (const { f, r } of [...itemsAt(indexOf(input), box)].filter((it) => fillsAt(input, rect, box, it)).sort((a, b) => a.i - b.i)) {
     if (f) out.set(f.stand ? `${f.id}#${f.stand.point}` : f.id, { ...named(f), ...(f.stand ? { stand: f.stand } : {}) });
@@ -613,7 +613,7 @@ const axesOf = (yaw) => ({ x: [Math.cos(yaw), -Math.sin(yaw)], z: [Math.sin(yaw)
 /** How far a box of `half` (m along its own x and z) turned by `yaw` reaches along the unit direction `u`. */
 export const reachAlong = (half, yaw, u) => { const a = axesOf(yaw); return half[0] * Math.abs(u[0] * a.x[0] + u[1] * a.x[1]) + half[1] * Math.abs(u[0] * a.z[0] + u[1] * a.z[1]); };
 /** The corners of a thing of `half` at `p`, turned by `yaw`: what it covers, not the box round it (which, turned, reaches through the wall it stands at). */
-const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
+export const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
 /** The plan size, m, of the box round a thing of `half` turned by `yaw` (`free` takes it). */
 const sizeOf = (half, yaw) => [2 * reachAlong(half, yaw, [1, 0]), 2 * reachAlong(half, yaw, [0, 1])];
 const toward = (d) => Math.atan2(d[0], d[1]);

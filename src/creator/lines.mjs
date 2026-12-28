@@ -292,7 +292,8 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
         if (!of[0].stays && !again.no.length) continue;
         of[0].out--; delete of[0].stands;
       }
-      if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops.filter((o, i) => g.by[i] === of[0] && ['place', 'move'].includes(o.op)).length, exact)) continue;
+      const second = of.length === 1 && of[0].shifted !== undefined;
+      if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops.filter((o, i) => g.by[i] === of[0] && ['place', 'move'].includes(o.op)).length, exact)) { if (second) tries--; continue; } // at most two more spots for a line: they don't use up what the others may be refused
       if (of.length) { for (const l of new Set(of)) refuse(l, a.aside?.no && !exact ? { ...a, detail: heldSaid(a.detail, a.aside) } : a); continue; }
       if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
       // it names no operation: the halves by themselves, until it is one line's

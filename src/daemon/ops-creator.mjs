@@ -1302,9 +1302,9 @@ async function asideOf(no, ops, req) {
     const guard = (to) => off(to) ?? (raised && !heldUp(things, um(to)) ? 'air' : null);
     const close = req.aside.close?.includes(no.op);
     // what the same edit puts down is not in the copy yet, and is in the way all the same
-    for (const [k, o] of ops.entries()) if (k !== no.op && o?.op === 'place' && Array.isArray(o.at) && (o.slot ?? null) === null) space.add({ id: `placed-${k}`, name: 'a thing of this edit', kind: typeof o.kind === 'string' ? o.kind : 'its own', parent: rows.has(String(o.in)) ? String(o.in) : parent, pos: um(o.at.map(Number)), rot: rotOf(o), solids: solidsOf(madeHere(o.kind)) });
+    for (const [k, o] of ops.entries()) if (k !== no.op && o?.op === 'place' && Array.isArray(o.at) && (o.slot ?? null) === null && ((o.in ?? null) === null || rows.has(String(o.in)))) space.add({ id: `placed-${k}`, name: 'a thing of this edit', kind: typeof o.kind === 'string' ? o.kind : 'its own', parent: String(o.in ?? [...rows.values()].find(isGround)?.id), scale: Number(o.fields?.[23] ?? 1_000_000), pos: um(o.at.map(Number)), rot: rotOf(o), solids: solidsOf(madeHere(o.kind)) });
     // read before the spots tried below stand in the plan; what stands on something keeps to the world's own spot: the plan has no tops
-    const round = raised ? null : spotsRound(space, thing, { parent, indoors, from: op.at, entryOf, ...(high ? { lift: (x, z) => { const h = heightAt(x, z); return h === null ? null : h - ground; } } : {}) });
+    const round = raised ? null : spotsRound(space, thing, { parent, indoors, from: op.at, entryOf, record, ...(high ? { lift: (x, z) => { const h = heightAt(x, z); return h === null ? null : h - ground; } } : {}) });
     const step = stepAside(op, no, { parent, indoors, close, guard });
     if (!step) return {};
     return { aside: { op: no.op, from: op.at, ...(round ? inTurn(step, round, () => round.near(indoors || close ? INSIDE_MM : OUTSIDE_MM, guard, step.no ? [] : [step])) : step) } };

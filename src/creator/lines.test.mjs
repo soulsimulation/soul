@@ -238,3 +238,15 @@ test('a line with another word for a command goes with the others; how a word wa
   const taken = worldOf((o) => (o.at?.[0] === 3000 ? 'free spot: (3.40, 0.00, 4.00) m' : null)), moved = await run('place eden:cup 3,4', taken, { meant });
   assert.deepEqual([moved.shifted[0].at, moved.free, moved.shifted[0].free], [[3.4, 4], undefined, undefined]);
 });
+
+test('a street whose stalls each need their third spot is still made: those tries do not use up what the list may be refused', async () => {
+  const w = worldOf(), asks = w.asks, spot = (z) => ({ to: [0, 0, z], by_mm: Math.abs(z) });
+  w.asks = async (req) => {
+    const at = req.ops.findIndex((o) => o.at[2] !== 700);
+    if (at < 0) return asks(req);
+    w.sent.push(req);
+    return { ok: false, code: 'edit.overlaps-thing', op: at, detail: 'taken', aside: { op: at, from: req.ops[at].at, ...spot(500), next: [spot(600), spot(700)] } };
+  };
+  const a = await run(Array.from({ length: 25 }, (_, k) => `place eden:stall --at ${k * 3},0`).join('\n'), w);
+  assert.deepEqual([a.ok, a.made, a.refused], [true, 25, undefined], JSON.stringify(a).slice(0, 300));
+});
