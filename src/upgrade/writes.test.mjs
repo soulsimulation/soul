@@ -312,6 +312,20 @@ test('souls#7207: a skill an agent changed in place is kept whole and named by t
   assert.deepEqual(outsideList(start, tree(folder)), []);
 });
 
+test('a rollback puts the skill\'s checksum back with the skill: the text the client shipped is no owner\'s edit, an edited one still is', async () => {
+  const shipped = readFileSync(join(out[FROM], 'skill.md')), own = Buffer.concat([shipped, Buffer.from('\n- Always greet in French.\n')]);
+  for (const [name, inUse] of [['untouched', shipped], ['touched', own]]) {
+    const { folder, home } = fullHome(name, ALPHA);
+    serving = FROM; assert.equal((await eden(folder, 'upgrade')).ok, true);
+    writeFileSync(join(home, 'bin', 'skill.md'), inUse);
+    serving = TO; assert.equal((await eden(folder, 'upgrade')).ok, true);
+    const back = await eden(folder, 'upgrade', '--rollback');
+    assert.deepEqual([back.ok, back.to], [true, FROM], JSON.stringify(back));
+    assert.deepEqual(readFileSync(join(home, 'bin', 'skill.md')), inUse);
+    assert.equal(readConfig(home).skillSha256 === sha(inUse), name === 'untouched', name);
+  }
+});
+
 test('#6071 A5: the skill\'s upgrade line says the owner\'s data is kept', () => {
   // K32 (#6083), souls#6426: the upgrade rule is in `help start`; souls#6430: run when `pending` says `update`.
   const line = readFileSync(join(here, '../help/start.md'), 'utf8').split('\n').find((l) => l.includes('`upgrade`'));

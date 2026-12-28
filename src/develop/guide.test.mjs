@@ -124,7 +124,7 @@ test('every `develop` command a page, the help page, the guide or an answer prin
     writeFileSync(join(home, 'cases', 'c_0000aaaa.json'), JSON.stringify({ caseId: 'c_0000aaaa', said: [], steps: [{ id: 's1', kind: 'intent', verbs: 'souls:sit', code: 'place-taken' }] }));
     writeFileSync(file, 'fine\n');
     const io = { home, env: {}, short: open, temp: open, send: async () => new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 }), run: () => ({ status: 0, stdout: '{"login":"pat","total_count":0,"items":[]}' }) };
-    const fill = (c) => c.replace(/<caseId>|<case id>/g, 'c_0000aaaa').replace(/<file>(?:\.\.\.)?/g, file).replace(/<step>/g, 'case').replace(/<code>/g, '00000000').replace(/<[^<>]+>/g, 'sit');
+    const fill = (c) => c.replace(/<caseId>|<case id>/g, 'c_0000aaaa').replace(/<file>(?:\.\.\.)?/g, file).replace(/<step>/g, 'case').replace(/<f>|<folder>/g, dir).replace(/<code>/g, '00000000').replace(/<[^<>]+>/g, 'sit');
     const shell = (c) => [...c.matchAll(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)].map((m) => m[0].replace(/^"(.*)"$|^'(.*)'$/, (_, a, b) => a ?? b));
     const sources = readdirSync(here).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs')).map((f) => readFileSync(join(here, f), 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n'));
     const texts = [all, helpPage('develop'), readFileSync(join(root, 'docs/developing.md'), 'utf8'), readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8'), ...sources];
@@ -208,7 +208,7 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   const example = JSON.parse(/```json\n([^]*?)```/.exec(pages.own)[1]);
   assert.equal(example.format, 'souls-activity/1');
   // Every command of a world at home names whose it is: `<f>/soul`, `<f>/god`, never the owner's own client.
-  const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // the one line that names the owner's own client
+  const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // one of two that name the owner's own client
   assert.ok(pages.film.includes(older));
   // `yours` is the page from there to the owner's own Soul and worlds: both clients, each named for what it is.
   assert.match(pages.setup, /The Soul there is a stand-in: their own is not touched, and\s+what works you give it afterwards \(`develop guide yours`\)/);
@@ -216,7 +216,9 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   for (const what of ['A habit,', 'A thing, a corner, an activity:', 'A pace:']) assert.ok(pages.yours.includes(`- **${what}**`), what);
   assert.match(pages.yours, /first without `--yes`: put its `ask` to your owner,\s+and only on their yes run it again with `--yes`\. A timed act has no `ask`: ask your\s+owner before you set it\./);
   assert.match(journey, /"My Soul" should do or have it:\* `develop guide yours`/);
-  for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '')), step);
+  const there = 'node ~/.souls/soul.mjs god pack add <file> --at 4,4'; // and the one into a world on soul.game, which no program of a world at home opens
+  assert.ok(pages.bench.includes(there));
+  for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '').replace(there, '')), step);
 });
 
 test('an add-on: made and run at home, handed in as its folder, judged line by line, and never by itself in a world', () => {

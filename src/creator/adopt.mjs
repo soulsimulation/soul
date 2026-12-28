@@ -441,7 +441,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, ...floors,
     ...(off.length ? { gives_off: `kept from the record before (${off.length}): see that it still comes from the right spot` } : {}), ...lightsSaid(record.looks.lights, lights),
-    ...(still ? { still } : {}), defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
+    ...(still ? { still } : {}), defined, record, edit: `edit ${ownRecord(home, a.kind)}, then \`define\` it: a new revision`,
     ...advice(a, record) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
   if (a.place) {

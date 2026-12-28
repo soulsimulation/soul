@@ -1160,7 +1160,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   if (process.argv[2] === 'develop') {
     try {
       const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed });
-      const answer = await (await import('../develop/develop.mjs')).developCommand(process.argv.slice(3), { home: existsSync(home) ? home : null });
+      const answer = await (await import('../develop/develop.mjs')).developCommand(process.argv.slice(3), { home: existsSync(home) ? home : null, help: () => help(null, null, undefined) });
       if (typeof answer.text === 'string' && answer.ok === undefined) printWhole(answer.text); else out(answer);
       if (answer.ok === false) process.exit(1); // `develop outgoing`: something was found, or something was not read
     } catch (e) { out({ ok: false, code: e.code ?? 'develop-failed', detail: e.code ? e.message.replace(`${e.code}: `, '') : String(e.message).slice(0, 200) }); process.exit(1); }
