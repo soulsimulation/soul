@@ -406,8 +406,13 @@ export function idsOf(nodes, { ids, not } = {}) {
   return out;
 }
 
+/** The words of `select` that change each thing a little differently (`vary.mjs`), all of which go together, and those that go with them. */
+export const VARY_ACTS = ['lean', 'turn', 'shift', 'fall', 'colors', 'shade'], VARY_WITH = ['toward', 'seed'];
+/** Those of them nobody is offered yet, and the world's program takes from nobody: soul.game draws a thing that is turned and leans
+ *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out. */
+export const VARY_LATER = ['lean', 'fall', 'toward'];
 /** What a `select` does with what it picks, and the filters that pick it. */
-export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face', ...VARY_ACTS], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
 /** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
 export const ARRANGE_ACTS = ['lineUp', 'spread', 'between', 'face'], ARRANGE_FLAG = { lineUp: 'line-up' };
 /**
@@ -434,7 +439,7 @@ export function underOf(nodes, ids) {
 /** The mark of a change: of the `world`, of every thing it takes in (`ids`, in any order), of what `w`'s words do to them and, for
  *  a move, of where they are (`at`), so that `--expect` holds for this change, once. It says what was read, not who said yes. */
 export const markOf = (ids, w, { world = null, at = null } = {}) => createHash('sha256').update(JSON.stringify([world, [...ids].sort(), DOES.map((k) => [k, w[k] === false ? undefined : w[k]]), at])).digest('hex').slice(0, 8);
-const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap'], MOVES = ['by', ...ARRANGE_ACTS];
+const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap', ...VARY_WITH], MOVES = ['by', ...ARRANGE_ACTS, 'lean', 'turn', 'shift', 'fall'];
 /**
  * What `w`'s change of `ids` takes in: `under`, how many things in them go with it (a removal, a replacement), `along`, how
  * many stay in them (they ride along on a move, and are not recoloured), and its mark. A move is marked by where each of

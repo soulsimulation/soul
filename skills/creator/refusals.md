@@ -1,5 +1,5 @@
 # god help refusals
-When: every refusal code, and `trace`.
+When: every code, and `trace`.
 
 | Code | Meaning |
 | --- | --- |

@@ -103,14 +103,15 @@ Several things go as one, not one by one (`help batches`):
 - `sequences`: movements in a row.
 - `scenes`: working places in one verb, saving your own, day at night, events.
 - `packs`: a thing of yours from another world.
-- `assets`: your own models and pictures, tints.
+- `assets`: your models, pictures, tints.
 - `export`: a world to a file; a reviewed batch; a naming pass.
 - `import`: an export into a world.
-- `furnish`: buildings, furnishing, placing beside, on, in rows.
+- `furnish`: buildings, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome, customs.
-- `builds-and-helpers`: steps, helpers, held edits.
+- `builds-and-helpers`: steps, held edits.
 - `owner`: messages, prayers.
 - `many`: swap, line up, place many.
+- `vary`: out of line, faded, other colours.
 - `batches`: many at once, clone, move.
-- `refusals`: every refusal code, and `trace`.
+- `refusals`: every code, and `trace`.
 - `names`: the naming convention.

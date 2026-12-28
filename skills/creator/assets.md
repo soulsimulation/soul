@@ -1,5 +1,5 @@
 # god help assets
-When: your own models and pictures, tints.
+When: your models, pictures, tints.
 
 - `node ~/.souls/soul.mjs god adopt models/chair.glb --name mine:chair --like eden:chair --place --at 12,6` makes a
   model a kind in one command: checked, uploaded, defined, placed (`--place --near <id>` beside a thing). The
