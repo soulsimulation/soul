@@ -19,7 +19,8 @@ const read = (args, { lateMs = 0, most = Infinity, env = process.env } = {}) => 
 });
 /** `code` in a process of its own, `printWhole` at hand. */
 const script = (code) => ['--input-type=module', '-e', `import { ifRead, printWhole } from ${JSON.stringify(new URL('./whole.mjs', import.meta.url).href)}; ${code}`];
-const LONG = 'x'.repeat(100_000);
+// 84 KB, more than a pipe holds, in 28,000 characters: Windows takes no more than 32,767 on a command line.
+const LONG = '長'.repeat(28_000);
 
 // Two made-up Souls: which one is meant is asked back with the whole command, once with each one's name.
 const TWO = ['a', 'b'].map((c) => `s_${c.repeat(32)}-1`);
@@ -65,8 +66,11 @@ test('whatever a pipe takes at once, all of it goes in, in order', () => {
 test('a reader that goes ends nothing: no error, the same code; and what prints for ever can end on it', async () => {
   const { code, err } = await read(script("printWhole('x'.repeat(2_000_000)); printWhole('more'); process.exitCode = 3;"), { most: 1 });
   assert.deepEqual([code, err], [3, '']);
-  const on = await read(script("let n = 0; while (printWhole('x'.repeat(10_000)) && n < 100_000) { n++; await new Promise((ok) => setImmediate(ok)); } process.exitCode = n < 100_000 ? 0 : 1;"), { most: 1 });
-  assert.deepEqual([on.code, on.err], [0, '']);
+  // Windows' own way of it is taken here too: there the stream alone hears that the reader has gone.
+  for (const way of ['{}', '{ windows: true }']) {
+    const on = await read(script(`let n = 0; while (printWhole('x'.repeat(10_000), process.stdout, ${way}) && n < 20_000) { n++; await new Promise((ok) => setImmediate(ok)); } process.exitCode = n < 20_000 ? 0 : 1;`), { most: 1 });
+    assert.deepEqual([on.code, on.err], [0, ''], way);
+  }
 });
 
 test('what nobody read is not told as shown; what was read is', async () => {

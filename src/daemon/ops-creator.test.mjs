@@ -121,7 +121,7 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
 const REFUSED = { kind: 'answer', answer: 2, reason: 'edit.in-use', detail: 'Ada sits on it' }; // to the undo of the step `refuse`
 /** A world with one list of its creator's edits, as the engine keeps it: an undo takes the newest that stands, whoever
  *  made it, and the question tells the undone ones first. `page()` edits it as the creator's page does. */
-function oneList(t, { tells = true, names = false } = {}) {
+function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', record: () => null }, placed = () => ({}) } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'souls-one-list-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const w = { done: [], undone: [], n: 0, undos: 0, answers: Infinity, mute: false, beforeUndo: null, later: 0 }, now = () => Date.now() * 1000 + w.later; // µs, as the world's
@@ -131,7 +131,7 @@ function oneList(t, { tells = true, names = false } = {}) {
   const state = { sequence: 0 }, editsWaiting = new Map();
   let next = null;
   bind({
-    ageAfter: async () => 0, closing: (x) => x, copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    ageAfter: async () => 0, closing: (x) => x, copy, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => {
       const said = next();
@@ -139,6 +139,11 @@ function oneList(t, { tells = true, names = false } = {}) {
     },
     wire: {
       editCheck: () => '{"ok":true}',
+      wireEdit: (...x) => { // a plain edit; `placed(ops)`: the ids of what it puts down
+        const read = JSON.parse(x.at(-1)), ops = read.ops ?? read;
+        next = () => { make(ops[0].kind.replace(/^eden:|@.*$/g, '')); return [{ kind: 'answer', answer: 1, names: placed(ops) }, new Map([[2, new Map([[5, [w.n]]])]])]; };
+        return new Uint8Array(8);
+      },
       wireEditAsked: (...x) => {
         const [op, , build, step] = x.slice(4);
         next = () => {
@@ -185,6 +190,7 @@ function oneList(t, { tells = true, names = false } = {}) {
     daemon: { copyVersion: '00', signedIn: true },
   });
   return Object.assign(w, {
+    home, state,
     page: { place: (thing) => make(thing), undo },
     late: (thing, build, step) => make(thing, build, step), // the world has it, its answer never came here
     step: async (thing, build, step) => { w.thing = thing; assert.equal((await creatorOp({ op: 'edit', ops: [{ op: 'set', node: 'a-1', field: 4, value: 1 }], build, step })).ok, true); },
@@ -336,6 +342,82 @@ test('soulsimulation/soulsimulation#9881: an edit made on the page between the q
     const b = await creatorOp({ op: 'undo', build: 'hut' });
     assert.deepEqual([b.ok, b.code, b.steps, x.stands()], [false, 'undo.unread', under ? 1 : 0, ['wall', 'bench']], JSON.stringify(b));
   }
+});
+
+/** A copy that holds a shed with its one room, as the world makes them with the edit that places it, and one of each kind that goes in. */
+function shedCopy() {
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n];
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const words = (v) => Uint8Array.from(Buffer.from(v)), pose = (x, z) => new Map([[2, [x, 0, z]], [3, [2 ** 30, 0, 0, 0]]]);
+  const room = put(new Map([[1, id(5)], [2, 'eden:room@1220cc'], [3, id(4)], [6, new Map([[1, words('e_1/shed')], [11, [[-1280, -1080], [1280, -1080], [1280, 1080], [-1280, 1080]]]])], [7, pose(0, 0)]]));
+  const floor = put(new Map([[1, id(4)], [2, 'eden:floor@1220cd'], [3, id(3)], [6, new Map([[5, 0]])], [7, pose(0, 0)], [10, [room]]]));
+  const shed = put(new Map([[1, id(3)], [2, 'eden:shed@1220ce'], [3, id(2)], [6, new Map([[2, words('core-shed@3')]])], [7, pose(4e6, 4e6)], [10, [floor]]]));
+  const alone = ['workbench', 'stool'].map((k, i) => put(new Map([[1, id(8 + i)], [2, `eden:${k}@1220cf`], [3, id(2)], [7, pose(9e6, 9e6 + i * 2e6)]])));
+  const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [10, [shed, ...alone]]]));
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
+  return { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+}
+
+test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo takes back both and one redo brings both; an edit of the page stays', async (t) => {
+  const text = (n) => `${'4d'.repeat(16)}-${n}`, names = (ops) => Object.fromEntries(ops.map((o, i) => [o.name, /^eden:shed/.test(o.kind) ? text(3) : text(20 + i)]));
+  const world = (more = {}) => {
+    const w = oneList(t, { names: true, copy: shedCopy(), placed: names, ...more });
+    mkdirSync(join(w.home, 'kinds'), { recursive: true });
+    for (const [k, bounds_mm, rest] of [['shed', [3000, 4500, 2600], { building: { rooms: [{ id: 'shed', pose: [0, 100, 0, 0] }] } }], ['workbench', [1770, 1500, 795]], ['stool', [360, 675, 360]]]) writeFileSync(join(w.home, 'kinds', `eden.${k}.json`), JSON.stringify({ format: 'souls-entry/1', kind: `eden:${k}`, geometry: { bounds_mm }, ...rest }));
+    return w;
+  };
+  const shed = { op: 'place', name: 1, kind: 'eden:shed@1220ce', in: text(2), at: [4000, 0, 4000] };
+  let w = world(), a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([a.ok, a.names, a.furnish, w.stands()], [true, { 1: text(3) }, undefined, ['shed', 'workbench']], JSON.stringify(a));
+  assert.equal(a.furnished, 'its rooms got 2 things: workbench, stool; one undo takes back house and furniture; `--bare` places a house empty');
+  a = await creatorOp({ op: 'undo' });
+  assert.deepEqual([a.ok, a.undone, a.what, w.stands(), w.undos], [true, true, 'placed workbench; placed shed', [], 2], JSON.stringify(a));
+  a = await creatorOp({ op: 'redo' });
+  assert.deepEqual([a.ok, a.redone, a.what, w.stands()], [true, true, 'placed shed; placed workbench', ['shed', 'workbench']], JSON.stringify(a));
+  // and once more, by the numbers that the redo gave them
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []]);
+  assert.deepEqual([(await creatorOp({ op: 'redo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  // the newest is the page's: that alone goes, as before; then both of the house
+  w.page.place('bench');
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  // and with the page's gone, one undo takes both of the house; the redo brings the two back, and the next one the bench
+  a = await creatorOp({ op: 'undo' });
+  assert.deepEqual([a.what, w.stands()], ['placed workbench; placed shed', []]);
+  assert.deepEqual([(await creatorOp({ op: 'redo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  assert.deepEqual([(await creatorOp({ op: 'redo' })).what, w.stands()], ['placed bench', ['shed', 'workbench', 'bench']]);
+  // a stool before it is taken back by its number: the set stays one
+  w = world(); await creatorOp({ op: 'edit', ops: [{ ...shed, kind: 'eden:stool@1220cf' }] }); await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([(await creatorOp({ op: 'undo', of: 1 })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []]);
+  assert.deepEqual([(await creatorOp({ op: 'redo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  // the page took the furniture back: an undo takes the house, a redo brings both, an undo takes both
+  w = world(); await creatorOp({ op: 'edit', ops: [shed], furnish: true }); w.page.undo();
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).what, w.stands()], ['placed shed', []]);
+  assert.deepEqual([(await creatorOp({ op: 'redo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []]);
+  // an operator of the site placed a lamp since: theirs stays, as with any undo
+  w = world(); await creatorOp({ op: 'edit', ops: [shed], furnish: true }); w.page.place('lamp'); w.done.at(-1).by = `${'1a'.repeat(16)}-${2 ** 45 + 3}`;
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, ['lamp']]);
+  // a client that starts again still knows the set
+  assert.equal(JSON.parse(JSON.stringify(w.state.sets)).length, 1);
+  // a number names one edit alone
+  w = world(); await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([(await creatorOp({ op: 'undo', of: 2 })).ok, w.stands()], [true, ['shed']]);
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []]);
+  // bare: the answer says so, and the command; nothing but the house was placed
+  w = world(); a = await creatorOp({ op: 'edit', ops: [shed] });
+  assert.deepEqual([w.stands(), a.furnished, a.furnish], [['shed'], undefined, `its rooms are empty: \`furnish ${text(3)}\` puts in what belongs there`]);
+  // a world that cannot name the edit an undo means: two undos, and the answer says so
+  w = world({ names: false }); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.match(a.furnished, /; 2 undos take it all back; /);
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).what, w.stands()], ['placed workbench', ['shed']]);
+  // twenty in one place: sixteen are furnished, and the answer names the other four
+  const row = Array.from({ length: 20 }, (_, i) => ({ ...shed, name: i + 1 })); // (the stand-in's one shed answers for all but the last four)
+  w = world({ placed: () => Object.fromEntries(row.map((o) => [o.name, o.name > 16 ? text(100 + o.name) : text(3)])) }); a = await creatorOp({ op: 'edit', ops: row, furnish: true });
+  assert.equal(a.furnish, `the rooms of 4 buildings are empty: \`furnish <id>\` puts in what belongs there, for each of ${[117, 118, 119, 120].map(text).join(', ')}; one \`place\` furnishes 16 houses at most`, JSON.stringify(a));
+  // no house in it: one edit, as ever
+  w = world(); a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind: 'eden:stool@1220cf' }], furnish: true });
+  assert.deepEqual([w.stands(), a.furnished, a.furnish], [['stool'], undefined, undefined]);
 });
 
 test('soulsimulation/soulsimulation#10541: an undo that names its edit takes that one or none, and a build is undone by name', async (t) => {
@@ -1341,28 +1423,6 @@ test('soulsimulation/soulsimulation#11473: a thing on the open ground is asked a
   assert.equal(await went({ op: 'edit', ops: [stool] }), 'asked, checked, under 01, sent', 'what lies there is the client\'s to find out');
   has = moves = true;
   assert.equal(await went({ op: 'edit', ops: set }), 'checked, under 01, sent', 'never under a version it was not worked out on');
-});
-
-test('soulsimulation/soulsimulation#11560: a kind named short is given in full as `place` takes it: the newest of a creator\'s own, and none for a name the world hasn\'t or has twice', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'souls-full-kinds-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  mkdirSync(join(home, 'kinds')); writeFileSync(join(home, 'kinds', 'local.kinds'), 'x');
-  const pin = (c) => `1220${c.repeat(64)}`, WORD = `souls:kind@${pin('e')}`, [OLD, NEW] = [`town:apple@${pin('b')}`, `town:apple@${pin('a')}`], CUP = `eden:cup@${pin('1')}`, HALLS = [`eden:hall@${pin('2')}`, `eden:hall@${pin('3')}`];
-  const scope = '2b'.repeat(16), at = (n) => [Uint8Array.from(Buffer.from(scope, 'hex')), n], records = new Map();
-  const make = (n, kind, up, said, kids = []) => {
-    const b = encode(new Map([[1, at(n)], [2, kind], ...(up ? [[3, at(up)]] : []), ...(said ? [[6, new Map([[1, said]])]] : []), [10, kids]])), h = createHash('sha256').update(b).digest('hex');
-    records.set(h, b);
-    return Uint8Array.from(Buffer.from(h, 'hex'));
-  };
-  const root = Buffer.from(make(1, `souls:place@${pin('0')}`, 0, null, [make(5, WORD, 1, OLD), make(9, WORD, 1, NEW)])).toString('hex');
-  bind({
-    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting: new Map(), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
-    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(), send() {},
-    wire: { editKinds: () => JSON.stringify(Object.fromEntries([CUP, ...HALLS].map((k) => [k, {}]))), definedKinds: () => JSON.stringify({ [OLD]: {}, [NEW]: {} }), definitionKind: () => WORD },
-    daemon: { copyVersion: `8450${scope}`, signedIn: true },
-  });
-  assert.deepEqual(await creatorOp({ op: 'full-kinds', kinds: ['town:apple', 'eden:cup', 'eden:hall', 'eden:cpu'] }), { ok: true, names: { 'town:apple': NEW, 'eden:cup': CUP } });
-  assert.deepEqual(await creatorOp({ op: 'full-kinds' }), { ok: true, names: {} });
 });
 
 /** A world that answers a number once, as the engine does, and keeps that answer; `lose` says what becomes of the next edit's:

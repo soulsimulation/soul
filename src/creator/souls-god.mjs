@@ -427,7 +427,6 @@ import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
-import { madeInFull, madeShort } from './made-kinds.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
@@ -1652,6 +1651,9 @@ export function requestOf(argv) {
     if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');
     return { req: { op: verb === 'check' ? 'check' : 'edit', world: manyOf(verb === 'check' ? rest.slice(1) : rest), ...under }, creator };
   }
+  // soulsimulation/soulsimulation#11592: a house placed is furnished, but with --bare
+  const bare = (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && rest.includes('--bare');
+  if (bare) rest.splice(rest.indexOf('--bare'), 1);
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   // #11484: `define ... --place --at x,z`: put there once the world has the kind; a check of it reads the record alone
@@ -1694,7 +1696,7 @@ export function requestOf(argv) {
   const turned = !!relation && Object.keys(relation).every((k) => k === 'facing'); // it says which way, not where
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
-  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
+  return { req, creator, ...(verb === 'place' && !bare && clear.whenClear === undefined ? { furnish: true } : {}), ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}), ...putAs(ops, { ...named, ...under }) };
 }
 
 /** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
@@ -2385,9 +2387,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'coins', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', points: 'coins', score: 'coins', money: 'coins', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
@@ -2682,13 +2684,7 @@ if (isMain(import.meta.url)) {
     if (req?.ops) {
       try { req = { ...req, ops: withJoins(req.ops, kindsHere) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
-    // soulsimulation/soulsimulation#11560: what a new kind makes is named in full for its creator.
-    const short = req?.ops ? madeShort(req.ops) : [];
-    if (short.length) {
-      const { ops, filled } = madeInFull(req.ops, (await ask({ op: 'full-kinds', kinds: short }).catch(() => ({}))).names ?? {});
-      req = { ...req, ops };
-      if (Object.keys(filled).length) asked.say = { ...asked.say, full_names: filled };
-    }
+    if (asked.furnish && req?.op === 'edit' && req.ops) req = { ...req, furnish: true };
     // A helper's seat sends every edit under its claim (#3727, souls#6581).
     const scoped = helperClaim(home, creator);
     if (scoped && req && ['edit', 'check', 'import', 'import-look'].includes(req.op) && req.claim === undefined) req = { ...req, claim: scoped };

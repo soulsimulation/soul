@@ -305,35 +305,3 @@ test('a world\'s own kinds and the things of them come back from its file, once;
   await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell.id]).ok; }, 20_000);
   done(cli(SOULS, soulHome, ['act', `ring:${bell.id}`, '--wait']));
 });
-
-test('soulsimulation/soulsimulation#11560: the purse and the stall in `help coins`, copied as they stand: earned, spent, refused when short, and the sum stays', async () => {
-  const [purse, stall] = [...readFileSync(join(CREATOR_PAGES_DIR, 'coins.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
-  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
-  const define = (name, text) => { const file = join(dir, `${name}.json`); writeFileSync(file, text); const r = cli(GOD, godHome, ['define', file]); assert.equal(r.ok, true, JSON.stringify(r)); return r; };
-  define('purse', purse.replace('"default": 10', '"default": 4'));
-  const full = define('stall', stall).full_names;
-  assert.match(full['eden:apple'], /^eden:apple@1220[0-9a-f]{64}$/, 'the name the page writes short is filled in');
-  // a kind of the creator's own, improved once: its newest revision, as `place` takes it
-  const bun = (mm) => define('bun', JSON.stringify({ format: 'souls-entry/1', kind: 'town:bun', owner: 'thing', geometry: { bounds_mm: [mm, mm, mm] }, motion: { how: 'one_hand' }, loose: { ever: true } })).defines[0];
-  const [first, newest] = [bun(80), bun(90)];
-  assert.notEqual(first, newest);
-  assert.equal(define('buns', stall.replace('town:stall', 'town:bun_stall').replace('eden:apple', 'town:bun')).full_names['town:bun'], newest);
-  if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
-  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
-  const own = placed(cli(GOD, godHome, ['place', 'town:purse', '--in', ground.id, '--at', '9,0,15'])), shop = placed(cli(GOD, godHome, ['place', 'town:stall', '--in', ground.id, '--at', '10,0,16']));
-  /** The coins in both, once the purse holds `n`. */
-  const when = (n) => waitFor(() => {
-    cli(SOULS, soulHome, ['look']);
-    const [a, b] = [own, shop].map((id) => cli(SOULS, soulHome, ['inspect', id]).state?.coins);
-    return a === n ? [a, b] : null;
-  }, 20_000);
-  await when(4);
-  done(cli(SOULS, soulHome, ['act', 'pick_up', own, '--wait']));
-  await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', own]).parent !== ground.id; }, 20_000);
-  done(cli(SOULS, soulHome, ['act', `buy:${shop}`, '--wait']));
-  assert.deepEqual(await when(1), [1, 53]);
-  const short = cli(SOULS, soulHome, ['act', `buy:${shop}`, '--wait']);
-  assert.equal(short.ok, false, JSON.stringify(short));
-  done(cli(SOULS, soulHome, ['act', `sweep:${shop}`, '--wait']));
-  assert.deepEqual(await when(3), [3, 51]);
-});

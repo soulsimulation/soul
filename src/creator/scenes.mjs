@@ -71,6 +71,7 @@ import { nameSaid } from '../soul/clean.mjs';
 import { leftOut, linesOf, saidFirst, SCENE_MARK, WORDS, wordsOf } from './left-out.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
+import { furnishAfter } from './furnish-after.mjs';
 import { byPiece, isFull } from './revisions.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
@@ -666,26 +667,6 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
   };
 }
 
-/** How long a building's rooms may take to reach the copy before its furnishing is given up, ms. */
-export const FURNISH_WAIT_MS = 10_000;
-
-/**
- * The buildings a placing marked `furnish` (`marked`: `[{copy?, name, thing: id, style}]`), each furnished as `furnish`
- * does, one edit each, once its rooms are on the copy: `[{copy?, name, thing, ok, sequence | code, detail}]`.
- */
-export async function furnishAfter(marked, ask, { wait = FURNISH_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  const out = [];
-  for (const m of marked) {
-    let a;
-    for (const until = Date.now() + wait; ;) {
-      a = await ask({ op: 'edit', world: { verb: 'furnish', ref: m.thing, ...(typeof m.style === 'string' ? { style: m.style } : {}) } });
-      if (a.ok !== false || !['furnish.no-rooms', 'furnish.where', 'edit.stale'].includes(a.code) || Date.now() > until) break;
-      await sleep(250);
-    }
-    out.push({ ...(m.copy ? { copy: m.copy } : {}), name: m.name, thing: m.thing, ok: a.ok !== false, ...(a.ok === false ? { code: a.code, detail: String(a.detail ?? '').slice(0, 200) } : { ...(a.sequence !== undefined ? { sequence: a.sequence } : {}), ...(a.says ?? a.did ? { says: a.says ?? a.did } : {}) }) });
-  }
-  return out;
-}
 /** The things of a placing to furnish: its ops marked `furnish`, by the ids the edit gave them. */
 const markedOf = (ops, things, copy) => ops.filter((o) => o.furnish !== undefined && things[o.name]).map((o) => ({ ...(copy ? { copy } : {}), name: o.name, thing: things[o.name], style: o.furnish }));
 

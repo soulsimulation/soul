@@ -399,7 +399,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       // the refusal names each as the act on its id, in one line
       const ready = said ? bodyChoices(verb, said, wrong()) ?? readyChoices?.(verb, said) ?? [] : [];
       const e = needsAnId(verb, said, wrong(), ready);
-      if (ready.length) e.choices = ready;
+      if (ready.length && !e.named) e.choices = ready;
       throw said ? resolvable(e) : e;
     } else if (/^[a-z][a-z_-]*:[^:]+$/i.test(w) && !ID.test(tail) && !isNamespace(w.slice(0, k))) {
       // souls#7288: a word no act here goes by, on a thing's name (`music:bandstand`, `fly:windmill`): refused as

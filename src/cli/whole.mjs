@@ -4,14 +4,14 @@
  */
 import { writeSync } from 'node:fs';
 
-const pause = new Int32Array(new SharedArrayBuffer(4)), heard = new WeakSet();
+const pause = new Int32Array(new SharedArrayBuffer(4)), heard = new WeakSet(), left = new WeakSet();
 /** Nobody reads any more: Windows says EOF too. */
 const gone = (e) => e.code === 'EPIPE' || e.code === 'EOF';
-/** From now on `stream` says nothing of a reader that has gone. */
+/** From now on `stream` says nothing of a reader that has gone; it is kept here, for standard output counts as open again after it. */
 const quiet = (stream) => {
   if (heard.has(stream)) return;
   heard.add(stream);
-  stream.on?.('error', (e) => { if (!gone(e)) throw e; });
+  stream.on?.('error', (e) => { if (!gone(e)) throw e; left.add(stream); });
 };
 
 /**
@@ -23,7 +23,7 @@ export function printWhole(text, stream = process.stdout, { write = writeSync, w
   if (windows || stream.writableLength || typeof stream.fd !== 'number') {
     quiet(stream);
     stream.write(text);
-    return !stream.destroyed;
+    return !stream.destroyed && !left.has(stream);
   }
   const bytes = Buffer.from(text);
   for (let at = 0; at < bytes.length;) {
