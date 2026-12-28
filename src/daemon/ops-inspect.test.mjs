@@ -468,6 +468,18 @@ test('soulsimulation#11484: a place that is taken: the step offered names the ne
   assert.equal(step('sit', { seat: 'middle' }).act, `sit:${id(3)}`);
 });
 
+test('soulsimulation#11484: a place in a game that is taken: the nearest free one is offered as at a bench, though the act makes a player too', () => {
+  const step = (args) => { const r = refused('eden:play', id(3), 'place-taken', args); r.answers[0].detail = `slot 1 of tennis_court (${id(3)}) is taken by Ada (${id(2)}); next: ask for another place, or wait until it is free`; return suggestionFor(r); };
+  roomWith(kindAt('play/tennis_court.json'), {}, { 2: 1 });
+  const named = step({ place: 'side_a_1' });
+  assert.deepEqual([named.act, named.other], [`play:${id(3)} place=side_a_2`, true]);
+  assert.match(named.why, /^place=side_a_1 is taken, place=side_a_2 is free: send this only if that one will do too; else keep to place=side_a_1/);
+  assert.deepEqual([step().act, step().other], [`play:${id(3)} place=side_a_2`, undefined], 'none named: any place will do');
+  // no place in it: the world's own words stay
+  const cards = kindAt('play/tennis_court.json'); cards.slots = {}; roomWith(cards);
+  assert.deepEqual(step({ place: 'side_a_1' }), { next: 'ask for another place, or wait until it is free' });
+});
+
 test('soulsimulation#11484: a place asked for by name is never changed for another unasked: the free one is an offer apart, and one taken meanwhile costs no seat', () => {
   const step = (args) => suggestionFor(refused('eden:sit', id(3), 'place-taken', args));
   const row = kindAt('seating/theatre_seats.json');

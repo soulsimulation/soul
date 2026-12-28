@@ -90,7 +90,8 @@ export function suggestionFor(r) {
   // of its offers (a `leave_<role>` of a role the Soul does not hold)
   // (a thing the world says to look for first is its own next step, soulsimulation#10067)
   const joined = r.answers.at(-1)?.step?.find ? undefined : joinTry(r, t.entry);
-  if (joined !== undefined) return joined ?? freed; // a place in a game (`play`) is held for a moment as a seat is
+  // a place in a game (`play`) is held for a moment as a seat is, and one that is taken has free ones beside it too
+  if (joined !== undefined) return (r.answers.at(-1)?.reason === 'place-taken' ? freePlace(r, t, verb) : null) ?? joined ?? freed;
   // soulsimulation#8631: an amount refused (too little, no room): the way the world's words name, never a sibling offer
   // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
   const amount = amountTry(r, t.offers);
