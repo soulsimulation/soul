@@ -28,7 +28,7 @@ jobs:
             souls: 3
             files: src/away/dispatcher.test.mjs src/reflex/habit.test.mjs src/home/wakes-rest.world.test.mjs src/home/startup.world.test.mjs src/home/startup.test.mjs src/daemon/client.test.mjs src/daemon/start-ending.test.mjs src/daemon/repeat.test.mjs src/daemon/key.test.mjs src/home/automation.test.mjs src/develop/guide.test.mjs src/cli/skill.test.mjs src/cli/commands.test.mjs src/pair/another.world.test.mjs src/pair/converse.test.mjs src/soul/clean.test.mjs tools/client-eval/budget.test.mjs src/cli/shape.test.mjs src/pair/guide.test.mjs src/cli/rule.test.mjs src/home/cast.test.mjs src/find/state.test.mjs
           - name: the one question, first pairing, the net
-            commit: 847f29ae8528571a93a547b48810c8c33750a446
+            commit: f75510a31484ea9943f1ce70af7400cccad24694
             souls: 3
             files: src/daemon/client.test.mjs src/cli/command-flags.test.mjs src/cli/listen.test.mjs src/pair/another.world.test.mjs tools/client-eval/budget.test.mjs src/cli/skill.test.mjs src/cli/shape.test.mjs src/cli/commands.test.mjs src/cli/stream.test.mjs src/home/doctor.test.mjs src/help/develop.test.mjs served/instructions.test.mjs src/home/automation.test.mjs src/home/first-day.test.mjs src/upgrade/update-check.test.mjs src/soul/clean.test.mjs src/pair/here.test.mjs src/pair/wait.test.mjs src/pair/another.test.mjs src/pair/shut-home.test.mjs src/cli/act-wait.test.mjs src/pair/kept-out.test.mjs served/kept-out.test.mjs src/pair/held.test.mjs src/home/connect.test.mjs src/upgrade/served.test.mjs served/unpack.test.mjs served/old-home.test.mjs served/old-node.test.mjs served/one-process.test.mjs src/home/cast-up.test.mjs src/pair/address.test.mjs
     name: ${{ matrix.name }}
