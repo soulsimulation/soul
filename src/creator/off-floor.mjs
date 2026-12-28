@@ -59,12 +59,15 @@ export async function offFloor(ops, { all, lift, may = () => true, called, nodes
     const open = new Map(byId);
     open.delete(ground);
     const f = worldPose({ byId: open }, of), there = (p) => plus(f.at, turn(f.q, p.map(Number))), at = there(o.at), mm = (p) => p.map((v) => v / 1000);
-    const was = mine ? liesOn(still, ground, mm(there(poseOf(r).at))) : null;
-    if (mine && was?.floor !== mine) continue; // beside its floor already: meant so, as a lamp on a house's outer wall
+    // a floor walked as the open ground has no surface in `nodes` (`low-floor.mjs`, which says what stays in it): what leaves one
+    // is given to a room or a deck, never to the ground
+    const low = mine && !rows(byId.get(mine)?.fields[F.SURFACES]).length;
+    const was = mine && !low ? liesOn(still, ground, mm(there(poseOf(r).at))) : null;
+    if (mine && !low && was?.floor !== mine) continue; // beside its floor already: meant so, as a lamp on a house's outer wall
     // no height was said: it stood on its floor or on the ground, and stands on what is there
-    const level = mine ? was.over === 0 && Number(o.at[1]) === Number(r.pos?.[1] ?? 0) : Number(o.support?.which) === 1 && String(o.support.node) === ground;
+    const level = low ? false : mine ? was.over === 0 && Number(o.at[1]) === Number(r.pos?.[1] ?? 0) : Number(o.support?.which) === 1 && String(o.support.node) === ground;
     const to = liesOn(still, ground, mm(at), { level, may: (p) => may(p, r.kind) });
-    if (to ? to.in === of || (to.floor === mine && to.in === was.in) : !mine) continue;
+    if (to ? to.in === of || (to.floor === mine && to.in === was?.in) : !mine || low) continue;
     let spot = to?.at;
     if (!to) {
       const h = (heights ??= await lift())?.(Math.round(at[0]), Math.round(at[2]));

@@ -80,3 +80,12 @@ test('#11684: a parent that does not take the thing is none; what holds things s
   assert.deepEqual((await goes(move('stool', -60, 0, 0), bridge)).map(({ in: to, at }) => [to, at]), [['g', [60, 60]]]);
   assert.deepEqual((await goes(move('stool', -60, -0.15, -60), bridge, () => 0.1 * M)).map(({ in: to, at }) => [to, at]), [['g', [0, 0.1, 60]]], 'under the bridge, not on its deck');
 });
+
+// soulsimulation/soulsimulation#11699: a floor walked as the open ground has no surface in the nodes the daemon gives.
+test('#11684: from a low floor into a room it belongs to the room; beside the floor or still on it, nothing is said here', async () => {
+  const all = town({ patio: { parent: 'g', kind: 'eden:patio@1', pos: um(0, 0, -30), fields: {} }, slab: { parent: 'patio', kind: 'eden:floor@1', pos: um(0, 0.1, 0), fields: { 14: [[0, ring(3000, 3000)]] } }, seat: thing('slab', 0, 0, 0) });
+  const nodes = () => [...all].map(([id, r]) => ({ id, kind: r.kind, parent: r.parent, fields: id === 'slab' ? {} : r.fields, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [Q, 0, 0, 0] } }));
+  const to = async (x, z) => (await offFloor([move('seat', x, 0, z)], { all, lift: async () => () => 0, called: (id) => id, nodes })).things;
+  assert.deepEqual(await to(61, 32), [{ id: 'seat', of: 'slab', in: 'kitchen', at: [-2, 1], where: 'in kitchen of house' }]);
+  assert.deepEqual([await to(10, 0), await to(1, 1)], [[], []]);
+});
