@@ -9,7 +9,7 @@ When: ground, water, weather, sky, hours, owners, arrival, customs.
   refuses it.
 - Water is dug, Souls go round: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Banks differ 1.5 m at most. Refused where a thing stands (free
-  ground is named); `--flood` lets it sink. `undo` takes it back.
+  ground named); `--flood` lets it sink. `undo` takes it back.
 - `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
   walk it; bent if the world can.
 - `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then its own waits. Alone: what it is.
