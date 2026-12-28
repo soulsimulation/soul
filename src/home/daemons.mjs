@@ -166,7 +166,7 @@ export async function reap({ home, list = processes, ask = (r, req) => request(s
   }
   const children = [];
   for (const c of found.children) {
-    if (c.say) { failed.push({ ...c, code: 'away-turn-unproven' }); continue; }
+    if (c.say) { failed.push(c); continue; }
     const ok = await (options.stopChild ?? stopOwnedChild)(c.home, { kill, ...options });
     (ok ? children : failed).push({ ...c, ...(ok ? {} : { code: 'away-child-still-running' }) });
   }

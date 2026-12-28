@@ -2,6 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { TURN_MINUTES } from './settings.mjs';
+import { readState } from './state.mjs';
 const recordFile = (home) => join(home, 'away', 'child.json');
 export function childRecord(home) { try { return JSON.parse(readFileSync(recordFile(home), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
 const valid = (pid) => Number.isInteger(pid) && pid > 1;
@@ -12,12 +14,19 @@ function exists(pid, kill) { try { kill(pid, 0); return true; } catch (e) { retu
 const slackMs = (platform) => (platform === 'win32' ? 100 : 1000);
 const ours = (started, record, platform) => Number.isFinite(started) && started <= (Number.isFinite(record.started) ? record.started : record.written) + slackMs(platform);
 /** The record as `ours` reads it. One from before start times were kept (souls#6704) was written the moment its turn began,
- * so `written`, its file's time, is the latest its leader can have started: a later process at that pid is not the turn. */
+ * so `written`, its file's time, is the latest its leader can have started: a later process at that pid is not the turn.
+ * One that cannot be read (cut off by a power cut or a full disk) is `{cut: true, written}`. */
 function recordOf(home) {
-  const child = childRecord(home);
-  if (!child || Number.isFinite(child.started)) return child;
+  let child, cut = false; try { child = childRecord(home); } catch { cut = true; }
+  if (!cut && (!child || Number.isFinite(child.started))) return child;
   let written = Infinity; try { written = statSync(recordFile(home)).mtimeMs; } catch { /* not known: nothing is told apart by it */ }
-  return { ...child, written };
+  return cut ? { cut, written } : { ...child, written };
+}
+/** Until when an unreadable record holds the owner's one turn, or null: as long as its turn may run (`away limit`) and a
+ * minute, for no process can be asked about. It never holds without end, so not from a time the clock has yet to reach. */
+function cutHolds(home, { written }, now = Date.now()) {
+  const until = written + ((readState(home).turnLimitMin ?? TURN_MINUTES) + 1) * 60_000;
+  return written <= now + 60_000 && now < until ? until : null;
 }
 /**
  * soul#316: Windows' process table, one PowerShell read: `[{pid, parent, started, rssBytes, daemon}]`. `started` is the
@@ -82,18 +91,25 @@ const treeAlive = (child, platform, kill, exec, table) => (platform !== 'win32' 
 /** `table`: a command's shared read (`sharedTable`), else Windows' table is read here. */
 export function childAlive(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
   const child = recordOf(home);
+  if (child?.cut) return cutHolds(home, child) !== null;
   return owned(child, platform, kill, exec) && treeAlive(child, platform, kill, exec, table);
 }
 /**
  * A turn recorded before start times were kept (souls#6704) is known by its number alone, which the system may have given
  * to another program since. While something runs under that number that did not start after the record was written:
- * `{pid, say}`, what it is and what the owner can do. Else null. Nothing is ended by such a number.
+ * `{pid, code, say}`, what it is and what the owner can do. Else null. Nothing is ended by such a number.
+ * So too a record that cannot be read, while it holds the one turn: `{until, code, say}`.
  */
 export function unproven(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
   const child = recordOf(home);
+  if (child?.cut) {
+    const until = cutHolds(home, child);
+    return until === null ? null : { until: new Date(until).toISOString(), code: 'away-record-unreadable',
+      say: 'The record of an away turn, the file away/child.json in this home, cannot be read (cut off, as by a power cut or a full disk), so whether that turn still runs cannot be told, and nothing was ended. If no agent turn is running, your owner can remove that file.' };
+  }
   if (!child || Number.isFinite(child.started) || !owned(child, platform, kill, exec) || !treeAlive(child, platform, kill, exec, table)) return null;
   const since = platform === 'win32' ? (table ? table() : windowsTable(exec)).find((r) => r.pid === child.pid)?.started : posixStart(child, kill, exec);
-  return { pid: child.pid, say: `An away turn from an older client was recorded only by its process number, ${child.pid}. ${Number.isFinite(since) ? `The process with that number started at ${new Date(since).toISOString()}` : 'Something still runs under that number'}, and it may be another program, so it was left running. Your owner can look at it: if it is an old agent turn, end it; if it is not, remove the file away/child.json in this home.` };
+  return { pid: child.pid, code: 'away-turn-unproven', say: `An away turn from an older client was recorded only by its process number, ${child.pid}. ${Number.isFinite(since) ? `The process with that number started at ${new Date(since).toISOString()}` : 'Something still runs under that number'}, and it may be another program, so it was left running. Your owner can look at it: if it is an old agent turn, end it; if it is not, remove the file away/child.json in this home.` };
 }
 export async function stopOwnedChild(home, options = {}) {
   const { platform = process.platform, kill = process.kill, exec = execFileSync, waitMs = 2000 } = options;
@@ -127,6 +143,7 @@ export async function stopOwnedChild(home, options = {}) {
     if (afresh()) return false;
   }
   // Never delete a later runner's record.
-  if (childRecord(home)?.turnId === child.turnId) try { unlinkSync(recordFile(home)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const now = recordOf(home);
+  if (now?.turnId === child.turnId && now?.written === child.written) try { unlinkSync(recordFile(home)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   return true;
 }

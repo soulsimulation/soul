@@ -141,11 +141,34 @@ test('a turn recorded by its number alone, from before start times were kept, is
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
 });
-test('away status still answers when the record of the running turn is cut off', async (t) => {
-  const h = home(t); writeState(h, { ...readState(h), enabled: true, job: { platform: 'linux' } });
-  writeFileSync(join(area(h), 'child.json'), '{"pid":40');
-  const status = await awayStatus({ home: h, souls: [], platform: 'linux', exec: () => '', jobLoaded: async () => true });
-  assert.deepEqual([status.ok, status.running, status.code], [true, true, undefined]);
+test('an unreadable record of a turn holds the next one no longer than that turn may run, and status says it', async (t) => {
+  const h = home(t), file = join(area(h), 'child.json'), signals = [], minutes = 60_000;
+  const options = { home: h, souls: ['s_a'], ask: async () => ({ ok: true }), platform: 'linux', exec: () => '', waitMs: 0, jobLoaded: async () => true,
+    kill: (pid, signal) => { signals.push([pid, signal]); }, remove: async () => ({ removed: true }) };
+  await setMode(options, true); writeState(h, { ...readState(h), job: { platform: 'linux' } });
+  const cut = (text, ago) => { writeFileSync(file, text); const at = (Date.now() - ago) / 1000; utimesSync(file, at, at); };
+  const takes = () => { const release = lock(h); release?.(); return release !== null; };
+  for (const text of ['{"pid":40', '', '\0\0\0\0']) {
+    cut(text, 1 * minutes);
+    assert.equal(takes(), false, 'its turn may still run');
+    assert.equal((await dispatch({ ...options, run: () => assert.fail('no second turn beside it') })).reason, 'turn-running');
+    const status = await awayStatus(options);
+    assert.deepEqual([status.ok, status.running, status.code], [true, false, 'away-record-unreadable']);
+    const until = /before (\S+); then Away goes on by itself/.exec(status.say)[1], left = Date.parse(until) - Date.now();
+    assert.ok(left > 19 * minutes && left < 21 * minutes, `the default limit of 20 minutes and one more, from the record's time: ${left}`);
+    for (const said of [status.say, status.runs.say]) assert.match(said, /away\/child\.json in this home, cannot be read .*owner can remove that file/);
+    cut(text, 22 * minutes);
+    assert.equal(takes(), true, 'its turn is over');
+    assert.deepEqual([(await awayStatus(options)).running, (await awayStatus(options)).code], [true, undefined]);
+  }
+  writeState(h, { ...readState(h), turnLimitMin: 45 }); assert.equal(takes(), false, 'the owner lets a turn run 45 minutes');
+  cut('{', -600 * minutes); assert.equal(takes(), true, 'a time the clock has yet to reach holds nothing');
+  cut('{', 1 * minutes);
+  const off = await awayCommand(['off'], options);
+  assert.equal(off.ok, false); assert.match(off.say, /cannot be read/); assert.equal(existsSync(file), true);
+  cut('{', 50 * minutes);
+  assert.equal((await awayCommand(['off'], options)).ok, true); assert.equal(existsSync(file), false, 'the record goes with it');
+  assert.deepEqual(signals, [], 'nothing is signalled or killed');
 });
 test('off cannot report success while a process group remains after cleanup', async (t) => {
   const h = home(t); mkdirSync(area(h), { recursive: true });
