@@ -638,6 +638,10 @@ export async function clientUpdate({ home, version, now = Date.now(), within = C
 function readKept(home) {
   try { return JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); } catch { return null; /* not checked yet */ }
 }
+/** The release the world at `url` named when the home last asked it what it serves, or null: nothing is asked here. */
+export function releaseKept(home, url) {
+  try { return readKept(home)?.worlds?.[siteOf(url)]?.world?.release ?? null; } catch { return null; /* no address */ }
+}
 /** Every world site of the home, its one trusted site first; none when it has no trusted site. */
 function sitesOfHome(cfg) {
   const first = siteOfHome(cfg), out = first ? [first] : [];

@@ -306,7 +306,9 @@
 //                                                a picture of it, drawn here from the public stream (souls.mjs shoot);
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
-//                                                the nearest things, each with its id and metres (space.mjs)
+//                                                the nearest things, each with its id and metres (space.mjs). `use`:
+//                                                what a Soul can do with it and whom it stops, by its record;
+//                                                `still_here`: what else you placed that stands apart from it
 //   souls-god.mjs look <file.glb|gltf|obj|kit.json|record.json> [--out f.png]
 //                                                a model or shapes not yet in a world, from four sides (models/shown.mjs):
 //                                                drawn here, with no browser and no world
@@ -386,7 +388,7 @@ import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
-import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
+import { CHECK_WITHIN_MS, readConfig, releaseKept, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
 import { drawable, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
@@ -424,7 +426,7 @@ import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { CUSTOMS_MOST, customsOf, customsToCreator } from '../brief/customs.mjs';
 import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
-import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
+import { homeScenes, madeIn, ownThings, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
 import { sameName } from './same-name.mjs';
@@ -2500,7 +2502,15 @@ if (isMain(import.meta.url)) {
         const here = kindsOf(home, who), mine = async () => { const d = await ask({ op: 'describe' }); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].map((k) => JSON.parse(k.record)); };
         return [...names.map((n) => here[n]), ...(names.some((n) => !here[n]) ? await mine() : [])].filter((r) => r && names.includes(r.kind) && givesLight(r)).map((r) => r.kind);
       };
-      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null, lit }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
+      // the record of the kind the thing `id` is of, by its own revision: its creator's, else the library's
+      const recordOf = async (id) => {
+        const d = await ask({ op: 'describe' }), n = d.ok === false ? null : d.nodes.find((x) => String(x.id) === id);
+        if (!n) return null;
+        const made = n.revision ? await madeIn(ask, d) : new Map(), full = ownThings({ nodes: [n] }, made).get(id);
+        return full ? JSON.parse(made.get(full).record) : kindsOf(home, who)[String(n.kind).split('@')[0]] ?? null;
+      };
+      const release = who ? releaseKept(home, readConfig(home).worlds?.[worldsOf(home, who)[0]]?.url) : null;
+      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null, lit, recordOf, release }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's

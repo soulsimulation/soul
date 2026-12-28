@@ -332,6 +332,8 @@ function ownThese(numbers) {
   for (const n of numbers) own.set(n, now);
   while (own.size > OWN_MOST) own.delete(own.keys().next().value);
 }
+/** The things this client's own edits placed since it started, each with when (ms): `space` tells those that still stand. */
+const placedHere = new Map(), PLACED_MOST = 2_000;
 const NOT_ALL_YOURS = 'one without `yours` was made on the page, your owner\'s own work perhaps, by another helper, by an operator of the site (`by`), or before this client started, or it was undone or redone since: ask your owner before you take it back';
 /** `undo --list`: the edits of this creator that stand, newest first and at most `most`, and those undone that a redo can bring
  *  back, each by its number, in words (`toldEdit`); `{ kept: null, ... }` as `askKept` when nobody can say. */
@@ -586,6 +588,8 @@ async function editOn(req, held) {
   if (lost) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, ...(req.going || check ? {} : unknown(a)), [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && req.op === 'edit' && !check) {
     const ids = [...Object.values(a.names ?? {}), ...(w.ops ?? []).map((o) => o.node).filter((n) => typeof n === 'string')].slice(0, 8);
+    for (const id of Object.values(a.names ?? {})) placedHere.set(id, Date.now());
+    while (placedHere.size > PLACED_MOST) placedHere.delete(placedHere.keys().next().value);
     if (ids.length) { const rows = rowsOf(copy); lastTouched = { ids, spots: ids.map((id) => spotOf(rows, id)), ms: Date.now() }; }
   }
   if (a.answer === 1 && !check) {
@@ -1578,7 +1582,8 @@ export async function creatorOp(req) {
       const overOf = (r) => { const h = lift && r.pos && r.slot === undefined && r.parent === ground ? lift(Number(r.pos[0]), Number(r.pos[2])) : null; return h === null ? {} : { over: Number(r.pos[1]) - h }; };
       return closing({ ok: true }, (rows) => {
         // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
-        return { nodes: planRows([...rows.values()], overOf, req.written === true), origins: true };
+        const placed = [...placedHere].filter(([id]) => rows.has(id));
+        return { nodes: planRows([...rows.values()], overOf, req.written === true), origins: true, ...(placed.length ? { placed } : {}) };
       }, { now: req.now === true });
     }
     case 'export': {

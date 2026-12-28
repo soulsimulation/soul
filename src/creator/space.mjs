@@ -24,6 +24,7 @@ import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { boundTo } from '../find/said-id.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
+import { stillHere, useOf } from './what-for.mjs';
 import { distance } from './things.mjs';
 import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
 
@@ -911,7 +912,7 @@ export const planOfCopy = async (ask) => (await copyOf(ask)).space;
 async function copyOf(ask) {
   const d = await ask({ op: 'space', written: true });
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
-  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true };
+  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true, placed: d.placed ?? [] };
 }
 
 /** The ground of the spot or the spots `free` gives, in words (`ground-words.mjs`), so that nobody draws bare ground to know it. */
@@ -1043,13 +1044,21 @@ async function canBeSeen(o, ask) {
   throw fail(o.eyes ? 'eyes-are-a-souls' : 'face-is-a-souls', `${nameSaid(n.name ?? n.id)} is no Soul: ${o.eyes ? '--eyes' : '--face'} takes a Soul; without it the look shows the thing`);
 }
 
+/** What a look's answer says of the thing `id` besides its picture (`what-for.mjs`), or `{}`: the picture stands whatever becomes of it. */
+async function besides(id, ask, recordOf, release) {
+  if (!id || !ask) return {};
+  const key = String(id).replace(/\.(\d+)$/, '-$1'), god = `${commandPrefix()} god`;
+  const [use, still] = await Promise.all([recordOf ? recordOf(key).then((e) => useOf(key, e, { release, god }), () => null) : null, copyOf(ask).then((c) => stillHere(c.space, c.placed, key, { god }), () => ({}))]);
+  return { ...(use ? { use } : {}), ...still };
+}
+
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
  * as `shoot` does. `message` (`look --message <id>`): what the owner saw as they wrote it, from the view their message
  * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null } = {}) {
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null, recordOf = null, release = null } = {}) {
   const o = message === null ? parseLook(args) : parseShoot([`message-${message.slice(0, 12)}`, ...args]);
   // a name said with its place is found on the copy: the page knows names alone (soulsimulation/soulsimulation#11580)
   if (message === null && ask && o.name && !XZ.test(o.name) && saidWith(o.name).length) { const n = (await copyOf(ask).catch(() => null))?.space.find(o.name); if (n) o.name = String(n.id); }
@@ -1066,13 +1075,14 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
   try {
     const page = pageOf(o, home, env);
     const drawn = await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
-    const light = await lightOf(o, drawn.spot?.role === 'soul' ? null : drawn.spot?.id, ask, lit);
-    return { ...drawn, light, ...(about ? { about } : {}) };
+    const of = drawn.spot?.role === 'soul' ? null : drawn.spot?.id, [light, more] = await Promise.all([lightOf(o, of, ask, lit), besides(of, ask, recordOf, release)]);
+    return { ...drawn, light, ...more, ...(about ? { about } : {}) };
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
     const step = { ...(about ? { about } : {}), ...(e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {}) };
     if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
-    return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
+    const said = await lookInWords(o, `${e.code}: ${e.message}`, ask);
+    return { ...said, ...await besides(said.words?.of?.id, ask, recordOf, release), ...step };
   }
 }
 

@@ -1,0 +1,71 @@
+// What a look says beside its picture: read from the record and from what this client placed. The records are of the shape
+// creators' agents wrote for the wishes of 27 Dec 2026.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { copySpace } from './space.mjs';
+import { APART_M, NAMED_MOST, stillHere, useOf } from './what-for.mjs';
+
+const T = 'cd5ce79e0e0cf90b312c5ba60b941f58', id = (n) => `${T}-${n}`, M = 1_000_000;
+const use = (e, more) => useOf(id(9), { kind: 'mine:thing', owner: 'thing', ...e }, more);
+
+test('a ship that is scenery is called that, with what leads on', () => {
+  const said = use({ geometry: { bounds_mm: [34000, 17900, 11000], solids_mm: Array(6).fill([0, 0, 900, 900, 0, 0, 3000]) } }, { god: 'soul god' });
+  assert.deepEqual(said.can, ['walk up to it']);
+  assert.match(said.stops, /^6 boxes of it \(`solids_mm`\); the rest is walked through$/);
+  assert.match(said.say, /only walk up to it.*no act, no seat and no floor/);
+  assert.equal(said.more, 'if it was to do more: soul god help acts');
+  assert.match(use({ geometry: { bounds_mm: [34694, 16222, 9200] } }).stops, /one box of its whole size, 34\.7 by 9\.2 m: nobody gets into it/);
+  assert.match(use({ geometry: { bounds_mm: [8960, 60, 16240] } }).stops, /nobody: it is low enough/);
+});
+
+test('a gate whose bars only look shut: its boxes are the same in every state', () => {
+  const bells = { ring_sun: { who: 'anyone', starts: 'act' }, sun_right: { who: 'world', starts: 'timer' }, shut: { who: 'world', starts: 'timer' } };
+  const said = use({ state: { open: { n: 28, type: 'bool', default: false } }, forms: bells, geometry: { bounds_mm: [8000, 5400, 2000], solids_mm: [[-3000, 0, 500, 500, 0, 0, 5000], [3000, 0, 500, 500, 0, 0, 5000]] } });
+  assert.deepEqual(said.can, ['ring_sun'], 'what the world alone starts is no act of a Soul\'s');
+  assert.match(said.stops, /^2 boxes of it .*, the same in every state it has; the rest is walked through$/);
+  assert.equal(said.say, undefined);
+  assert.doesNotMatch(use({ state: { down: { n: 28, type: 'bool' } }, geometry: { bounds_mm: [1, 1, 1], solids_mm: [[0, 0, 1, 1, 0, 0, 1]], while: [{ field: 'down', is: ['true'] }] } }).stops, /every state/, 'a record whose boxes follow a state');
+});
+
+test('a gate that is a doorway: what it keeps out is the world\'s to say, by its release', () => {
+  const gate = { state: { open: { n: 28, type: 'bool', default: false } }, geometry: { bounds_mm: [3000, 2500, 300], doorway: 'open' } };
+  for (const [release, words] of [['0.202', /A shut gate stops nobody in this world/], ['0.203', /Shut, it keeps out whoever none of its forms lets open it/], ['1.0', /Shut, it keeps out/], [null, /this client does not know/], ['next', /does not know/]]) assert.match(use(gate, { release }).stops, words, String(release));
+  assert.deepEqual(use(gate).can, ['walk through']);
+});
+
+test('a seat, a house and a kind nobody has a record of', () => {
+  assert.deepEqual(use({ slots: { seat: { admits: 'body', posture: 'sit', at_mm: [0, 450, 0] } }, geometry: { bounds_mm: [1500, 900, 500] } }).can, ['sit']);
+  const house = use({ building: { rooms: [{ id: 'r' }] }, geometry: { bounds_mm: [8000, 5000, 8000] } });
+  assert.deepEqual([house.can, house.stops], [['go in'], 'its walls; Souls go in and out by its doors']);
+  assert.equal(useOf(id(9), null), null);
+});
+
+const row = (n, kind, x, z, more = {}) => ({ id: id(n), kind, parent: id(1), pos: [x * M, 0, z * M], solids: [[0, 0, 500, 500, 0, 0, 1000]], ...more });
+const ground = { id: id(1), name: 'ground', kind: 'eden:ground@1', parent: null }, at = (...ns) => ns.map((n) => [id(n), Date.UTC(2026, 11, 28, 6, n)]);
+
+test('what was tried out far off is named by id and place, and one command takes away exactly that', () => {
+  const nodes = [ground, row(5, 'mine:watch@1', -3, -22, { name: 'Giant watch' }), row(6, 'mine:gears@1', -3, -20), row(7, 'mine:watch_test@1', 195, 195), row(8, 'eden:windmill@1', 185, 200), row(9, 'eden:bench@1', 100, 100), row(10, 'eden:cup@1', 0, 0, { parent: id(8) })];
+  const { still_here: s } = stillHere(copySpace(nodes), at(5, 6, 7, 8, 10, 77), id(5), { god: 'soul god' });
+  assert.equal(s.say, '2 things placed since 2026-12-28T06:07:00.000Z and not part of this: are they still wanted?');
+  assert.deepEqual(s.things.map((t) => [t.id, t.kind, t.at]), [[id(7), 'mine:watch_test', [195, 195]], [id(8), 'eden:windmill', [185, 200]]]);
+  assert.equal(s.remove, `if not: soul god select --ids ${id(7)},${id(8)} --remove`, 'neither what stood there before, what is gone, nor what goes with its table');
+});
+
+test('one work is not called left over from itself, and a look at another\'s thing says nothing', () => {
+  const garden = [ground, ...[0, 1, 2, 3].map((k) => row(5 + k, 'garden:bells@1', k * (APART_M - 2), 0)), row(20, 'eden:bench@1', 300, 0)];
+  assert.deepEqual(stillHere(copySpace(garden), at(5, 6, 7, 8), id(5)), {});
+  assert.deepEqual(stillHere(copySpace(garden), at(5, 6), id(20)), {});
+  assert.deepEqual(stillHere(copySpace(garden), [], id(5)), {});
+  // of a whole second work only the number is said, and nothing to remove it with
+  const many = [ground, row(5, 'mine:a@1', 0, 0), ...Array.from({ length: NAMED_MOST + 1 }, (_, k) => row(30 + k, 'mine:b@1', 200 + k, 0))];
+  const { still_here: s } = stillHere(copySpace(many), at(5, ...Array.from({ length: NAMED_MOST + 1 }, (_, k) => 30 + k)), id(5));
+  assert.deepEqual(Object.keys(s), ['say', 'where']);
+  assert.match(s.say, /^17 things placed since/);
+});
+
+test('a name another wrote is printed as a name', () => {
+  const nodes = [ground, row(5, 'mine:a@1', 0, 0), row(6, 'mine:b@1', 90, 0, { name: 'x`; rm "y"\u001b[2J' })];
+  const s = stillHere(copySpace(nodes), at(5, 6), id(5)).still_here;
+  assert.doesNotMatch(s.things[0].name, /\u001b/);
+  assert.doesNotMatch(s.remove, /rm "y"/);
+});

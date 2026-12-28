@@ -36,7 +36,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `mirror`, `snapshot`, `query`, `follow`, `stream` | the background process keeps a live copy; `describe`, `select` and `where` read it | retired: the copy is local |
 | `defs <words>`, `catalog`, `find`, `recommend`, `taxonomy` | `catalog`, `find <words>`, `recommend <what>`, `taxonomy`, from the kinds kept in the home | has |
 | `where`, `reach`, `clear`, `free`, `verify-use` | `where`, `clear` and `free`, read from the copy with no browser; `check` runs any edit on the copy and names the refusal | partial: no `reach` read |
-| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message; `look <file.glb\|kit.json>`: from four sides before it is in a world | partial: no `thumbnail` |
+| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message; `look <file.glb\|kit.json>`: from four sides before it is in a world. `use`: what a Soul can do with the thing and whom it stops, by its record; `still_here`: what else this client placed that stands apart from it | partial: no `thumbnail` |
 | `examples`, `gallery`, `parts` | the creator guide teaches by example | retired: docs |
 
 ## Building
