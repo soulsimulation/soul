@@ -464,7 +464,7 @@ import { FULL_ID, meantIds, sameWords, settle } from './which-one.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
-import { answersTo, arePlain, cleanLine, cleanName, otherNameWrong, refusalSaid } from '../soul/clean.mjs';
+import { answersTo, arePlain, askOf, cleanLine, cleanName, otherNameWrong, refusalSaid } from '../soul/clean.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -2542,16 +2542,18 @@ if (isMain(import.meta.url)) {
       inWorld = undefined;
     }
     if (asked.model !== undefined) { const { startModel } = await import('./models/workshop.mjs'); out(startModel(asked.model, { home, command: commandPrefix() })); process.exit(0); }
+    // soulsimulation#10892: kept by an app's sandbox before the card: the owner's one question
+    const notKept = async (e) => { throw await (await import('../pair/kept-out.mjs')).keptOut(e, { home, url: asked.pair, builds: true }); };
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
       const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => printWhole(t, process.stderr),
-        pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }),
+        pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }).catch(notKept),
         ask: (id, req, ms) => call(home, id, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) });
       out(withFix(answer));
       process.exit(exit);
     }
-    if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
+    if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force).catch(notKept)); process.exit(0); }
     if (asked.start) {
       const waiting = godWaiting(home), tell = (t) => printWhole(t, process.stderr);
       // approved in one of this home's several worlds: the answer names it, and the next command chooses it
@@ -2668,7 +2670,7 @@ if (isMain(import.meta.url)) {
       // souls#7997): the world refuses one that stands through the thing (`edit.overlaps-thing`)
       const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       if (d.ok === false) { out(withFix(d)); process.exit(1); }
-      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), place: String(a.node), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), place: String(a.node), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message, ...askOf(e) })); process.exit(1); }
       asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -2788,13 +2790,13 @@ if (isMain(import.meta.url)) {
         if (req.ops && needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
         if (req.ops && needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, await entriesFor(req.ops, kindOf), kindOf) };
       } catch (e) {
-        out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
+        out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}), ...askOf(e) }));
         process.exit(1);
       }
     }
     // souls#6475: place's or batch's --announce: the notice at the placed thing, in the same edit (one undo takes both)
     if (req?.ops && asked.announce && asked.announce.node === undefined) {
-      try { req = { ...req, ops: withAnnounce(req.ops, { ...asked.announce, start: await nowOf() }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
+      try { req = { ...req, ops: withAnnounce(req.ops, { ...asked.announce, start: await nowOf() }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message, ...askOf(e) })); process.exit(1); }
     }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
@@ -2873,7 +2875,7 @@ if (isMain(import.meta.url)) {
         said = await runMake(asked.make, { home, ask, library: async () => [...await ownKinds(), ...Object.values(kindsHere())], near: (words) => nearKinds(Object.values(kindsHere()), words),
           place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator),
           instead: async (id, kind, record) => ask({ op: 'edit', ops: await insteadOps(id, kind, record, ask, kindsHere()), ...(scoped ? { claim: scoped } : {}) }) });
-      } catch (e) { said = { ok: false, code: e.code ?? 'make.failed', detail: String(e.message ?? e).slice(0, 600), ...(e.near ? { near: e.near } : {}) }; }
+      } catch (e) { said = { ok: false, code: e.code ?? 'make.failed', detail: String(e.message ?? e).slice(0, 600), ...(e.near ? { near: e.near } : {}), ...askOf(e) }; }
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -2937,7 +2939,7 @@ if (isMain(import.meta.url)) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)
     const told = e.some && asking ? await settle(e, asking, { words: process.argv.slice(2), prefix: `${commandPrefix()} god ` }) : e.choices ? { choices: e.choices } : {};
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...told, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
-      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}), ...(e.lines ? { lines: e.lines } : {}) }));
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}), ...(e.lines ? { lines: e.lines } : {}), ...askOf(e) }));
     process.exitCode = 1;
   }
 }

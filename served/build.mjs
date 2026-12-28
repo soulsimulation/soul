@@ -26,6 +26,7 @@
 
 import { isMain } from '../tools/lib/is-main.mjs';
 import { FIRST_MESSAGE } from '../src/cli/help-text.mjs';
+import { SANDBOX_MESSAGE } from '../src/daemon/allow-ask.mjs';
 import { Refused } from '../src/home/home.mjs';
 import { CARRIED } from '../tools/carry.mjs';
 import { fetchKit, KIT } from '../tools/kit.mjs';
@@ -174,9 +175,10 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   if (existsSync(join(CLIENT, 'skills/creator.md'))) copyFileSync(join(CLIENT, 'skills/creator.md'), join(out, 'creator.md'));
   writeFileSync(join(out, 'instructions.md'), stampInstructions(readFileSync(join(here, 'instructions.md'), 'utf8'), {
     version, node: NODE, bytes: bundle.length, size: `${(bundle.length / 1e6).toFixed(1)} MB`, sha256: digest,
-    source: commit ? `${source} (commit \`${commit.slice(0, 12)}\`)` : source,
+    source,
     // souls#6413: the first message's words live once (help-text.mjs); here as a quotation, one line a paragraph
     first_message: FIRST_MESSAGE.split('\n\n').map((p) => `> ${p}`).join('\n>\n'),
+    sandbox_message: `> ${SANDBOX_MESSAGE}`, // soulsimulation#10892: the same sentences as `client-blocked`'s `ask` (allow-ask.mjs)
   }));
   copyFileSync(join(CLIENT, 'src/help/safety.md'), join(out, 'safety.md')); // #3706: what `help safety` prints
   if (pkg) for (const f of ['replica.js', 'replica_bg.wasm']) copyFileSync(join(pkg, f), join(out, f));
