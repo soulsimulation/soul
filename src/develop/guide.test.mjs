@@ -197,7 +197,8 @@ test('"set me up" leads to one question and one command, before any claim, and t
 // soulsimulation/soulsimulation#10892: one entry leads an owner's wish to the smallest step that does it.
 test('the entry is a ladder, smallest step first, and each rung leads to its page', () => {
   const rungs = journey.slice(0, journey.indexOf('Four rules, at every step:')).split('\n').filter((l) => /^\d\. \*/.test(l));
-  assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', undefined, 'engine', undefined]);
+  assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', undefined, 'addon', undefined]);
+  assert.match(rungs[4], /\*Another rule:\* `develop guide fork` \(Rust\)\. A fault to prove: `develop guide engine`\./, 'another rule is a core of their own; the engine\'s page proves a fault');
   assert.match(rungs[3], /`apps\/web`[^]*`--page`[^]*No Rust\./, 'the page alone needs no engine');
   assert.match(journey, /Something went wrong: `develop guide tips`\./);
   // What needs no build says so, and a world is made from a release: main has no published programs once it has moved on.
@@ -209,7 +210,23 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   // Every command of a world at home names whose it is: `<f>/soul`, `<f>/god`, never the owner's own client.
   const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // the one line that names the owner's own client
   assert.ok(pages.film.includes(older));
+  // `yours` is the page from there to the owner's own Soul and worlds: both clients, each named for what it is.
+  assert.match(pages.setup, /The Soul there is a stand-in: their own is not touched, and\s+what works you give it afterwards \(`develop guide yours`\)/);
+  assert.match(pages.yours, /^# develop guide yours\nWhen: .*\n\n\*\*The Soul in the world at home is a stand-in\.\*\*/);
+  for (const what of ['A habit,', 'A thing, a corner, an activity:', 'A pace:']) assert.ok(pages.yours.includes(`- **${what}**`), what);
+  assert.match(pages.yours, /first without `--yes`: put its `ask` to your owner,\s+and only on their yes run it again with `--yes`\. A timed act has no `ask`: ask your\s+owner before you set it\./);
+  assert.match(journey, /"My Soul" should do or have it:\* `develop guide yours`/);
   for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '')), step);
+});
+
+test('an add-on: made and run at home, handed in as its folder, judged line by line, and never by itself in a world', () => {
+  assert.match(pages.own, /weather by a rule, `develop guide addon`/);
+  assert.ok(pages.judge.includes('`develop guide addon`') && pages.addon.includes('`develop guide submit`'));
+  assert.match(pages.addon, /no permission to run in anybody's world/);
+  assert.match(pages.addon, /never check it out or build it/);
+  assert.match(pages.addon, /echo 'v2\/addons\/<name>\/' >> \.git\/info\/exclude`, or the next start builds the engine/); // an own folder in v2/ is another engine to run.sh
+  assert.match(pages.addon, /neither yes\s+nor no from you/);
+  assert.match(pages.addon, /a maintainer decides; no agent merges one/i);
 });
 
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.

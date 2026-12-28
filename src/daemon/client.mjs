@@ -109,7 +109,7 @@ export async function released(folder, { within = RELEASE_WITHIN, probe = movabl
  */
 export async function stopSoul(home, soul, { within = RELEASE_WITHIN, probe = movable, ask = request, isAlive = alive } = {}) {
   const rt = runtimeOf(home, soul);
-  const pid = (await ask(rt.socket, { op: 'status' }, 1000).catch(() => null))?.pid ?? null;
+  const pid = (await ask(rt.socket, { op: 'status', peek: true }, 1000).catch(() => null))?.pid ?? null;
   const said = await ask(rt.socket, { op: 'stop' });
   if (said?.ok !== true) throw new Refused('daemon-not-stopped', `the Soul has not stopped: ${JSON.stringify(said)}`);
   for (const until = Date.now() + 5000; pid !== null && isAlive(pid);) {
@@ -239,7 +239,8 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * souls#6437: a start takes one of the home's START_SLOTS first (the wait counts inside `within`) and gives it back
  * once its process has answered; one that did not answer is tried again, START_TRIES in all, and then the error names
  * the Soul and the log's last line. A request asked again is the same one (`asked`): the process carries it out once.
- * `startReady` is for tests.
+ * A command that started one also wakes the home's other Souls that have rules
+ * (`wakeRest`; null where the caller asks each itself). `startReady` is for tests.
  */
 export async function call(home, soul, req, how) {
   try { return await started(home, soul, req, how); } catch (e) {
@@ -255,7 +256,7 @@ function homeShut(home, e) {
   if (process.platform === 'win32' || ![...KEPT_FROM, 'EROFS'].includes(code)) return null;
   try { const s = statSync(existsSync(locks) ? locks : home); return s.isDirectory() && s.uid === process.getuid() && (s.mode & 0o300) === 0o300 ? code : null; } catch { return null; }
 }
-async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
+async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady, wakeRest = wakeTheRest } = {}) {
   const rt = runtimeOf(home, soul);
   // soulsimulation/soulsimulation#11063: its owner took this Soul from this computer; asked again of the world now and then
   const taken = req?.op === 'stop' ? null : takenFrom(home, soul);
@@ -282,7 +283,9 @@ async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ??
       if (why?.code === 'daemon-not-answering' && req?.op !== 'status') throw why;
     }
     try {
-      return await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
+      const said = await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
+      await wakeRest?.(home, soul, pkg);
+      return said;
     } catch (e) {
       if (!['start-silent', 'start-ended', 'daemon-not-answering'].includes(e.code)) throw e;
       why = e;
@@ -293,6 +296,22 @@ async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ??
   const name = soulName(home, soul);
   throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
     { code: 'daemon-not-started', soul });
+}
+
+/** The home's other Souls that have work of their own and no process: `automation startup run` starts them. One its owner
+ *  quit is left alone. */
+export async function restToWake(home, soul) {
+  const { startupSouls } = await import('../home/startup.mjs');
+  return startupSouls(home, soulsWithTokens(home).filter((s) => s !== soul && !lockHeld(runtimeOf(home, s))));
+}
+/** Wakes them in a process of its own, so that the command that started this one answers at once. Never its failure. */
+async function wakeTheRest(home, soul, pkg) {
+  try {
+    if (!(await restToWake(home, soul)).length) return;
+    const child = spawn(process.execPath, [join(here, '../cli/souls.mjs'), 'automation', 'startup', 'run'], { detached: true, cwd: home, stdio: 'ignore', env: daemonEnv({ SOULS_HOME: home, SOULS_REPLICA_PKG: pkg }) });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* the next command that starts one tries again */ }
 }
 
 /** The answer to a quit when this Soul's background process is not running: nothing stopped, nothing started. */
@@ -367,7 +386,8 @@ if (isMain(import.meta.url)) {
     const req = { op: args[0] ?? 'status', ...(opt('--verb') ? { verb: opt('--verb') } : {}),
       ...(opt('--for') ? { for: opt('--for') } : {}), ...(opt('--seconds') ? { seconds: Number(opt('--seconds')) } : {}) };
     const ms = 5000 + (req.op === 'wait' ? 1000 * Math.min(Number(req.seconds ?? 30), 600) : 0);
-    console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms })));
+    // It wakes no other Soul: what that needs imports this file, which waits here for its own end, so it never answered.
+    console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms, wakeRest: null })));
   } catch (e) {
     console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...askOf(e) }));
     process.exitCode = 1;

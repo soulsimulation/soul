@@ -139,7 +139,7 @@ export async function busySouls(home, { ask = (soul, req) => request(runtimeOf(h
   const busy = [];
   for (const soul of soulsWithTokens(home)) {
     let s = null;
-    try { s = await ask(soul, { op: 'status' }); } catch { continue; }
+    try { s = await ask(soul, { op: 'status', peek: true }); } catch { continue; }
     if ((s?.going ?? 0) > 0) busy.push(soul);
   }
   return busy;
@@ -195,7 +195,7 @@ function stillness(home, ask, within) {
   return async (soul) => {
     for (;;) {
       let s = null;
-      try { s = await ask(soul, { op: 'status' }); } catch { return true; } // a process that does not answer has no act to cut
+      try { s = await ask(soul, { op: 'status', peek: true }); } catch { return true; } // a process that does not answer has no act to cut
       if ((s?.going ?? 0) === 0) return true;
       if (Date.now() >= until) return false;
       // The lock this installer holds stays fresh while it waits (a lock older than 30 minutes is stale).
@@ -219,7 +219,7 @@ export async function installOnce(home, { to = null, version = clientOf(SELF).ve
     const behind = [];
     for (const soul of soulsWithTokens(home)) {
       let s = null;
-      try { s = await askNow(soul, { op: 'status' }); } catch { continue; }
+      try { s = await askNow(soul, { op: 'status', peek: true }); } catch { continue; }
       const v = s?.daemonClient?.version;
       if (v && v !== installed) behind.push(soul);
     }
@@ -255,7 +255,7 @@ export async function installOnce(home, { to = null, version = clientOf(SELF).ve
     const silent = [];
     for (const h of (out.handedOver ?? []).filter((x) => !x.behind)) {
       let s = null;
-      try { s = await askNew(h.soul, { op: 'status' }); } catch { /* does not answer */ }
+      try { s = await askNew(h.soul, { op: 'status', peek: true }); } catch { /* does not answer */ }
       if (s?.ok !== true || (s.daemonClient?.version && s.daemonClient.version !== now)) silent.push(h.soul);
     }
     if (silent.length) {

@@ -5,7 +5,7 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
 
 - **Stop:** Ctrl-C, or `kill <pid>`, the number from `pgrep -f "run[.]sh.*<f>"`; wait till it ends. The folder stays.
 - **Go on later:** `run.sh --dir <f>`, with `--page` to see it. The world catches up on the time it was off.
-- **See it:** the line `page`, in a browser. Its time bar goes back to any minute.
+- **See it:** the line `page`, in a browser. Its time bar goes back.
 - **What is there:** `<f>/god map`, `<f>/god describe`; the ground is the thing of kind `eden:ground`.
 - **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z> --title "<name>"`, `<f>/god undo`. More:
   `<f>/god help`.
@@ -22,6 +22,6 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
   Again with `--yes <mark>`, it comes. For what two do, cast a second Soul there and try it with both.
   To a friend only on your owner's yes: it leaves this computer. More: `<f>/god help packs`.
   `pack` not known there (an older client)? Adopt or define the thing there, same file, same name.
-- **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, a soul.game world's too.
+- **A file of it:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens it; soul.game's: `develop guide yours`.
 
 Give files by full path: the commands run in `<f>`. Trouble: `develop guide tips`.

@@ -115,7 +115,9 @@ export function doingOf(s) {
   for (const a of s.activity ?? []) out.push(`in ${/^[aeiou]/.test(a.word) ? 'an' : 'a'} ${a.word}${a.with.length ? ` with ${a.with.map((n) => nameSaid(n)).join(', ')}` : ''}`);
   return out.length ? out.join('; ') : null;
 }
-const POSTURE = { sit: 'sitting', lie: 'lying' };
+const POSTURE = { sit: 'sitting', lie: 'lying', kneel: 'kneeling', lean: 'leaning' };
+/** How a body holds itself, in one word: a Soul sits on the ground too, with nothing under it to name. */
+export const postureWord = (posture) => POSTURE[posture] ?? 'standing';
 
 /** The bool fields whose false reads as a plain word of its own. */
 const OPPOSITE = { open: 'closed', on: 'off', locked: 'unlocked' };

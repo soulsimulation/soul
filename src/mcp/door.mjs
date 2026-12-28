@@ -21,7 +21,7 @@ import { refusalSaid } from '../soul/clean.mjs';
 /** The background process's requests answered here in one call (the daemon's op, after the command's renames). */
 export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch', 'can',
   'receipt', 'say', 'shout', 'whisper', 'now', 'halt', 'plan', 'ack', 'converse', 'whatson', 'calendar', 'history', 'events',
-  'wait', 'wake', 'reflex', 'object', 'set-down', 'lie', 'wear', 'leave', 'stats', 'pray', 'prayers', 'away', 'look-set', 'pending']);
+  'wait', 'wake', 'reflex', 'habit', 'object', 'set-down', 'lie', 'wear', 'leave', 'stats', 'pray', 'prayers', 'away', 'look-set', 'pending']);
 /** The local commands answered here: those `local()` serves (the rest have paths of their own in the command line). */
 export const FAST_LOCAL = new Set(['help', 'memory', 'remember', 'digest', 'consolidate', 'rule', 'schedule', 'routine', 'listening', 'first']);
 

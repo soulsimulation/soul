@@ -59,6 +59,14 @@ export const EARLY_OVER_S = 20;
 /** An answer that ends an intent: anything but `accepted` (in progress, intents.md rule 8). */
 const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
 
+/** `r`, the last read, with what the act's first answer told of what its client did by itself: that is told only once,
+ *  and one command prints one `changed`. */
+function withTold(sent, r) {
+  const first = sent.changed ?? {}, told = {};
+  for (const k of ['reflexes', 'habits']) if (first[k]?.length) told[k] = [...first[k], ...(r.changed?.[k] ?? [])];
+  return Object.keys(told).length ? { ...r, changed: { ...(r.changed ?? {}), ...told } } : r;
+}
+
 /**
  * D1: the act's answer, once its receipt has its final phase: `done` (a receipt), `refused` with the reason, or a
  * joint move's `resolved` with its outcome. Still going after `ms`, the answer says so and how to check. An act not
@@ -175,7 +183,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       if (details?.ok === false && !ENDED(last)) return { ...details, sequence: sent.sequence, receiptUnavailable: true };
       if (details === null && !ENDED(last)) return pending(observed);
       // Only the receipt belongs in the fallback. A quiet poll can also list private mail.
-      const r = details?.ok ? details : { ok: true, receipt: polled?.receipt ?? prior };
+      const r = withTold(sent, details?.ok ? details : { ok: true, receipt: polled?.receipt ?? prior });
       const end = r?.ok ? r.receipt.answers.at(-1) : last;
       // souls#7174: an act this answer leaves running (a message came, it outlasts the wait, the wait ran out) ends as
       // an `act-end` line to the listener, as one sent without --wait; one that ended meanwhile is read again.

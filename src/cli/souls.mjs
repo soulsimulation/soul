@@ -720,7 +720,8 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
   if (noListener) setListening(soulDirOf(home, soul), 'no'); // before its client runs: nothing listens in between
   const name = listSouls(home).find((x) => x.id === soul)?.name ?? null;
   let s;
-  try { s = await call(home, soul, { op: 'status', ...(paired ? { where: true } : {}) }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
+  // `peek`: this answer says only that it started, so what is told once (acts missed meanwhile) waits for the next command
+  try { s = await call(home, soul, { op: 'status', peek: true, ...(paired ? { where: true } : {}) }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
     // Approved and kept, but the client did not start: said plainly, and start tries again.
     return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}), ...askOf(e),
       say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}${notUp(e, name, again)}` } };
@@ -746,7 +747,7 @@ export const notUp = (e, name, again) => (e.ask
 async function startSoul(home, { soul, name }, req) {
   const again = sameCommand(req);
   if (req.noListener) setListening(soulDirOf(home, soul), 'no');
-  try { await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); return { exit: 0 }; } catch (e) {
+  try { await call(home, soul, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); return { exit: 0 }; } catch (e) {
     return { exit: 1, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), approved: true, ...askOf(e),
       say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ${notUp(e, name, again)}` } };
   }
@@ -924,7 +925,7 @@ async function hereAnswer(home, { soul, name }, req) {
   let running = false;
   if (req.noListener) setListening(soulDirOf(home, soul), 'no');
   const quiet = listeningOf(soulDirOf(home, soul))?.answer === 'no';
-  try { const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch (e) {
+  try { const s = await call(home, soul, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch (e) {
     if (e.ask) return { exit: 1, ok: false, step: 'not-started', code: e.code, soul, ...(name ? { name } : {}), ...askOf(e), say: notUp(e, name, sameCommand(req)) };
     // any other is said below
   }
@@ -939,7 +940,7 @@ async function hereAnswer(home, { soul, name }, req) {
  * the answer says that and what to do, never that the entry will run.
  */
 async function runsIt(home, soul, then) {
-  const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => null);
+  const s = await call(home, soul, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => null);
   if (s?.ok !== true || s.scheduleMakers === true) return { then };
   return { then: 'once no act of yours is going, run `quit`, then `status`: that starts the installed client, and this entry runs from then on', running: 'older-client',
     say: 'Kept, but it does not run yet: this Soul\'s client is still running as an older version, which cannot read this entry.' };
@@ -1209,7 +1210,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const ask = (soul) => (r, within = DAEMON_PATIENCE_MS) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within });
       const io = castIo(home, { label: agentLabel(), ask: (soul, r) => ask(soul)(r),
         dress: async (soul, r) => actEnd(ask(soul), await ask(soul)(r), { ms: actWaitMs(r), mail: false }) });
-      const { exit, ...answer } = await up({ home, cast, owner: a.owner, noListener: a.noListener, names: machineNamesHere(home), io, again: [commandPrefix(), ...process.argv.slice(2).map(word)].join(' ') });
+      const { exit, ...answer } = await up({ home, cast, owner: a.owner, noListener: a.noListener, names: machineNamesHere(home), io, again: [commandPrefix(), ...process.argv.slice(2).map((w) => (/^--[a-z][a-z-]*$/.test(w) ? w : commandWord(w)))].join(' ') });
       if (answer.step === 'approve-login') printWhole(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`, process.stderr);
       out(answer); process.exit(exit);
     }

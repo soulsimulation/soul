@@ -28,6 +28,7 @@ async function refresh() {
       section.append(node('p', `${s.waiting} waiting to be handed.`, 'muted'));
       list(section, 'Scheduled', s.schedule.map((e) => `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.at ? when(e.at) : e.world ?? e.every ?? e.when ?? e.item ?? ''} · ${e.acts ? e.acts.join(' ') : `wake: ${e.wake}`}`), 'Nothing scheduled.');
       list(section, 'Plan', s.plan ? [JSON.stringify(s.plan)] : [], 'No plan.');
+      list(section, 'What it does by itself', s.habits.map((x) => x.says), 'Nothing.');
       list(section, 'Reflexes', s.reflexes.map((x) => `${JSON.stringify(x.send)} on ${JSON.stringify(x.when)} · fired ${x.fired} of ${x.max}${x.lastFired ? `, last ${when(x.lastFired)}` : ''} · until ${when(x.expiresAt)}`), 'None.');
       list(section, 'Your messages still open', s.openMessages.map((m) => `since ${when(m.since)}`), s.openUnknown ? `Not known: ${s.openUnknown}.` : 'None.');
       souls.append(section);

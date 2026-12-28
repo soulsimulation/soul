@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { dispatch, setMode, awayStatus } from './dispatcher.mjs';
+import { dispatch, setMode, awayStatus, startAlone } from './dispatcher.mjs';
 import { readState, writeState } from './state.mjs';
 import { logWake, readRows } from './log.mjs';
 import { setAutomation } from '../wake/turns.mjs';
@@ -200,4 +200,10 @@ test('#5893: after an upgrade the next dispatch restarts a daemon on an older cl
   delete client['s_test-1'];
   await dispatch({ ...f, ask, restart, client: null, monitor: false, run: async () => ({ ok: true }) });
   assert.equal(f.calls.filter((c) => c.op === 'stop').length, 0);
+});
+
+test('Away asks each Soul itself: what it starts wakes no other', async () => {
+  const asked = [];
+  await startAlone('home', async (...a) => { asked.push(a); })('s_one', { op: 'wakes' });
+  assert.deepEqual(asked, [['home', 's_one', { op: 'wakes' }, { wakeRest: null }]]);
 });

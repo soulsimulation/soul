@@ -190,7 +190,7 @@ import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
-import { thingContents, thingStateWords } from '../find/state.mjs';
+import { aroundOf, postureWord, stateDefsOf, stateOf as looksOf, thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
@@ -202,7 +202,7 @@ import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose,
 import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { Errand } from './errand.mjs';
-import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
+import { recordTurn, unchargedWhy, readAutomation } from '../wake/turns.mjs';
 import { dropUnnamed, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
@@ -234,6 +234,7 @@ import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne, sameKinds } from '../check/kept.mjs';
 import { actWords, drivenOf, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
+import { Habits, habitAct, shownHabit, whoOf } from '../reflex/habit.mjs';
 import { Table } from '../reflex/reflex.mjs';
 import { STATE_CHANGED, Wakes, addressedWords, ruleMaker, saysName } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
@@ -258,6 +259,7 @@ import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
+import { missedInPause, pausedDue } from '../schedule/paused.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
@@ -491,6 +493,9 @@ const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filt
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
 const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
+/** What this Soul does by itself when something happens near it, on its owner's yes (../reflex/habit.mjs). */
+const habits = Object.assign(new Habits(soul), state.habits ?? {});
+const saveHabits = () => { state.habits = { rules: habits.rules, next: habits.next }; return save(); };
 let wakesWritten = wakeState(); // the wakes and reflexes as last written: an answer that changed neither writes nothing
 const saveWakesIfChanged = () => { if (wakeState() !== wakesWritten) saveWakes(); };
 const requestAuthority = new AsyncLocalStorage();
@@ -995,7 +1000,7 @@ const note = (e) => {
   // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
   // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
   if (e.kind !== 'synced') logEvent(e);
-  if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); dueAct.answered(e); if (errand.answered(e, Date.now())) save(); }
+  if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); dueAct.answered(e); if (e.answer !== 3 && habits.answered({ sequence: e.sequence, done: runs.achieved(e.answer, e.reason ?? null), reason: e.reason ?? String(e.answer), detail: e.detail ?? null }, Date.now())) saveHabits(); if (errand.answered(e, Date.now())) save(); }
   if (e.kind === 'mail') plans.owner(); // K28: the owner's word comes before the plan
   if (e.kind !== 'synced') queueForNext(e);
   if (e.kind !== 'synced') for (const w of wakers.splice(0)) w();
@@ -2363,6 +2368,69 @@ function fire(event) {
     sendIntent([intent.verb], { target: ID.test(String(intent.target ?? '')) ? intent.target : undefined, basis: shownVersion ?? state.cursor, reflex: true, automatic: true });
     saveWakes();
   }
+  habitsOn(event);
+}
+
+/** How `body` holds itself (`at`), and its kind's entry (`own`). */
+function heldLike(rows, body) {
+  const kinds = heldKinds(), own = kinds[body.entry ?? body.kind];
+  return { at: looksOf(body, stateDefsOf(own), rows, aroundOf(rows, { kinds })), own };
+}
+/** Why a habit is left out now, in words for the owner, or null: whatever the Soul does, has joined, carries or rests in
+ *  comes first, and so does a message of its owner's. `walk`: one that is to walk is not taken from its seat either. */
+function busyFor(rows, body, walk) {
+  if (mail.size) return 'a message of its owner was open';
+  if (going.length || state.unanswered.length) return 'it was doing something';
+  if (plans.plan?.status === 'running') return 'its plan was under way';
+  if (joinedIn(rows)) return 'it was in something it had joined';
+  if (rideNow(rows)) return 'it was on a ride';
+  if (holdingOf(rows, () => false).holding?.length) return 'it was carrying something';
+  const { at, own } = heldLike(rows, body);
+  if (at.posture === 'lie' || at.on?.posture === 'lie') return 'it was lying down';
+  // a walk gets up from the ground as from a seat: a Soul that sat down, knelt or leans there stays
+  const stands = [undefined, 'stand', own?.state?.posture?.default].includes(at.posture);
+  return walk && (inBodySlot(rows) || !stands) ? 'it was not standing' : null;
+}
+/** The habits `event` is for, one event after the other: the copy is brought current first, as for any act checked here. */
+let habitTurn = Promise.resolve(), habitWaits = 0;
+const HABIT_WAITS_MOST = 50; // events past so many are let go: a crowd that arrives at once
+function habitsOn(event) {
+  if (habitWaits >= HABIT_WAITS_MOST || !habits.onEvent(event, Date.now()).length) return;
+  habitWaits++;
+  habitTurn = habitTurn.then(async () => habitsNow(event, isCurrent(await ageAfter(), CURRENT_MS)))
+    .catch((err) => log(`habit: ${String(err?.message ?? err).slice(0, 200)}`)).finally(() => { habitWaits--; });
+}
+/** Each habit sent once, or left out while the Soul is busy: read, counted and sent with nothing between. */
+function habitsNow(event, current) {
+  if (stopping) return;
+  try { awayControl.authorize(null, true); } catch { return; }
+  const now = Date.now(), due = habits.onEvent(event, now);
+  const rows = rowsOf(copy), body = myBody(rows);
+  if (!body) return;
+  // whoever caused it, as a body here: an arrival names it itself (field 1)
+  const them = event.actor === null ? null : [...rows.values()].find((r) => r !== body && r.scale === 'soul' && (r.soul === event.actor || r.id === event.actor || (event.name === MOVE_ENDED && r.id === String(event.fields?.[1])))) ?? null;
+  for (const h of due) {
+    if (h.within !== undefined && !(them && metresFrom(rows, body.id, { placed: true })?.(them) <= h.within)) continue; // nobody came to it
+    if (h.act.endsWith(':them') && !them) continue;
+    let sequence = null;
+    try {
+      const { act, walk } = habitAct(h.act, heldKinds()[body.entry ?? body.kind]?.forms, them?.id);
+      const why = current ? busyFor(rows, body, walk) : 'its view of the world was not up to date';
+      if (why) { habits.left(h, why, now); saveHabits(); continue; }
+      const listed = actsOf([act], { resolve: true }), { keep, dropped } = checkOf(null, true, listed);
+      sequence = state.sequence + 1;
+      habits.did(h, { who: whoOf(event), name: them?.name ?? null, sequence, now });
+      saveHabits();
+      if (!keep.length) throw Object.assign(new Error(stoppedWords(dropped)), { code: dropped[0]?.reason ?? 'stopped-locally' });
+      const { args, params } = intentArgs(keep, { listed });
+      sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: shownVersion ?? state.cursor, reflex: true, automatic: true });
+    } catch (err) {
+      log(`habit ${h.id} not sent (${err.code ?? err.message})`);
+      if (sequence === null) habits.did(h, { who: whoOf(event), name: them?.name ?? null, sequence: sequence = 0, now });
+      habits.answered({ sequence, done: false, reason: err.code ?? 'refused', detail: err.message }, now);
+      saveHabits();
+    }
+  }
 }
 
 /** R14's feeder, opened on first use; a memory that cannot be written is logged and never stops the daemon. */
@@ -3009,12 +3077,13 @@ const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
 const driving = driveKeeper({
   kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
   // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
+  // `begun`: a pause of the owner's does not leave a drive under way without its steering or its brake.
   steer: (car, to, near) => {
-    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true });
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true, begun: true });
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
-  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
+  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true, begun: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
   aboard: (car) => [...rowsOf(copy).values()].filter((r) => r.parent === car && r.soul !== undefined && r.soul !== ME && r.id !== ME).map((r) => ({ id: r.id, name: r.name ?? 'somebody' })),
   gotOut: (car, id) => { const r = rowsOf(copy).get(id); return Boolean(r) && r.parent !== car; },
   edge: (d, from) => { const c = driveCtx(), g = groundOf(c.rows, d.goal.id), car = c.rows.get(d.car); return g?.ring && car ? c.spot({ car, ring: g.ring, middle: d.goal.place ?? g.at, from, edge: d.goal.at })?.at ?? null : null; },
@@ -3069,7 +3138,7 @@ function meNow(rows) {
   if (!body) return {};
   const r = receipts.get(going.at(-1)), on = body.parent ? rows.get(body.parent) : null;
   const work = crewWork(rows, mineIn(rows), (id) => nameIn(rows, id));
-  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : 'standing';
+  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : postureWord(heldLike(rows, body).at.posture);
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
@@ -3538,6 +3607,7 @@ const OPS = new Set([
   'redo',
   'resolve',
   'reflex',
+  'habit',
   'say',
   'space',
   'stats',
@@ -4385,6 +4455,24 @@ async function answer(req, conn = null) {
     case 'read': return { ok: true, events: events.splice(0) };
     case 'stats': await appender.flushed(); return stats(trace.read(), { transcript: transcriptOf(home) });
     // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
+    case 'habit': {
+      const now = Date.now();
+      let ended;
+      if (req.do === 'add' || req.do === 'remove') {
+        if (req.away != null) return { ok: false, code: 'habit-owner-only', detail: 'a habit is your owner\'s yes: an away turn neither adds nor ends one. Ask your owner in a chat' };
+        if (req.do === 'remove') ended = habits.remove(req.id).id;
+        else {
+          const body = myBody(rowsOf(copy)), act = String(req.rule?.act ?? '');
+          if (!body) return noCopyYet();
+          const { walk } = habitAct(act, heldKinds()[body.entry ?? body.kind]?.forms);
+          if (walk && act !== 'walk:them') await namedActs([act]); // a place nobody finds is refused now, not when somebody comes
+          ended = habits.add(req.rule, now).id;
+        }
+        await kept(saveHabits());
+      }
+      return { ok: true, ...(ended ? { [req.do === 'add' ? 'added' : 'removed']: ended } : {}), habits: habits.rules.map((h) => shownHabit(h, now)),
+        ...(req.do === 'add' ? { then: 'end your turn: your client does it by itself. `rule` shows what it did, `rule remove <id>` ends it' } : {}) };
+    }
     case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }
     case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }
     case 'plan': {
@@ -4667,12 +4755,15 @@ const server = createServer((c) => {
           const check = op === 'bind-acts' || op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
           // souls#7257: the turn-end hook's `status` with `keep` (a turn it may let end) takes nothing handed once
           // either, so that is served at the next turn's start or by the listener; the owner's words still ride in it.
-          const takes = !check && !(op === 'status' && asked?.keep === true);
+          // Nor does a poll of a waiting act's (`quiet`), of which nothing is printed.
+          const takes = !check && !(op === 'status' && asked?.keep === true) && !(op === 'receipt' && asked?.quiet === true);
           saveWakesIfChanged();
           if (typeof asked?.asked === 'string' && op !== 'receipt') askedAnswered(asked.asked, out);
           // R9: the reflexes that fired since the answer before, in this one's `changed`.
           const fired = takes ? reflexes.changed() : [];
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
+          const did = takes ? habits.changed() : [];
+          if (did.length) out.changed = { ...(out.changed ?? {}), habits: did };
           if (asked?.planPaused) out.plan = asked.planPaused;
           // R15: what the schedule missed while the daemon was off, once, in the next answer; given once it is written
           // (soulsimulation#9975), as `schedule list` reads what became of an entry from daemon.json.
@@ -4852,6 +4943,7 @@ async function fireEntry(e, now, late, moment = false) {
       ruleRefused(e.key, e, dropped[0]?.reason ?? 'stopped-locally', stoppedWords(dropped));
       return;
     }
+    if (awayControl.isPaused()) return; // paused while its names were looked up
     dueAct.start(e, { keep, listed, late, at: now });
   } catch (err) {
     if (err.stale) return; // the copy, not the name: the next beat asks again, till its time is past (then it is told as missed)
@@ -4934,12 +5026,30 @@ const idleFired = new Map();
 /** R5: an idle rule (`wake add idle <minutes>`: `client:idle` with field 1 the quiet in seconds) fires once per quiet
  *  spell, checked each beat. */
 function idleCheck(now) {
-  for (const r of wakes.rules) {
+  for (const r of [...wakes.rules, ...habits.rules]) {
     if (!r.when?.event.includes(IDLE)) continue; // K28: a rule on a filter has no event
     const seconds = Number(r.when.fields?.[1] ?? r.when.fields?.['1']);
-    if (!(seconds > 0) || now - lastCommand < seconds * 1000 || idleFired.get(r.id) === lastCommand) continue;
-    idleFired.set(r.id, lastCommand);
-    fire({ name: IDLE, fields: { 1: seconds }, actor: null, toMe: true, sequence: `idle-${r.id}-${lastCommand}` });
+    if (!(seconds > 0) || now - lastCommand < seconds * 1000 || idleFired.get(seconds) === lastCommand) continue;
+    idleFired.set(seconds, lastCommand); // one event for all the rules of as many minutes
+    fire({ name: IDLE, fields: { 1: seconds }, actor: null, toMe: true, sequence: `idle-${seconds}-${lastCommand}` });
+  }
+}
+
+/** The entries whose moment passed unsent: marked, told as their rule says, and while paused listed for `automation resume`. */
+function missThem(missed, now) {
+  const s = state.schedule, since = missed.length && awayControl.isPaused() ? readAutomation(home).pausedAt : undefined;
+  for (const m of missed) {
+    s.marks[m.e.key] = { at: now, missed: true };
+    if (since !== undefined && !m.e.wake) s.inPause = missedInPause(s.inPause, m.e, since, now);
+    if (!m.told) { s.dropped++; continue; }
+    const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}), ...(since !== undefined ? { paused: true } : {}) };
+    // a repeating one is told once for the whole pause, with its count (`merge`)
+    const rule = since !== undefined && m.e.interval ? `${m.e.id}#paused` : m.e.key;
+    if (rule !== m.e.key) s.missed = s.missed.filter((x) => !(x.paused && x.id === m.e.id));
+    s.missed.push(missed);
+    wakes.merge([{ rule, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
+      intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
+    state.wake = wakes.snapshot();
   }
 }
 
@@ -4963,17 +5073,8 @@ function beat() {
   const off = s.beat !== null && now - s.beat > GAP_MS ? [s.beat, now] : null;
   if (off) log(`schedule: no beat for ${Math.round((now - s.beat) / 1000)} s`);
   s.beat = now;
-  const { fire, missed } = due(scheduleNow(), s.marks, now, off);
-  for (const m of missed) {
-    s.marks[m.e.key] = { at: now, missed: true };
-    if (m.told) {
-      const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
-      s.missed.push(missed);
-      wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
-      state.wake = wakes.snapshot();
-    } else s.dropped++;
-  }
+  const dueThen = due(scheduleNow(), s.marks, now, off), { fire, missed } = awayControl.isPaused() ? pausedDue(dueThen) : dueThen;
+  missThem(missed, now);
   if ((missed.length || fire.length) && pruneOccurrences(scheduleNow(), s.marks)) beatSaved = 0;
   if (missed.length || now - beatSaved >= BEAT_SAVED_MS) { beatSaved = now; save(); }
   for (const f of fire) fireEntry(f.e, now, f.late);
@@ -4999,7 +5100,11 @@ function midway() {
   const now = Date.now();
   if (Object.values(state.schedule.targets ?? {}).some((t) => t?.realMs >= now - 1000 && t.realMs <= now + 2 * BEAT_MS)) return true;
   if (copyVersion === null) return false;
-  const rows = rowsOf(copy), mine = new Set(mineIn(rows));
+  return joinedIn(rowsOf(copy));
+}
+/** Whether this Soul is a member of anything with others: a carry, a crew, a conversation, a game. */
+function joinedIn(rows) {
+  const mine = new Set(mineIn(rows));
   return [...rows.values()].some((r) => r.members?.some((m) => mine.has(m.body) || mine.has(m.soul)));
 }
 
@@ -5024,19 +5129,11 @@ function scheduleWorld(now = Date.now(), off = null) {
   worldTimer = prepareTimer = null;
   if (!signedIn) return;
   const s = state.schedule;
-  const { fire, missed, next, resolved, cancelled } = worldDue(dueNow(), s.marks, s.targets, clockOf(copy), calendarOf(copy), now, off, itemsNow(s));
+  const dueThen = worldDue(dueNow(), s.marks, s.targets, clockOf(copy), calendarOf(copy), now, off, itemsNow(s));
+  const { fire, missed, next, resolved, cancelled } = awayControl.isPaused() ? pausedDue(dueThen) : dueThen;
   // #5892: an entry whose calendar item is gone, or no longer posted, never fires.
   for (const e of cancelled) { s.marks[e.key] = { at: now, cancelled: true }; log(`schedule: ${e.id} dropped: its calendar item is cancelled`); }
-  for (const m of missed) {
-    s.marks[m.e.key] = { at: now, missed: true };
-    if (m.told) {
-      const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
-      s.missed.push(missed);
-      wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
-      state.wake = wakes.snapshot();
-    } else s.dropped++;
-  }
+  missThem(missed, now);
   if (resolved || missed.length || cancelled.length) save(); // keep the occurrence before a restart, and before any send
   for (const f of fire) fireEntry(f.e, now, f.late, true);
   ready.clear();
@@ -5154,9 +5251,9 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
     const current = candidates.some((c) => c.form) && isCurrent(named ?? await ageAfter(), CURRENT_MS);
     return { ...checkOf({ acts }, current, candidates), listed: candidates, resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
   },
-  send: (keep, listed) => {
+  send: (keep, listed, { begun = false } = {}) => {
     const { args, params } = intentArgs(keep, { listed });
-    const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
+    const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true, begun });
     pointWalk(sent.sequence, keep);
     beginDrive(sent.sequence, keep[0]);
     if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence: sent.sequence, car: keep[0].this });
@@ -5200,7 +5297,7 @@ const dueAct = dueActs({
   now: () => Date.now(),
   marks: () => state.schedule.marks,
   next: () => state.sequence + 1,
-  send: (acts, listed) => { awayControl.authorize(null, true); return runs.send(acts, listed); },
+  send: (acts, listed) => runs.send(acts, listed, { begun: true }), // `fireEntry` asked for the pause; the act after a rise is the same errand
   seated: (acts) => { const first = isCurrent(ageNow(), CURRENT_MS) ? riseBefore(acts) : null; return first ? [candidateOf(first.act)] : null; },
   rise: (acts) => runs.rise(acts, { refused: true }),
   achieved: runs.achieved,

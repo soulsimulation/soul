@@ -79,7 +79,7 @@ export function godAnswer({ ok = true, step, connected, world, say, next = null,
 async function connect(id, ask, within) {
   let connected = false, kept = null;
   for (const until = Date.now() + within; ; await new Promise((ok) => setTimeout(ok, 500))) {
-    const s = await ask(id, { op: 'status' }, Math.max(1000, until - Date.now())).catch((e) => { if (e.ask) kept = e; return null; });
+    const s = await ask(id, { op: 'status', peek: true }, Math.max(1000, until - Date.now())).catch((e) => { if (e.ask) kept = e; return null; });
     connected = s?.connected === true;
     if (kept) return { connected, waiting: null, kept }; // an app's sandbox: another try ends the same
     if (connected || Date.now() + 500 > until) break;

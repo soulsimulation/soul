@@ -123,7 +123,7 @@ export function setAutomation(home, { hour, day, paused, share }, { unattended =
   }
   return writeAutomation(home, was, (s) => {
     if (hour !== undefined || day !== undefined) s.budget = parseTurnBudget({ hour, day }, was.budget);
-    if (paused !== undefined) { s.paused = paused === true; s.pausedAt = paused ? now : null; }
+    if (paused !== undefined) { s.pausedAt = paused ? (s.paused ? s.pausedAt ?? now : now) : null; s.paused = paused === true; } // paused again: the same pause
     if (share !== undefined) { if (share.n === null) delete s.shares[share.soul]; else s.shares[share.soul] = share.n; }
   });
 }

@@ -12,6 +12,7 @@ import { runtimeOf } from './home.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
 import { readAutomation, recordTurn } from '../wake/turns.mjs';
 import { writeState } from '../away/state.mjs';
+import { addEntry, readSchedule } from '../schedule/schedule.mjs';
 
 const NOW = Date.UTC(2026, 11, 5, 12), MIN = 60_000, SOUL = 's_k29test';
 
@@ -34,7 +35,8 @@ function home() {
   recordTurn(h, { at: NOW - 2 * 86_400_000, cause: 'two days ago', souls: [SOUL] });
   return h;
 }
-const running = async (soul, req) => req.op === 'status' ? { ok: true, listener: { streams: 0, presence: 'none', since: null, answer: 'yes' } }
+/** Asked with `peek`: this view is not the agent, so it takes nothing told only once. */
+const running = async (soul, req) => req.op === 'status' && req.peek === true ? { ok: true, listener: { streams: 0, presence: 'none', since: null, answer: 'yes' } }
   : { ok: true, ownerPresent: false, pending: [{ kind: 'message', id: 'm1', happenedAt: NOW - 3 * MIN }, { kind: 'wake', wakeId: 'wake-3' }] };
 
 test('the view: listening and how, wake rules, scheduled items, the plan, reflexes, Away, open messages and the budget spent', async () => {
@@ -74,7 +76,26 @@ test('pause and resume stop and start it all at once; budget; an unattended turn
   const h = home(), opts = { home: h, souls: [SOUL], askSoul: running, now: NOW, env: {} };
   const p = await automationCommand(['pause'], opts);
   assert.equal(p.paused, true); assert.match(p.lines[0], /paused/); assert.equal(readAutomation(h).paused, true);
-  assert.equal((await automationCommand(['resume'], opts)).paused, false);
+  // what is held, each kind by its rule, and what is not
+  assert.deepEqual(p.held, [{ soul: SOUL, what: [`s1: ${p.held[0].what[0].slice(4, 15)}, wake: meet Ada at the cafe`, 'r1: eden:wave on souls:said', 'w1: wake: someone spoke to you'] }]);
+  assert.match(p.say, /already begun or joined goes on to its ordinary end; a plan waits at its step\. A timed act whose moment passes meanwhile is not done late/);
+  // paused twice is one pause: what it missed is still told on resume, and only then
+  const file = runtimeOf(h, SOUL).state, saved = JSON.parse(readFileSync(file, 'utf8')), since = readAutomation(h).pausedAt;
+  await automationCommand(['pause'], { ...opts, now: NOW + MIN });
+  assert.equal(readAutomation(h).pausedAt, since);
+  writeFileSync(file, JSON.stringify({ ...saved, schedule: { marks: {}, inPause: { since, missed: [{ id: 's7', does: 'clap', at: NOW, times: 3 }] } } }));
+  const r = await automationCommand(['resume'], opts);
+  assert.equal(r.paused, false);
+  assert.match(r.missed[0].what[0], /^s7: clap, due \d\d-\d\d \d\d:\d\d, 3 times$/);
+  assert.match(r.say, /were not done and are not sent now/);
+  assert.deepEqual(r.runs, p.held);
+  assert.equal((await automationCommand(['resume'], opts)).missed, undefined, 'told once');
+  // a repeating rule that has run is held as well, and its steps are said, not its last run's id
+  const list = join(h, 'souls', SOUL, 'memory', 'schedule.md');
+  addEntry(list, { when: 'every 5m', does: 'plan ["act wave","wait 1m"]', name: 'greet' }, NOW);
+  writeFileSync(file, JSON.stringify({ ...saved, schedule: { marks: Object.fromEntries(readSchedule(list).entries.filter((e) => e.name).map((e) => [`${e.key}#1`, { at: NOW, plan: 'p1', over: 'done' }])) } }));
+  assert.ok((await automationCommand(['pause'], opts)).held[0].what.some((w) => /^s\d+: every 5m, greet: act wave; wait 1m$/.test(w)));
+  await automationCommand(['resume'], opts);
   const b = await automationCommand(['budget', 'normal', '--day', '48'], opts);
   assert.deepEqual([b.budget.hour, b.budget.day], [12, 48]);
   const away = { ...opts, env: { SOULS_AWAY_TURN_ID: 't1', SOULS_AWAY_GENERATION: 'g1' } };

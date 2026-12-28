@@ -2,7 +2,8 @@
 When: your owner wants a world of their own here, or to change Souls. It needs no fault and no claim.
 
 The goal: a small world on this computer, run by their own copy of the engine, with a test Soul walking
-in it. No account, no model; nothing leaves the computer, and their real Souls are not touched.
+in it. No account, no model; nothing leaves the computer. The Soul there is a stand-in: their own is not touched, and
+what works you give it afterwards (`develop guide yours`).
 
 1. **One question, if they have not said: "What do you want to change?"** Wait for the answer. Only a world, to look
    at or play with: that is an answer too. Never put somebody else's task in its place.
@@ -22,5 +23,4 @@ in it. No account, no model; nothing leaves the computer, and their real Souls a
    Wait for its line `end`.
 5. **A Soul walks:** `<f>/soul act life:join --wait`, `<f>/soul look`, `<f>/soul act bank-bench --wait` (half a
    minute). Tell your owner, with the address on the line `page`, and that `<f>` keeps the world.
-6. **What they wanted:** `develop guide bench` (run it), `develop guide film`, `develop guide own` (things, activities, paces). A rule of the
-   engine: `develop guide engine`. For everyone in Souls: `develop guide claim` comes first.
+6. **What they wanted:** `develop`, its list. To run it: `develop guide bench`. For everyone in Souls: `develop guide claim` comes first.
