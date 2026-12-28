@@ -135,7 +135,8 @@ test('a world moment is sent at its moment while a sync is held across a beat', 
     // look then asks, and its sync is the one held. (It waited for 2.8 s before the moment first, and on a busy runner
     // the sync was held only 962 ms before it, under a beat: souls#6676. The moment is 8 s after the entry, so the hold,
     // from the daemon's first second on, stays under the 10 s a silent socket is kept.)
-    await waitFor(async () => (await ask({ op: 'status' })).age > 1_000, 30_000);
+    // Its age counts from up to 250 ms before the compare was asked (#8243): 1.5 s is over a second since the answer.
+    await waitFor(async () => (await ask({ op: 'status' })).age > 1_500, 30_000);
     proxy.hold = true;
     const looked = ask({ op: 'look' }).catch(() => null); // brings the copy current: a sync whose answer is held
     await waitFor(() => proxy.heldAt !== null, 5_000);

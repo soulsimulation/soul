@@ -205,7 +205,7 @@ import { Errand } from './errand.mjs';
 import { recordTurn, unchargedWhy, readAutomation } from '../wake/turns.mjs';
 import { dropUnnamed, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
-import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
+import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords, sealedBy } from './age.mjs';
 import { moveForm, moveVerdict, onGround, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
 import { restsOn } from './on-top.mjs';
@@ -1140,7 +1140,7 @@ let stopped = 0; // acts stopped locally, for the trace
 // R10: on the steady clock, when the copy was last confirmed current, when its version last changed, and since when
 // (and why) it has not been known current; null while it is.
 const startedAt = performance.now();
-let confirmedAt = null, changedAt = null, cutAt = startedAt, cutWhy = 'not-connected';
+let confirmedAt = null, asOf = null, changedAt = null, cutAt = startedAt, cutWhy = 'not-connected';
 // K08: a copy loaded from disk (K07) is as old as its last confirmation before the stop (`heldSince`, steady clock), and
 // its gap says `loaded` until the world first confirms it (`gapWhy`), or `token-refused` once the world has refused the
 // token (soulsimulation#10112): no waiting mends that, pairing again does.
@@ -1742,6 +1742,7 @@ function syncAnswer(sock, n, refused, bytes) {
   if (syncing.version !== copyVersion) changedAt = t;
   copyVersion = syncing.version;
   confirmedAt = t;
+  asOf = sealedBy(syncing.t0); // what an answer's age counts from: the world's state is of the ask, or of the seal before it
   if (done.changed > 0) definitionsSeen();
   // A replay that throws leaves the copy the sync's, and one more follow wanted: never the sync itself refused.
   // APPLY: the entries heard at or after the version its hashes are at are applied again; then the bodies come near
@@ -3172,7 +3173,7 @@ function waitingOf() {
 function castOf() {
   const rows = rowsOf(copy), at = whereOf(rows, ME);
   const call = (r) => r.name ?? r.id, place = at ? (at.seat ? `${call(at.seat)}, ${call(at.room)}` : call(at.room)) : null;
-  return { place, doing: meNow(rows).now ?? (at ? 'standing' : null), ageMs: Math.round(performance.now() - (confirmedAt ?? heldSince)) };
+  return { place, doing: meNow(rows).now ?? (at ? 'standing' : null), ageMs: Math.round(performance.now() - (asOf ?? heldSince)) };
 }
 /** souls#7892: who and where this Soul is by the world's own names, read from the copy with nothing taken (a look would
  *  take what was heard and changed): its body's name, the named place holding it, the nearest other named place and
@@ -3390,7 +3391,7 @@ async function ageAfter({ now = false, newer = false } = {}) {
   const untouched = !syncing || (syncing.step === 'hashes' && confirmedAt !== null);
   const current = now ? signedIn && untouched : await Promise.race([refresh(newer), new Promise((ok) => setTimeout(ok, REFRESH_WITHIN, false))]);
   if (!now && !current && cutAt === null) { cutAt = cutSince(asking); cutWhy = signedIn ? 'no-answer' : 'not-connected'; }
-  const age = sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: !now }));
+  const age = sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, asOf, changedAt, cutAt, why: gapWhy(), asked: !now }));
   return !current && !age.gap ? { ...age, stale: true, gap: { ms: 0, why: signedIn ? 'syncing' : 'not-connected' } } : age;
 }
 
@@ -3402,7 +3403,7 @@ async function ageAfter({ now = false, newer = false } = {}) {
  */
 function heldAge() {
   if (!signedIn || confirmedAt === null || cutAt !== null || archived || !ownHeld()) return null;
-  const age = ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false });
+  const age = ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, asOf, changedAt, cutAt, why: gapWhy(), asked: false });
   return age.stale ? null : age;
 }
 
@@ -3517,7 +3518,7 @@ function appliesNow() {
 const unreachedNow = () => unreachedOf(noReachServed(home, seat.world));
 
 /** The age fields of an answer that does not ask the gateway first (status, read, stats, stop, a refusal). */
-const ageNow = () => sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false }));
+const ageNow = () => sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, asOf, changedAt, cutAt, why: gapWhy(), asked: false }));
 
 const ME = `${seat.grant.scope}-${seat.grant.counter}`;
 const ACT_MOST = 5, BIND_WORDS_MOST = 24, WAIT_MOST_S = 600, REFRESH_WITHIN = 2000;
@@ -3711,7 +3712,7 @@ async function answer(req, conn = null) {
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
     return closing({ ok: true, connected: signedIn, ...awayBrief(req) },
-      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
+      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (asOf ?? heldSince) }) }; }, { age });
   }
   if (req.key !== undefined && !PASSIVE.has(req.op)) takeBack();
   if (req.key !== undefined) {
@@ -3795,7 +3796,7 @@ async function answer(req, conn = null) {
       (rows, changes) => {
         // #3782: the brief `look` gives, after the messages and arrivals (today's `pending` carries it, N-C18), so the
         // turn needs no `look` first. What was heard is in `events` above, so not again in the brief.
-        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) });
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (asOf ?? heldSince) });
         delete b.changed; // the answer's own closes it
         boxedIn(b, rows);
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
@@ -3830,7 +3831,7 @@ async function answer(req, conn = null) {
         ...(kept ? { inbox: { kept, read: 'pending' } } : {}) },
       (rows, changes) => {
         const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows),
-          ageMs: performance.now() - (confirmedAt ?? heldSince), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
+          ageMs: performance.now() - (asOf ?? heldSince), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
         delete b.changed; // the answer's own closes it
         boxedIn(b, rows);
         return { brief: b };
@@ -3939,7 +3940,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (Object.keys(lookWeather).length ? Buffer.byteLength(JSON.stringify(lookWeather)) - 1 : 0) - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra, ...lookWeather }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
+      const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (asOf ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
