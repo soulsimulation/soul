@@ -41,17 +41,24 @@ const amount = (row, v) => (row.do === 'rotate' ? `${num(v / 1000)}°` : row.do 
 /** What a row does, without how much: `turning about z`. */
 const does = (row) => `${VERB[row.do]}${row.axis ? ` ${row.do === 'rotate' ? 'about' : 'along'} ${row.axis}` : ''}`;
 
-/** How a row goes by a value that changes with time, at `rate` a second from `value`: `once in 40 s`. */
-function goes(row, f, value, rate) {
+/** Whether a row goes on turning beyond its own range: its two ends are whole turns apart, and it takes no time of its own
+ *  from one to the other (the page's `amountOf`, packages/form-rules/src/looks.ts). */
+const turnsOn = (row) => row.do === 'rotate' && row.over_us === undefined && (row.to[1] - row.to[0]) % 360_000 === 0;
+const clock = (s) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
+/** How a row goes by the world's time of day: round and round, or once a day while the time is in its range. */
+const byDay = (row) => (turnsOn(row) ? goes(row, {}, 0, 1) : `by ${amount(row, Math.abs(row.to[1] - row.to[0]))} from ${clock(Math.max(0, row.range[0]))} to ${clock(Math.min(DAY_S, row.range[1]))}, and then not until the next day`);
+
+/** How a row goes by a value that changes with time, at `rate` a second from `value`: `once in 40 s`. `least`: the value may be further on by then. */
+function goes(row, f, value, rate, least = false) {
   // #11571: a colour, and a part shown or not, change in the middle of the row and not by degrees
   if (row.do === 'tint' || row.do === 'show') return 'at one moment';
-  const [lo, hi] = row.range, [a, b] = row.to, each = (b - a) / (hi - lo), speed = Math.abs(each * rate), whole = row.do === 'rotate' && (b - a) % 360_000 === 0;
+  const [lo, hi] = row.range, [a, b] = row.to, each = (b - a) / (hi - lo), speed = Math.abs(each * rate), whole = turnsOn(row);
   if (!speed) return 'not at all: its two amounts are the same';
   // the value holds whole numbers: a rate of few a second moves the part in steps
   const steps = Math.abs(rate) < 10 && Math.abs(each) >= (row.do === 'rotate' ? 1000 : 10) ? ` (in steps of ${amount(row, Math.abs(each))}, ${Math.abs(rate)} a second)` : '';
-  // it stands still once its value is at its bound, or the row's (whole turns go on beyond the row's)
+  // it stands still once its value is at its bound, or the row's (`turnsOn`)
   const ends = [rate > 0 ? f.max : f.min, ...(whole ? [] : [rate > 0 ? hi : lo])].filter(Number.isFinite).map((end) => (end - value) / rate), left = Math.max(0, Math.min(...ends));
-  return `${row.do === 'rotate' ? `once in ${time(360_000 / speed)}` : `${amount(row, speed)} a second`}${steps}${left < YEAR_S ? `, for ${time(left)} and then not` : ''}`;
+  return `${row.do === 'rotate' ? `once in ${time(360_000 / speed)}` : `${amount(row, speed)} a second`}${steps}${left < YEAR_S ? `, for ${least ? 'at most ' : ''}${time(left)} and then not` : ''}`;
 }
 
 /** Rows in words, what does the same together: `turning about y: \`wheel\` and \`crank\` once in 40 s, \`key\` once in 18 s`. */
@@ -67,17 +74,23 @@ function movesOf(e) {
   const rows = list(e.looks?.table).filter((r) => obj(r) && VERB[r.do] && typeof r.part === 'string');
   const ranged = (r) => list(r.range).length === 2 && list(r.to).length === 2 && r.range[1] > r.range[0];
   const day = rows.filter((r) => r.field === DAY && (r.do === 'rotate' || r.do === 'slide') && ranged(r));
-  if (day.length) out.push({ itself: true, rows: day, line: `${together(day, (r) => goes(r, {}, 0, 1).replace(/, for .*/, ''))}; by the world's time of day, which no act starts or stops` });
+  if (day.length) out.push({ itself: true, rows: day, line: `${together(day, byDay)}; by the world's time of day, which no act starts or stops` });
   for (const [field, f] of Object.entries(state)) {
     const own = rows.filter((r) => r.field === field), names = (all) => and([...new Set(all.map((x) => x.name))]);
     if (f?.type === 'timed') {
       const by = own.filter(ranged), rate = f.default?.per_s, sets = setsOf(e, field).filter((x) => Number.isFinite(x.rate));
       if (!by.length || !Number.isFinite(rate)) continue;
-      const on = sets.filter((x) => x.rate !== 0), off = sets.filter((x) => x.rate === 0), value = f.default.value ?? 0;
-      const stops = off.length ? `, until ${names(off)}` : '; no act stops it';
-      const starts = rate ? `from when it is placed${stops}${on.length ? `; ${off.length ? 'again' : 'at another speed'} from ${names(on)}` : ''}`
-        : on.length ? `from ${names(on)}${stops}` : `nothing starts it: ${tick(field)} has the rate 0 and no form gives it another (an effect {"change": "set", "field": "${field}", "rate": <a second>})`;
-      out.push({ itself: true, rows: by, line: `${together(by, (r) => (rate ? goes(r, f, value, rate) : on.length ? goes(r, f, on[0].to ?? value, on[0].rate) : ''))}; ${starts}` });
+      const on = sets.filter((x) => x.rate !== 0), off = sets.filter((x) => x.rate === 0), value = f.default.value ?? 0, stops = off.length ? `, until ${names(off)}` : '; no act stops it';
+      if (!rate && !on.length) {
+        out.push({ itself: true, rows: by, line: `${together(by, () => '')}; nothing starts it: ${tick(field)} has the rate 0 and no form gives it another (an effect {"change": "set", "field": "${field}", "rate": <a second>})` });
+        continue;
+      }
+      // each rate has a speed of its own, and the acts that give it; first the one it is placed with
+      const speeds = [...new Set([...(rate ? [rate] : []), ...on.map((x) => x.rate)])], givers = (n) => on.filter((x) => x.rate === n);
+      const [first, ...others] = speeds, again = givers(first);
+      const goesAt = (n) => together(by, (r) => (rate && n === rate ? goes(r, f, value, n) : goes(r, f, givers(n).every((x) => x.to === givers(n)[0].to) ? givers(n)[0].to ?? value : value, n, givers(n).some((x) => x.to === undefined))));
+      const starts = rate ? `from when it is placed${stops}${again.length ? `; ${off.length || others.length ? 'again from' : 'and so by'} ${names(again)}` : ''}` : `from ${names(again)}${stops}`;
+      out.push({ itself: true, rows: by, line: [`${goesAt(first)}; ${starts}`, ...others.map((n) => `from ${names(givers(n))} on, ${goesAt(n)}`)].join('; ') });
       continue;
     }
     const all = (r) => (r.at ? Object.values(r.at) : list(r.to)), eased = own.filter((r) => Number.isFinite(r.over_us) && r.over_us > 0 && all(r).length > 1 && all(r).every(Number.isFinite));

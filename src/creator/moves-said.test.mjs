@@ -22,6 +22,18 @@ test('a windmill: how fast, and which act stops and starts it', () => {
   assert.match(lines(mill)[0], /^turning about z: `blade`; nothing starts it: `turn` has the rate 0 and no form gives it another \(an effect \{"change": "set", "field": "turn", "rate": <a second>\}\)$/);
 });
 
+test('acts that give different speeds are said each with its own', () => {
+  const fan = kind({ turn: timed(0) }, [turn('blade', 'turn')], { slow: act({ field: 'turn', rate: 1000 }), fast: act({ field: 'turn', rate: 9000 }), halt: act({ field: 'turn', rate: 0 }) });
+  assert.deepEqual(lines(fan), ['turning about z: `blade` once in 6 min; from `slow`, until `halt`; from `fast` on, turning about z: `blade` once in 40 s']);
+  fan.state.turn.default.per_s = 9000;
+  assert.deepEqual(lines(fan), ['turning about z: `blade` once in 40 s; from when it is placed, until `halt`; again from `fast`; from `slow` on, turning about z: `blade` once in 6 min']);
+  delete fan.forms.fast;
+  assert.match(lines(fan)[0], /until `halt`; from `slow` on, turning about z: `blade` once in 6 min$/, 'no act gives the first speed back');
+  // an act that leaves the value where it is: how far it has come by then is not known
+  const lift = kind({ up: timed(0, { max: 300 }) }, [turn('lid', 'up', { do: 'slide', axis: 'y', range: [0, 300], to: [0, 600] })], { raise: act({ field: 'up', rate: 20 }), lower: act({ field: 'up', to: 300, rate: -30 }) });
+  assert.deepEqual(lines(lift), ['sliding along y: `lid` 40 mm a second, for at most 15 s and then not; from `raise`; no act stops it; from `lower` on, sliding along y: `lid` 60 mm a second, for 10 s and then not']);
+});
+
 test('the wheels of a watch are one movement, each with its own speed', () => {
   const to = (n) => ({ to: [0, n * BIG] });
   assert.deepEqual(lines(kind({ train: timed(20_000) }, [turn('wheel', 'train', to(0.5)), turn('crank', 'train', to(-0.5)), turn('key', 'train'), turn('knob', 'train', { axis: 'y' })])),
@@ -33,6 +45,8 @@ test('what ends is said to end, and what goes in steps to go in steps', () => {
   assert.match(lines(kind({ up: timed(30, { max: 1_000_000 }) }, [turn('blade', 'up', { range: [0, 1_000_000], to: [0, 1_000_000_000] })]))[0], /`blade` once in 12 s, for 9\.3 h and then not/);
   // a whole turn goes on beyond the row's own end, up to the field's
   assert.match(lines(kind({ t: timed(6000) }, [turn('needle', 't', { range: [0, 360_000], to: [0, 360_000] })]))[0], /`needle` once in 60 s; from when/);
+  // but not when it takes a time of its own: then it stops at its ends
+  assert.match(lines(kind({ t: timed(6000) }, [turn('needle', 't', { range: [0, 360_000], to: [0, 360_000], over_us: 500_000 })]))[0], /`needle` once in 60 s, for 60 s and then not; from when/);
   assert.match(lines(kind({ day: timed(1) }, [turn('wheel', 'day', { range: [0, 9_000_000_000], to: [0, 63_000_000_000_000] })]))[0], /`wheel` once in 51 s \(in steps of 7°, 1 a second\)/);
   assert.match(lines(kind({ t: timed(5) }, [turn('wheel', 't', { to: [0, 0] })]))[0], /`wheel` not at all: its two amounts are the same/);
   assert.match(lines(kind({ t: timed(5) }, [turn('lid', 't', { do: 'tint', axis: undefined, to: ['#000000', '#ffffff'] })]))[0], /^changing colour: `lid` at one moment;/);
@@ -41,6 +55,9 @@ test('what ends is said to end, and what goes in steps to go in steps', () => {
 test('a hand by the world\'s time of day: no act starts it', () => {
   assert.deepEqual(lines(kind({}, [turn('needle', '@time_of_day', { range: [0, 86_400], to: [0, 720_000] }), turn('handle', '@time_of_day', { range: [0, 3600], to: [0, 360_000] })])),
     ['turning about z: `needle` once in 12 h, `handle` once in 60 min; by the world\'s time of day, which no act starts or stops']);
+  // what is not whole turns apart rests outside its range
+  assert.match(lines(kind({}, [turn('needle', '@time_of_day', { range: [0, 43_200], to: [0, 180_000] })]))[0], /`needle` by 180° from 0:00 to 12:00, and then not until the next day; by the world's/);
+  assert.match(lines(kind({}, [turn('fill', '@time_of_day', { do: 'slide', axis: 'y', range: [21_600, 64_800], to: [0, -900] })]))[0], /sliding along y: `fill` by 900 mm from 6:00 to 18:00, and/);
 });
 
 test('what goes from one state to the next in its time, by which acts', () => {
