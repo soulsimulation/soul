@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { cleanName, otherNameWrong } from '../soul/clean.mjs';
 import { ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
-import { boxOf, kindNamed, namesKind, painted, paletteOf, shapesOf, shownAtFirst, topOf } from './kind.mjs';
+import { heightOf, kindNamed, namesKind, painted, paletteOf, roundOf, shapesOf, shownAtFirst, topOf, writtenBox } from './kind.mjs';
 import { asDrawn, drawable } from './kit.mjs';
 import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
@@ -103,7 +103,7 @@ export function sized(s, by, whole) {
   const at = (p) => p.map((v, k) => round(v * by[k])), out = { ...s };
   for (const k of ['at', 'from', 'to', 'pivot']) if (Array.isArray(s[k])) out[k] = at(s[k]);
   if (Array.isArray(s.from) && !s.at) return out;
-  const b = boxOf(s), even = by[0] === by[1] && by[1] === by[2];
+  const b = writtenBox(s), even = by[0] === by[1] && by[1] === by[2];
   const grow = by.map((f, k) => (even || b.hi[k] - b.lo[k] >= THIN * whole[k] ? f : 1)), [fx, fy, fz] = axes(s).map((k) => grow[k]);
   const pts = (list) => list.map(([x, z]) => [round(x * fx), round(z * fz)]);
   if (Array.isArray(s.size)) out.size = [s.size[0] * fx, s.size[1] * fy, s.size[2] * fz].map((v) => Math.max(1, round(v)));
@@ -230,9 +230,9 @@ function joined(e, other, at, yaw) {
     return out;
   });
   if (!mine.length) throw refused('make.no-shape', `${plainOf(other.kind)} has no shapes of its own to add (it is drawn from a model, or not at all)`);
-  const was = e.geometry?.bounds_mm ?? [1000, 1000, 1000], b = other.geometry?.bounds_mm ?? [500, 500, 500], boxes = mine.map(boxOf);
+  const was = e.geometry?.bounds_mm ?? [1000, 1000, 1000], b = other.geometry?.bounds_mm ?? [500, 500, 500], boxes = mine.map(writtenBox);
   const far = [0, 2].map((k) => Math.max(was[k] / 2, ...boxes.map((x) => Math.max(Math.abs(x.lo[k]), Math.abs(x.hi[k])))));
-  const bounds = [round(far[0] * 2), round(Math.max(was[1], ...boxes.map((x) => x.hi[1]))), round(far[1] * 2)];
+  const bounds = [round(far[0] * 2), round(Math.max(was[1], heightOf(mine, roundOf(e)))), round(far[1] * 2)];
   // a record that lists its walk boxes gets one for what is added; from one that lists none, the world takes the shapes
   const solids = e.geometry?.solids_mm && [...e.geometry.solids_mm, [at[0], at[2], round(b[0] / 2), round(b[2] / 2), yaw, at[1], at[1] + b[1]]];
   const both = withShapes(e, [...shapesOf(e), ...mine], palette);

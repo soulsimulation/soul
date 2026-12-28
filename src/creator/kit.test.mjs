@@ -3,7 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { SHAPES_MOST, drawable, kitEntry, part } from './kit.mjs';
+import { SHAPES_MOST, drawable, idleRows, kitEntry, part } from './kit.mjs';
 import { opsOf } from './souls-god.mjs';
 
 const box = (more = {}) => ({ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], ...more });
@@ -93,9 +93,32 @@ test('soulsimulation/soulsimulation#11032: what a page takes and does not draw i
   assert.equal(record({ kind: 'torus', r2: 20, h: undefined, arc: 90000 }).includes('arc'), false);
 });
 
+test('a kit is as wide as its numbers say and as high as it is drawn, and the drawn edge never makes a slab one that blocks the way', () => {
+  const slab = (more) => kitEntry({ name: 'slab', shapes: [{ kind: 'extrude', at: [0, 0, 0], polygon: [[-1, -1], [1, -1], [1, 1], [-1, 1]], ...more }] }).entry.geometry.bounds_mm;
+  assert.deepEqual(slab({ h: 0.6 }), [2000, 630, 2000], 'what is put on it stands at 630');
+  // a world has bodies walk round what is 220 mm high or more
+  assert.deepEqual([slab({}), slab({ h: 0.2 }), slab({ h: 0.219 }), slab({ h: 0.22 }), slab({ h: 0.1 })].map((b) => b[1]), [219, 219, 219, 250, 130]);
+  assert.deepEqual(slab({ h: 0.2, round: 0 }), [2000, 200, 2000]);
+});
+
+test('a looks row that names no part of the thing is told to its maker, and only that', () => {
+  const row = (part, more = {}) => ({ part, field: 'lit', do: 'glow', at: { true: 900, false: 0 }, ...more }), shape = (role) => ({ kind: 'box', at: [0, 0, 0], size: [10, 10, 10], ...(role ? { role } : {}) });
+  const looks = (table, shapes, more = {}) => ({ looks: { table, ...(shapes ? { shape: { shapes } } : {}), ...more } });
+  assert.equal(idleRows(looks([row('lamp')], [shape('lamp'), shape()])), null);
+  const said = idleRows(looks([row('lamp'), row('Lid'), row('Lid', { do: 'show' })], [shape('lamp'), { ...shape(), tint: 'Lid' }]));
+  assert.match(said, /^looks\.table names Lid, and no shape in looks\.shape\.shapes has that role: its rows change nothing one sees\. Write "role": "Lid" on the shape/);
+  assert.match(idleRows(looks([{ field: 'way', do: 'pick', at: { a: 'one', b: 'two' } }], [shape('one')])), /names two,/);
+  // a kit's parts and an uploaded model have no roles a page moves
+  for (const e of [{ ...looks([row('lamp')]), geometry: { parts: [shape('lamp')] } }, looks([row('lamp')], null, { model: 'upload:1220aa' })]) assert.match(idleRows(e), /A page moves only shapes written there, no kit's parts/);
+  // nothing to say: a sound, a ride's ring, the library's own look, no table at all, or no table that reads
+  for (const e of [looks([{ field: 'lit', do: 'sound', sound: 'hum', reach_mm: 4000, at: { true: 500 } }], [shape()]), { ...looks([row('ring')], [shape()]), ride: {} }, looks([row('lid')], null, { model: 'look:kettle' }), { looks: {} }, {}, null, looks('x', []), looks([null, {}], [])]) assert.equal(idleRows(e), null, JSON.stringify(e));
+  assert.ok(!idleRows(looks([row('a\u001b[31m\nb')], [shape()])).includes('\u001b'), 'a name is printed clean');
+});
+
 const LIBRARY = new URL('../../kit/share/content/kinds/', import.meta.url);
 test('every kind of the library passes the check a creator\'s kind is held to', { skip: !existsSync(LIBRARY) && 'no world kit here (npm run kit)' }, () => {
   const files = readdirSync(LIBRARY, { recursive: true }).filter((f) => f.endsWith('.json')), entries = files.map((f) => JSON.parse(readFileSync(new URL(f, LIBRARY), 'utf8')));
   assert.deepEqual(entries.map((e, i) => [files[i], said(() => drawable(e))]).filter(([, why]) => why), []);
   assert.ok(entries.filter((e) => e.looks?.shape).length > 100, 'and there are shapes to check');
+  assert.deepEqual(entries.map((e, i) => [files[i], idleRows(e)]).filter(([, why]) => why), [], 'and every row of its looks table has its part');
 });

@@ -26,7 +26,7 @@ test('a longer bench: its slats grow, its legs keep their thickness, four sit ev
   const [left, , plank] = shapesOf(r);
   assert.equal(left.size[0], 40);
   assert.ok(left.at[0] < -1300);
-  assert.equal(Math.round(boxOf(plank).hi[0]), 1472);
+  assert.equal(Math.round(boxOf(plank).hi[0]), 1472 + 30, 'and its rounded edge');
   assert.deepEqual(Object.values(r.slots).map((s) => s.at_mm), [[-1050, 465, 20], [-350, 465, 20], [350, 465, 20], [1050, 465, 20]]);
   for (const s of Object.values(r.slots)) assert.deepEqual([r.points[s.stand].at_mm[0], r.points[s.stand].at_mm[2]], [s.at_mm[0], 575]);
   assert.equal(r.points.front_left, undefined);
