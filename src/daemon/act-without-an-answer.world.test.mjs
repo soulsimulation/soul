@@ -1,0 +1,137 @@
+// #851 on a real local world: the world is killed in the middle of a payment and started again from its folder, as a crash
+// and its restart are. Whatever moment it comes at, what the Soul is told of the act is what the purse says: "done" when
+// three coins are gone, "not done" when none are, and "not known, look" is allowed for both. A Soul that pays again only
+// when it is told nothing was done has never paid twice. The purse and the stall are those of `help coins`.
+// WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG name a build. Fake minds; its own folder under the OS temp dir.
+import { strict as assert } from 'node:assert';
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { TEST_HOME } from '../../test/home.mjs';
+import { CREATOR_PAGES_DIR } from '../creator/souls-god.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { DEFAULT_PKG, request } from './client.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
+const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n), PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const SOULS = join(here, '../cli/souls.mjs'), GOD = join(here, '../creator/souls-god.mjs');
+/** After the payment is sent, ms: on its way, begun, and about done. */
+const KILLED_AFTER = [0, 60, 150, 300, 600, 1200];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('the world killed in the middle of a payment: the Soul is told what the purse says, and never pays twice', { timeout: 600_000 }, async (t) => {
+  for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first`);
+  const dir = mkdtempSync(join(tmpdir(), 'souls-851-')), procs = [], runtimes = [];
+  t.after(async () => {
+    for (const rt of runtimes) await request(rt.socket, { op: 'stop' }).catch(() => {});
+    await stopThenRemove(procs, dir);
+  });
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' };
+  const run = (path, args, ready) => new Promise((ok, fail) => {
+    const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
+    procs.push(p);
+    let out = '';
+    const take = (d) => { out += d; const m = ready?.exec(out); if (m) ok({ p, m }); };
+    p.stdout.on('data', take);
+    p.stderr.on('data', take);
+    p.on('exit', (c) => (c === 0 && !ready ? ok({ p }) : fail(new Error(`${path} ended (${c}): ${out.slice(-2000)}`))));
+  });
+  const until = async (what, f, ms = 40_000) => {
+    let last;
+    for (const end = Date.now() + ms; ;) {
+      try { last = await f(); if (last) return last; } catch (e) { last = e; }
+      assert.ok(Date.now() < end, `${what}: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
+      await sleep(100);
+    }
+  };
+
+  // a small world with one Soul and its creator
+  const folder = join(dir, 'world'), entries = join(dir, 'entries'), creator = `${randomBytes(16).toString('hex')}-1`;
+  await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
+  mkdirSync(entries);
+  const body = resolve(root, 'kit/share/content/kinds/body/humanoid.json');
+  copyFileSync(body, join(entries, 'body-humanoid.json'));
+  await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  const soulToken = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[0], godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+  const serve = async () => (await run(bin('worldd'), ['serve', '--dir', folder], /listening /)).p;
+  let world = await serve();
+  const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
+  const homeOf = (name, id, token) => {
+    const home = join(dir, name, '.souls');
+    mkdirSync(join(home, 'kinds'), { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${m[1]}/v2/ws` } }, ...(name === 'soul' ? { souls: { [id]: { name: 'Wren', world: 'local' } } } : {}) }));
+    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
+    copyFileSync(body, join(home, 'kinds', 'body-humanoid.json'));
+    runtimes.push(runtimeOf(home, id));
+    return (path) => (...args) => new Promise((ok) => execFile(process.execPath, [path, ...args], { env: { ...env, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }, (_, stdout, stderr) => {
+      try { ok(JSON.parse(stdout.trim().split('\n').at(-1))); } catch { ok({ ok: false, unread: `${stdout}${stderr}`.slice(-600) }); }
+    }));
+  };
+  const soul = homeOf('soul', `s_${soulToken.split('.')[0].slice('soul-'.length)}`, soulToken)(SOULS), god = homeOf('god', `c_${creator}`, godToken)(GOD);
+  const good = (a) => { assert.equal(a.ok, true, JSON.stringify(a)); return a; };
+  const up = () => until('both connected', async () => (await Promise.all(runtimes.map((rt) => request(rt.socket, { op: 'status' })))).every((s) => s.connected && !s.syncing));
+  await soul('status');
+  await god('status');
+  await up();
+
+  // the purse holds enough for every payment, one made twice as well
+  const ground = (await god('describe')).nodes.find((n) => /:ground$/.test(n.kind)).id;
+  const [purse, stall] = [...readFileSync(join(CREATOR_PAGES_DIR, 'coins.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((x) => x[1]);
+  // no apple: it would fill the hand after the first payment
+  const only = JSON.parse(stall), buy = only.forms.buy;
+  buy.needs = buy.needs.filter((n) => n.need !== 'hand');
+  buy.effects = buy.effects.filter((e) => e.change === 'transfer');
+  for (const [name, text] of [['purse', purse.replace('"default": 10', '"default": 100')], ['stall', JSON.stringify(only)]]) {
+    writeFileSync(join(dir, `${name}.json`), text);
+    good(await god('define', join(dir, `${name}.json`)));
+  }
+  const placed = async (kind, at) => Object.values(good(await god('place', kind, '--in', ground, '--at', at)).names)[0];
+  good(await soul('act', 'life:join'));
+  await until('a body', async () => (await soul('status')).body);
+  const own = await placed('town:purse', '9,0,15'), shop = await placed('town:stall', '10,0,16');
+  /** The purse's coins as the Soul's copy has them; an answer without any is shown whole when the wait runs out. */
+  const coins = async () => {
+    const seen = [await soul('look'), await soul('inspect', own)];
+    assert.equal(typeof seen[1].state?.coins, 'number', JSON.stringify(seen).slice(0, 3000));
+    return seen[1].state.coins;
+  };
+  // its coins are written with the first payment: until then the copy has the thing, and no state of it
+  await until('the purse is seen', async () => (await soul('inspect', own)).ok);
+  good(await soul('act', 'pick_up', own, '--wait'));
+  assert.equal((await soul('act', `buy:${shop}`, '--wait')).phase, 'done', 'paid once with nothing in the way: she stands at the stall now');
+  let has = await until('the first payment', async () => (await coins()) === 97 && 97);
+
+  const seen = [];
+  for (const after of KILLED_AFTER) {
+    const sent = soul('act', `buy:${shop}`, '--wait');
+    await sleep(after);
+    const gone = new Promise((ok) => world.once('exit', ok));
+    world.kill('SIGKILL');
+    await gone;
+    await sleep(500);
+    world = await serve();
+    let told = await sent;
+    await up();
+    // told "not known yet, ask": she asks, and does not pay again
+    if (told.phase === 'not-known' && told.try?.command?.startsWith('receipt ')) told = await soul(...told.try.command.split(' '), '--wait');
+    await sleep(2000); // anything still under way in the world has its time
+    const now = await until('the purse is read', async () => (await coins()) ?? null), paid = (has - now) / 3;
+    seen.push({ after, phase: told.phase, code: told.code, detail: told.detail, paid });
+    const line = JSON.stringify(seen.at(-1));
+    console.log(line);
+    assert.ok(paid === 0 || paid === 1, `one payment takes three coins or none: ${line}`);
+    if (told.phase === 'done') assert.equal(paid, 1, `said to be done: ${line}`);
+    else if (told.phase === 'refused') assert.equal(paid, 0, `said not to be done: ${line}`);
+    else assert.equal(told.phase, 'not-known', line);
+    has = now;
+  }
+  // and the world takes the next payment as before
+  assert.equal((await soul('act', `buy:${shop}`, '--wait')).phase, 'done');
+  await until('the last payment', async () => (await coins()) === has - 3);
+});
