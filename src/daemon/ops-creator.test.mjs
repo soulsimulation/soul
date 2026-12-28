@@ -498,10 +498,12 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   const room = put(new Map([[1, id(4)], [2, 'eden:room@1220cc'], [3, id(1)]]));
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, room]]]))).toString('hex');
   const editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+  // a floor higher than a step over the ground, as at a door downhill
+  const hut = { geometry: { bounds_mm: [3000, 3000, 3000] }, building: { rooms: [{ id: 'in', pose: [0, 300, 0, 0] }], openings: [{ kind: 'door', exterior: true, from: 'in', to: 'outside', at: [0, 1400], yaw: 0 }] } };
   let said = { answer: 1, names: { 1: text(9) } }, sent = null, reads = 0;
   bind({
     ageAfter: async () => 0, closing: (a, more) => (more ? { ...a, ...more(rowsOf(copy)) } : a), copy, creatorTrace: { add() {} }, editsWaiting,
-    heldKinds: () => ({ 'eden:bench': { geometry: { bounds_mm: [1600, 871, 549] } } }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    heldKinds: () => ({ 'eden:bench': { geometry: { bounds_mm: [1600, 871, 549] } }, 'eden:hut': hut }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
     wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent = JSON.parse(a.at(-1)); return new Uint8Array(8); }, definedKinds: () => { reads++; return '{}'; } },
@@ -513,6 +515,13 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   assert.equal(await edit(place(2, [14_000, 2_000, 14_000])), undefined);
   assert.equal(await edit(place(4, [1_000, -3_000, 1_000])), undefined, 'in a room');
   assert.deepEqual((await creatorOp({ op: 'check', ops: [place(2, [14_000, 0, 14_000])] })).under_ground, [{ name: 1, metres: 2, at: [14, 14] }], 'a check placed nothing, so it has no id');
+  // soulsimulation/soulsimulation#11591: and a house nobody can walk into
+  const shut = async (op, o) => (await creatorOp({ op, ops: [o] })).no_way_in?.map((h) => [h.id, h.kind, h.off_mm]);
+  assert.deepEqual(await shut('edit', place(2, [14_000, 2_000, 14_000], { kind: 'eden:hut@1220ab' })), [[text(9), 'eden:hut', 300]]);
+  assert.deepEqual(await shut('check', place(2, [14_000, 2_000, 14_000], { kind: 'eden:hut@1220ab' })), [[undefined, 'eden:hut', 300]]);
+  assert.equal(await shut('edit', place(2, [14_000, 2_000, 14_000])), undefined);
+  const many = await creatorOp({ op: 'check', ops: Array.from({ length: 6 }, (_, i) => place(2, [14_000, 2_000, 14_000], { name: i + 1, kind: 'eden:hut@1220ab' })) });
+  assert.deepEqual([many.no_way_in.length, many.no_way_in_more], [4, 2]);
   // a kind by its plain name: the pinned kinds are read once a check (soulsimulation/soulsimulation#9634: twice, 180 ms more for 256 places on Eden)
   reads = 0;
   assert.equal((await creatorOp({ op: 'check', ops: [place(2, [14_000, 0, 14_000], { kind: 'eden:bench' })] })).under_ground.length, 1);
