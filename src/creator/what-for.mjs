@@ -12,6 +12,8 @@ import { cleanName, nameSaid } from '../soul/clean.mjs';
 const GATES_SHUT = [0, 203];
 /** What is lower than this is stepped on, mm: the engine's `STEP`. */
 const STEP_MM = 220;
+/** What is narrower than this no body stands on, mm: the engine's `FOOTPRINT_MM`. */
+const FOOT_MM = 360;
 /** Things nearer than this to one another are one work, m, from edge to edge: a garden, a street. */
 export const APART_M = 20;
 /** The most things named; of more it is only said how many there are. */
@@ -54,8 +56,8 @@ export function useOf(id, e, { boxes = null, release = null, god = 'god' } = {})
   const acts = offersOf(id, e).filter((o) => o.name !== 'walk').map((o) => `${cleanName(o.name)}${o.who && o.who !== 'anyone' ? ` (${cleanName(whoOf(o.who, e))})` : ''}`);
   const g = e.geometry ?? {}, place = e.owner === 'place' && !e.building;
   const goes = [...(e.building ? ['go in'] : []), ...(place && WATER.test(plain(e.kind)) ? ['go to it'] : place || list(g.floors).length || list(g.stairs).length || g.deck ? ['walk on it'] : []), ...(typeof g.doorway === 'string' ? ['walk through'] : [])];
-  // low enough to step on, by the boxes it stands with (`stopsWho` says so too)
-  if (!goes.length && boxes?.length && boxes.every((b) => Number(b[6]) <= STEP_MM)) goes.push('step on it');
+  // low enough to step on, by the boxes it stands with (`stopsWho` says so too), and wide enough for a foot: a rug, not a cup
+  if (!goes.length && boxes?.length && boxes.every((b) => Number(b[6]) <= STEP_MM) && boxes.some((b) => 2 * Math.min(b[2], b[3]) >= FOOT_MM)) goes.push('step on it');
   const with_others = [...(Object.keys(e.roles ?? {}).length ? ['join it'] : []), ...(e.crew ? ['carry it with others'] : [])];
   const stands = !acts.length && !goes.length && !with_others.length && Object.values(e.slots ?? {}).some((s) => s?.admits === 'body') ? ['stand at one of its places'] : [];
   const can = [...goes, ...stands, ...with_others, ...acts], stops = stopsWho(e, boxes, release);

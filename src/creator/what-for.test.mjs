@@ -98,6 +98,7 @@ test('every kind of the library: words, never a value; and no place outdoors is 
   const can = (kind) => { const e = of(kind) ?? kinds.find((k) => k.kind === `mars:${kind}`), u = useOf(id(9), e, { boxes: stands(e) }); assert.equal(u.say, undefined, kind); return u.can; };
   assert.deepEqual([can('group_jumping_jacks'), can('speaker_introduction')].map((c) => c.includes('join it')), [true, true]);
   assert.ok(can('deck_beam').includes('carry it with others') && can('stage_floor').includes('step on it'));
+  for (const small of ['cup', 'book']) assert.ok(!useOf(id(9), of(small), { boxes: stands(of(small)) }).can.includes('step on it'), small);
   for (const e of kinds) if (e.roles || e.crew) assert.equal(useOf(id(9), e, { boxes: stands(e) }).say, undefined, e.kind);
   assert.deepEqual([useOf(id(9), of('hill')).can, useOf(id(9), of('lake')).can], [['walk on it'], ['go to it']]);
 });
