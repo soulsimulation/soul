@@ -9,11 +9,14 @@
 // trying on foot. Routing a walk up such a stair is the engine's walk, not this.
 import { bodyOf, strictRoomOnFloor } from '../brief/brief.mjs';
 import { hasArea, metresFrom, placeOf } from '../daemon/reads.mjs';
+import { stepInside } from '../check/area-named.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { THERE } from './where.mjs';
 
 /** How far from the place's part a way up may stand, metres. */
 export const WAY_M = 8;
+/** One this near an area is beside it: what is still to go is a step, metres. */
+const BESIDE_M = 3;
 /** A floor this high over its part's origin or more is raised, mm: above a step (`sim::ground::STEP`, 220 mm). */
 const RAISED_MM = 300;
 const PLACE = /:(floor|room|ground|place|deck|building)$/;
@@ -36,19 +39,24 @@ export function placeCheck(rows, kinds, me, id) {
   if (!target || !body) return null;
   const kids = [...rows.values()].filter((r) => r.parent === target.id);
   const floors = /:floor$/.test(target.kind) ? [target] : kids.filter((r) => /:floor$/.test(r.kind));
-  if (!PLACE.test(target.kind) && !floors.length) return null;
+  const area = hasArea(rows, target);
+  if (!PLACE.test(target.kind) && !floors.length && !area) return null;
   // In: the place is the body's node or one above it.
   for (let at = body.parent, n = 0; at && n < 64; at = rows.get(at)?.parent, n++) if (at === target.id) return { in_place: true };
   // soulsimulation/soulsimulation#11421: a standing body and the rooms on its floor are siblings, so the tree alone misses the room.
   if (/:room$/.test(target.kind) && body.parent === target.parent &&
       strictRoomOnFloor(rows, rows.get(body.parent), body) === target) return { in_place: true };
   // Over an area on the ground (a lawn) that is not raised: the body stands on the ground's own node, and on it all the same.
-  const over = hasArea(rows, target) ? metresFrom(rows, body.id) : null;
+  const over = area ? metresFrom(rows, body.id) : null;
   if (over?.(target) === 0 && over.dir(target) === THERE) return { in_place: true };
   const out = { in_place: false };
   // Raised: every floor of it is above a step (a deck at 2 m; not a building whose ground floor is walked into).
   const high = floors.length && floors.every((f) => heightOf(f) >= RAISED_MM) ? Math.min(...floors.map(heightOf)) : null;
-  if (high === null) return out;
+  if (high === null) {
+    // Beside a wood or a garden: the walk ends at its nearest edge, and may end just outside it. The next act is a point in it.
+    const own = area && over(target) <= BESIDE_M && placeOf(rows, body.id), into = own && stepInside(rows, target, [own.pos[0] / 1000, own.pos[2] / 1000]);
+    return into ? { ...out, try: `act walk:${into.join(',')}` } : out;
+  }
   const part = /:floor$/.test(target.kind) ? rows.get(target.parent) ?? target : target, name = nameSaid(part.name, part.id);
   // Beside it: near the part where the copy places it, or near the body (a walk to it ends beside it); a deck placed
   // by its outline alone sits at its parent's origin, which says nothing of where it is (`reads.mjs` `placeOf`).

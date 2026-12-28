@@ -47,10 +47,10 @@ export function inRing(pts, x, z) {
 /** How far (x, z) is from the ring `pts`, the same units: 0 inside it. */
 export const fromRing = (pts, x, z) => toRing(pts, x, z).d;
 /** That distance `d`, and the step there (`dx`, `dz`), in the outline's own unit; nothing inside. */
-export function toRing(pts, x, z) {
-  let best = { d: 0, dx: 0, dz: 0 };
-  if (inRing(pts, x, z)) return best;
-  best = { d: Infinity, dx: 0, dz: 0 };
+export const toRing = (pts, x, z) => (inRing(pts, x, z) ? { d: 0, dx: 0, dz: 0 } : toEdge(pts, x, z));
+/** How far (x, z) is from the line of the ring itself, inside it or out, and the step there. */
+export function toEdge(pts, x, z) {
+  let best = { d: Infinity, dx: 0, dz: 0 };
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [xi, zi] = pts[i], [xj, zj] = pts[j], dx = xj - xi, dz = zj - zi, l = dx * dx + dz * dz;
     const t = l ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / l)) : 0;

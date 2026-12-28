@@ -2,7 +2,7 @@
 // has no place of its own but that outline, and its distance is the one to its nearest edge. It is walked to by name only where
 // nothing with a place of its own is meant (`wrong-form.mjs` `oneMatch`), and only where a body can stand all over it.
 
-import { inRing } from '../brief/inside.mjs';
+import { inRing, toEdge } from '../brief/inside.mjs';
 import { placeOf, turned } from '../daemon/reads.mjs';
 
 const F_LEVEL = 5, F_SOLIDS = 12, F_OUTLINE = 11, F_SURFACES = 14, F_WATER = 18;
@@ -53,6 +53,22 @@ function indoors(rows, r) {
     }
   }
   return false;
+}
+
+/** A step into the area from its edge, and how far from the edge the point must then be, mm. */
+const STEP_IN_MM = 1500, CLEAR_MM = 500;
+/** For one who stands beside the area of row `r`, at `at` ([x, z] mm in the zone's frame): a point in it just past its nearest edge, [x, z] metres, or null
+ *  where a body can't stand all over it (`notOpen`) or it is too narrow there. */
+export function stepInside(rows, r, at) {
+  const f = isArea(r) && !notOpen(rows, r) ? placeOf(rows, r.id) : null;
+  if (!f) return null;
+  const ring = outlineOf(r).map(([x, z]) => turned(f, Number(x), Number(z))), e = toEdge(ring, ...at);
+  let best = null;
+  for (let k = 0; k < 24; k++) {
+    const a = (k * Math.PI) / 12, x = at[0] + e.dx + STEP_IN_MM * Math.cos(a), z = at[1] + e.dz + STEP_IN_MM * Math.sin(a), d = inRing(ring, x, z) ? toEdge(ring, x, z).d : 0;
+    if (d >= CLEAR_MM && !(best?.d >= d)) best = { d, x, z };
+  }
+  return best && [best.x, best.z].map((v) => Math.round(v / 100) / 10);
 }
 
 /** What keeps a body from standing all over the area of row `r`, as words after its name, or null. Told by what the world serves of it and of

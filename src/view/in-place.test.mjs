@@ -58,6 +58,17 @@ test('A3: a stair the walk did not climb, or none, is named in why', () => {
   assert.equal(placeCheck(both, FLIGHT, 's_ada', 'd').try, 'act go_up:f2, then act d');
 });
 
+test('a walk that ends just outside an area gives the walk to a point in it; one to a pond gives none', () => {
+  const ring = [[64_000, 42_000], [76_000, 42_000], [76_000, 56_000], [64_000, 56_000]], F = new Map(), garden = (kind, fields = F) => ({ id: 'l', name: 'the flowers', kind, parent: 'g', outline: ring, fields });
+  const at = (x, z, r = garden('eden:woodland')) => placeCheck(camp({ at: ['g', [x, 0, z]], extra: [r] }), {}, 's_ada', 'l');
+  assert.deepEqual(at(63.4, 50), { in_place: false, try: 'act walk:65.5,50' }, '0.6 m from its west edge');
+  assert.deepEqual(at(63.5, 41.5), { in_place: false, try: 'act walk:65.1,43.1' }, 'at a corner');
+  assert.deepEqual(at(20, 50), { in_place: false }, 'far off, a walk that was refused has its own next step');
+  assert.deepEqual(at(65.5, 50), { in_place: true }, 'and there it is in it');
+  assert.deepEqual(at(63.4, 50, garden('eden:place')), { in_place: false, try: 'act walk:65.5,50' }, 'its place too');
+  assert.deepEqual(at(63.4, 50, garden('eden:pond', new Map([[18, -450]]))), { in_place: false }, 'nobody is sent into the water');
+});
+
 test('a walk to a thing with an area says whether this Soul stands on it or beside it, and how far from its edge', () => {
   const ring = [[0, 0], [20_000, 0], [20_000, 10_000], [0, 10_000]], lawn = (extra = {}) => ({ id: 'l', name: 'lawn', kind: 'eden:lawn', parent: 'g', outline: ring, ...extra });
   const says = (at, ...extra) => onOrBeside(camp({ at: ['g', at], extra: [lawn(), ...extra] }), 's_ada', 'l');
