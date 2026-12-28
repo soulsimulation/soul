@@ -1,15 +1,20 @@
 // What a new thing stands in, when its creator gave a point and no parent (`place <kind> --at x,z`): the room, the floor
 // or the deck that lies under that point, else the open ground. And a thing meant for the open ground at a point where
 // the world laid a deck (a pier, a bridge, a raised path) stands on that deck, not on the ground under it: there nobody
-// could reach it, sit on it or take from it (soulsimulation/soulsimulation#11484).
+// could reach it, sit on it or take from it (soulsimulation/soulsimulation#11484). One meant for the open ground at a
+// point in a house's room stands in that room: a building's floor is cut only by its own things, so nobody in it would
+// walk round one of the open ground's (soulsimulation/soulsimulation#11656).
 //
 // It is read from the walked surfaces of the copy's floors and from no list of kinds.
 
 import { floorsOn, inside, turn } from './under-ground.mjs';
 import { conj, qmul, signed, unit, worldPose } from './named.mjs';
 
-/** Fields of a node: its outline, a floor's walked surfaces, and the mark on a floor the world laid itself. */
-const F = { OUTLINE: 11, SURFACES: 14, LAID: 173 };
+/** Fields of a node: a floor's storey, a room's height (mm), an outline, a floor's walked surfaces, a line, and the mark on a
+ *  floor the world laid itself. */
+const F = { LEVEL: 5, HEIGHT: 9, OUTLINE: 11, SURFACES: 14, LINE: 16, LAID: 173 };
+/** Those of them that are read of the copy's nodes. */
+export const READ = [F.LEVEL, F.HEIGHT, F.OUTLINE, F.SURFACES, F.LAID];
 /** A point is on a surface when it is at most so far under it, µm: a height read off a picture, or rounded. */
 const UNDER_UM = 300_000;
 /** A point is still over a surface when it is less than a storey above it, µm. */
@@ -21,17 +26,22 @@ const isRoom = (n) => /:room$/.test(String(n.kind).split('@')[0]);
 /**
  * What lies under `[x, y, z]` (mm in the frame of the open ground `ground`; y undefined for a point given as x,z) on
  * `nodes` (`{ id, kind, parent, fields, pose }`): `{ in, at: [x, y, z] mm in that parent's frame, on: the thing the floor
- * is in }`, or null where there is only the ground. With no height it is the lowest floor there. `laid`: only a deck the
- * world laid counts. `may(id)`: whether that parent takes the thing.
+ * is in }`, or null where there is only the ground. With no height it is the lowest floor there. What is higher over a
+ * room's floor than the room is lies over its ceiling, not in it. `may(id)`: whether that parent takes the thing.
+ * `named`: it was put in the open ground by name. Then only a deck the world laid counts, and, with `rooms`, a floor of a
+ * building that has rooms: its ground storey, or the one the height given is over; what lies under a floor stays there.
  */
-export function standsIn(nodes, ground, [x, y, z], { laid = false, may = () => true } = {}) {
-  const point = [x * 1000, z * 1000], h = y === undefined ? undefined : y * 1000, { byId, floors, open } = readOf(nodes, ground);
+export function standsIn(nodes, ground, [x, y, z], { named = false, rooms = true, may = () => true } = {}) {
+  const point = [x * 1000, z * 1000], h = y === undefined ? undefined : y * 1000, { byId, floors, open, housed } = readOf(nodes, ground);
+  const fieldOf = (f, n) => byId.get(f.id).fields[n];
+  const counts = (f) => !named || fieldOf(f, F.LAID) !== undefined || (rooms && housed.has(f.of) && (h === undefined ? !Number(fieldOf(f, F.LEVEL) ?? 0) : h - f.y >= -ON_UM));
   const under = floors
-    .filter((f) => (!laid || byId.get(f.id).fields[F.LAID] !== undefined) && inside(point, f.ring) && (h === undefined || (h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
+    .filter((f) => counts(f) && inside(point, f.ring) && (h === undefined || (h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
     .sort((a, b) => (h === undefined ? a.y - b.y : b.y - a.y));
   for (const f of under) {
-    const room = laid ? undefined : nodes.find((n) => n.parent === f.id && isRoom(n) && may(n.id) && Array.isArray(n.fields?.[F.OUTLINE]) && inside(local(open, n.id, point, f.y).slice(0, 2), n.fields[F.OUTLINE].map(([a, b]) => [Number(a) * 1000, Number(b) * 1000])));
-    const into = room ?? byId.get(f.id);
+    const here = nodes.filter((n) => n.parent === f.id && isRoom(n) && Array.isArray(n.fields?.[F.OUTLINE]) && inside(local(open, n.id, point, f.y).slice(0, 2), n.fields[F.OUTLINE].map(([a, b]) => [Number(a) * 1000, Number(b) * 1000])));
+    if (h !== undefined && here.some((n) => n.fields[F.HEIGHT] !== undefined && h - f.y > Number(n.fields[F.HEIGHT]) * 1000)) continue;
+    const room = here.find((n) => may(n.id)), into = room ?? byId.get(f.id);
     if (!room && !may(f.id)) continue;
     const [lx, lz, floor] = local(open, into.id, point, f.y);
     // on the surface itself, which is not the floor's zero (a pier's planks lie over it); a lamp hung over it stays so high
@@ -48,7 +58,8 @@ function readOf(nodes, ground) {
   if (had?.ground === ground) return had;
   const byId = new Map(nodes.map((n) => [n.id, n])), open = new Map(byId);
   open.delete(ground);
-  const now = { ground, byId, open, floors: floorsOn(nodes, ground, nodes.filter((n) => Array.isArray(n.fields?.[F.SURFACES]))) };
+  const floors = floorsOn(nodes, ground, nodes.filter((n) => Array.isArray(n.fields?.[F.SURFACES]))), withRooms = new Set(nodes.filter(isRoom).map((n) => n.parent));
+  const now = { ground, byId, open, floors, housed: new Set(floors.filter((f) => withRooms.has(f.id)).map((f) => f.of)) };
   read.set(nodes, now);
   return now;
 }
@@ -60,16 +71,27 @@ function local(open, id, [x, z], y) {
   return [p[0], p[2], p[1]];
 }
 
+/** Where `s` (`standsIn`'s) is, in words: `in Kitchen of "The Townhouse", 1 floor up`. `called(id)`: a name for a sentence. */
+function inWords(nodes, ground, s, called) {
+  const { byId } = readOf(nodes, ground), into = byId.get(s.in), floor = isRoom(into) ? byId.get(into.parent) : into, up = Number(floor.fields[F.LEVEL] ?? 0), n = Math.abs(up);
+  if (floor.fields[F.LAID] !== undefined) return `on the deck of ${called(s.on)}`;
+  return `${isRoom(into) ? `in ${called(into.id)}` : 'on the floor'} of ${called(s.on)}${n ? `, ${n} floor${n === 1 ? '' : 's'} ${up > 0 ? 'up' : 'down'}` : ''}`;
+}
+
+/** Whether `o` belongs to the open ground whatever stands there: an area or a line drawn on it, and a building, which
+ *  brings floors of its own (`ops`, its batch). */
+const groundsOwn = (o, ops) => o.fields?.[F.OUTLINE] !== undefined || o.fields?.[F.LINE] !== undefined || ops.some((k) => k?.op === 'place' && k.in === (o.name ?? 1) && k.fields?.[F.SURFACES] !== undefined);
+
 /**
  * The batch with a parent for each new thing at a point: one with no `in` stands in what lies there, one in the open
- * ground (`ground`, its id) on the deck the world laid over it. A thing in a slot, or with a parent named, is left as it
- * is. `nodes()` is the copy's, asked for once and only when an operation needs it; `laid(id)` whether that is a deck the
+ * ground (`ground`, its id) on the deck the world laid over it or in the room of a house there. A thing in a slot, or
+ * with another parent named, is left as it is. `nodes()` is the copy's, asked for once and only when an operation needs it; `laid(id)` whether that is a deck the
  * world laid; `may(parent id, kind)` whether that
  * parent takes that kind. A turn its creator gave is one on the ground, and is written in the new parent's frame; with
- * none it stands as that parent does. Gives `{ ops, stands: [{ name, in, on, under_m? }] }`, `under_m` how far down in a
- * deck's planks a thing was put by the height given.
+ * none it stands as that parent does. Gives `{ ops, stands: [{ name, in, on, where?, under_m? }] }`: `where` in words, by the
+ * names `called(id)` gives, and `under_m` how far down in a deck's planks a thing was put by the height given.
  */
-export function withParents(ops, { ground, nodes, may = () => true, laid }) {
+export function withParents(ops, { ground, nodes, may = () => true, laid, called }) {
   const stands = [];
   let all;
   laid ??= (id) => (all ??= nodes()).some((n) => n.id === id && n.fields?.[F.LAID] !== undefined);
@@ -77,11 +99,12 @@ export function withParents(ops, { ground, nodes, may = () => true, laid }) {
     if (o?.op !== 'place' || !Array.isArray(o.at) || o.slot !== undefined && o.slot !== null || !ground) return o;
     const named = o.in !== undefined && o.in !== null;
     if (named && String(o.in) !== String(ground)) return laid(String(o.in)) ? onPlanks(o, all ??= nodes(), stands) : o;
-    const s = standsIn(all ??= nodes(), String(ground), o.on_ground ? [Number(o.at[0]), undefined, Number(o.at[2])] : o.at.map(Number), { laid: named, may: (id) => may(id, o.kind) });
+    const s = standsIn(all ??= nodes(), String(ground), o.on_ground ? [Number(o.at[0]), undefined, Number(o.at[2])] : o.at.map(Number), { named, rooms: !named || !groundsOwn(o, ops), may: (id) => may(id, o.kind) });
     if (!s) return named ? o : { ...o, in: ground };
-    const { on_ground: _, ...rest } = o;
-    stands.push({ name: o.name ?? 1, in: s.in, on: s.on });
-    return { ...rest, in: s.in, at: s.at, ...turnIn(all, String(ground), s.in, o) };
+    const { on_ground: given, ...rest } = o, [ax, ay, az] = s.at;
+    stands.push({ name: o.name ?? 1, in: s.in, on: s.on, ...(called ? { where: inWords(all, String(ground), s, called) } : {}) });
+    // a height beside `on_ground` is one over the ground (a scene's lantern): over the floor, then
+    return { ...rest, in: s.in, at: given ? [ax, ay + Number(o.at[1]), az] : s.at, ...turnIn(all, String(ground), s.in, o) };
   });
   return { ops: out, stands };
 }
@@ -104,7 +127,7 @@ function onPlanks(o, nodes, stands) {
   const [x, y, z] = o.at.map(Number), plank = deck.fields[F.SURFACES].find(([, ring]) => Array.isArray(ring) && inside([x, z], ring.map(([a, b]) => [Number(a), Number(b)])));
   if (!plank) return o;
   const top = Number(plank[0]), { on_ground: given, ...rest } = o;
-  if (given) return { ...rest, at: [x, top, z] };
+  if (given) return { ...rest, at: [x, top + y, z] };
   if ((top - y) * 1000 > ON_UM && (top - y) * 1000 < STOREY_UM) stands.push({ name: o.name ?? 1, in: deck.id, on: deck.parent, under_m: (top - y) / 1000 });
   return o;
 }

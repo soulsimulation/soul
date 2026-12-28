@@ -505,7 +505,13 @@ export function sceneArgs(words, dry = false) {
 export function spotOf(space, nodes, asked, footprint) {
   const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind)));
   let parent, world, holder = null, parentYaw = 0, worldYaw = asked.yaw;
-  if (asked.at) {
+  // a building's rooms lie over each other on the plan: the one on its ground storey
+  const floorOf = (id) => space.aboveOf(id, 'eden:floor'), up = (room) => Math.abs(Number(nodes.find((n) => String(n.id) === floorOf(room.id))?.pos?.[1] ?? 0));
+  const roomAt = ([x, z]) => space.gather(`${x},${z}`, 1).rooms.filter((r) => inside(r.outline, [x, z])).sort((a, b) => up(a) - up(b))[0];
+  const roomy = asked.at && roomAt(asked.at);
+  if (roomy) { // soulsimulation/soulsimulation#11656: in the room there, as `--in` it, and not on the ground under its floor
+    world = asked.at, parent = String(roomy.id), holder = roomy.outline, parentYaw = space.planOf(roomy.id)?.yaw ?? 0;
+  } else if (asked.at) {
     if (!ground) throw refused('scene.where', 'this world has no open ground: place the scene --in a room');
     parent = String(ground.id), world = asked.at, parentYaw = space.planOf(parent)?.yaw ?? 0;
   } else {
@@ -517,7 +523,7 @@ export function spotOf(space, nodes, asked, footprint) {
     if (/:room$/.test(p.kind)) { parent = p.id, holder = p.outline, parentYaw = p.yaw; worldYaw ??= p.yaw; }
     else {
       // A named place is not a parent: the floor under its middle, the room holding it, else the open ground
-      const input = space.gather(`${world[0]},${world[1]}`, 1), room = input.rooms.find((r) => inside(r.outline, world));
+      const room = roomAt(world);
       if (room) { parent = String(room.id), holder = room.outline, parentYaw = space.planOf(room.id)?.yaw ?? 0; }
       else if (ground) { parent = String(ground.id), parentYaw = space.planOf(parent)?.yaw ?? 0; }
       else throw refused('scene.where', `no floor or ground under ${asked.in}`);
@@ -525,8 +531,10 @@ export function spotOf(space, nodes, asked, footprint) {
   }
   worldYaw ??= 0;
   const size = turnedSize(footprint, worldYaw), input = space.gather(`${world[0]},${world[1]}`, GATHER_M);
-  // In a room, the room itself is the floor: the footprint lies within its outline, clear of what stands in it
-  const dry = { ...input, fills: [...input.fills, ...space.waters()] }, here = holder ? { ...input, rooms: input.rooms.filter((r) => String(r.id) !== parent) } : dry;
+  // In a room, the room itself is the floor: the footprint lies within its outline, clear of what stands in it; what is
+  // on another storey is not in its way
+  const floor = holder && floorOf(parent);
+  const dry = { ...input, fills: [...input.fills, ...space.waters()] }, here = holder ? { ...input, rooms: input.rooms.filter((r) => String(r.id) !== parent && floorOf(r.id) === floor), fills: input.fills.filter((f) => [null, floor].includes(floorOf(f.id))) } : dry;
   const half = size.map((v) => v / 2), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [world[0] + a * half[0], world[1] + b * half[1]]);
   const outside = holder && !corners.every((c) => inside(holder, c));
   const blocked = blocking(here, world, size);

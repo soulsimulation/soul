@@ -77,7 +77,7 @@ detail (`help shapes`, `help model`); what it does (`help acts`). Send the kit a
 | `describe [<id> or <kind>]` · `map` | what is there; one in full; the world at a glance |
 | `find <words>` | kinds that match |
 | `batch '<commands>'` | many, a command a line: one edit, one `undo` |
-| `place <kind> --at x,z [--in <id>] [--title '<name>']` | on what lies there, or `--beside <id>`; `names["1"]`: its id |
+| `place <kind> --at x,z [--in <id>] [--title '<name>']` | on what lies there (`stands_in`: which room), or `--beside <id>`; `names["1"]`: its id |
 | `place footpath --path '[[x,z],[x,z]]'` | a way as a line; so a road, hedge, wall (`help furnish`) |
 | `move <id> --at x,z` · `remove <id>` | elsewhere in its parent, or `--in <id>` (a new id); it and all in it |
 | `about <id> --title '<name>'` | its name; words Souls find it by: `help places-and-parts` |

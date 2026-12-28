@@ -33,10 +33,49 @@ test('a point on a deck is on the deck, a point in a house in its room, any othe
   assert.deepEqual(at([101_000, undefined, -2000]), { in: 'low', at: [2000, 0, 1000], on: 'house' }, 'no room there: the floor');
 });
 
-test('for a thing named into the ground only a deck the world laid counts, and only one that takes the thing', () => {
-  assert.equal(at([101_000, undefined, 2000], { laid: true }), null);
-  assert.equal(at([2000, undefined, 10_000], { laid: true }).in, 'deck');
+test('for a thing named into the ground a deck the world laid counts and a house with rooms, and only what takes the thing', () => {
+  assert.equal(at([2000, undefined, 10_000], { named: true }).in, 'deck');
+  const inHouse = (y, o) => at([101_000, y, 2000], { named: true, ...o })?.in;
+  assert.deepEqual([inHouse(undefined), inHouse(0), inHouse(3000), inHouse(2000)], ['hall', 'hall', 'loft', 'hall'], 'the ground storey, or the one at the height given');
+  assert.equal(at([101_000, undefined, -2000], { named: true }).in, 'low', 'beside its rooms: its floor');
+  assert.equal(inHouse(-200), undefined, 'a slab given a height under the floor stays under it');
+  assert.equal(at([101_000, -200, 2000]).in, 'hall', 'with no parent given, the height of a picture is still the floor\'s');
+  assert.equal(inHouse(undefined, { rooms: false }), undefined, 'one that is the ground\'s own');
+  // a shed: a floor and no room, as a lawn's or a path's
+  const bare = nodes.filter((n) => !/room/.test(n.kind));
+  assert.equal(standsIn(bare, 'g', [101_000, undefined, 2000], { named: true }), null);
+  // where only the upper storey is, the ground is open under it; and a cellar is not the ground storey
+  const porch = nodes.map((n) => (n.id === 'low' ? { ...n, fields: { 5: 0, 14: [[0, ring(-4, -4, 4, 0)]] } } : n)), cellar = [...nodes, { id: 'cellar', kind: 'eden:floor@1', parent: 'house', fields: { 5: -1, 14: [[0, ring(-4, -4, 4, 4)]] }, pose: pose(0, -3, 0) }];
+  assert.equal(standsIn(porch, 'g', [101_000, undefined, 2000], { named: true }), null);
+  assert.equal(standsIn(cellar, 'g', [101_000, undefined, 2000], { named: true }).in, 'hall');
   assert.equal(at([2000, undefined, 10_000], { may: () => false }), null);
+});
+
+test('what is over a room\'s ceiling is not in it', () => {
+  const low = nodes.filter((n) => !['up', 'loft'].includes(n.id)).map((n) => (n.id === 'hall' ? { ...n, fields: { ...n.fields, 9: 2600 } } : n));
+  for (const named of [false, true]) {
+    assert.equal(standsIn(low, 'g', [101_000, 2400, 2000], { named }).in, 'hall', 'a lantern under the ceiling');
+    assert.equal(standsIn(low, 'g', [101_000, 2800, 2000], { named }), null, 'a panel on the roof');
+  }
+});
+
+test('the ground named at a point in a house: the thing goes in the room, an area, a line and a building stay the ground\'s; the answer says where', () => {
+  const names = { hall: 'Kitchen', loft: 'room 2', house: '"The Townhouse"', pier: '"Long Pier"' };
+  const run = (ops) => withParents(ops, { ground: 'g', nodes: () => nodes, called: (id) => names[id] });
+  const place = (o) => ({ op: 'place', kind: 'eden:stool', name: 1, in: 'g', at: [101_000, 0, 2000], on_ground: true, ...o });
+  assert.deepEqual(run([place()]), { ops: [{ op: 'place', kind: 'eden:stool', name: 1, in: 'hall', at: [-2000, 0, 1000] }], stands: [{ name: 1, in: 'hall', on: 'house', where: 'in Kitchen of "The Townhouse"' }] });
+  assert.equal(run([place({ in: undefined })]).stands[0].where, 'in Kitchen of "The Townhouse"', 'said for one with no parent given too');
+  assert.equal(run([place({ at: [101_000, 3000, 2000], on_ground: undefined })]).stands[0].where, 'in room 2 of "The Townhouse", 1 floor up');
+  assert.equal(run([place({ at: [101_000, 0, -2000] })]).stands[0].where, 'on the floor of "The Townhouse"');
+  assert.equal(run([place({ at: [2000, 0, 10_000] })]).stands[0].where, 'on the deck of "Long Pier"');
+  assert.deepEqual(run([place({ at: [101_000, 1200, 2000] })]).ops[0].at, [-2000, 1200, 1000], 'a height over the ground is one over the floor');
+  assert.deepEqual(run([place({ at: [2000, 1200, 10_000] })]).ops[0].at, [2000, 1350, 10_000], 'and over the planks');
+  // stay out: a lawn, a path, and a house that brings its floor
+  for (const ops of [[place({ fields: { 11: ring(-1, -1, 1, 1) } })], [place({ fields: { 16: [[0, 0], [1, 1]] } })], [place(), { op: 'place', kind: 'eden:floor', name: 2, in: 1, at: [0, 0, 0], fields: { 14: [[0, ring(-1, -1, 1, 1)]] } }]]) {
+    assert.deepEqual(run(ops), { ops, stands: [] });
+  }
+  const table = [place(), { op: 'place', kind: 'eden:cup', name: 2, in: 1, slot: 1 }];
+  assert.deepEqual(run(table).ops.map((o) => o.in), ['hall', 1], 'a table with a cup on it goes in');
 });
 
 test('a place that names no parent gets one, and one in the ground over a deck gets the deck; the rest stay as they are', () => {

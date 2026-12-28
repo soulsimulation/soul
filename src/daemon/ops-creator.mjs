@@ -32,7 +32,7 @@ import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
-import { sunkSaid, withParents } from '../creator/stands-in.mjs';
+import { READ, sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { underGround } from '../creator/under-ground.mjs';
@@ -1068,8 +1068,8 @@ function standsSaid(stands, names) {
   return { stands_in: stands.map(({ name, ...s }) => ({ ...(names?.[name] === undefined ? {} : { id: names[name] }), ...s })), ...(warning ? { warning } : {}) };
 }
 
-/** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it
- *  (`creator/stands-in.mjs`). */
+/** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it or a
+ *  room does (`creator/stands-in.mjs`). */
 function parented(ops) {
   const at = (o) => o?.op === 'place' && Array.isArray(o.at);
   if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
@@ -1079,9 +1079,9 @@ function parented(ops) {
   const pinned = () => { if (!read) { const p = pins(); read = { kinds: { ...p.boot, ...p.own }, entries: heldKinds() }; } return read; };
   const of = (k) => { const { kinds } = pinned(); return kinds[k] ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1]; };
   const list = (k) => of(k)?.admits, owner = (k) => of(k)?.owner ?? pinned().entries[k]?.owner;
-  const fieldsOf = (r) => { const out = {}; for (const f of [11, F_SURFACES, 173]) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
+  const fieldsOf = (r) => { const out = {}; for (const f of READ) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
   return withParents(ops, {
-    ground,
+    ground, called: (id) => nameSaid(rows.get(id)?.name, 'a place with no name'),
     laid: (id) => { const f = rows.get(id)?.fields; return (f?.get(173) ?? f?.get(173n)) !== undefined; },
     nodes: () => [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, fields: fieldsOf(r), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     may: (id, kind) => { const a = list(rows.get(id)?.entry ?? rows.get(id)?.kind); return !a || a.some((x) => x === kind || x === String(kind).split('@')[0] || x === (owner(kind) ?? 'thing')); },

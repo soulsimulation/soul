@@ -282,7 +282,7 @@ test('a thing placed at a point on a pier stands in the pier\'s own deck, on its
   const deck = await waitFor(() => god('describe').nodes.find((n) => n.parent === pier && n.kind.startsWith('eden:floor')), 10_000);
   for (const words of [['--at', '-20,70'], ['--in', ground, '--at', '-18,72'], ['--at', '-22,74', '--facing', 'e']]) {
     const a = quiet(god('place', 'eden:bench', ...words)), id = placed(a), thing = god('describe', id);
-    assert.deepEqual(a.stands_in, [{ id, in: deck.id, on: pier }]);
+    assert.deepEqual(a.stands_in, [{ id, in: deck.id, on: pier, where: 'on the deck of "the long pier"' }]);
     assert.equal(thing.in[0].id, deck.id);
     assert.ok(thing.at[1] > 0.05 && thing.at[1] < 0.6, `on the planks: ${thing.at}`);
   }
@@ -333,4 +333,36 @@ test('a wish begins as the guide says: rough masses on the free spot, then a fin
   const { at, revision } = god('describe', there.id);
   assert.ok(Math.hypot(at[0] - spot[0], at[2] - spot[1]) < 0.01, `${at} for ${spot}`);
   assert.ok(again.defines[0].startsWith(`mine:radio_dish@1220${revision.split('@')[1]}`), `${revision} is the finer one, ${again.defines[0]}`);
+});
+
+// soulsimulation/soulsimulation#11656: one meant for the ground at a point in a room belonged to the ground under the house.
+test('a thing put at a point in a room is the room\'s, whichever way the point was said, and the answer names the room and the house', async () => {
+  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
+  const rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)), low = rooms[0], up = rooms.at(-1), space = copySpace(nodes);
+  assert.ok(height(up) - height(low) > 2, `two storeys: ${rooms.map(height)} m`);
+  const house = (r) => byId.get(byId.get(r.parent).parent).id, spot = (r, off = 0) => space.planOf(r.id).centre.map((v) => v + off);
+  assert.equal(god('about', low.id, '--title', 'Kitchen').ok, true);
+  assert.equal(god('about', house(low), '--title', 'The Townhouse').ok, true);
+  await waitFor(() => { const all = god('describe').nodes; return [low.id, house(low)].every((id) => /Kitchen|Townhouse/.test(all.find((n) => n.id === id).name)); }, 10_000);
+  const [x, z] = spot(low, 0.6), at = `${x.toFixed(2)},${z.toFixed(2)}`, inKitchen = (a, id) => {
+    assert.deepEqual(a.stands_in, [{ id, in: low.id, on: house(low), where: 'in Kitchen of "The Townhouse"' }], JSON.stringify(a));
+    assert.equal(god('describe', id).in[0].id, low.id);
+  };
+  assert.equal(god('check', 'place', 'eden:cup', '--in', ground, '--at', at).stands_in?.[0]?.where, 'in Kitchen of "The Townhouse"', 'a check says it first');
+  for (const words of [['--at', at], ['--in', ground, '--at', at]]) {
+    const a = quiet(god('place', 'eden:cup', ...words));
+    inKitchen(a, placed(a));
+    assert.equal(god('undo').ok, true);
+  }
+  const bench = god('make', '--name', 'mine:short_bench', '--like', 'eden:bench', '--width', '1', '--place', '--at', at);
+  assert.equal(bench.ok, true, JSON.stringify(bench));
+  inKitchen(bench.placed, placed(bench.placed));
+  // the height given names the storey
+  const [ux, uz] = spot(up, -0.6), a = quiet(god('place', 'eden:cup', '--in', ground, '--at', `${ux.toFixed(2)},${height(up).toFixed(2)},${uz.toFixed(2)}`));
+  assert.equal(god('describe', placed(a)).in[0].id, up.id);
+  assert.match(a.stands_in[0].where, / of "The Townhouse", 1 floor up$/);
+  // a small scene goes in the room too, as `--in` it
+  const cups = god('scene', 'place', 'two-cups', '--at', spot(low, -0.4).map((v) => v.toFixed(2)).join(','));
+  assert.deepEqual([cups.ok, cups.in], [true, low.id], JSON.stringify(cups));
 });
