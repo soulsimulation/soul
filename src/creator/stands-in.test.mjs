@@ -48,6 +48,7 @@ test('for a thing named into the ground a deck the world laid counts and a house
   const porch = nodes.map((n) => (n.id === 'low' ? { ...n, fields: { 5: 0, 14: [[0, ring(-4, -4, 4, 0)]] } } : n)), cellar = [...nodes, { id: 'cellar', kind: 'eden:floor@1', parent: 'house', fields: { 5: -1, 14: [[0, ring(-4, -4, 4, 4)]] }, pose: pose(0, -3, 0) }];
   assert.equal(standsIn(porch, 'g', [101_000, undefined, 2000], { named: true }), null);
   assert.equal(standsIn(cellar, 'g', [101_000, undefined, 2000], { named: true }).in, 'hall');
+  assert.equal(standsIn(cellar, 'g', [101_000, undefined, 2000]).in, 'hall', 'with no parent given either');
   assert.equal(at([2000, undefined, 10_000], { may: () => false }), null);
 });
 

@@ -26,7 +26,7 @@ const isRoom = (n) => /:room$/.test(String(n.kind).split('@')[0]);
 /**
  * What lies under `[x, y, z]` (mm in the frame of the open ground `ground`; y undefined for a point given as x,z) on
  * `nodes` (`{ id, kind, parent, fields, pose }`): `{ in, at: [x, y, z] mm in that parent's frame, on: the thing the floor
- * is in }`, or null where there is only the ground. With no height it is the lowest floor there. What is higher over a
+ * is in }`, or null where there is only the ground. With no height it is the ground storey's, else the lowest floor there. What is higher over a
  * room's floor than the room is lies over its ceiling, not in it. `may(id)`: whether that parent takes the thing.
  * `named`: it was put in the open ground by name. Then only a deck the world laid counts, and, with `rooms`, a floor of a
  * building that has rooms: its ground storey, or the one the height given is over; what lies under a floor stays there.
@@ -35,9 +35,10 @@ export function standsIn(nodes, ground, [x, y, z], { named = false, rooms = true
   const point = [x * 1000, z * 1000], h = y === undefined ? undefined : y * 1000, { byId, floors, open, housed } = readOf(nodes, ground);
   const fieldOf = (f, n) => byId.get(f.id).fields[n];
   const counts = (f) => !named || fieldOf(f, F.LAID) !== undefined || (rooms && housed.has(f.of) && (h === undefined ? !Number(fieldOf(f, F.LEVEL) ?? 0) : h - f.y >= -ON_UM));
+  const storey = (f) => Math.abs(Number(fieldOf(f, F.LEVEL) ?? 0)); // the ground storey before a cellar
   const under = floors
     .filter((f) => counts(f) && inside(point, f.ring) && (h === undefined || (h - f.y >= -UNDER_UM && h - f.y < STOREY_UM)))
-    .sort((a, b) => (h === undefined ? a.y - b.y : b.y - a.y));
+    .sort((a, b) => (h === undefined ? storey(a) - storey(b) || a.y - b.y : b.y - a.y));
   for (const f of under) {
     const here = nodes.filter((n) => n.parent === f.id && isRoom(n) && Array.isArray(n.fields?.[F.OUTLINE]) && inside(local(open, n.id, point, f.y).slice(0, 2), n.fields[F.OUTLINE].map(([a, b]) => [Number(a) * 1000, Number(b) * 1000])));
     if (h !== undefined && here.some((n) => n.fields[F.HEIGHT] !== undefined && h - f.y > Number(n.fields[F.HEIGHT]) * 1000)) continue;

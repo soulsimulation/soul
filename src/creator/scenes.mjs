@@ -508,7 +508,8 @@ export function spotOf(space, nodes, asked, footprint) {
   // a building's rooms lie over each other on the plan: the one on its ground storey
   const floorOf = (id) => space.aboveOf(id, 'eden:floor'), risen = (id) => Number(nodes.find((n) => String(n.id) === String(id))?.pos?.[1] ?? 0);
   const up = ({ id }) => Math.abs(risen(id) + risen(floorOf(id))); // a storey's height is in its floor's place or in its rooms'
-  const roomAt = ([x, z]) => space.gather(`${x},${z}`, 1).rooms.filter((r) => inside(r.outline, [x, z])).sort((a, b) => up(a) - up(b))[0];
+  const near = ([x, z], reach) => space.gather(`${x.toFixed(6)},${z.toFixed(6)}`, reach); // 1e-16 is no number to it
+  const roomAt = ([x, z]) => near([x, z], 1).rooms.filter((r) => inside(r.outline, [x, z])).sort((a, b) => up(a) - up(b))[0];
   const roomy = asked.at && roomAt(asked.at);
   if (roomy) { // soulsimulation/soulsimulation#11656: in the room there, as `--in` it, and not on the ground under its floor
     world = asked.at, parent = String(roomy.id), holder = roomy.outline, parentYaw = space.planOf(roomy.id)?.yaw ?? 0;
@@ -531,7 +532,7 @@ export function spotOf(space, nodes, asked, footprint) {
     }
   }
   worldYaw ??= 0;
-  const size = turnedSize(footprint, worldYaw), input = space.gather(`${world[0]},${world[1]}`, GATHER_M);
+  const size = turnedSize(footprint, worldYaw), input = near(world, GATHER_M);
   // In a room, the room itself is the floor: the footprint lies within its outline, clear of what stands in it; what is
   // on another storey is not in its way
   const floor = holder && floorOf(parent);
