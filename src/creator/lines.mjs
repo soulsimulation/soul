@@ -29,6 +29,8 @@ const NOT_THE_LINES = new Set(['edit.unanswered', 'edit.no-copy', 'edit.not-the-
 export const REFUSED_MOST = 40;
 /** A line longer than this is not shown again in an example. */
 const SHOWN_MOST = 400;
+/** So many lines say how a word of theirs was read; the rest are counted. */
+const READ_MOST = 5;
 
 /** A line's words, as a shell reads them: quotes, and a backslash before a character; no variables, no globs. */
 export function wordsOf(line) {
@@ -104,7 +106,7 @@ export function withEarlier(words, idFor) {
 
 /** Whether what a line asks can go in an edit with others: `edit`, or alone in its turn: `alone`; else why not. */
 export function sortOf(asked) {
-  const { req, relation, creator: _, exact: __, fits: ___, ...more } = asked;
+  const { req, relation, creator: _, exact: __, fits: ___, read_as: ____, ...more } = asked;
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
   if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };
   if (req.world) return req.world.each === undefined && req.world.scatter === undefined && req.world.land !== 'bridge' ? { alone: true } : { no: 'it chooses its own spots' };
@@ -120,7 +122,9 @@ export function readable(lines, requestOf) {
   for (const l of lines) {
     let no = null, code;
     try {
-      const s = sortOf(requestOf(withEarlier(l.words, (t) => (titles.some((x) => same(x, t)) ? '1' : undefined))));
+      const asked = requestOf(withEarlier(l.words, (t) => (titles.some((x) => same(x, t)) ? '1' : undefined))), s = sortOf(asked);
+      // what the line asks for, as it is read: `place eden:cup 3,4` names no flag, and `--color` is `--colour`
+      l.asks = { plan: PLANNED.some((k) => asked.relation?.[k] !== undefined), exact: asked.exact === true, ...(l.meant || asked.read_as ? { read_as: [l.meant, asked.read_as].filter(Boolean).join('; ') } : {}) };
       if (s.no) no = `${l.words.slice(0, 2).join(' ')} goes alone: ${s.no}`;
     } catch (e) { no = e.message; code = e.code; }
     if (no) wrong.push({ line: l.line, said: l.words.join(' ').slice(0, 160), ...(code ? { code } : {}), detail: no });
@@ -199,7 +203,7 @@ const CLOSE = ['--beside', '--against', '--between'];
  */
 function stepsAside(l, { aside, op }, places, exact) {
   if (l.shifted) { const [to, ...next] = l.shifted.next ?? []; if (to) l.shifted = { ...to, from: l.shifted.from, next }; return !!to; }
-  if (!aside || aside.no || aside.op !== op || places !== 1 || exact || l.words.includes('--exact')) return false;
+  if (!aside || aside.no || aside.op !== op || places !== 1 || exact || l.asks.exact) return false;
   l.shifted = aside;
   return true;
 }
@@ -213,8 +217,10 @@ const boxOf = (entries, kind) => { const solids = solidsOf(entries?.[String(kind
  * stock, joints). `verb` `check` asks and makes nothing.
  * Returns `{ ok, lines, made, edits, ids, refused, … }`.
  */
-export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more: asked = {}, exact = false, many = null }) {
+export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more: asked = {}, exact = false, many = null, meant = (words) => ({ words }) }) {
   let more = asked;
+  // another word for a command is that command first (`add`, `--label`), so that a title it gives is found like any other
+  for (const l of lines) try { const m = meant(l.words); l.words = m.words; if (m.said) l.meant = m.said; } catch { /* `readable` names it */ }
   readable(lines, requestOf);
   if (verb === 'check' && lines.some((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone)) throw refused('usage', 'check batch takes no line laid along a path or over an area: check that one by itself');
   const done = new Map(), ids = {}, no = [], beside = {}, said = [], held = [];
@@ -248,7 +254,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     return live[from];
   };
   const together = async (part) => {
-    const planned = part.some((l) => PLANNED.some((k) => l.words.includes(`--${k}`)));
+    const planned = part.some((l) => l.asks.plan);
     let at;
     try { at = await world({ planned }); } catch (e) { return { ok: false, code: e.code ?? 'failed', detail: e.message }; }
     for (let tries = 0; ; tries++) {
@@ -256,11 +262,13 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       if (!live.length) return null;
       const g = gather(part, { requestOf, resolve, world: at, done, needs });
       if (g.no.length) { for (const { l, ...a } of g.no) refuse(l, a); continue; }
-      if (g.ops.length > OPS_MOST) {
+      // a thing with its colour is two operations by the time it is sent
+      const size = g.ops.reduce((n, o) => n + (o.colour ? 2 : 1), 0);
+      if (size > OPS_MOST) {
         if (many && !edits && verb === 'edit' && more.build === undefined) more = { ...more, build: many, step: 'lines' };
         // more than one edit holds: the first half, then the rest on the world as it is then
         const half = Math.ceil(live.length / 2);
-        if (live.length === 1) { refuse(live[0], { code: 'edit.ops-count', detail: `it alone is ${g.ops.length} operations; an edit holds ${OPS_MOST}` }); return null; }
+        if (live.length === 1) { refuse(live[0], { code: 'edit.ops-count', detail: `it alone is ${size} operations; an edit holds ${OPS_MOST}` }); return null; }
         return (await together(live.slice(0, half))) ?? together(live.slice(half));
       }
       let ops;
@@ -315,6 +323,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     for (const { id: _, under_m, ...s } of beside.stands_in) { const k = `${s.in} ${under_m ?? ''}`, was = per.get(k); per.set(k, was ? { ...was, things: was.things + 1 } : { ...s, things: 1, ...(under_m === undefined ? {} : { under_m }) }); }
     beside.stands_in = [...per.values()];
   }
+  const read = lines.filter((l) => l.asks.read_as && !l.dropped).map((l) => `line ${l.line}: ${l.asks.read_as}`);
   const aside = lines.filter((l) => l.shifted && !l.dropped).map((l) => ({ line: l.line, said: l.words.join(' ').slice(0, 160), ...shiftedSaid(l.shifted) }));
   const stood = lines.filter((l) => l.out && l.stands && !l.dropped).map((l) => ({ line: l.line, ...l.stands, ...(l.shifted ? { at: [l.shifted.to[0], l.stands.at[1] * 1000, l.shifted.to[2]].map((v) => Math.round(v / 10) / 100) } : {}) }));
   const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - no.length - unsure.length - waits;
@@ -323,7 +332,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     ok: made + waits > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
     ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${open}${left ? `; ${left} lines not made` : ''}`, ...(unsure.length ? { unsure } : {}) } : made + waits ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
     ...(aside.length ? { shifted: aside } : {}), ...(stood.length ? { stands: stood, note: 'what `stands` names was put in a thing that takes none into itself: it stands at that spot, no part of it, and what moves that leaves it behind' } : {}),
-    ...(no.length ? { refused: no } : {}),
+    ...(no.length ? { refused: no } : {}), ...(read.length ? { read_as: read.slice(0, READ_MOST).join('; ') + (read.length > READ_MOST ? `; and ${read.length - READ_MOST} more lines` : '') } : {}),
     ...(verb === 'check' || !Object.keys(ids).length ? {} : { ids }),
     ...beside, ...(held.length ? { held } : {}), ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),
     ...(edits > 1 && !unsure.length ? { undo: many && more.build === many ? `${edits} edits: god undo --build ${many} takes all back` : `${edits} edits: god undo ${edits} times takes all back` } : {}),

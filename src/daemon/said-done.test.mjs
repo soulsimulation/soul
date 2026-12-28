@@ -66,6 +66,34 @@ test('a Soul\'s own things, and a Soul, are said before they go: refused once, w
   assert.match(inside.detail, / with 1 thing in it\. In it now: .*\. Nothing changed\. `remove \S+ --when-clear` takes it away with all of that, once nobody is in it$/);
 });
 
+test('#11608: select --remove, and delete --kind for it, ask of a Soul inside what remove asks; the words that leave it out are whole', async (t) => {
+  const body = (n, soul) => [n, 'souls:body@1', { at: [0, 0, 0], fields: [[1, 'ana']], soul }], tree = () => land(house(100, [chair(11), body(SOUL, 77)]), house(200, [chair(12)]), chair(41));
+  const w = world(t, tree());
+  for (const words of [['select', '--kind', 'eden:house', '--remove'], ['delete', '--kind', 'eden:house'], ['check', 'select', '--kind', 'eden:house', '--remove']]) {
+    const no = await w.god(...words);
+    assert.deepEqual([no.ok, no.code, no.souls, w.sent.length], [false, 'remove.holds', [text(77)], 0], `${words.join(' ')}: ${JSON.stringify(no)}`);
+    assert.match(no.detail, new RegExp(`^Somebody is in there now: .* in eden:house \\(${text(100)}\\) at 100, 0\\. Nothing changed\\. \`select --kind eden:house --not ${text(100)} --remove\` takes the other 1 away; \`remove ${text(100)} --when-clear\` takes that one away once nobody is in it$`));
+  }
+  // the words it gives do it: the other house goes, and nobody's
+  const rest = await w.god('select', '--kind', 'eden:house', '--not', text(100), '--remove');
+  assert.equal(rest.ok, true, JSON.stringify(rest));
+  assert.deepEqual(w.sent[0].map((o) => o.node), [text(200)]);
+  // all that is in an area: what stands in her house is left out with it, so its command empties no home
+  const all = await w.god('delete', '--in', text(2));
+  assert.equal(all.code, 'remove.holds');
+  assert.match(all.detail, new RegExp(`\`select --in ${text(2)} --not ${text(100)},${text(11)} --remove\` takes the other 3 away`));
+  assert.equal((await w.god('select', '--in', text(2), '--not', `${text(100)},${text(11)}`, '--remove')).ok, true);
+  assert.deepEqual(w.sent[1].map((o) => o.node).sort(), [text(200), text(41)].sort(), 'the other house, with its chair, and the chair outside');
+  // so many in it that no command names them all: only what takes it later
+  const hall = world(t, land(house(100, [body(SOUL, 77), ...Array.from({ length: 21 }, (_, k) => chair(300 + k))]), chair(41))), no = await hall.god('delete', '--in', text(2));
+  assert.deepEqual([no.code, /`select/.test(no.detail), /`remove \S+ --when-clear`/.test(no.detail)], ['remove.holds', false, true], no.detail);
+  // more ids than remove takes
+  const many = Array.from({ length: 24 }, (_, k) => 300 + k), full = world(t, land(house(100, [body(SOUL, 77)]), ...many.map((n) => chair(n))));
+  assert.equal((await full.god('delete', text(100), ...many.map(text))).code, 'remove.holds');
+  assert.equal((await full.god('delete', ...many.map(text))).code, 'select.how-many', 'nobody in them: counted first');
+  assert.equal(full.sent.length, 0);
+});
+
 test('a flag no verb looked at is refused by its name, and nothing is sent; a mark for a Soul who is not there is said', async (t) => {
   // level ground of one tile, 24 m a side, with a bench on it
   const tile = [0, 0, new Uint8Array(new Int32Array(81).buffer), new Uint8Array(64)], w = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { fields: [[24, 24_000], [25, [tile]]], under: [chair(11)] }]] }]);

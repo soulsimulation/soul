@@ -167,7 +167,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks`, `note` | skills/creator.md | 0.1.0 |
-| `arrival` | `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `arrival` | `arrival` (where it is now) \| `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `batch` | `batch '<a command on each line>'` \| `batch <file>` \| `batch -`; `batch '<json list>'`; `[--exact] [--build <b> --step <s>]` | `lines`, `made`, `edits`, `refused`, `shifted`, `stands`, `ids`; `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone`; a rewind's are as `undo` | skills/creator.md | 0.1.0 |
 | `catalog` | `catalog [--category <c>] [--has <slot:sit\|form:f\|point:r\|state:f>] [--lines]` | `count`, `rows` | skills/creator.md | 0.1.0 |
@@ -184,7 +184,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches` | skills/creator.md | 0.1.0 |
 | `free` | `free <WxD> --near <x,z\|name\|id> [--most <1-8>] [--within <m>] [--page <url>]` | `near`, `size`, `distance`, `within`, `spots`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
-| `ground` | `ground --palette <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
+| `ground` | `ground` (what it is now) \| `ground [--palette] <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
 | `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |
 | `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more`, `closed` | skills/creator.md | 0.1.0 |
@@ -198,7 +198,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] \| --message <message id>, [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `about`, `in_picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
 | `make` | `make --name <namespace:name> --like <kind\|id> [--width <m>] [--height <m>] [--depth <m>] [--seats <n>] [--colour '#rrggbb'\|<part>=#rrggbb]... [--without <part>]... [--with <kind>[@<x,y,z[,degrees]>]]... [--alias <other name>]... [--card '<what it is>'] [--place (--at <x,z>\|--near <id>)\|--instead <id>]` | `kind`, `like`, `size_m`, `parts`, `seats`, `added` (what `--with` put where), `saved`, `defined`, `placed`, `next` | skills/creator.md | 0.6.40 |
 | `map` | `map` | `frame`, `extent`, `arrives`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
-| `move` | `move <id> --at <x,y,z> [--slot <n>] [--exact] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `says`, `shifted`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
+| `move` | `move <id> --at <x,y,z> [--slot <n>] [--exact] [--yaw <r>\|--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id>... --yaw <r>\|--up <m>` \| `move <id> --in <parent> [--at <x,y,z>] [--yaw <r>]` | `names`, `did`, `says`, `shifted`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --room <id>\|--around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |
 | `own` | `own <id> <soul id\|god\|group:<name>\|none> [--private\|--public]` | `names` | skills/creator.md | 0.1.0 |
@@ -218,20 +218,20 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `select` | `select [--kind <k>] [--name <w>] [--in <id or area name>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--ids <id,id>] [--not <id,id>] [--remove\|--by <dx,dz> [--yaw <r>]\|--replace <kind> [--keep-title] [--drop-contents]\|--set <field>=<v>\|--recolor <#rrggbb> [--part <p>]\|--line-up\|--spread [--gap <m>]\|--between <x0,z0,x1,z1>\|--face <x,z or id>] [--expect <n>-<mark>] [--owned]` | `selected`, `things`, `names`, `did`; checked or refused: `expect`; refused: `thing`, `count`, `in_them` | skills/creator.md | 0.1.0 |
 | `search` | `search <words...> [--in <id or name>] [--verb <v>] [--state <s>] [--near <id>] [--limit <n>]` | as the Soul's `find`, each row with `path`, and `kinds`, `bytes` | skills/creator.md | 0.1.0 |
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
-| `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `sky` | `sky` (what it is now) \| `sky [--palette] <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
 | `status` | `status` | as the Soul's `status`; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
 | `stock` | `stock <id> [<n>]` | `names`, `build`, `step` | skills/creator.md | 0.4.3 |
 | `stop` | `stop` | none of its own | none | 0.1.0 |
 | `strike` | `strike <x,z\|id>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
-| `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `time` | `time` (what it is now) \| `time <HH:MM\|noon\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
 | `undo` | `undo [--edit <n>\|--build <name>]` \| `undo --list [<how many>]` | `edits` and `undone` (the list: each with `edit`, its number, `yours`, `did`, `when`, `things`, `build`, `step`), `older`; `undone`, `what`, `closed`, `note` (the world's words of what is not as it was before the edit), `stays` (the same as facts, in the world's own names: `thing`, `fact`, `why`, `field`, `other`. The fact was left as it is now, but for `there`, why `gone-on`: the thing is back, by itself, for `other` has gone on without it), `stays_more` (how many more a build's undo left, at least: of one undo the world says 32 as facts and counts the rest in `note`), `build`, `steps`, `edits_before` (of an import that went on after the world had started anew: how many edits before those the world can no longer undo: taken back before, or made before its last start), `steps_left` (how many of its steps stand whole, for all of each is in use or changed since: asked again once it isn't, they go), `to`, `on_top`, `took` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
-| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `weather` | `weather` (what it is now) \| `weather [[--kind] clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
 | `where` | `where <x,z\|name\|id> [--page <url>]` | `of`, `room`, `areas`, `nearest`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `who` | `who [--near <id>] [--within <m>]` | `souls` | skills/creator.md | 0.1.0 |

@@ -53,9 +53,9 @@ test('an unknown place, a thing or a room is refused by name, listing places; --
   assert.equal(arrivalOps({ ...found, root: null }, { clear: true }).code, 'arrival.no-world');
 });
 
-test('the verb reads one place or --clear', () => {
+test('the verb reads one place or --clear; alone it asks where they arrive now (#11607)', () => {
   assert.deepEqual(worldVerbOf('arrival', ['site']), { verb: 'arrival', place: 'site' });
   assert.deepEqual(worldVerbOf('arrival', ['--clear']), { verb: 'arrival', clear: true });
-  assert.throws(() => worldVerbOf('arrival', []), /arrival <place id> \| --clear/);
+  assert.deepEqual(worldVerbOf('arrival', []), { verb: 'arrival' });
   assert.throws(() => worldVerbOf('arrival', ['a', 'b']), /arrival <place id>/);
 });

@@ -10,7 +10,9 @@
 //             comes with and those it has more of (an imported house can have six); a storey it has not is refused. The
 //             slabs over them, `slab-1` and on, are counted the same way.
 
-import { F_TINT, WHOLE } from './recolor.mjs';
+import { F_TINT, WHOLE, wholeRows } from './recolor.mjs';
+import { LIST_MOST } from './many-edits.mjs';
+import { colourSaid } from './said.mjs';
 
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/, LEVEL = /^level-\d$/, SLAB = /^slab-\d$/;
 /** `<kind> <part> <part> ...`: the library's kinds whose painted parts are not the ones their entries name. */
@@ -192,4 +194,32 @@ export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => nu
     out.push({ ...o, value: [...rows.values()].sort((a, b) => (a[0] === WHOLE ? -1 : b[0] === WHOLE ? 1 : a[0] < b[0] ? -1 : 1)) });
   }
   return { ops: out };
+}
+
+/** soulsimulation/soulsimulation#11608: `ops` with the colours asked for with each thing they place (its own `colour`, else `all`:
+ *  `[[part or null, '#rrggbb'], ...]`) set on it in the same edit, after all of them. A colour for the whole is one for each part
+ *  the page paints of it, as `recolor` gives it. `entryOf(kind)`: the kind's record. */
+export function painting(ops, all, entryOf) {
+  let free = Math.max(0, ...ops.map((o) => (o?.op === 'place' && Number.isInteger(o.name) ? o.name : 0)));
+  let wrong;
+  const sets = [], out = ops.map((o) => {
+    if (o?.op !== 'place') return o;
+    const { colour = all, ...op } = o;
+    if (!colour) return op;
+    // a batch's own line says it as a word: `"colour": "red"`
+    const said = typeof colour === 'string' ? colourSaid(colour)?.text.split('=') : null, list = Array.isArray(colour) ? colour : said ? [said.length > 1 ? said : [null, said[0]]] : null;
+    if (!list) { wrong ??= colour; return op; }
+    const name = op.name ?? ++free, entry = entryOf(op.kind), rows = new Map();
+    for (const [part, c] of list) {
+      const rgb = parseInt(c.replace('#', ''), 16);
+      for (const r of part === null ? (entry && wholeRows(entry, partsOf(plainOf(entry.kind), entry), rgb)) ?? [[WHOLE, rgb]] : [[`part:${part}`, rgb]]) rows.set(r[0], r);
+    }
+    sets.push({ op: 'set', node: name, field: F_TINT, value: [...rows.values()] });
+    return { ...op, name };
+  });
+  if (wrong !== undefined) return refused('place.flag', `${JSON.stringify(wrong)} is no colour: '#rrggbb', or a plain name (red, dark green). Nothing placed`);
+  if (all && !sets.length) return refused('place.flag', '--colour colours a thing that is placed: `recolor <id> <colour>` one that stands. Nothing changed');
+  // more than one edit holds goes as several (many-edits.mjs)
+  if (out.length + sets.length > LIST_MOST) return refused('edit.too-many-operations', `${sets.length} things with a colour each are ${out.length + sets.length} operations: at most ${LIST_MOST} at once; nothing placed`);
+  return { ops: [...out, ...sets] };
 }
