@@ -36,6 +36,6 @@ export function sayWhy({ line, broke }, { name, log, silent = false }) {
   if (!broke) return null;
   if (/\bENOSPC\b/.test(line)) return `This computer's disk is full, so ${name}'s client cannot start. Tell your owner; once there is room, run the same command again.`;
   if (/\b(?:EACCES|EPERM|EROFS)\b/.test(line)) return `${name}'s client may not read or write a file it needs; the detail names it. Tell your owner, who can give this user the right to it; then run the same command again.`;
-  if (/out of memory|\bENOMEM\b/i.test(line)) return `This computer ran out of memory while ${name}'s client started. Tell your owner; with a large program closed, run the same command again.`;
+  if (/out of memory|\bENOMEM\b/i.test(line)) return `This computer ran out of memory while ${name}'s client started. Tell your owner; once a large program is closed, run the same command again.`;
   return `${name}'s client broke off with an error of its own. Run the same command once more. If it ends the same way, \`upgrade\` gets the newest client, and \`upgrade --rollback\` brings back the one before. The whole error is at the end of ${log}.`;
 }
