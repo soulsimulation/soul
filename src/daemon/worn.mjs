@@ -12,9 +12,10 @@ const has = (row, field) => { const v = row.fields?.get(field) ?? row.fields?.ge
 export const wornOf = (row, current) => (!row || !current ? 'unread' : has(row, F_BODY) ? 'body' : has(row, F_LOOK) ? 'look' : 'none');
 
 /** What a refused `look set` or `wear` means and what to do, by the world's reason (soulsimulation/soulsimulation#11615): the
- *  world names these with no words of its own. `''` for any other. */
+ *  world names these with no words of its own. `''` for any other: of `body-change-stale` the world says it, and `againTry`
+ *  (refusal.mjs) gives the next step. */
 const REFUSED = {
-  'look.wears-body': 'you wear one of this world\'s bodies, and this world does not take it off for a look yet: a newer one does, with this same command. Nothing changed. Another of its bodies goes on with `wear <name>`',
-  'body-change-in-use': `your body is busy: you walk, sit, ride or are at an act. End that first (seated: \`act rise\`), leave what you take part in, or wait until it is over; then send the same again`,
+  'look.wears-body': 'you wear one of this world\'s bodies, and this world puts no look over it. Nothing changed. Another of its bodies goes on with `wear <name>`',
+  'body-change-in-use': 'your body is busy: you walk, sit, lie or ride, are at an act, or take part in something with others. End that first (seated or lying: `act rise --wait`; with others: `leave`), or wait until it is over. Then send the same again; just risen, it may take a moment more',
 };
 export const wornRefused = (reason) => (Object.hasOwn(REFUSED, reason) ? REFUSED[reason] : '');

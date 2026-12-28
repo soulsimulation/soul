@@ -579,7 +579,7 @@ export function movesTry(r, entry, thing) {
 }
 
 /** The world's refusals of an act that was right when it was sent: what it was worked out on changed at that moment. */
-export const CHANGED_MEANWHILE = new Set(['edit.stale', 'edit.body-stale']);
+export const CHANGED_MEANWHILE = new Set(['edit.stale', 'edit.body-stale', 'body-change-stale']);
 
 /** What goes bare into a printed command: one word with nothing in it a shell or a plan reads as more. */
 const BARE = /^[\w.:,@/+~-]+$/;

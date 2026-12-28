@@ -2,6 +2,7 @@
 // numbers against the pinned kit's own world.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { againTry } from './refusal.mjs';
 import { wornOf, wornRefused } from './worn.mjs';
 
 test('a body wears a body, a look or nothing; a copy that may be old says neither', () => {
@@ -17,7 +18,11 @@ test('a body wears a body, a look or nothing; a copy that may be old says neithe
 });
 
 test('a refused look or wear says what to do, any other refusal is left to the world', () => {
-  assert.match(wornRefused('look.wears-body'), /a newer one does, with this same command.*`wear <name>`/);
-  assert.match(wornRefused('body-change-in-use'), /`act rise`.*send the same again/);
-  assert.deepEqual([wornRefused('body-change-stale'), wornRefused('look.worn'), wornRefused('toString'), wornRefused('-')], ['', '', '', '']);
+  assert.match(wornRefused('look.wears-body'), /Nothing changed.*`wear <name>`/);
+  assert.match(wornRefused('body-change-in-use'), /`act rise --wait`.*`leave`.*send the same again/);
+  // the world says of this one itself what happened, and the next step is the client's for all that changed meanwhile
+  const stale = { verbs: ['life:wear'], answers: [{ answer: 'refused', reason: 'body-change-stale' }] };
+  assert.deepEqual([wornRefused('body-change-stale'), againTry(stale).act], ['', undefined]);
+  assert.match(againTry(stale).why, /send the same again$/);
+  assert.deepEqual([wornRefused('look.worn'), wornRefused('toString'), wornRefused('-')], ['', '', '']);
 });
