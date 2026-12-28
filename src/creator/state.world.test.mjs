@@ -180,7 +180,7 @@ const roomsOf = (nodes) => {
   return nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
 };
 
-test('A3: a table moved --in another room is one table there, with its title, aliases, description, state, hours, size and colours, under a new id', async () => {
+test('A3: a table moved --in another room is one table there, with its title, aliases, description, state, hours and colours, under a new id', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
   const building = nodes.find((n) => /:building/.test(n.kind));
   const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
@@ -194,9 +194,9 @@ test('A3: a table moved --in another room is one table there, with its title, al
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
-  // soulsimulation/soulsimulation#11583: its hours, its size (field 23, millionths) and its colours go with it too
-  const LOOKS = ['23', '81', '145'];
-  for (const words of [['hours', table, '--open', '09:00-17:00'], ['set', table, '23', '900000'], ['recolor', table, '#cc2211']]) assert.equal(cli(GOD, godHome, words).ok, true, words.join(' '));
+  // soulsimulation/soulsimulation#11583: its hours and its colours go with it too
+  const LOOKS = ['81', '145'];
+  for (const words of [['hours', table, '--open', '09:00-17:00'], ['recolor', table, '#cc2211']]) assert.equal(cli(GOD, godHome, words).ok, true, words.join(' '));
   const had = await fieldsOf(table, (f) => LOOKS.every((k) => f[k] !== undefined));
   const faced = posed(table).q;
 
@@ -226,6 +226,19 @@ test('A3: a table moved --in another room is one table there, with its title, al
     const row = await waitFor(() => (cli(SOULS, soulHome, ['find', words]).found ?? []).find((r) => r.id === now), 20_000);
     assert.equal(row.name, 'oak table');
   }
+});
+
+test('soulsimulation/soulsimulation#11583: the size a thing was placed with goes with it into a room', async () => {
+  const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
+  // field 23, millionths: no `set` gives a standing thing another one
+  const candle = placed(cli(GOD, godHome, ['batch', JSON.stringify([{ op: 'place', name: 1, kind: 'eden:candle', in: ground.id, at: [10, 0, 9], fields: { 23: 900_000 } }])]));
+  const had = await fieldsOf(candle, (f) => f['23'] !== undefined);
+  let moved;
+  for (const r of roomsOf(nodes)) { moved = cli(GOD, godHome, ['move', candle, '--in', r.id, '--at', '0,0,0']); if (moved.ok) break; }
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  assert.equal(moved.not_carried, undefined, JSON.stringify(moved.not_carried));
+  assert.deepEqual(cli(GOD, godHome, ['describe', moved.moved.now]).fields['23'], had['23']);
+  assert.equal(cli(GOD, godHome, ['remove', moved.moved.now]).ok, true);
 });
 
 test('soulsimulation/soulsimulation#9791: a table moved --in a room with no --at faces as it did', () => {
