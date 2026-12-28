@@ -41,7 +41,7 @@ test('a ground takes one colour or four, for the whole of it or for one place', 
   const ground = { id: 'g1', fields: new Map() };
   const red = setsOf(groundOps(ground, asked(['ground', '--palette', 'sand', '--color', '#9c3b22'])));
   assert.deepEqual([...red.keys()], [103, F_GROUND_COLOURS]);
-  assert.deepEqual(red.get(F_GROUND_COLOURS).map(([n]) => n), ['ground:low', 'ground:base', 'ground:high']);
+  assert.deepEqual(red.get(F_GROUND_COLOURS).map(([n]) => n), ['ground:low', 'ground:base', 'ground:high', 'ground:rock'], 'steep land too: a red ground has no hills of another colour');
   assert.equal(red.get(F_GROUND_COLOURS)[1][1], 0x9c3b22);
   assert.deepEqual([...setsOf(groundOps(ground, { palette: 'snow', clear: true }))], [[103, 'souls:snow'], [F_GROUND_COLOURS, []]]);
   const black = groundOps(ground, { color: '#000000' });

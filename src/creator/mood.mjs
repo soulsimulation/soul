@@ -88,8 +88,8 @@ export function moodOps(world, a) {
   return { ops: [{ op: 'set', node: world.id, field: F_MOOD, value: w.rows }], says: [`of the world's own: ${said(w.rows, SKY_PARTS)}; the rest as ever, and night stays night`, ...w.lift].join('. ') };
 }
 
-/** One colour as the ground's three heights: a little darker low down, a little lighter high up. */
-const spread = (rgb) => { const c = channels(rgb); return { low: hex(of(c.map((x) => x * 0.8))), base: hex(rgb), high: hex(of(c.map((x) => x + (255 - x) * 0.15))) }; };
+/** One colour as the ground's four: a little darker low down and on steep land, a little lighter high up. */
+const spread = (rgb) => { const c = channels(rgb); const dark = hex(of(c.map((x) => x * 0.8))); return { low: dark, rock: dark, base: hex(rgb), high: hex(of(c.map((x) => x + (255 - x) * 0.15))) }; };
 
 /** The rows a ground's own colours come to, `held` with what `a` gives: `{ rows, says }`; or a refusal. */
 export function groundRows(held, a) {
