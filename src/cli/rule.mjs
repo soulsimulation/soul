@@ -25,6 +25,7 @@ import { actsAsSet } from '../schedule/acts.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
 import { reflexRequest } from './reflex.mjs';
+import { isFlagWord } from './command-flags.mjs';
 
 export const RULE_USAGE = 'rule | rule add "<when>" act <act>... | rule add "<when>" \'<step>\'... [--name <name>] [--tell-end] [--refused skip|stop|wake] | '
   + 'rule add "<when>" wake "<why>" [--every <n>m] | rule add "offer from <soul id>" accept <kind> [--hours <n>] [--max <n>] --yes | '
@@ -122,8 +123,8 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
   if (onRefused !== undefined && !REFUSED.includes(onRefused)) return refused('rule-usage', `--refused ${REFUSED.join('|')}: what a refused step does (skip, the default: that run ends and the next runs)`);
   const [whenText, verb, ...does] = flags;
   if (whenText === undefined || verb === undefined) return refused('rule-usage', RULE_USAGE);
-  const stray = verb !== 'accept' && [verb, ...does].find((w) => /^--[a-z][a-z0-9-]*$/.test(w));
-  if (stray) return refused('unknown-flag', `${stray}: not a flag of rule; its own: --name, --tell-end, --refused, --every, --until, --missed, and for accept --hours, --max, --yes`);
+  const stray = verb !== 'accept' && [verb, ...does].find(isFlagWord);
+  if (stray) return refused('unknown-flag', `${stray.slice(0, 40)}: not a flag of rule; its own: --name, --tell-end, --refused, --every, --until, --missed, and for accept --hours, --max, --yes`);
   const when = whenOf(whenText);
   if (when.refused) return when;
   // soulsimulation/soulsimulation#10029: these two are the schedule's; a wake on an event and an accept were kept without them
