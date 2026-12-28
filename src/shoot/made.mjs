@@ -183,16 +183,18 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       const m = world.frame(n.id).elements, up = world.nodes.get(n.parent), k = Number(n.scale ?? 1e6) / 1e6;
       if (surfaces) for (const [y, ring] of surfaces) floors.push({ id: n.id, of: n.parent && n.parent !== ground ? n.parent : n.id, y: m[13] + y / 1000, ring: ring.map(([x, z]) => laid(n, m, x, z)), land: up?.parent === ground && !!up?.outline });
       if (room) rooms.push({ id: n.id, y: m[13], ring: n.outline.map(([x, z]) => laid(n, m, x, z)) });
-      if (solids) for (const [x, z, w, d, turn, y0, y1, , fixed] of solids) {
-        const [px, pz] = laid(n, m, x * k, z * k); if (!near(px, pz, span + at)) continue;
-        const own = Math.atan2(-m[2], m[0]) + (turn * Math.PI) / 180_000, foot = !fixed && n.outline ? Math.max(m[13], layer.groundAt?.(px, pz) ?? m[13]) : m[13];
+      // what is laid along or over the land has its walls written in the land's own frame, at their true height
+      if (solids) for (const [x, z, w, d, turn, y0, y1] of solids) {
+        const open = up?.id === ground && !!(n.outline || n.line), [px, pz] = open ? [(x * k) / 1000, (z * k) / 1000] : laid(n, m, x * k, z * k); if (!near(px, pz, span + at)) continue;
+        const own = (open ? 0 : Math.atan2(-m[2], m[0])) + (turn * Math.PI) / 180_000, foot = open ? 0 : m[13];
         walls.push({ id: n.id, x: px, z: pz, w: (w * k) / 1000, d: (d * k) / 1000, c: Math.cos(own), s: Math.sin(own), y0: foot + (y0 * k) / 1000, y1: foot + (y1 * k) / 1000 });
       }
     }
     /** The heights somebody can stand at over `x, z`, each with what they stand on. What is laid along the land is as high as the land. */
     const floorsAt = (x, z) => {
       const g = layer.groundAt?.(x, z) ?? null, bed = model?.terrain?.sample?.(x, z), out = floors.filter((f) => within([x, z], f.ring) && !(f.land && g !== null && f.y < g - 0.05)).map((f) => ({ y: f.y, of: f.of, id: f.id, ring: f.ring }));
-      if (g !== null && !(Number.isFinite(bed) && g - bed > 0.4)) out.push({ y: g });
+      // nobody stands under a floor laid close over the land
+      if (g !== null && !(Number.isFinite(bed) && g - bed > 0.4) && !out.some((f) => f.y >= g - 0.05 && f.y <= g + 0.5)) out.push({ y: g });
       return out;
     };
     // everything drawn that can stand in the way, its triangles in the world, read once and only where asked about; of what is laid along the land only what stands up
@@ -202,13 +204,17 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       const b = boxOf(d); if (b) solid.push({ ...b, d, id: drawn.get(key) ?? key, mine: mine.has(key) });
     }
     const facesOf = (o) => o.faces ??= (() => {
-      const out = [], put = (geometry, ms) => {
+      // a form drawn for its shadow alone is nothing to meet; through glass one sees
+      const kinds = (x) => [x].flat().filter(Boolean), shade = (x) => x.userData?.shadowProxy || kinds(x.material).some((q) => q.name === 'shadow-proxy');
+      const out = [], put = ({ geometry, material }, ms) => {
+        const glass = kinds(material).length > 0 && kinds(material).every((q) => q.transparent);
         const pos = geometry?.attributes?.position, ix = geometry?.index; if (!pos?.getX) return;
         const p = Array.from({ length: pos.count }, (_, i) => { const v = new V(pos.getX(i), pos.getY(i), pos.getZ(i)); for (const m of ms) v.applyMatrix4(m); return [v.x, v.y, v.z]; }), n = ix ? ix.count : pos.count;
-        for (let i = 0; i + 2 < n; i += 3) { const t = [0, 1, 2].map((j) => p[ix ? ix.getX(i + j) : i + j]); out.push({ t, lo: [0, 1, 2].map((j) => Math.min(t[0][j], t[1][j], t[2][j])), hi: [0, 1, 2].map((j) => Math.max(t[0][j], t[1][j], t[2][j])) }); }
+        for (let i = 0; i + 2 < n; i += 3) { const t = [0, 1, 2].map((j) => p[ix ? ix.getX(i + j) : i + j]); out.push({ t, glass, lo: [0, 1, 2].map((j) => Math.min(t[0][j], t[1][j], t[2][j])), hi: [0, 1, 2].map((j) => Math.max(t[0][j], t[1][j], t[2][j])) }); }
       };
-      if (o.d.inst) for (const [geometry, ...ms] of shapesOf(o.d)) put(geometry, ms);
-      else o.d.obj.traverse((x) => { if (!x.isMesh || x.name === 'asset frame hook') return; if (x.isInstancedMesh && M) for (let i = 0; i < Math.min(x.count, 400); i++) { const m = new M(); x.getMatrixAt(i, m); put(x.geometry, [m, x.matrixWorld]); } else put(x.geometry, [x.matrixWorld]); });
+      const parts = o.d.inst ? layer.instancer?.pools?.get?.(o.d.inst)?.parts : null;
+      if (parts) { for (const p of parts) if (!shade(p)) put(p, [p.local, o.d.obj.matrixWorld]); }
+      else o.d.obj.traverse((x) => { if (!x.isMesh || x.name === 'asset frame hook' || shade(x)) return; if (x.isInstancedMesh && M) for (let i = 0; i < Math.min(x.count, 400); i++) { const m = new M(); x.getMatrixAt(i, m); put(x, [m, x.matrixWorld]); } else put(x, [x.matrixWorld]); });
       return out;
     })();
     const meets = (a, b) => [0, 1, 2].every((i) => a.lo[i] < b.hi[i] && a.hi[i] > b.lo[i]);
@@ -223,7 +229,8 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     /** The first thing between `p` and `q`, both a little short of it, or null. */
     const between = (p, q) => {
       let first = null, t1 = 0.995; const d = q.map((v, i) => v - p[i]);
-      for (const o of solid) if (!o.mine && crosses(o, p, q)) for (const { t: [a, b, e] } of facesOf(o)) {
+      for (const o of solid) if (!o.mine && crosses(o, p, q)) for (const { t: [a, b, e], glass } of facesOf(o)) {
+        if (glass) continue;
         const u = b.map((v, i) => v - a[i]), w = e.map((v, i) => v - a[i]), h = [d[1] * w[2] - d[2] * w[1], d[2] * w[0] - d[0] * w[2], d[0] * w[1] - d[1] * w[0]], det = u[0] * h[0] + u[1] * h[1] + u[2] * h[2]; if (Math.abs(det) < 1e-12) continue;
         const s = p.map((v, i) => v - a[i]), f = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det; if (f < 0 || f > 1) continue;
         const r = [s[1] * u[2] - s[2] * u[1], s[2] * u[0] - s[0] * u[2], s[0] * u[1] - s[1] * u[0]], g = (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / det; if (g < 0 || f + g > 1) continue;
@@ -234,9 +241,9 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       return first;
     };
     // the floor it stands on itself: the highest that is not over its foot
-    const room = asked && rooms.find((r) => r.id === asked.id), low = room ? room.y : lo[1] + (around ? 0.5 : 0), [cx, cz] = around ?? [mid[0], mid[2]], under = floorsAt(cx, cz), land = under.find((f) => !f.of);
+    const room = asked && rooms.find((r) => r.id === asked.id), low = room ? room.y : lo[1] + (around ? 0.5 : 0), [cx, cz] = around ?? [mid[0], mid[2]], under = floorsAt(cx, cz), land = layer.groundAt?.(cx, cz) ?? null;
     // of a spot: the floor over the ground there (a house's, a deck's), not that of an upper storey
-    const base = around ? under.filter((f) => f.of && (!land || (f.y > land.y - 0.1 && f.y < land.y + 1.5))).sort((a, b) => a.y - b.y)[0] ?? land : under.filter((f) => f.y <= low + 0.35).sort((a, b) => b.y - a.y)[0], foot = base?.y ?? low;
+    const base = around ? under.filter((f) => f.of && (land === null || (f.y > land - 0.1 && f.y < land + 1.5))).sort((a, b) => a.y - b.y)[0] ?? under.find((f) => !f.of) : under.filter((f) => f.y <= low + 0.35).sort((a, b) => b.y - a.y)[0], foot = base?.y ?? low;
     // the room it is in, or else that floor's edge: from in there it is seen where walls stand round it
     const inner = room?.ring ?? rooms.find((r) => Math.abs(r.y - foot) < 0.6 && within([cx, cz], r.ring))?.ring ?? base?.ring;
     // what stands right on a spot is what one came to see there, and hides nothing; what the spot is in, a house, hides it as ever
@@ -357,7 +364,7 @@ async function byPerson(o, seen, { page, drawn, out, started, notes, spot, ids, 
  * place and a page that cannot say where its things are go by `takeShot`.
  */
 export async function takeMade(o, { page, drawn, out, started = Date.now(), kept = false }) {
-  if (!drawn.capture && o.eyes) throw fail('eyes-need-capture', 'this page has no capture hook, so its camera cannot stand where a person would; `look` without --eyes draws it with the page\'s own camera');
+  if (!drawn.capture && o.eyes) throw fail('eyes-need-capture', 'this page has no capture hook, so it cannot show what a Soul or a person there sees; `look` without --eyes draws it with the page\'s own camera');
   if (!drawn.capture) return takeShot({ ...o, name: o.name ?? o.made?.rows.find((r) => !r.gone)?.id ?? '' }, { page, drawn, out, started });
   const fresh = o.made ?? o.fresh, rows = fresh?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
   let late = rows.length ? await page.evaluate(notYet, rows) : [];

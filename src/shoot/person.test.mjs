@@ -8,12 +8,12 @@ import { takeMade, viewsOf } from './made.mjs';
 class M { constructor(e = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) { this.elements = e; } clone() { return new M([...this.elements]); } invert() { const [x, y, z] = this.elements.slice(12); this.elements = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]; return this; } }
 class V { constructor(x, y, z) { Object.assign(this, { x, y, z }); } applyMatrix4({ elements: e }) { const { x, y, z } = this; this.x = e[0] * x + e[4] * y + e[8] * z + e[12]; this.y = e[1] * x + e[5] * y + e[9] * z + e[13]; this.z = e[2] * x + e[6] * y + e[10] * z + e[14]; return this; } }
 /** Boxes `[x0, y0, z0, x1, y1, z1]` (metres, in the world) as the triangles the page draws. */
-function drawn(boxes) {
+function drawn(boxes, look = {}) {
   const at = boxes.flatMap(([x0, y0, z0, x1, y1, z1]) => {
     const p = (i) => [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0];
     return [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [a, b, c, a, c, d].map(p));
   }), side = (k, f) => f(...at.map((p) => p[k])), low = (k) => side(k, Math.min), high = (k) => side(k, Math.max);
-  const mesh = { isMesh: true, name: '', matrixWorld: new M(), geometry: { attributes: { position: { count: at.length, getX: (i) => at[i][0], getY: (i) => at[i][1], getZ: (i) => at[i][2] } }, boundingBox: { min: { x: low(0), y: low(1), z: low(2) }, max: { x: high(0), y: high(1), z: high(2) } } } };
+  const mesh = { isMesh: true, name: '', ...look, matrixWorld: new M(), geometry: { attributes: { position: { count: at.length, getX: (i) => at[i][0], getY: (i) => at[i][1], getZ: (i) => at[i][2] } }, boundingBox: { min: { x: low(0), y: low(1), z: low(2) }, max: { x: high(0), y: high(1), z: high(2) } } } };
   const mid = new M(); mid.elements[12] = (low(0) + high(0)) / 2; mid.elements[14] = (low(2) + high(2)) / 2;
   return { world: false, t0: -1e6, dur: 0.6, obj: { matrixWorld: mid, traverse: (f) => f(mesh) } };
 }
@@ -21,9 +21,9 @@ const ring = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map((p
 /** A page with these things, `{ id: { boxes, kind, name, parent, ...the node's own fields } }`, and the ground at `ground(x, z)`. */
 function pageOf(things, ground = () => 0) {
   const nodes = new Map([['g.1', { id: 'g.1', kind: 'eden:ground@1', parent: null }]]), built = new Map(), put = [];
-  for (const [id, { boxes, at = [0, 0, 0], turn = 0, ...n }] of Object.entries(things)) {
+  for (const [id, { boxes, look, at = [0, 0, 0], turn = 0, ...n }] of Object.entries(things)) {
     nodes.set(id, { id, kind: 'eden:thing@1', parent: 'g.1', origin: `e_${id.replace('.', '')}aaa`, ...n, at, turn });
-    if (boxes) built.set(nodes.get(id).origin, drawn(boxes));
+    if (boxes) built.set(nodes.get(id).origin, drawn(boxes, look));
   }
   globalThis.v2 = { world: { nodes, frame: (id) => { const { at = [0, 0, 0], turn = 0 } = nodes.get(id) ?? {}, c = Math.cos(turn), s = Math.sin(turn); return new M([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, ...at, 1]); } },
     capture: { aim: (name) => { const n = [...nodes.values()].find((m) => m.name === name || m.id === name.replace('-', '.')); return n ? { spot: { id: n.id, name: n.name ?? n.id, role: n.soul ? 'soul' : 'thing' } } : null; } }, director: { t: 7 } };
@@ -114,6 +114,30 @@ test('--from x,z stands at that very spot, on the deck there; where nobody can s
   assert.ok(person('s-1', { at: on.nearest }).eye, `${on.nearest} is free`);
   pageOf({ 's.1': bench }, (x) => (x > 20 ? null : 0));
   assert.deepEqual(person('s-1', { at: [30, 0] }).blocked, { none: 'land' });
+});
+
+test('one sees through glass and does not walk through it; a form that is only a shadow is nothing', () => {
+  const pane = { name: 'the pane', boxes: [[-6, 0, 2, 6, 3, 2.1]] };
+  pageOf({ 's.1': bench, 'w.1': { ...pane, look: { material: { transparent: true } } } });
+  assert.deepEqual([person('s-1', { at: [0, 5] }).seen, person('s-1', { at: [0, 5] }).behind, person('s-1', { at: [0, 2.05] }).blocked.name], [1, [], 'the pane']);
+  for (const look of [{ userData: { shadowProxy: true } }, { material: { name: 'shadow-proxy' } }]) {
+    pageOf({ 's.1': bench, 'w.1': { ...pane, look } });
+    assert.deepEqual([person('s-1', { at: [0, 5] }).seen, !!person('s-1', { at: [0, 2.05] }).eye], [1, true]);
+  }
+});
+
+test('walls laid along or over the land stand where the world has them, whatever the place of the thing itself', () => {
+  for (const [more, land] of [[{ at: [20, 0, 0], line: ring(-3, 4, 3, 4) }, 0], [{ outline: ring(-3, 3, 3, 5) }, 5]]) {
+    pageOf({ 's.1': { ...bench, boxes: [[-1, land, -0.3, 1, land + 0.9, 0.3]] }, 'w.1': { name: 'the hedge', solids: [[0, 4000, 3000, 300, 0, land * 1000 - 100, land * 1000 + 1200]], ...more } }, () => land);
+    assert.equal(person('s-1', { at: [0, 4] }).blocked?.name, 'the hedge');
+    assert.ok(person('s-1', { at: [20, 4] }).eye);
+  }
+});
+
+test('in a hut whose floor is a little over the land a person stands on the floor', () => {
+  pageOf({ 'h.1': { name: 'the hut' }, 'f.1': { kind: 'eden:floor@1', parent: 'h.1', at: [0, 0.2, 0], surfaces: [[0, ring(-2, -2, 2, 2)]] }, 't.1': { name: 'tree 1', boxes: [[9, 0, -0.5, 10, 4, 0.5]] } });
+  const v = person('t-1', { at: [0, 0] });
+  near(v.eye[1], 1.8); assert.equal(v.stands.of.name, 'the hut');
 });
 
 test('what stands in between is named; without a spot of one\'s own a side with a clear view is taken', () => {
