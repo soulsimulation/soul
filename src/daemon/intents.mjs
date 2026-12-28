@@ -19,7 +19,7 @@ import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { nameSaid } from '../soul/clean.mjs';
-import { nearFor } from '../drive/drive.mjs';
+import { drivenAt, nearFor } from '../drive/drive.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
@@ -303,6 +303,12 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     // (`toward=<id>`, `the inn`) it is the drive there, and so is `carrier:steer:<car>` with anything but a point
     // The form goes by the name the car's entry gives it, with or without the world's own prefix (`dev:steer:<car>`).
     const wheel = /^([a-z][a-z0-9_-]*:)?([a-z][a-z0-9_-]*):([^:]+)$/i.exec(w), steered = wheel && ID.test(wheel[3]) ? (rows ??= rowsOf(copy)).get(wheel[3]) : null;
+    // What it steers it sits in, so its own copy shows that: for an id it does not show once it is current
+    // (`resolvable`: one just made may not have come yet), nothing goes out.
+    if (wheel?.[2] === 'steer' && ID.test(wheel[3]) && !steered && own().row) {
+      const on = rows.get(own().row.parent), sits = on && drivenOf((kinds ??= heldKinds())[on.entry ?? on.kind]) ? `; you sit in ${nameSaid(on.name)} (${on.id})${drivenAt(rows, own().row.id, driveCtx())?.wheel ? ', and `act drive:<place>` drives that one' : ''}` : '';
+      throw resolvable(Object.assign(new Error(`nothing here has the id ${wheel[3]}, so nothing was sent: the one you named to steer is gone, or its id is another${sits}`), { code: 'steer-not-here', try: { command: 'look' } }));
+    }
     const byCourse = wheel?.[1] === 'carrier:', driven = steered ? drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind]) : null;
     if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
       const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);

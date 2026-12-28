@@ -241,7 +241,7 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
   const findOne = (words) => ({ found: /inn/.test(words) ? [{ id: id(3), name: 'the inn' }] : [], tied: 1 });
   const driveCtx = () => ({ rows, me: rows.get(id(1)), entryOf: (r) => kinds[r.kind], slotOf: () => 1, placeAt: (i) => { const p = rows.get(i)?.pos; return p ? [p[0] / 1e6, p[2] / 1e6] : null; }, findOne, wheelFree: () => false });
   bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx, findRows: () => [], findOne });
-  for (const words of [['drive:the inn'], ['drive:the', 'inn'], ['drive to the inn'], [`drive:${id(3)}`], [`steer:${id(2)}`, `toward=${id(3)}`], [`carrier:steer:${id(2)}`, `toward=${id(3)}`], [`carrier:steer:${id(2)}`, id(3)], [`steer:${id(2)}`, 'the', 'inn']]) {
+  for (const words of [['drive:the inn'], ['drive:the', 'inn'], ['drive to the inn'], [`drive:${id(3)}`], [`steer:${id(2)}`, `toward=${id(3)}`], [`carrier:steer:${id(2)}`, `toward=${id(3)}`], [`carrier:steer:${id(2)}`, id(3)], [`steer:${id(2)}`, 'the', 'inn'], [`steer:${id(2)}`, 'toward=the', 'inn']]) {
     const [c, ...more] = actsOf(words, { resolve: true });
     assert.deepEqual([c.verb, c.this, c.args, more.length], ['carrier:steer', id(2), { x: 100, z: 0 }, 0], words.join(' '));
     assert.equal(c.drive.id, id(3));
@@ -273,6 +273,29 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     assert.equal(e.try.act, `steer:${id(2)} toward=9,5`);
     return actsOf(e.try.act.split(' '), { resolve: true })[0].drive.at.join() === '9,5';
   });
+  // no cart here has the id named: nothing is sent, neither for that one nor for the one it sits in, and it says so
+  for (const pre of ['', 'eden:', 'carrier:']) for (const words of [[`toward=${id(3)}`], ['toward=the inn'], ['x=5', 'z=6'], []]) {
+    assert.throws(() => actsOf([`${pre}steer:${id(77)}`, ...words], { resolve: true }), (e) => e.code === 'steer-not-here' && e.message.includes(id(77)) && e.message.includes(id(2)) && /drives that one$/.test(e.message) && !e.try.act, `${pre} ${words.join(' ')}`);
+  }
+  // a cart just made may not be on this copy yet: it is asked again on the current one before it is refused
+  for (const pre of ['', 'carrier:']) for (const resolve of [false, true]) {
+    assert.throws(() => actsOf([`${pre}steer:${id(77)}`, `toward=${id(3)}`], { resolve }), (e) => e.code === 'steer-not-here' && e.resolvable === (resolve ? undefined : true), `${pre}, on the current copy: ${resolve}`);
+  }
+  // from another seat than its wheel it is told where it sits, and no drive it would be refused
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx: () => ({ ...driveCtx(), slotOf: () => 2 }), findRows: () => [], findOne });
+  assert.throws(() => actsOf([`steer:${id(77)}`, `toward=${id(3)}`], { resolve: true }), (e) => e.code === 'steer-not-here' && e.message.includes(id(2)) && !e.message.includes('drive:'));
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx, findRows: () => [], findOne });
+  // every step offered after a refused steer names the cart and the place, and sent as it is it steers that cart there or nothing
+  const two = { found: [{ id: id(5), name: 'cart' }, { id: id(3), name: 'cart' }], tied: 2 }, no = (words) => { try { actsOf(words, { resolve: true }); } catch (e) { return e; } return null; };
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx: () => ({ ...driveCtx(), findOne: () => two }), findRows: () => [], findOne });
+  for (const pre of ['steer', 'carrier:steer']) {
+    const which = no([`${pre}:${id(2)}`, 'toward=cart']);
+    assert.deepEqual([which.code, which.choices.map((c) => c.act)], ['drive-which', [`steer:${id(2)} toward=${id(5)}`, `steer:${id(2)} toward=${id(3)}`]]);
+    for (const c of which.choices) assert.deepEqual(actsOf(c.act.split(' '), { resolve: true }).map((x) => [x.verb, x.this, x.drive.id]), [['carrier:steer', id(2), c.act.split('=')[1]]]);
+  }
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx, findRows: () => [], findOne });
+  const wrong = no([`steer:${id(5)}`, `toward=${id(3)}`]);
+  assert.deepEqual([wrong.code, wrong.try.command], ['drive-wrong-vehicle', `plan 'act rise' 'act sit:${id(5)}' 'act steer:${id(5)} toward=${id(3)}'`]);
   // toward another cart: a drive to where it stands, not a seat in it
   assert.deepEqual(actsOf([`steer:${id(2)}`, `toward=${id(5)}`], { resolve: true }).map((c) => [c.verb, c.this, c.drive.id]), [['carrier:steer', id(2), id(5)]]);
   cart.vehicle.steer = 'turn_wheel'; cart.forms.turn_wheel = {};
