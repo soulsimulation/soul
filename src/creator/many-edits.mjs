@@ -2,10 +2,8 @@
 // edits by itself, all steps of one build, so that one `undo --build <name>` takes the whole back; a row, a grid or a line of
 // things is placed where there is room, and the answer names those left out, by number, with the reason.
 import { TAKEN } from './free-place.mjs';
-import { OPS_MOST } from './genesis.mjs';
+import { LIST_MOST, OPS_MOST } from './genesis.mjs';
 
-/** The most operations one list is split over: past it, it is refused. */
-export const LIST_MOST = 2048;
 /** What an operation may be to be sent in another edit than the one that names it: what it refers to is known. */
 const SPLIT = new Set(['place', 'move', 'set', 'remove']);
 const simple = (v) => v === null || typeof v !== 'object' || (Array.isArray(v) ? v.every(simple) : Object.keys(v).every((k) => ['words', 'hex'].includes(k)));
