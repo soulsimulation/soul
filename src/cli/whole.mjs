@@ -7,6 +7,12 @@ import { writeSync } from 'node:fs';
 const pause = new Int32Array(new SharedArrayBuffer(4)), heard = new WeakSet();
 /** Nobody reads any more: Windows says EOF too. */
 const gone = (e) => e.code === 'EPIPE' || e.code === 'EOF';
+/** From now on `stream` says nothing of a reader that has gone. */
+const quiet = (stream) => {
+  if (heard.has(stream)) return;
+  heard.add(stream);
+  stream.on?.('error', (e) => { if (!gone(e)) throw e; });
+};
 
 /**
  * Writes `text` to `stream` and comes back once all of it is taken: true, or false when its reader has gone (`| head`). That is no fault:
@@ -15,10 +21,7 @@ const gone = (e) => e.code === 'EPIPE' || e.code === 'EOF';
 export function printWhole(text, stream = process.stdout, { write = writeSync, wait = () => Atomics.wait(pause, 0, 0, 2), windows = process.platform === 'win32' } = {}) {
   // Windows takes all of it in this one call. And what still waits its turn goes first.
   if (windows || stream.writableLength || typeof stream.fd !== 'number') {
-    if (!heard.has(stream)) {
-      heard.add(stream);
-      stream.on?.('error', (e) => { if (!gone(e)) throw e; });
-    }
+    quiet(stream);
     stream.write(text);
     return !stream.destroyed;
   }
@@ -33,4 +36,13 @@ export function printWhole(text, stream = process.stdout, { write = writeSync, w
     }
   }
   return true;
+}
+
+/**
+ * `then()`, once what was printed is out and only if its reader took it. `read`: what `printWhole` said of it. An owner's words that
+ * nobody read are never told as shown: they are handed out again. On Windows a reader that has gone shows only here.
+ */
+export async function ifRead(read, then, stream = process.stdout) {
+  quiet(stream);
+  if (read && await new Promise((ok) => stream.write('', (e) => ok(!e && !stream.destroyed)))) await then();
 }

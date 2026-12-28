@@ -298,7 +298,7 @@ import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
-import { printWhole } from './whole.mjs';
+import { ifRead, printWhole } from './whole.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 import { cleanLine, refusalSaid } from '../soul/clean.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
@@ -1441,7 +1441,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         process.exitCode = answer.due ? 0 : 1;
       } else {
         const text = out(answer);
-        if (req.tell) await ask({ op: 'told', whole: shownWhole(answer, JSON.parse(text)) }, DAEMON_PATIENCE_MS).catch(() => null);
+        if (req.tell) await ifRead(!unread, () => ask({ op: 'told', whole: shownWhole(answer, JSON.parse(text)) }, DAEMON_PATIENCE_MS).catch(() => null));
       }
     }
   } catch (e) {

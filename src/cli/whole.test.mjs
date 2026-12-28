@@ -18,7 +18,7 @@ const read = (args, { lateMs = 0, most = Infinity, env = process.env } = {}) => 
   sleep(lateMs); // this whole process: nothing is read
 });
 /** `code` in a process of its own, `printWhole` at hand. */
-const script = (code) => ['--input-type=module', '-e', `import { printWhole } from ${JSON.stringify(new URL('./whole.mjs', import.meta.url).href)}; ${code}`];
+const script = (code) => ['--input-type=module', '-e', `import { ifRead, printWhole } from ${JSON.stringify(new URL('./whole.mjs', import.meta.url).href)}; ${code}`];
 const LONG = 'x'.repeat(100_000);
 
 // Two made-up Souls: which one is meant is asked back with the whole command, once with each one's name.
@@ -67,6 +67,16 @@ test('a reader that goes ends nothing: no error, the same code; and what prints 
   assert.deepEqual([code, err], [3, '']);
   const on = await read(script("let n = 0; while (printWhole('x'.repeat(10_000)) && n < 100_000) { n++; await new Promise((ok) => setImmediate(ok)); } process.exitCode = n < 100_000 ? 0 : 1;"), { most: 1 });
   assert.deepEqual([on.code, on.err], [0, '']);
+});
+
+test('what nobody read is not told as shown; what was read is', async () => {
+  const code = script("await ifRead(printWhole('x'.repeat(2_000_000)), () => printWhole('told', process.stderr));");
+  assert.deepEqual([(await read(code, { most: 1 })).err, (await read(code)).err], ['', 'told']);
+  // It went after the last of it was printed: seen only by asking once more, as always on Windows.
+  const later = await read(script("printWhole('x'.repeat(2_000_000)); await ifRead(true, () => printWhole('told', process.stderr)); process.exitCode = 3;"), { most: 1 });
+  assert.deepEqual([later.err, later.code], ['', 3]);
+  const tells = readFileSync(path('./souls.mjs'), 'utf8').split('\n').filter((l) => /if \(req\.tell\)/.test(l));
+  assert.deepEqual([tells.length, tells.every((l) => l.includes('await ifRead(!unread, () => ask({ op: \'told\''))], [1, true], 'an owner\'s words count as shown only when they were read');
 });
 
 test('what stands in line before it goes first; any other fault is told', () => {
