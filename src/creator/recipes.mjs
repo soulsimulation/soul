@@ -62,6 +62,7 @@ export const RECIPES = {
   'hotel': hotel,
   'house': house,
   'library': library,
+  'lighthouse': tower, // round, with a winding stair: a hall, a room on each floor and the lantern
   'mall': mall,
   'mansion': mansion,
   'mobile-home': mobileHome,
