@@ -52,3 +52,13 @@ test('#11555: an act that was taken is done only when it was completed', () => {
   const came = (answer, reason) => toldTry({ ran_ms: 1, rows: [{ act: 0, answer: 'x', from_ms: 0, to_ms: 1, changes: [] }] }, { acts: ['throw'], read: () => ({ answer, reason }), nameOf: () => '' }).tried[0];
   assert.deepEqual([came(1).done, came(4, 'completed').done, came(4, 'missed').done, came(4, 'missed').code, came(2, 'needs-unmet').done], [true, true, false, 'missed', false]);
 });
+
+test('#11555: values are told as the kind means them, and the world\'s own keeping is left out', () => {
+  const FIELDS = { open: { type: 'bool', default: false }, state: { type: 'enum', values: ['whole', 'cracked'], default: 'whole' }, step: { type: 'int', default: 0 }, list: { type: 'list', default: [] } };
+  const set = (field, from, to) => ({ at_ms: 0, did: 'set', id: GATE, kind: 'yard:gate', field, from, to }), tells = (event) => ({ at_ms: 0, did: 'event', event, id: GATE });
+  const changes = [tells('souls:act-deadline'), { at_ms: 0, did: 'linked', link: 'souls:reserves', ends: [ME, GATE] }, tells('souls:form-started'), set('open', null, 1), tells('souls:effect'), set('open', 1, 0), set('state', null, 'yard:cracked'),
+    set('step', null, 1), set('list', null, null), set('other', null, 1), { at_ms: 0, did: 'linked', link: 'souls:holds', ends: [ME, GATE] }, tells('yard:rang'), { at_ms: 0, did: 'unlinked', link: 'souls:reserves', ends: [ME, GATE] }, tells('souls:form-ended'), tells('souls:act-ended')];
+  const a = toldTry({ stand_in: ME, ran_ms: 5000, rows: [{ act: 0, answer: 'x', from_ms: 0, to_ms: 0, changes }] }, { acts: ['ring'], read: () => ({ answer: 1 }), nameOf: () => 'gate', fieldOf: (kind, field) => (kind === 'yard:gate' ? FIELDS[field] ?? null : null) });
+  assert.deepEqual(a.tried[0].happened, ['open: no -> yes', 'open: yes -> no', 'state: whole -> cracked', 'step: 0 -> 1', 'list: changed', 'other: now 1'].map((l) => `0 s: gate ${l}`).concat('0 s: holds begins: the stand-in and gate', '0 s: gate tells yard:rang'));
+  assert.deepEqual(a.ends, { gate: { open: false, state: 'cracked', step: 1, other: 1 } });
+});

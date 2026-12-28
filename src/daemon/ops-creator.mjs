@@ -22,7 +22,7 @@ import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as imp
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
-import { stateOps } from '../creator/state.mjs';
+import { entryFor, stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
 import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
@@ -327,7 +327,7 @@ async function tryActs(req) {
     return { answer: Number(c), reason: d, detail: detail ? readableDetail(detail, rows.values(), kinds, answerParted(c, frame)) : '' };
   };
   const nameOf = (id, kind) => { const r = rows.get(id), k = kind ?? r?.entry ?? r?.kind; return r?.name ? nameSaid(r.name) : `${k ? `${String(k).replace(/@.*$/, '')} ` : ''}${id}`; };
-  return closing({ ok: true, ...toldTry(a.tried, { acts: said, read, nameOf }) }, null, { now: true });
+  return closing({ ok: true, ...toldTry(a.tried, { acts: said, read, nameOf, fieldOf: (kind, field) => { const state = kind ? entryFor(kinds, kind)?.state : null; return state && Object.hasOwn(state, field) ? state[field] : null; } }) }, null, { now: true });
 }
 /** The edits that stand, newest first, read until `enough` of them says so: `{ edits }`, else as `askKept` when it has
  *  none. The world tells the undone ones first. */

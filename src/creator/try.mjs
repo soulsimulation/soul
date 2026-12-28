@@ -10,6 +10,16 @@ export const TRY_MOST = 24, AGAIN_MOST = 24;
 const HOW = 'try <act>:<thing> [name=value ...] [--then <act>:<thing> ...] [--again <times>], for example: try ring:<id> --then lift:<id>';
 const LINES_MOST = 24, TEXT_MOST = 200;
 const WORD = /^[\w:.-]{1,80}$/;
+/** What the world writes down for its own keeping: the change it stands beside is told, so it says nothing more. */
+const KEEPING = /^souls:(effect|reserves|form-started|form-ended|act-deadline|act-ended)$/;
+
+/** A copied value as its field `f` (a kind's entry) means it: the world keeps a yes-or-no as 1 or 0, and a word of a list with its
+ *  kind's prefix. One never set is the entry's own default; a value the copy does not spell stays null. */
+export function meant(f, v) {
+  const known = f?.type === 'bool' || f?.type === 'enum' || f?.type === 'int', it = v === null || v === undefined ? (known ? f.default ?? null : null) : v;
+  if (f?.type === 'bool') return it === 1 ? true : it === 0 ? false : it;
+  return f?.type === 'enum' && typeof it === 'string' ? it.replace(/^[^:]*:/, '') : it;
+}
 
 /** The words after `try` as the daemon's request: a list of words for each act, and how many times all are done. */
 export function tryOf(words) {
@@ -39,6 +49,7 @@ function line(c, nameOf, from) {
   if (c.did === 'made') return `${at}${it} is made`;
   if (c.did === 'gone') return `${at}${it} is gone`;
   if (c.did === 'moved') return `${at}${it} goes to ${nameOf(c.in)}${c.slot === undefined ? '' : `, place ${c.slot}`}`;
+  if (KEEPING.test(c.event ?? c.link ?? '')) return null;
   if (c.did === 'linked' || c.did === 'unlinked') return `${at}${c.link.replace(/^souls:/, '')} ${c.did === 'linked' ? 'begins' : 'ends'}: ${c.ends.map((e) => nameOf(e)).join(' and ')}`;
   if (c.did === 'event') return `${at}${it} tells ${c.event}`;
   return null;
@@ -46,27 +57,29 @@ function line(c, nameOf, from) {
 
 /**
  * The world's answer `raw` (`wireTried`) as it is told. `acts`: the acts asked, in words; `read(answer)`: one answer frame as
- * `{ answer, reason, detail }`; `nameOf(id, kind)`: a thing's name in the copy this client holds.
+ * `{ answer, reason, detail }`; `nameOf(id, kind)`: a thing's name in the copy this client holds; `fieldOf(kind, field)`: what
+ * the kind's entry says of a field, null when this client holds no such entry.
  */
-export function toldTry(raw, { acts, read, nameOf }) {
+export function toldTry(raw, { acts, read, nameOf, fieldOf = () => null }) {
   // Two things of one name are told apart by their ids: the maker of three bells asks which of them rang.
+  const rows = raw.rows.map((r) => ({ ...r, changes: (r.changes ?? []).map((c) => { const f = c.did === 'set' ? fieldOf(c.kind, c.field) : null; return f ? { ...c, from: meant(f, c.from), to: c.to === null ? null : meant(f, c.to) } : c; }) }));
   const things = new Map(), ends = new Map(), name = (id, kind) => (id === raw.stand_in ? 'the stand-in' : nameOf(id, kind));
-  for (const c of raw.rows.flatMap((r) => r.changes ?? [])) for (const [id, kind] of [[c.id, c.kind], [c.in], ...(c.ends ?? []).map((e) => [e])]) if (id !== undefined && (kind || !things.has(id))) things.set(id, name(id, kind));
+  for (const c of rows.flatMap((r) => r.changes)) for (const [id, kind] of [[c.id, c.kind], [c.in], ...(c.ends ?? []).map((e) => [e])]) if (id !== undefined && (kind || !things.has(id))) things.set(id, name(id, kind));
   const names = [...things.values()];
   const called = (id, kind) => { const n = things.get(id) ?? name(id, kind); return names.indexOf(n) === names.lastIndexOf(n) || n.includes(id) ? n : `${n} (${id})`; };
   const lines = (row) => {
-    for (const c of row.changes ?? []) if (c.did === 'set') {
+    for (const c of row.changes) if (c.did === 'set') {
       if (!ends.has(c.id)) ends.set(c.id, new Map());
       if (c.to === null) ends.get(c.id).delete(c.field); else ends.get(c.id).set(c.field, typeof c.to === 'string' ? cleanName(c.to, TEXT_MOST) : c.to);
     }
-    const said = (row.changes ?? []).map((c) => line(c, called, row.from_ms)).filter(Boolean), more = said.length - LINES_MOST + (row.more ?? 0);
+    const said = row.changes.map((c) => line(c, called, row.from_ms)).filter(Boolean), more = said.length - LINES_MOST + (row.more ?? 0);
     return { ...(said.length ? { happened: said.slice(0, LINES_MOST) } : {}), ...(more > 0 ? { more } : {}) };
   };
-  const done = raw.rows.filter((r) => r.act !== undefined).map((r) => {
+  const done = rows.filter((r) => r.act !== undefined).map((r) => {
     const a = r.answer === undefined ? null : read(r.answer), ok = achievedOf(a?.answer, a?.reason);
     return { act: acts[r.act], ...(a === null ? { came: 'to no end in the time of a try' } : ok ? { done: true } : { done: false, code: a.reason, ...(a.detail ? { why: a.detail } : {}) }), took_s: seconds(r.to_ms - r.from_ms), ...lines(r) };
   });
-  const last = raw.rows.find((r) => r.act === undefined), after = last ? lines(last) : {}, ended = [...ends].filter(([, f]) => f.size);
+  const last = rows.find((r) => r.act === undefined), after = last ? lines(last) : {}, ended = [...ends].filter(([, f]) => f.size);
   return {
     tried: done,
     ...(after.happened ? { then_by_itself: after.happened, ...(after.more ? { then_more: after.more } : {}) } : {}),
