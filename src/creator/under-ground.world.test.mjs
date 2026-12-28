@@ -382,7 +382,8 @@ test('a bench at a spot that is taken stands beside it, both spots said; --exact
   const there = await waitFor(() => { const n = god('describe', placed(a)); return n.at ? n : null; }, 10_000);
   assert.ok(Math.hypot(there.at[0] - a.shifted.at[0], there.at[2] - a.shifted.at[1]) < 0.02, `${there.at}`);
   const batch = god('batch', 'place eden:bench --at -50,40\nplace eden:bench --at -50,40\nplace eden:cup --at -50,30');
-  assert.deepEqual([batch.made, batch.shifted?.map((s) => [s.line, s.from])], [3, [[2, [-50, 40]]]], JSON.stringify(batch));
+  // two of the same edit: the world names one of them, that one steps aside, the other stands at the spot
+  assert.deepEqual([batch.made, batch.shifted?.map((s) => [[1, 2].includes(s.line), s.from])], [3, [[true, [-50, 40]]]], JSON.stringify(batch));
   // paths close by on both sides leave no ground beside this one that is not walked on
   for (const z of ['11', '13.4']) god('place', 'eden:footpath', '--path', `[[-80,${z}],[-40,${z}]]`, '--width', '1.4');
   await waitFor(() => god('describe').nodes.filter((n) => String(n.kind).startsWith('eden:footpath')).length >= 3, 10_000);
@@ -396,7 +397,9 @@ test('a bench at a spot that is taken stands beside it, both spots said; --exact
 test('a chair at a spot that is taken in a room stands beside it, up to half a metre off, in the same room; --exact refuses', async () => {
   const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
-  const [room] = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(q) - height(p)), space = copySpace(nodes);
+  const size = (n) => ((o) => (o?.length ? [0, 1].map((k) => Math.max(...o.map((p) => p[k])) - Math.min(...o.map((p) => p[k]))).reduce((a, b) => a * b) : 0))(n.outline);
+  // the largest of the highest storey: each spot tried is well inside it (a bedroom's wall is 1.36 m from its middle)
+  const [room] = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(q) - height(p) || size(q) - size(p)), space = copySpace(nodes);
   const [x, , z] = ((c) => (c.length === 3 ? c : [c[0], 0, c[1]]))(space.toLocal(room.id, space.planOf(room.id).centre).map((v) => v / 1000));
   const put = (at, ...more) => god('place', 'eden:chair', '--in', room.id, '--at', at.map((v) => v.toFixed(2)).join(','), ...more);
   let at = null, first = null;
