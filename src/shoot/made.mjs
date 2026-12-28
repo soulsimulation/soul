@@ -145,14 +145,14 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     }
     // behind something from every side: in a room. The eye comes in front of the wall, on the side with the most room.
     if (best.hidden && best.hidden >= some.length) {
-      const up = [mid[0], Math.min(hi[1], lo[1] + 1), mid[2]], sides = Array.from({ length: 12 }, (_, k) => (k * Math.PI) / 6).map((a) => { const eye = [up[0] + Math.cos(a) * best.far, up[1] + 0.35 * best.far, up[2] + Math.sin(a) * best.far], full = Math.hypot(...eye.map((v, i) => v - up[i])); return { eye, room: clear(up, eye) * full, full }; });
+      const up = [mid[0], Math.min(hi[1], lo[1] + 1), mid[2]], sides = Array.from({ length: 12 }, (_, k) => k * 30).map((turn) => { const a = (turn * Math.PI) / 180, eye = [up[0] + Math.cos(a) * best.far, up[1] + 0.35 * best.far, up[2] + Math.sin(a) * best.far], full = Math.hypot(...eye.map((v, i) => v - up[i])); return { eye, turn, room: clear(up, eye) * full, full }; });
       const most = sides.sort((p, q) => q.room - p.room)[0], m = Math.max(0.8, most.room - 0.3);
       // under a roof on a wide spot is not inside of it: there only a corner would be seen
-      if (m > Math.max(size[0], size[2]) / 2) best = { hidden: 0, turn: best.turn, target: up, far: m, eye: up.map((v, i) => v + ((most.eye[i] - v) * m) / most.full), inside: m < most.full - 0.5 };
+      if (m > Math.max(size[0], size[2]) / 2) best = { hidden: 0, room: true, turn: most.turn, target: up, far: m, eye: up.map((v, i) => v + ((most.eye[i] - v) * m) / most.full), inside: m < most.full - 0.5 };
     }
     const said = (v) => ({ eye: v.eye, target: v.target, metres: Math.round(v.far * 10) / 10, ...(v.inside ? { inside: true } : { from: ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round(v.turn / 45) % 8] }), ...(v.hidden ? { behind: v.hidden, ...(v.hidden >= some.length ? { all: true } : {}) } : {}) });
     // the three other sides, but for one from which nothing of it can be seen
-    const others = from !== null || best.inside ? [] : [90, 180, 270].map((d) => fromSide((best.turn + d) % 360, best.up)).filter((v) => v.hidden < some.length);
+    const others = from !== null || best.room ? [] : [90, 180, 270].map((d) => fromSide((best.turn + d) % 360, best.up)).filter((v) => v.hidden < some.length);
     return { ...said(best), others: others.map(said) };
   };
   const { others: sides, ...whole } = stand(lo, hi, 3, boxes);

@@ -88,6 +88,15 @@ test('soulsimulation/soulsimulation#11473: the camera stands where nothing is in
   assert.equal(room.inside, true);
   assert.ok(Math.abs(room.eye[0]) < 0.9 && Math.abs(room.eye[2]) < 0.9, 'the eye is in the room');
 });
+test('soulsimulation/soulsimulation#11473: in a room with a door the camera looks in through the door, says from where, and gives no other sides', () => {
+  pageWith({ 's.1': [0, 0, 1, 1] });
+  const ring = Array.from({ length: 18 }, (_, i) => ((340 + i * 20) * Math.PI) / 180).map((a) => [1.5 * Math.cos(a), 1.5 * Math.sin(a)]); // open from 320 to 340 degrees
+  walls(ring, [[-1.5, -1.5], [1.5, 1.5]]);
+  const { whole, sides, near } = viewsOf([['s-1']]);
+  for (const v of [whole, near, ...sides]) assert.ok([...v.eye, v.metres].every(Number.isFinite), JSON.stringify(v));
+  assert.deepEqual([whole.from, whole.inside, sides], ['northeast', undefined, []]);
+  assert.ok(whole.eye[0] > 1.5 && whole.eye[2] < 0, 'east is +x and north is -z');
+});
 test('soulsimulation/soulsimulation#11473: a roof in the middle of a wide spot, or over a large thing, does not take the camera under it', () => {
   pageWith({ 's.1': [500, 0, 1, 1] });
   const free = viewsOf([[], 16 / 9, [0, 0, 60]]).whole;
