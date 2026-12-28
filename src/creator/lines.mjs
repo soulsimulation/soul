@@ -185,7 +185,7 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
           l.stands = { ...standsIn(to, holder), not_in: n ? l.stands.not_in : String(holder.id) };
         }
         const op = l.shifted && ['place', 'move'].includes(o.op) ? turned(putAside(as, l.shifted), asked, { ...world, nodes, space }, resolve) : as;
-        if (turn) turns.add(op); // no move of its own: it goes along with the deck it stands on
+        if (turn && !floored(world.nodes, String(o.node))) turns.add(op); // no move of its own: it goes along with the deck it stands on
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
         ops.push({ ...op, name }); by.push(l);
@@ -202,12 +202,17 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
   }
   return { ops, by, no, here, turns, leans };
 }
+/** Whether the thing `id` has a floor: turned where it is, it takes along what stands on that. */
+function floored(nodes, id) {
+  const parentOf = new Map(nodes.map((n) => [String(n.id), n.parent === undefined || n.parent === null ? undefined : String(n.parent)]));
+  return nodes.some((n) => { if (!/:floor(@|$)/.test(String(n.kind))) return false; let p = String(n.id); while (p !== undefined && p !== id) p = parentOf.get(p); return p === id; });
+}
 /** `world` with each of `places` (`{ id, at, rot }`, mm) where it says. */
 function withPlaces(world, places) {
   const to = new Map(places.map((p) => [String(p.id), p])), put = (n, f) => (to.has(String(n.id)) ? { ...n, ...f(to.get(String(n.id))) } : n);
   return { ...world, nodes: world.nodes.map((n) => put(n, (p) => ({ at: p.at }))), space: world.space?.map((n) => put(n, (p) => ({ pos: p.at.map((c) => c * 1000), rot: p.rot }))) };
 }
-/** How often a list's places are read anew, when a deck is itself put beside what stands on it. */
+/** How often a list's places are read anew: a deck put beside what stands on another deck of the list. */
 const LEANS_MOST = 3;
 /** A line that puts its thing close to another: it steps aside less far. */
 const CLOSE = ['--beside', '--against', '--between'];
@@ -279,10 +284,19 @@ export async function runLines(lines, { requestOf, resolve, ask, world, leaves =
    *  after it, beside such a thing or turned to it, are all read there (soulsimulation/soulsimulation#11699). */
   const gathered = async (part, at) => {
     const about = { requestOf, resolve, done, needs };
-    let g = gather(part, { ...about, world: at }), before = '';
-    for (let n = 0; n < LEANS_MOST && g.leans && part.length > 1; n++) {
-      const gone = g.ops.filter((o) => ['move', 'remove'].includes(o.op) && !g.turns.has(o)), as = JSON.stringify(gone);
+    const carries = (g) => g.ops.filter((o) => ['move', 'remove'].includes(o.op) && !g.turns.has(o)), first = gather(part, { ...about, world: at });
+    let g = first, before = '';
+    for (let n = 0; first.leans && part.length > 1; n++) {
+      const gone = carries(g), as = JSON.stringify(gone);
       if (!gone.length || as === before) break;
+      if (n === LEANS_MOST) {
+        // a deck put beside what stands on it goes where that stands now, and the other lines read what it leaves
+        const kept = carries(first), places = await leaves(kept).catch(() => []) ?? [];
+        g = gather(part, { ...about, world: withPlaces(at, places) });
+        const moved = carries(g);
+        if (moved.length === kept.length) g.ops = g.ops.map((o) => kept[moved.indexOf(o)] ?? o);
+        break;
+      }
       const places = await leaves(gone).catch(() => []) ?? []; // none from an older daemon, which does not know the question
       if (!places.length && !before) break;
       before = as;
