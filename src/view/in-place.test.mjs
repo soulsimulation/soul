@@ -69,6 +69,16 @@ test('a walk that ends just outside an area gives the walk to a point in it; one
   assert.deepEqual(at(63.4, 50, garden('eden:pond', new Map([[18, -450]]))), { in_place: false }, 'nobody is sent into the water');
 });
 
+test('in an area of its name: its place as well as the thing; an upper storey drawn as an area is not said to be reached', () => {
+  const ring = [[64_000, 42_000], [76_000, 42_000], [76_000, 56_000], [64_000, 56_000]], area = (id, kind, outline = ring) => ({ id, name: 'the flowers', kind, parent: 'g', outline, fields: new Map() });
+  const rows = camp({ at: ['g', [64.499, 0.05, 42.333]], extra: [area('l', 'eden:flower_garden'), area('p', 'eden:place')] });
+  for (const one of ['l', 'p']) { assert.deepEqual(placeCheck(rows, {}, 's_ada', one), { in_place: true }); assert.equal(onOrBeside(rows, 's_ada', one), 'you stand there'); }
+  const up = { id: 'h2', name: 'floor 2', kind: 'eden:floor', parent: 'h', level: 1, surfaces: [[3000, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]] };
+  const office = camp({ at: ['g', [30, 0, 0]], extra: [up, area('l', 'eden:zone', [[27_000, -3000], [33_000, -3000], [33_000, 3000], [27_000, 3000]])] });
+  assert.equal(placeCheck(office, {}, 's_ada', 'l'), null);
+  assert.equal(onOrBeside(office, 's_ada', 'l'), null);
+});
+
 test('a walk to a thing with an area says whether this Soul stands on it or beside it, and how far from its edge', () => {
   const ring = [[0, 0], [20_000, 0], [20_000, 10_000], [0, 10_000]], lawn = (extra = {}) => ({ id: 'l', name: 'lawn', kind: 'eden:lawn', parent: 'g', outline: ring, ...extra });
   const says = (at, ...extra) => onOrBeside(camp({ at: ['g', at], extra: [lawn(), ...extra] }), 's_ada', 'l');

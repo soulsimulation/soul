@@ -324,7 +324,7 @@ function areaNamed(words, ctx) {
   const [one] = alike, row = one && ctx.rows.get(one.id);
   if (!isArea(row) || !ID.test(String(one.id)) || some.some((r) => r.metres === undefined) || (!whole.length && alike.length > 1)) return null;
   const not = notOpen(ctx.rows, row);
-  return { row: { ...a.found.find((f) => f.id === one.id), ...one }, alike, ...(not ? { not } : {}) };
+  return { row: { ...one, ...a.found.find((f) => f.id === one.id) }, alike, ...(not ? { not } : {}) };
 }
 
 /** The refusal of a walk to `words` that mean an area where a body can't stand all over it (`notOpen`): which it is, why, and the walk by its id. Null for any other. */
@@ -333,6 +333,16 @@ export function notWalkedByName(words, ctx) {
   if (!not) return null;
   const act = `walk:${r.id}`, acts = [{ act, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) }];
   return Object.assign(helped('act-needs-an-id', `nothing was sent: ${nameSaid(r.name)} (${metresText(r.metres, r.dir)}) ${not}, so where a walk to it ends is not known here; to let the world say, send ${act}`, acts, 'intent.not-a-form-on-a-node'), { named: true });
+}
+
+/** For a walk, find's `row`; where that has no distance and the words fit it only by what it lies in ("the football pitch", a sports ground's
+ *  zone round the pitch), the first with one whose own name and kind say them all. None where the words are the whole kind of
+ *  others found and not of it: "the pond" is no string of lights called pond-4. */
+function ownBefore(words, a, row) {
+  const said = tokensOf(words), kindOf = (r) => String(r.kind ?? '').split(':').at(-1).replaceAll('_', ' '), says = (text) => { const its = tokensOf(text); return said.every((w) => its.includes(w)); };
+  const own = (r) => says(`${r.name} ${kindOf(r)}`), ofKind = (r) => says(kindOf(r)) && tokensOf(kindOf(r)).length === said.length;
+  if (row?.metres !== undefined && !ofKind(row) && a.tied > 1 && a.found.slice(0, a.tied).some((r) => r.metres === undefined && ofKind(r))) return null;
+  return row && row.metres === undefined && !own(row) ? a.found.find((r) => r.metres !== undefined && own(r)) ?? row : row;
 }
 
 /** What `oneMatch` gives of the things with a place of their own. */
@@ -358,7 +368,7 @@ function matched(verb, words, ctx) {
   if (named.length && theOne.length !== 1) return null;
   // of several the words fit equally, the one alone that can be carried ("grab a cup" beside a cup's picture)
   const able = onAny && a?.tied && a.tied <= a.found.length ? a.found.slice(0, a.tied).filter((r) => canBeDone(form, r, ctx)) : [];
-  const row = theOne[0] ?? (form === 'walk' ? nearestOf(a) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0]);
+  const row = theOne[0] ?? (form === 'walk' ? ownBefore(words, a, nearestOf(a)) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0]);
   if (!row || (!theOne.length && a.unmatched?.length) || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   // "walk-north-avenue-tree-3" is a path here, and no walk goes to one by its name: the tree beside it is another thing. What stands in the one named is meant with it.

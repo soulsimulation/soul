@@ -42,7 +42,7 @@ function wet(rows, r) {
 
 /** Whether the area of `r` lies in a building with a storey above the ground, within `EDGE_MM` of that storey's outline: an outline has no height, so whether an "upper room" is meant can't be read from it. */
 const EDGE_MM = 500;
-function indoors(rows, r) {
+export function indoors(rows, r) {
   const f = placeOf(rows, r.id), ring = f && outlineOf(r).map(([x, z]) => turned(f, Number(x), Number(z)));
   for (const o of ring ? rows.values() : []) {
     if (!/:floor$/.test(String(o.kind)) || !(Number(o.level ?? field(o, F_LEVEL) ?? 0) > 0)) continue;
@@ -81,6 +81,6 @@ export function notOpen(rows, r) {
   if (its.some((o) => Number(o.pos?.[1] ?? 0) !== 0) || tops.some(([y]) => Number(y) > RAISED_MM)) return 'is raised above the ground';
   if (its.some((o) => field(o, F_SOLIDS)?.length)) return 'has things standing in it that a body walks round';
   if (tops.length && tops.reduce((n, [, ring]) => n + sizeOf(ring), 0) < FILLS * sizeOf(outlineOf(r))) return 'is only the edge round something else';
-  if (its.some((o) => o.within) || indoors(rows, r)) return 'is in a building, on a storey its outline does not say';
+  if (its.some((o) => o.within) || indoors(rows, r)) return 'is in a building with several storeys, and its outline does not say on which';
   return null;
 }

@@ -9,7 +9,7 @@
 // trying on foot. Routing a walk up such a stair is the engine's walk, not this.
 import { bodyOf, strictRoomOnFloor } from '../brief/brief.mjs';
 import { hasArea, metresFrom, placeOf } from '../daemon/reads.mjs';
-import { stepInside } from '../check/area-named.mjs';
+import { indoors, stepInside } from '../check/area-named.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { THERE } from './where.mjs';
 
@@ -48,7 +48,7 @@ export function placeCheck(rows, kinds, me, id) {
       strictRoomOnFloor(rows, rows.get(body.parent), body) === target) return { in_place: true };
   // Over an area on the ground (a lawn) that is not raised: the body stands on the ground's own node, and on it all the same.
   const over = area ? metresFrom(rows, body.id) : null;
-  if (over?.(target) === 0 && over.dir(target) === THERE) return { in_place: true };
+  if (over?.(target) === 0 && over.dir(target) === THERE) return indoors(rows, target) ? null : { in_place: true }; // an office's upper floor: its outline does not say which storey
   const out = { in_place: false };
   // Raised: every floor of it is above a step (a deck at 2 m; not a building whose ground floor is walked into).
   const high = floors.length && floors.every((f) => heightOf(f) >= RAISED_MM) ? Math.min(...floors.map(heightOf)) : null;
@@ -86,6 +86,6 @@ export function onOrBeside(rows, me, id) {
   const target = rows.get(String(id ?? '')), body = bodyOf(rows, me);
   if (!target || !body || target.id === body.id || !hasArea(rows, target)) return null;
   const from = metresFrom(rows, body.id), m = from?.(target);
-  if (from?.dir(target) === THERE) return 'you stand there';
+  if (from?.dir(target) === THERE) return indoors(rows, target) ? null : 'you stand there';
   return m > 0 && !/^(up|down)$/.test(from.dir(target)) ? `you stand beside it, ${Math.max(0.1, Math.round(m * 10) / 10).toFixed(1)} m from its edge` : null;
 }

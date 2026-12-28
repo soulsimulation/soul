@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { needsAnId, notWalkedByName, oneMatch } from './wrong-form.mjs';
 import { eachGround, notOpen, sameGround } from './area-named.mjs';
+import { insideOf } from '../brief/inside.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
 import { metresFrom } from '../daemon/reads.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
@@ -50,7 +51,7 @@ test('the pavilion that stands in the area of its name is what is meant, by the 
 
 test('an area with nothing else of its name is walked to, by its whole name and by its words, and it is one thing', () => {
   const { walk } = eden(commons), it = walk('land-north-woods');
-  assert.deepEqual([it.id, it.metres, it.dir, it.same_name], [id(30), 62.5, 'NW', undefined]);
+  assert.deepEqual([it.id, it.metres, it.dir, it.same_name], [id(30), 62, 'NW', undefined]);
   for (const words of ['the north woods', 'the woods', 'the land north woods']) assert.equal(walk(words)?.id, id(30), words);
 });
 
@@ -94,7 +95,7 @@ test('an upper room drawn as an area has no height, so inside a building with st
   assert.equal(walk('place-eden-office-1-floor-2')?.id, id(71), 'with no storey known there it is ground like any other');
   assert.equal(refused('nothing of the kind').includes('storey'), false);
   assert.equal(hall.walk('place-eden-office-1-floor-2'), undefined);
-  assert.match(hall.refused('place-eden-office-1-floor-2'), /^nothing was sent: place-eden-office-1-floor-2 \(86 m E\) is in a building, on a storey its outline does not say, so /);
+  assert.match(hall.refused('place-eden-office-1-floor-2'), /^nothing was sent: place-eden-office-1-floor-2 \(86 m E\) is in a building with several storeys, and its outline does not say on which, so /);
   assert.equal(hall.walk('place-eden-quarter')?.id, id(72), 'a district with a building in it is walked to');
 });
 
@@ -104,4 +105,24 @@ test('one ground: the same outline at the same spot, whatever its rows are; a ro
   assert.equal(sameGround(a, at({ outline: pond })), false);
   assert.equal(sameGround(a, at({ pos: [1e6, 0, 0] })), false);
   assert.deepEqual(eachGround([a, b, at({ id: id(4), outline: pond })], new Map([[a.id, a], [b.id, b], [id(4), at({ id: id(4), outline: pond })]])).map((r) => r.id), [id(1), id(4)]);
+});
+
+test('what is drawn as an area lies where its outline is: far flowers are in no lawn at the middle of the world, and a wood is in no garden smaller than it', () => {
+  const flowers = box(64, 42, 76, 56), bent = [[200, 0], [260, 0], [260, 60], [250, 60], [250, 10], [200, 10]].map((p) => p.map((v) => v * 1000));
+  const { rows } = eden([...commons, [50, 'land-commons-flowers', 'flower_garden', { area: flowers }], [51, 'land-commons-flowers', 'place', { area: flowers }], [52, 'place-eden-gardens', 'place', { area: box(60, 30, 100, 80) }], [53, 'a-bed', 'place', { area: box(69, 48, 71, 50) }],
+    [54, 'hedge-wood', 'woodland', { area: bent }], [55, 'the-hollow', 'place', { area: box(200, 12, 248, 60) }], [56, 'the-corner', 'place', { area: box(195, -5, 265, 65) }], [57, 'bench', 'bench', { at: [0, 1] }]]);
+  const of = (n) => insideOf(rows).of(id(n)).map((g) => g.row.name);
+  assert.deepEqual(of(50), ['land-commons-flowers', 'place-eden-gardens']);
+  assert.deepEqual(of(54), ['the-corner'], 'by a point in it, not by the middle of its box');
+  assert.deepEqual(of(57), ['commons-mown-lawn'], 'what stands at the middle is still in the lawn');
+  assert.equal(insideOf(rows).holds(id(11)).includes(id(50)), false);
+});
+
+test('words that an area fits only by what lies in it go to the thing they name, and a pond is no string of lights called pond', () => {
+  const pitch = box(85, 74, 115, 126), ground = box(80, 70, 120, 130);
+  const { walk } = eden([[60, 'sports-football', 'pavilion', { at: [100, 100] }], [61, 'sports-football', 'place', { area: ground }], [62, 'place-sports-ground-pavilion', 'zone', { area: pitch }],
+    [63, 'land-park-pond', 'pond', { area: pond, fields: [[18, -450]] }], [64, 'pond-pine-1', 'pine', { at: [30, 30] }], [65, 'pond-pine-2', 'pine', { at: [60, -40] }]]);
+  assert.equal(walk('the football pavilion')?.id, id(60));
+  assert.equal(walk('the pond'), undefined);
+  assert.equal(walk('the pond pine 1')?.id, id(64));
 });
