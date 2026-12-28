@@ -190,7 +190,7 @@ import { exactlyNamed } from '../find/exact.mjs';
 import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
-import { thereOf, withThere } from '../find/there.mjs';
+import { meantRows, thereOf, withThere } from '../find/there.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { aroundOf, postureSaid, stateDefsOf, stateOf as looksOf, thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
@@ -5493,7 +5493,7 @@ function meantFor(m) {
     // a wish to fetch one thing from a place: whether it is there, before the walk
     const wished = ids.length ? null : readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST, there: true, wish: true });
     const here = ids.map((id) => rows.get(id) ?? [...rows.values()].find((r) => r.soul === id)).filter(Boolean).slice(0, MEANT_MOST);
-    const meant = meantOf(ids.length ? here.flatMap((r) => read(r.id).filter((f) => f.id === r.id)) : wished.found, m.text, { forId: m.id });
+    const meant = meantOf(ids.length ? here.flatMap((r) => read(r.id).filter((f) => f.id === r.id)) : meantRows(wished), m.text, { forId: m.id });
     return { ...about, ...(meant.length ? { meant } : {}), ...(wished?.there ? { there: wished.there } : {}) };
   } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
 }

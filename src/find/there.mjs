@@ -97,15 +97,17 @@ function ctxOf(rows, opts) {
 
 /**
  * `answer`, what `find` says to the same words, with what `thereOf` knows (`there`, or null: as it was). Things that are there are found,
- * by a search kept to the place (`again(what, placeId)`) where the words as a whole found nothing or left one out; with none, its sentence is the note, and what was said of single words
- * ("no name holds "from"") goes.
+ * by a search kept to the place (`again(what, placeId)`) where the words as a whole found nothing or left one out; with none, its sentence is the note in place of the one on single
+ * words ("no name holds "from""); what is found all the same holds only some of the words, and `unmatched` still says which are left over.
  */
 export function withThere(answer, there, again) {
   if (!there) return answer;
   if (there.count) return { ...(answer.found.length && !answer.unmatched?.length ? answer : again(there.what, there.at.id)), there };
-  const { note: _n, unmatched: _u, near: _r, ...rest } = answer;
-  return { ...rest, note: there.said, there };
+  const { note: _n, unmatched, near: _r, ...rest } = answer;
+  return { ...rest, ...(answer.found.length && unmatched ? { unmatched } : {}), note: there.said, there };
 }
+/** Of such an answer to an owner's message, the rows it may mean: with none there, not what holds only some of its words ("a blue cup" is no blue chair), as each row comes with an act to send. */
+export const meantRows = (answer) => (answer.there?.count === 0 && answer.unmatched?.length ? [] : answer.found);
 
 /** The one place `text` names, a row; null for none, or for several. A door named for its hall is not the hall: what the words end on is what it is. */
 function placeOf(text, ctx) {

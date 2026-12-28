@@ -100,8 +100,8 @@ test('an orange from the market: none, it has apples; an apple: how many, counte
   assert.deepEqual([apple.there?.count, apple.found.map((f) => f.id).sort()], [48, [...stalls].sort()], JSON.stringify(apple));
   wren('set-down', loaf, 'here', '--wait');
   const took = wren('act', apple.there.here[0].act, '--wait');
-  console.log('APPLE', JSON.stringify(took));
-  if (took.phase === 'done') assert.equal(wren('find', 'an apple from the market', '--fresh').there.count, 47);
+  assert.equal(took.phase, 'done', JSON.stringify(took));
+  assert.equal(wren('find', 'an apple from the market', '--fresh').there.count, 47);
 });
 
 test('a place that is not known: as before, and nothing is claimed', async () => {

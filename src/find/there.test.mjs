@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { find } from './find.mjs';
-import { thereOf, wishOf, withThere } from './there.mjs';
+import { meantRows, thereOf, wishOf, withThere } from './there.mjs';
 
 // the world's own kinds, as a Soul's copy holds them
 const KINDS = fileURLToPath(new URL('../../kit/share/content/kinds', import.meta.url)), kinds = {};
@@ -89,4 +89,15 @@ test('`find` says it: what is there is found, and with none its sentence stands 
   assert.deepEqual(said('a loaf from the cafe', world(town())).found.map((f) => f.id), [id(22)]);
   const as = find(world(town()), 'a loaf from the harbour', opts);
   assert.equal(withThere(as, null), as);
+});
+
+test('with none there, what holds only some of the words says so, and a message hands over no act on it', () => {
+  const rows = world([...town(), row(80, 'blue chair', 'eden:chair', 1, 5), row(81, 'blue cup', 'eden:cup', 20, 104)]), again = (what, at) => find(rows, what, { ...opts, in: at });
+  const partly = { found: [{ id: id(80), name: 'blue chair' }], unmatched: ['cup', 'from'], note: 'No row holds every word.' };
+  const none = withThere(partly, ask('a blue cup from the bakery', rows), again);
+  assert.deepEqual([none.there.count, none.found, none.unmatched, none.note], [0, partly.found, partly.unmatched, none.there.said]);
+  assert.deepEqual(meantRows(none), []);
+  assert.deepEqual(meantRows(partly), partly.found); // nothing known of the place: as before
+  const text = 'Mira, can you grab a blue cup from the cafe?', some = withThere(partly, wish(text, rows), again);
+  assert.deepEqual(meantRows(some).map((f) => f.id), [id(81)]);
 });
