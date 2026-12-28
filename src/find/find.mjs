@@ -612,7 +612,7 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
 function search(rows, asked, opts = {}) {
-  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true } = opts;
+  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, hour = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true } = opts;
   // souls#6452: a path is read as its last part, kept to the rows whose chain holds the parts before it
   const parts = pathParts(asked), words = parts ? parts.at(-1) : asked, before = parts ? parts.slice(0, -1) : null;
   // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
@@ -652,7 +652,7 @@ function search(rows, asked, opts = {}) {
   const aroundNow = () => {
     if (around) return around;
     rowsBy ??= new Map([...each()].map((r) => [r.id, r]));
-    return (around = aroundOf(rowsBy, x ? { kinds, self, souls: [...x.souls], acts: [...x.acts], kids: (id) => [...eachOf(x.kids.get(id))] } : { kinds, self }));
+    return (around = aroundOf(rowsBy, x ? { kinds, self, hour, souls: [...x.souls], acts: [...x.acts], kids: (id) => [...eachOf(x.kids.get(id))] } : { kinds, self, hour }));
   };
   const soulRows = () => aroundNow().souls;
   /** "Something to eat", and nothing found (`out`) is it or gives it now: that in one sentence, with what has run out and the

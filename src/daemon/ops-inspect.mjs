@@ -28,9 +28,9 @@ import { arePlain, cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
-let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon;
+let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, asleepNow, daemon;
 export function bind(d) {
-  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon } = d);
+  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, asleepNow, daemon } = d);
 }
 
 /** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row, and
@@ -344,7 +344,7 @@ export async function inspect(req) {
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
-    ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...activity, ...slots, ...(apart ? { take_down: apart } : {}),
+    ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...(asleepNow?.(row) ? { doing: asleepNow(row) } : {}), ...activity, ...slots, ...(apart ? { take_down: apart } : {}),
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)

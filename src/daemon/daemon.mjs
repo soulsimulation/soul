@@ -185,6 +185,7 @@ import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, hold
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rememberRooms, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, fitsBy, keptWorldWords, verbsOf } from '../find/find.mjs';
+import { asleepAt, asleepSaid, hourOf, movedAsleepNote, movedAsleepOf, wordsWait } from '../find/asleep.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
 import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
@@ -2530,7 +2531,7 @@ const satEnded = [];
 /** soulsimulation#8470: the world's restart that left this Soul's body held in a place it cannot rise from (`restartedOf`),
  *  for the brief while it is held there; and the restart entries already noted, by sequence, so each is said once. */
 let restartBoxed = null;
-const restartsNoted = new Set();
+const restartsNoted = new Set(), movedNoted = new Set();
 /** The brief's `held_in_place` while a restart's hold of my body in a place it cannot rise from lasts (`boxedFact`). */
 function boxedIn(b, rows) {
   const body = [...rows.values()].find((x) => x.soul === ME), f = boxedFact(restartBoxed, rows, body);
@@ -2665,6 +2666,12 @@ function onEntry(e, raw = null) {
       wayWaitsSeen.push({ sequence: Number(e.sequence), words: readableDetail(w.words, rows.values(), heldKinds()) });
       if (wayWaitsSeen.length > 20) wayWaitsSeen.shift();
       note({ kind: 'way-waits', say: readableDetail(w.words, rows.values(), heldKinds()), sequence: e.sequence });
+    }
+    // soulsimulation/soulsimulation#11528: the world walked this Soul aside in its sleep: told at the next reading, it calls nobody
+    const moved = movedAsleepOf(ev, mine);
+    if (moved) {
+      if (!movedNoted.has(e.sequence)) { movedNoted.add(e.sequence); const n = movedAsleepNote(moved, rows, e.sequence); quietly.add(n); note(n); } // once, however often the entry comes
+      continue;
     }
     if (buildAsks(ev, mine, rows, e.sequence)) continue;
     const m = makeWayOf(ev, mine);
@@ -3187,12 +3194,17 @@ function spotNow() {
   return { name: at.body.name ?? null, place: named.place?.name ?? null, near: named.around[0]?.name ?? null, room: at.room?.name ?? null };
 }
 
+/** soulsimulation/soulsimulation#11676: a world time as the hour on this world's clock (`find/asleep.mjs` `hourOf`), and `asleep since
+ *  <hour>` of a body whose Soul sleeps, else null. */
+const hourNow = () => { const clock = clockOf(copy); return hourOf(calendarOf(copy), clock ? worldNow(clock) : null); };
+const asleepNow = (row) => { const at = asleepAt(row); return at === null ? null : asleepSaid(at, hourNow()); };
+
 /** The other Souls' bodies in the copy with their metres from this Soul (`metres`: meNow's), nearest first. */
 function soulsAround(rows, metres) {
   const me = [...rows.values()].find((r) => r.id === ME || r.soul === ME);
   if (!me || !metres) return [];
   return [...rows.values()].filter((r) => r !== me && r.soul !== undefined && r.kind === me.kind)
-    .map((r) => ({ id: r.id, name: r.name, m: metres(r), dir: metres.dir?.(r) })).filter((b) => Number.isFinite(b.m)).sort((a, b) => a.m - b.m);
+    .map((r) => ({ id: r.id, name: r.name, m: metres(r), dir: metres.dir?.(r), asleep: asleepNow(r) })).filter((b) => Number.isFinite(b.m)).sort((a, b) => a.m - b.m);
 }
 
 /** #5377: each crew's goal as this Soul last saw it (crew id → {bay, slot}): the world clears a goal when its part is
@@ -3961,7 +3973,7 @@ async function answer(req, conn = null) {
       return closing({ ok: true }, (rows) => {
         const metres = metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
-        return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
+        return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, hour: hourNow(), state: req.state, path: req.path === true,
           metres, kinds: heldKinds(), spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true });
       }, { age });
     }
@@ -4372,7 +4384,11 @@ async function answer(req, conn = null) {
       // soulsimulation#8747: refused inside the wait: the world's refusal and the next step, not only `sent`
       if (heard?.refused) return closing({ sequence, sent, verb: f.verb, basis: sequenceOf(basis), to: toward, ...refusedSay(heard.refused, toward.name) }, null, { now: true });
       if (told) Object.assign(toward, toldOf(heard, toward.id));
-      return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
+      // soulsimulation/soulsimulation#11676: one who sleeps answers nothing now; what becomes of the words is said
+      const sleeper = rowsOf(copy).get(toward?.id ?? (req.op === 'whisper' ? f.target : null)), asleep = asleepNow(sleeper);
+      const waits = asleep && heard !== false ? { note: wordsWait(asleep, realDeadline(clockOf(copy), asleepAt(sleeper)), Date.now(), (req.op === 'whisper' ? sent : heard) === true) } : {};
+      if (asleep && toward) Object.assign(toward, { asleep, ...waits });
+      return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}), ...(asleep && !toward ? { asleep, ...waits } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
     case 'upload': return upload(req);
@@ -5365,7 +5381,7 @@ const daemon = {
 };
 // K49: `find` on the copy as the find command answers it, for a wrong act form's `try`; souls#6429: its whole answer
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
-const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self,
+const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self, hour: hourNow(),
   metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }); };
 /**
  * souls#7175: `words` as the copy's things meant, made ready (`find/resolve.mjs`): find's answer, each with its place,
@@ -5420,7 +5436,7 @@ bindCreator({ ageAfter, heldAge, itsOwn: (ids) => creatorExplained.add(ids.filte
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
-  unreachedNow, drivesHere, verdicts, findOne, daemon });
+  unreachedNow, drivesHere, verdicts, findOne, asleepNow, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, saveWakes, seat, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,
