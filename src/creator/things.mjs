@@ -56,7 +56,7 @@ function stanceOf(row, slots) {
  * scene's things), and which way a thing moved faces. Gives { ops } or a refusal by name, its operation in `op`;
  * `rowOf(id)` is a thing's row on the copy, `{ parent, pos, rot, slot, slots }`.
  *
- * On the open ground (`ground`, its id; `lift(xUm, zUm)`, its height there in µm, null off it) each thing stands on the
+ * On the open ground (`ground`, its id; `lift(xUm, zUm, moved)`, its height there in µm, null off it) each thing stands on the
  * ground under its own spot, as a place picked on the page (souls#8059, soulsimulation/soulsimulation#9581, #9634): the
  * ground itself, not a deck or a water over it. Its `at`'s y is its height over the ground, 0 for one that rests on it;
  * `on_ground: 'kept'` (a move by a relation) is the height over it the thing has now.
@@ -78,9 +78,9 @@ export function groundedOps(ops, { ground, lift } = {}, rowOf = () => undefined)
     if (!flat || !Array.isArray(o.at)) { out.push(o); continue; }
     const x = Math.round(Number(o.at[0]) * 1000), z = Math.round(Number(o.at[2]) * 1000);
     if (!ground || String(parent) !== String(ground)) { out.push(y ? { ...o, atUm: [x, y, z] } : o); continue; }
-    const h = lift(x, z);
+    const self = move ? String(given.node) : undefined, h = lift(x, z, self);
     if (h === null) return { ...no(`${given.op}.off-the-ground`, `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`), op: i };
-    const was = flat === 'kept' && row.pos ? lift(Number(row.pos[0]), Number(row.pos[2])) : null;
+    const was = flat === 'kept' && row.pos ? lift(Number(row.pos[0]), Number(row.pos[2]), self) : null;
     const over = flat !== 'kept' ? Math.round(Number(o.at[1]) * 1000) : was === null ? 0 : y - was;
     out.push({ ...o, atUm: [x, h + over, z], ...(over === 0 ? { support: { which: 1, node: ground, height: 0 } } : {}) });
   }
