@@ -5,8 +5,8 @@ When: ground, water, weather, sky, hours, owners, arrival, customs.
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1`. New ground
   is level with the old edge. The world only grows, about 390 tiles of 64 m at once (`expand.too-large`: in steps).
 - `land <hill|knoll|mountain|raise|lower|flatten|fill|smooth|plateau|terrace|valley|ditch|cliff|ramp> --at x,z`,
-  `--near <id>` or `--in <place>`: one edit, size optional (`--height`, `--radius`); what stands on it moves with it; a
-  Soul on it refuses it.
+  `--near <id>` or `--in <place>`: one edit, its size optional; what stands on it moves with it; a Soul on it
+  refuses it.
 - Water is dug, Souls go round: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Banks differ 1.5 m at most. Refused where a thing stands (free
   ground is named); `--flood` lets it sink. `undo` takes it back.
