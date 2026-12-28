@@ -32,7 +32,7 @@ import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { standThere } from '../cli/act-wait.mjs';
 import { nameArg, nameCalled, nameWords } from '../cli/command-names.mjs';
-import { PARTS_OUT } from '../daemon/build-waits.mjs';
+import { PARTS_OUT, waitsNow } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
 import { cleanName, NAME_IN_WORDS, nameSaid } from '../soul/clean.mjs';
 import { metresText, nearestOf } from '../view/where.mjs';
@@ -300,7 +300,7 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
     if (run) {
       const look = run.assembly && assemblyLook(rows, run.assembly, entryOf(run.assembly), { slotOf, kinds });
       if (look && allFilled(r, { kinds, card: look })) continue; // #10059: every place of it is filled: nobody is asked to join
-      a.build = { assembly: run.assembly, filled: look?.filled ?? null };
+      a.build = { assembly: run.assembly, filled: look?.filled ?? null, waits: waitsNow(rows, r) };
       if (run.assembly && memberSteps(r, kinds) === 'assembly' && takesApart(r, kinds)) Object.assign(a, { apart: true, m: metres(run.assembly.id) ?? m });
     } else if (crew) {
       if (childrenOf(rows, r.id).length || !onGround(rows, r)) continue;
@@ -334,7 +334,7 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
     // souls#6498: an activity the world runs: its members, its filled places and its one join, also with no member
     if (a.build) {
       const what = a.build.assembly ? `${nameSaid(a.build.assembly.name, 'an assembly')}'s ${a.word}` : a.word, n = a.members.length;
-      return `${what} (${a.id}, ${metresText(a.m, a.dir)}, ${n} ${n === 1 ? 'member' : 'members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}) has free places: ${free}: \`join ${a.id}\``;
+      return `${what} (${a.id}, ${metresText(a.m, a.dir)}, ${n} ${n === 1 ? 'member' : 'members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}${a.build.waits && a.build.assembly ? `, waiting: \`look ${a.build.assembly.id}\` says why` : ''}) has free places: ${free}: \`join ${a.id}\``;
     }
     const who = nameSaid(nameOf(a.lead.body));
     if (a.crew) {

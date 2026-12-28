@@ -115,10 +115,36 @@ export function namedAgain(text, rows) {
   return String(text).replace(/\bit \(([0-9a-f]{32}-\d+)\)/g, (all, id) => (by.get(id)?.name ? `${nameSaid(by.get(id).name)} (${id})` : all));
 }
 
-function detailWith(text, rows, nameOf) {
+/** The most characters of the world's words for a wait: every one it writes fits, also with each name's id written out. */
+const WAIT_MOST = 900;
+/** The world's words `text` for why work waits, as a member reads them: names as in `readableDetail`, all in quotes, since a name in them is text
+ *  another person chose: a `next:` in one is no next step of the world's. Whole; what is longer than `most` loses its middle, never its next step or its end. `''` for none. */
+export function waitSaid(text, rows, most = WAIT_MOST) {
+  const said = cleanName(text, Infinity);
+  return said ? saidWords(middleOut(detailWith(said, rows, (r) => (r.name ? nameSaid(cleanName(r.name).replace(/next:/gi, 'next')) : 'it'), Infinity), most)) : '';
+}
+/** Where the world's own next step begins in its words for a wait, -1 for none: the first `next:` outside quotes, where a name stands. */
+const stepAt = (text) => text.replace(/(?<=^|[\s(])(['"]).*?\1(?=$|[\s,;:.)])/g, (q) => ' '.repeat(q.length)).indexOf(NEXT);
+/** `text` in at most `most` characters: its beginning, a mark, and its next step (`next: ...`, the first: behind it can stand older words with
+ *  one of their own), or its end where it has none that fits. */
+export function middleOut(text, most) {
+  if (text.length <= most) return text;
+  const from = stepAt(text), to = from < 0 ? -1 : text.indexOf('; ', from), step = from < 0 ? '' : text.slice(from, to < 0 ? undefined : to);
+  const last = step && step.length < most * 0.8 ? `${step}${to < 0 ? '' : ' …'}` : text.slice(-Math.floor(most * 0.6)).replace(/^\S*\s/, '');
+  return `${text.slice(0, most - last.length - 3).replace(/\s\S*$/, '')} … ${last}`;
+}
+/** What of a wait's words makes them news: without what changes with every try (which part it was, a spot in mm, how many were tried, for how
+ *  long); a place's number stays. `step`: only its next step, `''` for none. */
+export function waitKey(text, step = false) {
+  const said = cleanName(text, Infinity), from = stepAt(said);
+  return (step ? (from < 0 ? '' : said.slice(from).split('; ')[0]) : said).replace(/\ba minute has passed\b|\b\d+ minutes have passed\b/g, 'a time has passed')
+    .replace(/\b[0-9a-f]{2}:\d+\b|\bplace \d+|-?\d+(?:\.\d+)?/g, (m) => (m.startsWith('place') ? m : '#'));
+}
+
+function detailWith(text, rows, nameOf, most = SAID_MOST) {
   const all = [...rows];
   const is = (id, b, n) => typeof id === 'string' && id.startsWith(b) && id.endsWith(`-${n}`);
-  return String(text).slice(0, SAID_MOST)
+  return String(text).slice(0, most)
     .replace(/(\d+) µm/g, (_, n) => `${(Number(n) / 1e6).toFixed(2)} m`)
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
       const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));
