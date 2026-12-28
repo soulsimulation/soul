@@ -93,7 +93,7 @@ function movesOf(e) {
       const speeds = [...new Set([...(rate ? [rate] : []), ...on.map((x) => x.rate)])], givers = (n) => on.filter((x) => x.rate === n);
       const [first, ...others] = speeds, again = givers(first);
       const goesAt = (n) => together(by, (r) => (rate && n === rate ? goes(r, f, value, n) : goes(r, f, givers(n).every((x) => x.to === givers(n)[0].to) ? givers(n)[0].to ?? value : value, n, givers(n).some((x) => x.to === undefined))));
-      const starts = rate ? `from when it is placed${stops}${again.length ? `; ${off.length || others.length ? 'again from' : 'and so by'} ${names(again)}` : ''}` : `from ${names(again)}${stops}`;
+      const starts = rate ? `from when it is placed${stops}${again.length ? `; ${off.length || others.length ? 'again from' : 'also from'} ${names(again)}` : ''}` : `from ${names(again)}${stops}`;
       out.push({ itself: true, rows: by, line: [`${goesAt(first)}; ${starts}`, ...others.map((n) => `from ${names(givers(n))} on, ${goesAt(n)}`)].join('; ') });
       continue;
     }
@@ -119,7 +119,7 @@ export function movesSaid(e, release = null) {
   const said = all.map(({ line, rows, itself }) => {
     open ||= !still && rows.some((r) => has.has(r.part) && (itself || !PART_NAMES.has(r.part)));
     const parts = [...new Set(rows.map((r) => r.part))], none = parts.filter((p) => !has.has(p)), own = parts.filter((p) => has.has(p) && !PART_NAMES.has(p));
-    return [line, ...(none.length ? [`${none.length === parts.length ? 'Nothing of it' : `Of ${and(none.map(tick))} nothing`} is seen: no shape has that name as its \`role\``] : []),
+    return [line, ...(none.length ? [none.length === parts.length ? 'Nothing of it is seen: no shape has that name as its `role`' : `Not seen: ${and(none.map(tick))}, for no shape has that name as its \`role\``] : []),
       ...(itself && still ? [`The page of this world (release ${release}) does not draw it: whoever looks sees it stand still`] : []),
       ...(!itself && own.length && still ? [`The page of this world (release ${release}) moves no part named ${and(own.map(tick))}`] : [])].join('. ');
   });
