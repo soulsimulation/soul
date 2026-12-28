@@ -130,4 +130,17 @@ test('words that an area fits only by what lies in it go to the thing they name,
   assert.equal(walk('the football pavilion')?.id, id(60));
   assert.equal(walk('the pond'), undefined);
   assert.equal(walk('the pond pine 1')?.id, id(64));
+  // Two pavilions on the one ground: which is meant is asked, and neither the first found nor the zone is walked to.
+  const two = eden([[60, 'sports-football-east', 'pavilion', { at: [110, 100] }], [66, 'sports-football-west', 'pavilion', { at: [90, 100] }], [61, 'sports-football', 'place', { area: ground }], [62, 'place-sports-ground-pavilion', 'zone', { area: pitch }]]);
+  assert.equal(two.walk('the football pavilion'), undefined);
+  assert.match(two.refused('the football pavilion'), /sports-football-east.*sports-football-west|sports-football-west.*sports-football-east/);
+});
+
+test('a wood drawn again larger round the same middle no longer lies in the small place it was in', () => {
+  const drawn = (r) => eden([[70, 'the-wood', 'woodland', { area: box(100 - r, 100 - r, 100 + r, 100 + r) }], [71, 'the-dell', 'place', { area: box(90, 90, 110, 110) }]]).rows;
+  const names = (rows) => insideOf(rows).of(id(70)).map((g) => g.row.name), small = drawn(2);
+  assert.deepEqual(names(small), ['the-dell']);
+  const larger = new Map(small); // the same copy, but for the wood's own row
+  larger.set(id(70), drawn(30).get(id(70)));
+  assert.deepEqual(names(larger), []);
 });

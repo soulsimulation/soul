@@ -149,10 +149,10 @@ export function insideOf(rows) {
     // A place's own point is its box's middle (it stands at the ground's origin); it is held only by larger places.
     const [x, z] = self ? [(self.box[0] + self.box[2]) / 2, (self.box[1] + self.box[3]) / 2] : spotOf(r, f);
     const old = was.held.get(r.id);
-    if (old && old.f === f && old.self === self && old.x === x && old.z === z && !inChanged(x, z)) { held.set(r.id, old); continue; }
+    if (old && old.f === f && old.self === self && old.x === x && old.z === z && old.size === sizes.get(r.id) && !inChanged(x, z)) { held.set(r.id, old); continue; }
     const near = grid.get(`${Math.floor(x / GRID_MM)},${Math.floor(z / GRID_MM)}`) ?? NONE;
     const list = [...near, ...wide].filter((g) => holdsRow(g, r, x, z) && (self ? g.area > self.area : !(g.area < sizes.get(r.id)))).sort(nearer);
-    held.set(r.id, { f, self, x, z, list: list.length ? list : NONE });
+    held.set(r.id, { f, self, x, z, size: sizes.get(r.id), list: list.length ? list : NONE });
   }
   kept = { frames, held, geo, all };
   /** soulsimulation/soulsimulation#11169: where a Soul is that is aboard a thing the world moves, [x, z] mm, worked out at each

@@ -318,6 +318,8 @@ function areaNamed(words, ctx) {
   if (![...(first?.exact ?? []), ...(first?.found ?? [])].some((r) => isArea(ctx.rows.get(r.id)))) return null; // nothing found is one: nothing more to search
   const a = ctx.findOne(words, null, { areas: true });
   if (!a?.found?.length || a.unmatched?.length) return null;
+  const said = tokensOf(words), by = first.found ?? [];
+  if (!a.exact?.length && by[0] && !ownSays(said, by[0]) && by.some((r) => r.metres !== undefined && ownSays(said, r))) return null; // several things say the words themselves: which is asked
   const whole = (a.exact?.length ? a.exact : wholeOf(words, a.found)).filter((r) => r.metres !== undefined);
   const some = whole.length ? whole : a.tied > a.found.length ? [] : a.found.slice(0, a.tied ?? 1), held = (r) => Boolean(ctx.kinds[ctx.rows.get(r.id)?.entry ?? ctx.rows.get(r.id)?.kind]);
   const alike = eachGround([...some].sort((x, y) => x.metres - y.metres || held(y) - held(x)), ctx.rows); // of one ground the thing, which has acts, before its place
@@ -335,14 +337,19 @@ export function notWalkedByName(words, ctx) {
   return Object.assign(helped('act-needs-an-id', `nothing was sent: ${nameSaid(r.name)} (${metresText(r.metres, r.dir)}) ${not}, so where a walk to it ends is not known here; to let the world say, send ${act}`, acts, 'intent.not-a-form-on-a-node'), { named: true });
 }
 
+const kindOf = (r) => String(r.kind ?? '').split(':').at(-1).replaceAll('_', ' '), saysAll = (said, text) => { const its = tokensOf(text); return said.every((w) => its.includes(w)); };
+/** Whether a row's own name and kind say all the words `said`, not what it lies in. */
+const ownSays = (said, r) => saysAll(said, `${r.name} ${kindOf(r)}`);
+
 /** For a walk, find's `row`; where that has no distance and the words fit it only by what it lies in ("the football pitch", a sports ground's
  *  zone round the pitch), the first with one whose own name and kind say them all. None where the words are the whole kind of
  *  others found and not of it: "the pond" is no string of lights called pond-4. */
 function ownBefore(words, a, row) {
-  const said = tokensOf(words), kindOf = (r) => String(r.kind ?? '').split(':').at(-1).replaceAll('_', ' '), says = (text) => { const its = tokensOf(text); return said.every((w) => its.includes(w)); };
-  const own = (r) => says(`${r.name} ${kindOf(r)}`), ofKind = (r) => says(kindOf(r)) && tokensOf(kindOf(r)).length === said.length;
+  const said = tokensOf(words), own = (r) => ownSays(said, r), ofKind = (r) => saysAll(said, kindOf(r)) && tokensOf(kindOf(r)).length === said.length;
   if (row?.metres !== undefined && !ofKind(row) && a.tied > 1 && a.found.slice(0, a.tied).some((r) => r.metres === undefined && ofKind(r))) return null;
-  return row && row.metres === undefined && !own(row) ? a.found.find((r) => r.metres !== undefined && own(r)) ?? row : row;
+  if (!row || row.metres !== undefined || own(row)) return row;
+  const its = a.found.filter((r) => r.metres !== undefined && own(r));
+  return its.length ? nearestOf({ found: its, tied: its.length }) : row;
 }
 
 /** What `oneMatch` gives of the things with a place of their own. */
