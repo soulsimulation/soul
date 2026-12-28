@@ -157,6 +157,8 @@ export async function definedAgain(record, entry, { ask: send, world, passOf, un
     const u = mine ? await ask({ op: 'undo', of: String(mine.first) }) : null;
     const { op: __, names: ___, ...left } = no;
     if (u && u.ok !== false && !u.stays?.length) return { ...left, ok: false, detail: `${why}. The old ones were out for a moment and stand again as they were` };
-    return { ...left, ok: false, build, undo: its === undefined ? undo : 'undo', ...(u?.stays?.length ? { stays: u.stays } : {}), detail: `${why}. The old ones are out${u?.stays?.length ? ', and not all of them came back' : ''}: \`${its === undefined ? undo : 'undo'}\` brings them back${u && u.ok === false ? ` (tried: ${u.detail ?? u.code})` : ''}` };
+    // by its number in somebody's own build: another edit of theirs may be newer by now
+    const way = its === undefined ? undo : mine ? `undo --edit ${mine.first}` : null;
+    return { ...left, ok: false, build, ...(way ? { undo: way } : {}), ...(u?.stays?.length ? { stays: u.stays } : {}), detail: `${why}. The old ones are out${u?.stays?.length ? ', and not all of them came back' : ''}: ${way ? `\`${way}\` brings them back` : wayBack}${u && u.ok === false ? ` (tried: ${u.detail ?? u.code})` : ''}` };
   }
 }

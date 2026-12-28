@@ -163,3 +163,13 @@ test('in a build of one\'s own nobody is told to undo twice while it is not know
   const full = await run('1-7', [rail('1-7', 3)], { say: (r, k) => (k === 3 ? { ok: false, code: 'edit.slot-full', sent: false, local: true, detail: 'full' } : undefined) });
   assert.equal(full.said.ok, true, JSON.stringify(full.said));
 });
+
+test('in a build of one\'s own, the second edit refused and the undo too: the first is named by its number, for a newer edit may stand on it', async () => {
+  const no = { ok: false, code: 'kind.invalid', op: 0, detail: 'end has no pair' }, say = (kept) => (r, k) => (k === 3 ? no : r.op === 'undo' ? { ok: false, code: 'edit.in-use', detail: 'held' } : kept && r.op === 'kept' ? { ok: false, code: 'kept.unread' } : undefined);
+  const { said } = await run('1-7', [rail('1-7', 3)], { building: () => 'garden', say: say(false) });
+  assert.equal(said.undo, 'undo --edit 40');
+  assert.match(said.detail, /The old ones are out: `undo --edit 40` brings them back \(tried: held\)$/);
+  const unread = await run('1-7', [rail('1-7', 3)], { building: () => 'garden', say: say(true) });
+  assert.equal(unread.said.undo, undefined);
+  assert.match(unread.said.detail, /`undo --list` shows which of its two edits stand/);
+});
