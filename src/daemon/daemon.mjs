@@ -224,7 +224,7 @@ import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } fro
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { askOver, askedAsideKeeper, askedAsideOf, asideEndOf } from '../together/asked-aside.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
-import { wornOf } from './worn.mjs';
+import { wornOf, wornRefused } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
@@ -2104,7 +2104,7 @@ function dial() {
       // a walk's also how long it is expected to take, ` expected_us=<µs>` (souls#6621).
       const left = progressTimes(c, said);
       const parted = said && !left ? answerParted(c, bytes) : null; // field 13: the same words with the kind's own apart
-      const detail = said && !left ? readableDetail(said, rowsOf(copy).values(), heldKinds(), parted) : '';
+      const detail = (Number(c) === 2 && wornRefused(d)) || (said && !left ? readableDetail(said, rowsOf(copy).values(), heldKinds(), parted) : '');
       // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
       const stand = answerStand(c, bytes);
       // soulsimulation/soulsimulation#9480: and its next step (field 10), the same way
