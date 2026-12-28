@@ -6,7 +6,7 @@
 // Read from what the copy says is laid there, and from no list of kinds.
 
 import { cleanName } from '../soul/clean.mjs';
-import { blocking, filled, freeAt, freeSpots, inside } from './space.mjs';
+import { blocking, filled, freeAt, freeSpots, inside } from './plan-geometry.mjs';
 
 /** Plants this far apart or more, m, are trees, bushes and rocks; nearer ones are grass, reeds or flowers, which nothing minds. */
 export const TREES_APART_M = 2.5;
