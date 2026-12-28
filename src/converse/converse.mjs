@@ -122,6 +122,7 @@ export function offerNote(ev, me, at) {
   const what = OFFER_EVENTS[ev.name];
   if (!what) return null;
   const f = ev.fields ?? {}, opener = f[what === 'invited' ? 5 : 2], mine = opener === me;
+  if ([f[1], opener ?? f[1]].some((id) => !ID.test(String(id)))) return null; // both stand in the commands that answer it
   // A lapse is told to those asked too (field 3: who did not answer, or those whose accepted pair never started,
   // field 4 that pair): the offer is gone, so `wait`ing on it is over.
   if (what === 'lapsed' && !mine && idsOf(f[3]).includes(me)) {
