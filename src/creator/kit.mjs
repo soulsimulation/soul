@@ -3,13 +3,14 @@
 // draws its parts. Whole numbers only, as every entry: lengths in mm, angles in millidegrees, `glow` and `scale` in
 // permille (a part's `scale` is [x, y, z] permille). The frame is the kit's: y = 0 the ground, +y up, the front +z.
 //
-// What does not carry: kit programs (`repeat`, `radial`, `mirror`, `$param` arithmetic, `outline`, `arch.pointed`) are
-// refused, by name (`kit.program`), so nothing is drawn other than it was written; behaviour (`actions`, `components`,
+// `repeat` and groups are written out into plain shapes first (repeat.mjs). What does not carry: other kit programs (`radial`,
+// `mirror`, `$param` arithmetic, `outline`, `arch.pointed`) are refused, by name (`kit.program`), so nothing is drawn other than it was written; behaviour (`actions`, `components`,
 // `state`, ...) is reported as not carried, since a creator's kind says what it does as `forms` in a record (`define`).
 
 import { readFileSync } from 'node:fs';
 import { cleanName } from '../soul/clean.mjs';
 import { heightOf, writtenBox } from './kind.mjs';
+import { KIT, recordOut, saidOf, writtenOut } from './repeat.mjs';
 import { later, wholeWrong, wordsElsewhere } from './whole-kit.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
@@ -22,7 +23,7 @@ const LENGTH = ['at', 'size', 'r', 'r2', 'h', 'round', 'profile', 'polygon', 'ho
 const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
 /** Carried as written: the page's other fields. A new one that is a number or a list has a unit nobody here knows, and is refused. */
 const AS_IS = ['kind', ...Object.entries(PAGE.fields).filter(([k, rule]) => ![...LENGTH, ...ANGLE, 'glow', 'scale', 'faces'].includes(k) && !['number', 'array'].includes(rule.type)).map(([k]) => k)];
-const PROGRAM = ['repeat', 'radial', 'mirror', 'outline'];
+const PROGRAM = ['radial', 'mirror', 'outline'];
 /** Top-level kit keys this translation reads; the rest are reported back, never dropped silently. */
 const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette'];
 
@@ -59,14 +60,13 @@ const mdeg = (v, what) => {
 const facesKept = (faces, what) => (Array.isArray(faces) ? faces.map((f, i) => (f && typeof f === 'object' && !Array.isArray(f) ? Object.fromEntries(Object.entries(f).map(([k, v]) => [k, ['w', 'h', 'at'].includes(k) ? mm(v, `${what}[${i}].${k}`) : k === 'glow' ? Math.round(Number(v) * 1000) : v])) : f)) : faces);
 
 /** One kit shape as a part. */
-export function part(s, i) {
-  const where = `shapes[${i}]`;
+export function part(s, i, where = `shapes[${i}]`) {
   if (!s || typeof s !== 'object') throw refuse('kit.invalid', `${where} is not a shape`);
   if (!KINDS.has(s.kind)) throw refuse('kit.invalid', `${where}.kind ${JSON.stringify(s.kind)} is not one of ${[...KINDS].join(', ')}`);
   for (const [k, field] of Object.entries(SAME)) if (s[k] !== undefined && s[field] === undefined) { const { [k]: v, ...rest } = s; s = { ...rest, [field]: v }; }
   const program = PROGRAM.filter((k) => s[k] !== undefined);
   if (program.length || s.kind === 'arch.pointed' || JSON.stringify({ ...s, faces: undefined }).includes('"$')) {
-    throw refuse('kit.program', `${where}: ${program.join(', ') || 'a $param'}: write each shape out (a program is not carried)`);
+    throw refuse('kit.program', `${where}: ${program.join(', ') || 'a $param'}: write each shape out, or say "repeat": {"n": 12, "step" or "ring"} on it (\`help repeat\`)`);
   }
   if (s.kind === 'sweep' && s.at === undefined && Array.isArray(s.path)) s = { ...s, at: [0, 0, 0] }; // its path says where it is
   if (!Array.isArray(s.at) && !(Array.isArray(s.from) && Array.isArray(s.to))) throw refuse('kit.invalid', `${where} needs at:[x,y,z] (or from and to)`);
@@ -134,23 +134,24 @@ function notDrawn(s, ends = true) {
 }
 
 /** Refuses shapes a page would draw as one plain box, whole-kit.mjs's reasons (a hole that touches the edge, a loft of unequal outlines). */
-function allDrawn(shapes, code, where, round) {
+function allDrawn(shapes, code, where, round, from) {
+  const at = (i) => from?.[i] ?? `${where}[${i}]`;
   const no = wholeWrong(shapes, round, PAGE.faces_most);
-  if (no) throw refuse(code, `${where}${no.i === null ? '' : `[${no.i}]`}: ${no.why}. A page draws all of the thing or one plain box`);
+  if (no) throw refuse(code, `${no.i === null ? where : at(no.i)}: ${no.why}. A page draws all of the thing or one plain box`);
   const words = wordsElsewhere(shapes);
-  if (words) throw refuse(code, `${where}[${words.i}]: ${words.why}`);
+  if (words) throw refuse(code, `${at(words.i)}: ${words.why}`);
 }
 
 /**
  * Whether a page draws a record's own shapes, before it is defined: a kind it cannot draw stands in the world unseen,
  * or as a plain box, and the world does not say so. Refused `kind.not-drawn` with the shape and what it may have.
  */
-export function drawable(record) {
+export function drawable(record, from = {}) {
   for (const [where, shapes] of [['looks.shape.shapes', record?.looks?.shape?.shapes], ['geometry.parts', record?.geometry?.parts]]) {
     if (!Array.isArray(shapes)) continue;
     if (shapes.length > SHAPES_MOST) throw refuse('kind.not-drawn', `${where}: ${tooMany(shapes.length)}`);
     for (const [i, s] of shapes.entries()) {
-      const at = `${where}[${i}]`;
+      const at = from[where]?.[i] ?? `${where}[${i}]`;
       if (!s || !KINDS.has(s.kind)) throw refuse('kind.not-drawn', `${at}.kind ${JSON.stringify(s?.kind)} is not one of ${[...KINDS].join(', ')}`);
       for (const k of Object.keys(s)) if (![...LENGTH, ...ANGLE, ...AS_IS, 'glow', 'scale', 'faces'].includes(k)) throw refuse('kind.not-drawn', noField(at, k, s.kind, 'millidegrees; lengths in mm, scale and glow in thousandths'));
       const why = notDrawn(s, where === 'geometry.parts');
@@ -158,9 +159,16 @@ export function drawable(record) {
     }
     const news = where === 'geometry.parts' || record.looks.shape.v !== 1 ? [] : later(record);
     if (news.length) throw refuse('kind.not-drawn', `looks.shape.v: 1 is the older way to draw, which does not draw ${news.join(', ')}: leave v out`);
-    allDrawn(shapes, 'kind.not-drawn', where, where === 'geometry.parts' ? undefined : record.looks.shape.round);
+    allDrawn(shapes, 'kind.not-drawn', where, where === 'geometry.parts' ? undefined : record.looks.shape.round, from[where]);
   }
   return record;
+}
+
+/** A creator's record as it is sent: its repeats written out, checked as a page draws it. `{ record, said }`, `said` what was written out, or null. */
+export function drawnOut(record) {
+  const out = recordOut(record, SHAPES_MOST);
+  drawable(out.record, out.from);
+  return { record: out.record, said: saidOf(out, SHAPES_MOST) };
 }
 
 /**
@@ -190,13 +198,14 @@ export function asDrawn(record) {
     ...(Array.isArray(geometry?.parts) ? { geometry: { ...geometry, parts: geometry.parts.map(bare) } } : {}) };
 }
 
-/** The kit as a record: `{ entry, not_carried }`. */
+/** The kit as a record: `{ entry, not_carried, said }`, `said` as in `drawnOut`. */
 export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (kit?.schema === 'def/1') throw refuse('kit.invalid', 'a def/1 definition is today\'s server format: write a kit {name, shapes} or a souls-entry/1 record');
   if (!kit?.name || !Array.isArray(kit.shapes) || kit.shapes.length === 0) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}');
-  if (kit.shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(kit.shapes.length));
-  const parts = kit.shapes.map(part);
-  allDrawn(parts, 'kit.invalid', 'shapes');
+  const { shapes, from, stones, written } = writtenOut(kit.shapes, KIT, { most: SHAPES_MOST });
+  if (shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(shapes.length));
+  const parts = shapes.map((s, i) => part(s, i, from[i]));
+  allDrawn(parts, 'kit.invalid', 'shapes', undefined, from);
   let bounds = kit.box ? mm(kit.box, 'box') : boundsOf(parts);
   if (bounds.length !== 3 || bounds.some((n) => n < 50 || n > 400_000)) throw refuse('kit.invalid', 'box is [w, h, d], 0.05 to 400 m');
   bounds = bounds.map((n) => Math.max(50, n));
@@ -209,7 +218,7 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
     text: { name: String(kit.name), ...(kit.description ? { description: String(kit.description) } : {}) },
     ...(Array.isArray(kit.tags) && kit.tags.length ? { card: { tags: kit.tags.map(String) } } : {}),
   };
-  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)) };
+  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), said: shapes === kit.shapes ? null : saidOf({ written, made: shapes.length, stones }, SHAPES_MOST) };
 }
 
 /** A box round the parts, mm, when the kit gives none, each part turned as it is drawn: as wide as its numbers say, as high as it is drawn (`heightOf`). */

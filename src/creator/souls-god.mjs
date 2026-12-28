@@ -374,7 +374,7 @@ import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '..
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf, worldConfig } from '../upgrade/served.mjs';
 import { forPage, worldSays } from './whole-kit.mjs';
-import { drawable, idleRows, kitEntry } from './kit.mjs';
+import { drawnOut, idleRows, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
@@ -872,6 +872,14 @@ export function handled(ops) {
 /** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
 const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 
+/** On a `define`: what was written out of its repeats (soulsimulation/soulsimulation#11652), for the answer. A symbol: it is never sent. */
+const WRITTEN = Symbol('written out');
+/** A batch's `define` with its record's repeats written out; the operation itself when it has none. */
+function definedOut(o) {
+  const { record, said } = drawnOut(recordIn(o.entry));
+  return said ? { ...o, entry: typeof o.entry === 'string' ? JSON.stringify(record) : record, [WRITTEN]: said } : o;
+}
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false, turned = false } = {}) {
   const args = [...words];
@@ -880,7 +888,7 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
     const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
-    if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
+    if (Array.isArray(ops)) ops = ops.map((o) => (o?.op === 'define' ? definedOut(o) : o));
     return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map(metresAt) : ops;
   }
   if (verb === 'place') {
@@ -937,11 +945,14 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     noMore(args, 1, 'remove <id>, one at a time; many at once: select <filter> --remove');
     return [{ op: 'remove', node: node(args[0]) }];
   }
-  if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
+  if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') {
+    const { entry, said } = definitionOf(verb, args);
+    return [{ op: 'define', name: 1, entry, ...(said ? { [WRITTEN]: said } : {}) }];
+  }
   throw usage(`one of ${VERBS.join(', ')}`);
 }
 
-/** #3697: the record a define or define-kit sends, read from its file, and what a kit did not carry. */
+/** #3697: the record a define or define-kit sends, read from its file, what a kit did not carry, and what was written out (`said`). */
 export function definitionOf(verb, words) {
   const args = [...words];
   const ns = takeOpt(args, '--ns');
@@ -951,10 +962,10 @@ export function definitionOf(verb, words) {
   else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
-  if (verb === 'define') { drawable(json); return { entry: text }; }
+  if (verb === 'define') { const { record, said } = drawnOut(json); return said ? { entry: JSON.stringify(record), said } : { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
-  const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
-  return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+  const { entry, not_carried, said } = kitEntry(json, ns ? { ns } : {});
+  return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}), ...(said ? { said } : {}) };
 }
 
 /** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
@@ -2298,9 +2309,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'repeat', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', radial: 'repeat', ring: 'repeat', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
@@ -2526,6 +2537,8 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#11572: a looks row that names no part of the thing changes nothing, and nobody would say so
     const idle = Array.isArray(req?.ops) ? req.ops.filter((o) => o?.op === 'define').map((o) => idleRows(recordIn(o.entry))).filter(Boolean) : [];
     if (idle.length) asked.say = { ...asked.say, looks: idle.join(' ') };
+    const written = Array.isArray(req?.ops) ? req.ops.map((o) => o?.[WRITTEN]).filter(Boolean) : [];
+    if (written.length) asked.say = { ...asked.say, shapes: written.join(' ') };
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
     let moved = null;

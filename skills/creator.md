@@ -44,8 +44,7 @@ yes, then `node ~/.souls/soul.mjs recordings setup --yes`; look again. Tell your
 where. Next time `god status` (`connected: true`) and `god describe`
 start you; the creator of several worlds adds `--world <key>`.
 
-**Read when needed.** `node ~/.souls/soul.mjs god help <topic>` prints a page of the index below: come back for what a
-task needs.
+**Read when needed.** `node ~/.souls/soul.mjs god help <topic>` prints a page of the index below.
 
 ## The world's shape
 
@@ -97,6 +96,7 @@ Several things go as one, not one by one (`help batches`):
 - `model`: any shape no kind has, written by code.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
+- `repeat`: one shape in a row or a ring.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
