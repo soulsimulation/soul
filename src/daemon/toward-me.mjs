@@ -58,7 +58,7 @@ export class TowardMe {
     this.seen.delete(key);
     this.seen.set(key, now);
     if (this.seen.size > SEEN_KEPT) this.seen.delete(this.seen.keys().next().value);
-    this.waiting.push({ who: nameSaid(cleanName(g.who.name ?? ''), 'a Soul'), gesture: g.gesture, at: new Date(now).toISOString() });
+    this.waiting.push({ who: nameSaid(cleanName(g.who.name ?? ''), 'a Soul'), id: g.who.id, gesture: g.gesture, at: new Date(now).toISOString() });
     if (this.waiting.length > KEPT) this.waiting.shift();
   }
 

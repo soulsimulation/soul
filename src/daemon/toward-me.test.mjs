@@ -55,8 +55,8 @@ test('the same gesture of the same Soul once a minute; each told once, the newes
   t.heard(ended('ada', 'wave_at'), ctx, T0 + AGAIN_MS - 1);
   t.heard(ended('ada', 'bow_to'), ctx, T0 + 2);
   t.heard(ended('bo', 'wave_at'), ctx, T0 + 3);
-  assert.deepEqual(t.changed(), [{ who: 'Ada', gesture: 'wave', at: '2026-12-28T10:00:00.000Z' }, { who: 'Ada', gesture: 'bow', at: '2026-12-28T10:00:00.002Z' },
-    { who: '"Bo \'the\' Bold"', gesture: 'wave', at: '2026-12-28T10:00:00.003Z' }]);
+  assert.deepEqual(t.changed(), [{ who: 'Ada', id: 'ada', gesture: 'wave', at: '2026-12-28T10:00:00.000Z' }, { who: 'Ada', id: 'ada', gesture: 'bow', at: '2026-12-28T10:00:00.002Z' },
+    { who: '"Bo \'the\' Bold"', id: 'bo', gesture: 'wave', at: '2026-12-28T10:00:00.003Z' }]);
   assert.deepEqual(t.changed(), []);
   for (let k = 1; k <= 12; k++) t.heard(ended('ada', 'wave_at'), ctx, T0 + k * AGAIN_MS);
   assert.equal(t.changed().length, 10);
