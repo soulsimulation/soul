@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -46,6 +46,11 @@ function makeHome(name) {
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: `soul-${'5f'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
   return home;
 }
+/** `e` with what the process said: a pipe closed with no answer, once on Windows (28 Dec 2026), left no reason. */
+const ends = new Map(), withLog = (home) => async (e) => {
+  await new Promise((ok) => setTimeout(ok, 500));
+  throw Object.assign(new Error(`${e.message}. The process ${ends.has(home) ? `ended with ${ends.get(home)}` : 'still runs'}; its log: ${readFileSync(runtimeOf(home, SOUL).log, 'utf8').slice(-1500)}`), { code: e.code });
+};
 /** The real process, started as `call` starts one: ready once it listens. */
 const freeOf = (home) => join(home, '..', 'disk-free'), free = (home) => writeFileSync(freeOf(home), '');
 async function startReady(home) {
@@ -54,7 +59,7 @@ async function startReady(home) {
   closeSync(out);
   running.push(rt);
   let ended = null;
-  child.on('exit', (code) => { ended = { exited: code ?? -1 }; });
+  child.on('exit', (code) => { ended = { exited: code ?? -1 }; ends.set(home, ended.exited); });
   for (;;) {
     if (ended) return ended;
     if (await request(rt.socket, { op: 'status' }, 10_000).catch(() => null)) return { ready: true };
@@ -66,7 +71,7 @@ test('a command its process answers late is asked again and carried out once: th
   const home = makeHome('late'), rule = { when: { event: 'test:repeat' }, why: 'Asked once' };
   // the disk takes the save a quarter of a try after the first ask's time is up: the answer comes to the second
   const ms = 4000, held = async (h) => { const ready = await startReady(h); assert.equal(existsSync(freeOf(h)), false); setTimeout(() => free(h), ms * 1.25); return ready; };
-  const said = await call(home, SOUL, { op: 'wake', do: 'add', rule }, { startReady: held, within: 60_000, ms });
+  const said = await call(home, SOUL, { op: 'wake', do: 'add', rule }, { startReady: held, within: 60_000, ms }).catch(withLog(home));
   assert.equal(said.ok, true, JSON.stringify(said));
   const list = await request(runtimeOf(home, SOUL).socket, { op: 'wake', do: 'list' }, 30_000);
   assert.equal(JSON.stringify(list).split('test:repeat').length - 1, 1, JSON.stringify(list));
