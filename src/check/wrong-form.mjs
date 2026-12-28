@@ -45,11 +45,13 @@ export function bodyActOn(verb, { kinds, me, hands = {} }) {
 const noThing = (a) => (a?.found ?? []).every((r) => r.soul !== undefined);
 
 /** The things `words` name for an act of the body's own, as `oneMatch` looks for them, each with that act on its id: the
- *  choices of its refusal. Null when a thing's own kind offers the act, or none is named. */
+ *  choices of its refusal, or with the gesture that is made at somebody (`wave:Ada`: `wave_at`). Null when a thing's own
+ *  kind offers the act, or none is named. */
 export function bodyChoices(verb, words, ctx) {
-  if (verb === 'walk' || !bodyActOn(verb, ctx) || !noThing(ctx.findOne?.(words, String(verb).replace(/-/g, '_')))) return null;
-  const a = ctx.findOne?.(words, null), rows = (a?.found ?? []).slice(0, a?.tied || CHOICES_MOST).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && canBeDone(snakeOf(verb), r, ctx));
-  return rows.length ? rows.map(({ id, name, metres, dir, in: at }) => ({ id, name, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(at ? { in: at } : {}), act: `${verb}:${id}` })) : null;
+  const act = bodyActOn(verb, ctx) ? verb : toward(snakeOf(verb), ctx);
+  if (verb === 'walk' || !act || !noThing(ctx.findOne?.(words, String(verb).replace(/-/g, '_')))) return null;
+  const a = ctx.findOne?.(words, null), rows = (a?.found ?? []).slice(0, a?.tied || CHOICES_MOST).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && canBeDone(snakeOf(act), r, ctx));
+  return rows.length ? rows.map(({ id, name, metres, dir, in: at }) => ({ id, name, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(at ? { in: at } : {}), act: `${act}:${id}` })) : null;
 }
 
 /** A refusal by name, with the first of `acts` ({act, name}) as its `try` and the rest as `choices`. `reason`: the
@@ -97,15 +99,18 @@ const offeringIt = (words, form, ctx) => (ctx.find?.(words, form) ?? []).filter(
 /** The act of a found row that gives what was asked for now, as its `why` says it (`gives: cup of coffee (take)`), and what it gives; null for none. */
 const givingAct = (r) => { const g = (r.why ?? []).map((l) => /^gives: (.+) \((\w+)\)$/.exec(l)).find(Boolean); return g ? { verb: g[2], what: g[1] } : null; };
 
+/** What `form` of the own body is called when it is made at somebody (`wave`: `wave_at`, `bow`: `bow_to`), if it has that. */
+const toward = (form, ctx) => (isOwn(form, ctx) ? [`${form}_at`, `${form}_to`].find((f) => onAnyThing(f, ctx)) : undefined);
+
 /** The acts `<verb>:<id>` on the things `words` find: those offering the verb first (`only`: those alone), never this
  *  Soul's own body. A walk takes any thing, and so does an act of the own body on a thing (`onAnyThing`); a Soul found
- *  where none offers the verb is walked to (souls#6429), and what gives the thing named is sent the act that gives it
+ *  where none offers the verb has a gesture of the own body made at them, or is walked to (souls#6429), and what gives the thing named is sent the act that gives it
  *  ("drink coffee" at a counter: `take`). Never an act on a thing that doesn't offer it. */
 function actsOnFound(verb, words, ctx, only = false) {
   const form = snakeOf(verb), any = onAnyThing(form, ctx), pick = () => (ctx.find?.(words, null) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && (!any || canBeDone(form, r, ctx)));
   const offering = form === 'walk' ? null : offeringIt(words, form, ctx);
   const found = !offering ? pick() : offering.length || only ? offering : pick();
-  const by = (r) => (!offering || offering.length || any ? verb : r.soul !== undefined ? 'walk' : givingAct(r)?.verb);
+  const by = (r) => (!offering || offering.length || any ? verb : r.soul !== undefined ? toward(form, ctx) ?? 'walk' : givingAct(r)?.verb);
   return found.map((r) => ({ r, verb: by(r) })).filter((x) => x.verb).slice(0, CHOICES_MOST).map((x) => ({ act: `${x.verb}:${x.r.id}`, name: x.r.name,
     ...(offering && !offering.length && !any && x.r.soul === undefined ? { gives: givingAct(x.r).what } : {}) }));
 }
