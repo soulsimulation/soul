@@ -324,13 +324,19 @@ export function withFullNames(record, full) {
 
 /** The edit that puts a thing of `kind` where `id` stands, turned as it is, with its words and state, and takes `id` away. */
 export async function insteadOps(id, kind, record, ask, entries = {}) {
-  const sure = (x) => { if (x?.ok === false) throw refused(x.code, x.detail ?? x.code); return x; }, tmp = mkdtempSync(join(tmpdir(), 'souls-make-'));
+  const world = await exported(ask), n = world.nodes?.find((x) => x.id === String(id));
+  if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
+  const { ops } = reparentOps({ node: id, into: n.parent, as: kind }, world, { ...entries, [kind]: record });
+  return ops;
+}
+
+/** The copy as an export of it says it, by a file of its own that is gone after. */
+export async function exported(ask) {
+  const tmp = mkdtempSync(join(tmpdir(), 'souls-make-')), file = join(tmp, 'world.souls.json');
   try {
-    sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000));
-    const world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')), n = world.nodes?.find((x) => x.id === String(id));
-    if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
-    const { ops } = reparentOps({ node: id, into: n.parent, as: kind }, world, { ...entries, [kind]: record });
-    return ops;
+    const said = await ask({ op: 'export', file }, 120_000);
+    if (said?.ok === false) throw refused(said.code, said.detail ?? said.code);
+    return JSON.parse(readFileSync(file, 'utf8'));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 

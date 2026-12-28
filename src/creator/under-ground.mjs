@@ -135,5 +135,5 @@ export function withUnderGround(answer, creator) {
   const first = said[0], stands = first.fix ? `\`${first.fix}\` stands it there` : `--at ${first.at.join(',')} stands it there`;
   const warning = all.length === 1 && !more ? `${m(first)}, where nobody sees it; ${stands}`
     : `${all.length} things are under the ground, where nobody sees them, the first ${m(first)}; ${stands}${first.fix ? ', and each has its own fix' : ''}${more ? `; ${more} more were put lower than the ground too and not looked at` : ''}`;
-  return { ...answer, under_ground: said, warning };
+  return { ...answer, under_ground: said, warning: [answer.warning, warning].filter(Boolean).join('. ') };
 }

@@ -23,6 +23,8 @@ import { askFor, kindsAsked, looksNamed, looksOf, textOf } from './known-kinds.m
 export const FORMAT = 'souls-world/1';
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
 export const OPS_MOST = 256;
+/** The most operations one list is split over, several edits (many-edits.mjs): past it, it is refused. */
+export const LIST_MOST = 2048;
 
 const hex = (b) => Buffer.from(b).toString('hex');
 const isId = (v) => Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8Array && v[0].length === 16 && (typeof v[1] === 'number' || typeof v[1] === 'bigint');

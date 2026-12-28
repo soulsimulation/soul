@@ -79,7 +79,7 @@ test('a colour in plain words, and with a thing that is placed, in the same edit
   assert.deepEqual(painting([place({ name: 4, colour: [[null, '#0000ff']] }), place({ colour: 'red' }), place({})], undefined, () => undefined).ops,
     [place({ name: 4 }), place({ name: 5 }), place({}), { op: 'set', node: 4, field: 145, value: whole(255) }, { op: 'set', node: 5, field: 145, value: whole(0xc0392b) }]);
   assert.equal(painting([place({}), place({})], [[null, '#0000ff']], () => undefined).ops.length, 4, 'one for all');
-  assert.equal(painting(Array.from({ length: 129 }, () => place({})), [[null, '#0000ff']], () => undefined).code, 'edit.too-many-operations');
+  assert.equal(painting(Array.from({ length: 1025 }, () => place({})), [[null, '#0000ff']], () => undefined).code, 'edit.too-many-operations');
   assert.match(painting([place({ colour: 'reddish' })], undefined, () => undefined).detail, /"reddish" is no colour/);
   assert.equal(painting([{ op: 'move', node: 'a-1' }], [[null, '#0000ff']], () => undefined).code, 'place.flag');
 });
