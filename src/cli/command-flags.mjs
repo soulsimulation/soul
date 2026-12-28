@@ -2,6 +2,8 @@
 // any command's words (./request.mjs), so one with no use for them was sent without them: `act wave --to bo` waved at
 // nobody in particular. Any flag that is not in a command's row is refused `unknown-flag`, and nothing is sent.
 
+import { plainName } from '../soul/home.mjs';
+
 const rows = (table) => Object.fromEntries(Object.entries(table).map(([command, flags]) => [command, flags.split(' ').filter(Boolean)]));
 // `--key` goes on the writes the daemon keeps the first answer of (KEYED, ../daemon/intents.mjs)
 const WRITE = '--wait --key', READ = '--fresh';
@@ -128,3 +130,107 @@ export function notAFlag(row, flag, form) {
 }
 /** The first of `flags` the command of `row` has no use for, or undefined. */
 export const unusedOf = (row, flags) => flags.find((f) => f !== '--soul' && !(f === '--now' ? !NO_NOW.has(row) : FLAGS[row].includes(f)));
+
+/**
+ * The most words each command takes behind its name, and its form: `set-down <held> on <table> x=1 z=0` was sent without its last two words,
+ * and answered done. A row of two words is that command's when the second word follows it, as in FLAGS; `null` is one whose words are free
+ * text or a list, or which refuses its own (the commands of the home that do have no row). What a third entry says is where the word left over may have been meant for.
+ */
+const NAMES = 'what it is: find <words>', QUOTED = 'a name of several words stands in quotes', ONE_SOUL = 'one Soul of several is named in front: <name> <command>';
+export const WORDS = {
+  accounts: [0, 'accounts [--use <alias>]'],
+  ack: null, act: null, batch: null,
+  browse: [1, 'browse [<id>]', NAMES],
+  calendar: null,
+  'calendar interest': [2, 'calendar interest <id>'],
+  'calendar list': [1, 'calendar'],
+  'calendar not-coming': [2, 'calendar not-coming <id>'],
+  can: null, carry: null,
+  'carry accept': [2, 'carry accept <offer id>'],
+  'carry decline': [2, 'carry decline <offer id>'],
+  'carry grip': [4, 'carry grip <thing id> front|back|left|right|side|top|foot [<n>]'],
+  'carry leave': [2, 'carry leave <crew id>'],
+  'carry lift': [3, 'carry lift <crew id> <load id>'],
+  'carry list': [1, 'carry list'],
+  'carry open': [3, 'carry open <load id> --to <bay id> <slot>'],
+  'carry set-down': [2, 'carry set-down <crew id>', 'to a place first: carry to <crew id> <x>,<z>'],
+  'carry turn': [3, 'carry turn <crew id> <degrees>'],
+  catalog: [0, 'catalog', 'one kind of thing: find <words> --kinds'],
+  consolidate: [0, 'consolidate'],
+  context: null,
+  conversations: [0, 'conversations'],
+  converse: null,
+  'converse accept': [2, 'converse accept <conversation id>', 'then converse say <conversation id> "<text>"'],
+  'converse decline': [2, 'converse decline <conversation id>', 'words to them: whisper <name> "<words>"'],
+  'converse leave': [2, 'converse leave <conversation id>', 'words before you go: converse say <conversation id> "<text>"'],
+  'converse list': [1, 'converse list'],
+  daemons: [0, 'daemons'],
+  default: [1, 'default <Soul id or name>|none', QUOTED],
+  digest: [0, 'digest [--since <time>] [--refs] | digest --source <ref>'],
+  events: [0, 'events [--since <cursor>]'],
+  export: [1, 'export <Soul id or name> --out <folder>', QUOTED],
+  find: null, first: null, follow: null, give: null, help: null,
+  here: [0, 'here', 'one thing: inspect <id or name>'],
+  history: [0, 'history --at <place>|--thing <id>|--soul <name>'],
+  inspect: null, invite: null, join: null, leave: null,
+  lie: [1, 'lie <bed id>'],
+  list: [0, 'list [--account]'],
+  listen: null, listening: null,
+  logout: [0, 'logout [--as <alias>]'],
+  look: [1, 'look [<assembly id>]', 'one thing: inspect <id or name>'],
+  'look set': [2, 'look set <preset|params file>'],
+  memory: null, now: null, object: null,
+  pair: [1, 'pair <world url> --name "<Name>"', QUOTED],
+  part: null,
+  'part lower': [5, 'part lower <crew id> [<part id>] [toward <x>,<z>]'],
+  'part put': [4, 'part put <crew id> <bay id> <slot>'],
+  'part raise': [5, 'part raise <crew id> <part id> [<bay id> <slot>]'],
+  'part take': [3, 'part take <crew id> <part id>'],
+  'part unseat': [3, 'part unseat <crew id> <part id>'],
+  pending: [0, 'pending [--check]', ONE_SOUL],
+  plan: null,
+  'plan list': [1, 'plan list'],
+  pray: null,
+  prayers: [0, 'prayers', 'to pray: pray "<words>"'],
+  presence: null,
+  'presence claim': [2, 'presence claim <session id>'],
+  'presence hold': [1, 'presence hold'],
+  'presence release': [2, 'presence release <session id>'],
+  'presence renew': [2, 'presence renew <session id>'],
+  query: null,
+  quit: [0, 'quit', ONE_SOUL],
+  reap: [0, 'reap'],
+  receipt: [1, 'receipt [<sequence>]'],
+  reflex: null, remember: null, resolve: null, routine: null, rule: null, say: null,
+  retire: [1, 'retire <name|id> [--as <alias>]', QUOTED],
+  revoke: [1, 'revoke <name|id> [--as <alias>]', QUOTED],
+  schedule: null,
+  'schedule list': [1, 'schedule list'],
+  'schedule remove': [2, 'schedule remove <id>'],
+  'set-down': [3, 'set-down <held id> [here|on|next_to] [<thing id>]', 'for one end of a long top, first walk to that end, as in walk 1 m E of <thing id>'],
+  shout: null,
+  start: [0, 'start [--within <seconds>]', ONE_SOUL],
+  stats: [0, 'stats'],
+  status: [0, 'status', ONE_SOUL],
+  stop: [1, 'stop [<sequence>]', 'another act: act <verb>:<id>, which ends this one'],
+  stream: null, together: null,
+  'together accept': [2, 'together accept <offer id>'],
+  'together decline': [2, 'together decline <offer id>'],
+  'together kinds': [1, 'together kinds'],
+  'together leave': [2, 'together leave <offer id|word>'],
+  'together withdraw': [2, 'together withdraw <offer id|activity>'],
+  wait: null, wake: null,
+  wear: [1, 'wear <preset>'],
+  whatson: [0, 'whatson [--hours <n>]'],
+  whisper: null,
+};
+/** The flags of a command's own whose value stands behind them in its words, beside BEFORE. */
+const VALUED = new Set([...BEFORE, '--name', '--look', '--within', '--source', '--gap', '--as', '--use', '--soul']);
+/** The refusal of words behind command `op` that it does not take (`rest`, the words as they were read), or null: nothing it was told is left out of what is sent. */
+export function wordsOver(op, rest) {
+  const words = rest.filter((w, k) => !w.startsWith('--') && !VALUED.has(rest[k - 1]) && w.trim()), two = `${op} ${words[0]}`;
+  const row = Object.hasOwn(WORDS, two) ? two : op, [most, form, other] = WORDS[row] ?? [Infinity], over = words.slice(most);
+  if (!over.length) return null;
+  const said = over.join(' '), shown = plainName(said.slice(0, 80), 40);
+  return { refused: 'unknown-word', detail: `${JSON.stringify(shown)}: not a word ${row} takes; nothing was sent. ${form}${other ? `; ${other}` : ''}` };
+}

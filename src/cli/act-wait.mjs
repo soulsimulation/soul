@@ -202,6 +202,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(r?.receipt?.from_afar ? { from_afar: r.receipt.from_afar } : {}),
           // #5152 follow-up: a sit by kind from the open ground: the seat taken, the place that holds it, how far it was
           ...(r?.receipt?.sat_in ? { sat_in: r.receipt.sat_in } : {}),
+          // a thing set down on a top: where on it, from the copy
+          ...(r?.receipt?.rests ? { rests: r.receipt.rests } : {}),
           // First-day round 4: aboard a balloon, when it takes off (done) or when this Soul can get off (refused).
           ...(r?.receipt?.aboard ? { aboard: r.receipt.aboard } : {}),
           // soulsimulation/soulsimulation#10182: got off a bus: where it stands now, and that the bus goes on

@@ -1,0 +1,1 @@
+A command refuses a word it does not take, where it left it out and said done: `set-down <held id> on <table id> x=1` put the thing in the middle, `revoke Ivy Bell` with no quotes meant Ivy. After a `set-down` on a table, the answer says where on it the thing stands (`rests`: how far from its middle, and from the nearest end).
