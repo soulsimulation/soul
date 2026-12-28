@@ -75,6 +75,7 @@ test('whichever way a scene ends, its Souls\' clients, its world and its folders
     'sigterm with a chat that will not go': [{ minds: 'claude', chat: "process.on('SIGTERM', () => {});", until: 'chat open', then: signal('SIGTERM') }, 143, 4],
     'window closed with a chat': [{ minds: 'claude', until: 'chat open', then: ({ p }) => process.kill(-p.pid, 'SIGHUP') }, 129, 4],
     'the chat crashes': [{ minds: 'claude', chat: 'process.exitCode = 3; process.exit();', until: 'chat open' }, 3, null],
+    'the chat is hung up first': [{ minds: 'claude', chat: "process.kill(process.pid, 'SIGHUP');", until: 'chat open' }, 129, null],
     'one Soul does not join': [{ half: true, until: 'not every Soul joined' }, 1, null],
     'ctrl-c while the engine is built': [{ env: { SLOW: '1' }, until: 'Starting a world', then: async ({ p }) => { await sleep(700); p.kill('SIGINT'); } }, 0, 0],
     'the world is killed': [{ until: OPEN, then: ({ pids }) => process.kill(pids()[0], 'SIGKILL') }, 1, 4],

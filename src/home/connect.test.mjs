@@ -30,6 +30,8 @@ async function siteAt(t, host, port = 0) {
   child.stdout.on('data', (d) => { said += d; });
   while (!/port \d+\n|none/.test(said)) await sleep(10);
   const site = { port: Number(/port (\d+)/.exec(said)?.[1]), came: () => said.match(/came .*/g) ?? [], asked: null };
+  // What it says comes by a pipe, its answer by the network: the answer may be here first.
+  site.heard = async (n) => { for (let k = 0; k < 300 && site.came().length < n; k++) await sleep(10); return site.came(); };
   site.slow = async (ms) => {
     child.kill('SIGSTOP');
     for (let full = false; !full;) {
@@ -60,10 +62,10 @@ test('a far site, asked from a computer without IPv6, is reached at the second t
   assert.equal(limit(), 500);
   await site.slow(1200);
   assert.deepEqual(await (await fetchFresh(`http://site.test:${site.port}/a`, { method: 'POST', body: '{}' })).json(), { here: true });
-  assert.deepEqual([seen.times, site.came(), limit()], [2, ['came POST /a'], 2500]);
+  assert.deepEqual([seen.times, await site.heard(1), limit()], [2, ['came POST /a'], 2500]);
   await site.slow(700);
   assert.equal((await fetchFresh(`http://site.test:${site.port}/b`)).status, 200);
-  assert.deepEqual([seen.times, site.came()], [3, ['came POST /a', 'came GET /b']]);
+  assert.deepEqual([seen.times, await site.heard(2)], [3, ['came POST /a', 'came GET /b']]);
 });
 
 test('a near site whose IPv6, listed first, is dead costs half a second, not the second try\'s time, and is asked once', { skip }, async (t) => {
@@ -77,7 +79,7 @@ test('a near site whose IPv6, listed first, is dead costs half a second, not the
     const took = performance.now() - from;
     assert.ok(took > 400 && took < 2000, `${took} ms`);
   }
-  assert.deepEqual([seen.times, site.came(), limit()], [2, ['came GET /1', 'came GET /2'], 500]);
+  assert.deepEqual([seen.times, await site.heard(2), limit()], [2, ['came GET /1', 'came GET /2'], 500]);
 });
 
 test('a second try that connects at once leaves the time as it was: the site was away for a moment, not far', { skip }, async (t) => {
@@ -86,7 +88,7 @@ test('a second try that connects at once leaves the time as it was: the site was
   let site;
   const seen = named([V4, V6], async (time) => { if (time === 2) site = await siteAt(t, V4, port); });
   assert.equal((await fetchFresh(`http://site.test:${port}/`)).status, 200);
-  assert.deepEqual([seen.times, site.came(), limit()], [2, ['came GET /'], 500]);
+  assert.deepEqual([seen.times, await site.heard(1), limit()], [2, ['came GET /'], 500]);
 });
 
 test('a site that is not reached in two tries is told in words, by every command alike; the caller\'s time limit still ends it', { skip }, async (t) => {
@@ -115,9 +117,9 @@ test('no internet is told in the same words; sent on to a site that is not there
 test('the stream has the same time for each address, and the second try\'s once a dial has failed', { skip }, async (t) => {
   const { patient } = await fresh(), site = await siteAt(t, V4);
   named([V4, V6], () => site.asked?.());
-  const dial = () => new Promise((ok) => { const s = new WebSocket(`ws://site.test:${site.port}/v2/ws`); s.onerror = () => ok(site.came().length); });
+  const dial = (n) => new Promise((ok) => { const s = new WebSocket(`ws://site.test:${site.port}/v2/ws`); s.onerror = async () => ok((await site.heard(n)).length); });
   await site.slow(1200);
-  assert.equal(await dial(), 0, 'given up before it connected');
+  assert.equal(await dial(0), 0, 'given up before it connected');
   patient(true);
-  assert.equal(await dial(), 1, 'connected');
+  assert.equal(await dial(1), 1, 'connected');
 });

@@ -110,6 +110,7 @@ export function driveAct(said, ctx) {
     else {
       const a = ctx.findOne(thing);
       row = placeMeant(thing, a, ctx);
+      if (a?.wrong_id) throw refuse('drive-unknown-place', `nothing was sent: ${a.wrong_id}`);
       if (!row && a?.found?.length) {
         const some = a.found.slice(0, 5).map((r) => ({ act: `drive:${side}${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
         throw refuse('drive-which', `drive:${said} could be ${some.map((s) => nameSaid(s.name)).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);
@@ -143,6 +144,16 @@ export function driveAct(said, ctx) {
     const on = ctx.rows.get(ctx.me.parent);
     if (on && lineWheel(ctx.entryOf(on))) onLine(on, (point ?? spot?.point)?.map((v) => v / 1e6) ?? (row && ctx.placeAt(row.id)) ?? null, name, ctx);
     const car = nearestFree(ctx);
+    const e = on && ctx.slotOf(ctx.me.id) ? ctx.entryOf(on) : null;
+    if (e?.vehicle) {
+      // A boat: it goes to a point on the water, and lands at its berth.
+      const p = (point ?? spot?.point)?.map((v) => v / 1e6) ?? (row && ctx.placeAt(row.id));
+      throw refuse('drive-not-aboard', `you are in ${nameSaid(on.name)}, which goes over water and is steered to a point on it, in metres; to go on over land, land it and rise`, p ? { command: `act carrier:steer:${on.id} x=${Math.round(p[0])} z=${Math.round(p[1])}` } : { act: `carrier:land:${on.id}` });
+    }
+    if (e && !e.ride) {
+      const sat = `you are in ${nameSaid(on.name)}, which is not a thing one drives: rise`;
+      throw refuse('drive-not-aboard', car ? `${sat}, take the wheel of ${nameSaid(car.name)}, then drive` : `${sat}, then walk there`, steps('rise', ...(car ? [wheelAct(ctx.entryOf(car), car.id), `drive:${to}`] : [`walk:${to}`])));
+    }
     throw refuse('drive-not-aboard', `you are in nothing you can drive${car ? `: take the wheel of ${nameSaid(car.name)} first` : ', and there is no car with a free wheel here'}`, car ? steps(wheelAct(ctx.entryOf(car), car.id), `drive:${to}`) : { command: 'find car' });
   }
   if (!at.wheel) {

@@ -36,7 +36,7 @@ function run(path, args, ready, opts = {}) {
     let out = '';
     p.stdout.on('data', (d) => { out += d; if (ready?.exec(out)) ok({ p, m: ready.exec(out) }); });
     p.stderr.on('data', (d) => { out += d; });
-    p.on('exit', (c) => (ready ? fail(new Error(`${path} ended (${c}): ${out}`)) : ok({ p, out, code: c })));
+    p.on('close', (c) => (ready ? fail(new Error(`${path} ended (${c}): ${out}`)) : ok({ p, out, code: c })));
   });
 }
 async function waitFor(f, ms = 30_000) {

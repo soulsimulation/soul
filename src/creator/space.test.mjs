@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
-import { blocking, clearOf, copySpace, freeOf, freeSpots, gatherSpace, inside, overlap, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
+import { blocking, clearOf, copySpace, freeOf, freeSpots, gatherSpace, givesLight, inside, overlap, parseLook, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
 // a lamp with no solids at 4,0; a Soul at 1,1.
@@ -208,7 +208,7 @@ test('where, clear and free from the copy need no browser and no page', async ()
   const f = await runSpace('free', ['2x2', '--near', '0,-3'], { home, ask, pw: null });
   assert.equal(f.distance, 2);
   assert.equal(f.world, 'unasked', 'a daemon that cannot check an edit leaves the plan\'s spot, unasked');
-  assert.deepEqual(asked, ['space', 'space', 'space', 'edit']);
+  assert.deepEqual(asked, ['space', 'space', 'space', 'edit', 'space', 'fields'], 'the last two: the ground\'s heights and the arrival place, for its words');
   await assert.rejects(runSpace('where', ['nowhere'], { home, ask, pw: null }), { code: 'nothing-by-that-name' });
   await assert.rejects(runSpace('where', ['1,1'], { home, ask: async () => ({ ok: false, code: 'unknown-op' }), pw: null }), { code: 'unknown-op' }, 'an older daemon says so');
   // --page still reads the page drawn here
@@ -240,6 +240,66 @@ test('look with no picture answers in words from the copy: what, where, what is 
   assert.match((await runLook(['kitchen'], { home, pw: null, cwd: home })).note, /no Soul/);
   await assert.rejects(runLook(['kitchen'], { home, pw: blank, cwd: home }), { code: 'page-not-drawing' });
   assert.ok(pw, 'drawn() stand-in left as it was');
+});
+
+test('look x,z: a picture of the ground there, from a corner nothing stands before; a name nothing has is refused before a page is opened', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'look-spot-')), { ask } = asking(), put = [], was = [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight];
+  let opened = 0;
+  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } }
+  const wall = { obj: { matrixWorld: { elements: [...Array(12).fill(0), -100, 12, 50, 1] } } }; // stands south east of the spot
+  Object.assign(globalThis, { innerWidth: 1280, innerHeight: 720, v2: { capture: { ready: () => true }, director: { t: 7 }, world: { nodes: new Map() } },
+    __soulsEntity: { layer: { groundAt: (x, z) => (x === -112 && z === 38 ? 3 : null), drawn: new Map([['w', wall]]) }, camera: { position: new P(), updateMatrixWorld: () => {} }, shotCamera: (eye, at) => { put.push([eye, at]); return { eye, at }; } } });
+  const page = { goto: async () => {}, screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('director') ? 7 : null) };
+  const pw = { chromium: { launchPersistentContext: async () => (opened++, { pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+  const env = { SOULS_PAGE: 'https://soul.example/w/local' }, how = { home, ask, pw, env, cwd: home };
+  try {
+    for (const spot of ['-112,38', ' -112, 38 ']) {
+      const seen = await runLook([spot, '--out', 'lake.png'], how);
+      assert.deepEqual([seen.ok, seen.picture, seen.at_m, seen.camera.mode, seen.camera.target], [true, join(home, 'lake.png'), [-112, 38], 'spot', [-112, 4, 38]]);
+      const [eye] = put.at(-1);
+      assert.ok(eye[1] > 15 && !(eye[0] > -112 && eye[2] > 38), `from above, not from behind the wall: ${eye}`);
+    }
+    assert.equal(opened, 2);
+    await assert.rejects(runLook(['0,0', '--eyes'], how), { code: 'usage' });
+    // what the copy says no picture can come of: no page is opened for it, and the nearest name is given
+    const before = Date.now(), knows = { ...how, ask: async (r) => (r.op === 'space' ? { ok: true, at: 42, origins: true, nodes: copied().map((n) => (n.id === 's-1' ? { ...n, origin: 'place_market' } : n)) } : { ok: false }) };
+    await assert.rejects(runLook(['the old cottage'], how), (e) => e.code === 'nothing-by-that-name' && e.choices[0] === 'cottage 1' && /cottage 1/.test(e.message) && /x,z in metres/.test(e.message));
+    await assert.rejects(runLook(['kitchin'], knows), (e) => e.code === 'nothing-by-that-name' && e.choices.join() === 'kitchen');
+    await assert.rejects(runLook(['zzqq'], knows), (e) => e.code === 'nothing-by-that-name' && !e.choices && /called zzqq in the world\. A spot/.test(e.message));
+    await assert.rejects(runLook(['bench 3', '--eyes'], how), (e) => e.code === 'eyes-are-a-souls');
+    assert.ok(Date.now() - before < 1000);
+    assert.equal(opened, 2, 'refused with no page opened');
+    // what only the page can tell is left to it, and so is all when there is no copy to ask
+    for (const [name, more] of [['market', knows], ['place_market', knows], ['body 5', knows], ['market'], ['bench 3', { ask: async () => ({ ok: false, code: 'unknown-op' }) }], ['no such thing', { ask: null }]]) await runLook([name], { ...how, ...more }).catch(() => {});
+    assert.equal(opened, 8);
+  } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
+});
+
+test('a look is drawn by daylight unless another hour is asked for, says which, and says when what it shows gives light', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'look-day-')), { ask } = asking(), urls = [], was = globalThis.v2;
+  let shown = { id: 's.1', name: 'kitchen', role: 'place' };
+  globalThis.v2 = { capture: { ready: () => true, aim: () => shown && { spot: shown, aim: { eye: [1, 2, 3], target: [0, 0, 0] } }, why: (n) => (n === 'kitchen' ? 'kitchen is in the world, and the page cannot tell where' : null), where: () => [] }, director: { t: 7 }, world: { nodes: new Map() } };
+  const page = { goto: async (u) => urls.push(new URL(u).searchParams.get('hour')), screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('director') ? 7 : undefined) };
+  const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+  const kinds = [], lit = async (names) => { kinds.push(...names); return names.filter((n) => /bench/.test(n)); }, how = { home, ask, pw, env: { SOULS_PAGE: 'https://soul.example/w/local' }, cwd: home, lit };
+  try {
+    const light = async (...args) => { const r = await runLook(['kitchen', '--out', 'k.png', ...args], how); return [urls.at(-1), r.light.hour, r.light.is]; };
+    const [hour, said, is] = await light();
+    assert.deepEqual([hour, said], ['12:00', '12:00']);
+    assert.match(is, /^by daylight/);
+    assert.deepEqual(await light('--now'), [null, 'now', 'the hour as it is in the world']);
+    assert.deepEqual((await light('--hour', '21:00')).slice(0, 2), ['21:00', '21:00']);
+    shown = { id: 's.3', name: 'bench 3', role: 'thing' };
+    assert.match((await light())[2], /^by daylight; it gives light: add --now or --hour 21:00 to see it$/);
+    assert.ok(kinds.length && kinds.every((k) => !k.includes('@')), 'asked for by the kind\'s plain name');
+    // what a Soul sees keeps its hour, and so does a page given with an hour or a moment of its own
+    for (const args of [['Ada', '--eyes'], ['x', '--page', 'https://soul.example/w/local?hour=19:00'], ['x', '--page', 'https://soul.example/w/local/#w=1&t=9']]) assert.equal(parseLook(args).hour, null, args.join(' '));
+    for (const args of [['x', '--hour', '24:00'], ['x', '--hour'], ['x', '--now', '--hour', '21:00']]) assert.throws(() => parseLook(args), { code: 'usage' });
+    assert.equal((await light('--page', 'https://soul.example/w/local?hour=19:00'))[1], 'the page\'s');
+    shown = null; // the page has it, and cannot tell where it is
+    await assert.rejects(runLook(['kitchen'], how), (e) => e.code === 'not-placed' && /the page cannot tell where: no picture of somewhere else/.test(e.message) && /look x,z/.test(e.message));
+  } finally { globalThis.v2 = was; }
+  assert.deepEqual([{ looks: { table: [{ part: 'light', do: 'glow' }] } }, { looks: { shape: { shapes: [{ kind: 'box' }, { kind: 'box', glow: 800 }] } } }, { looks: { shape: { shapes: [{ kind: 'box' }] } } }, {}, null].map(givesLight), [true, true, false, false, false]);
 });
 
 test('look --message: the view a message came with is drawn, and each thing selected is found in the picture', async () => {
@@ -337,6 +397,36 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
 // soulsimulation/soulsimulation#8271: the plan holds a picnic table's legs, not the box under its top, which the world
 // counts (`edit.overlaps-thing`). So free asks the world about each spot, as a check-only edit, and gives the first it
 // would take.
+test('soulsimulation/soulsimulation#11484: free --most gives several spots the world takes, none in another\'s ground, each with its areas', async () => {
+  const wood = { id: 'w-1', name: 'old wood', kind: 'eden:woodland@x', parent: 's-0', pos: [0, 0, 0], outline: [[24, 20], [60, 20], [60, 60], [24, 60]].map(([x, z]) => [x * 1000, z * 1000]) };
+  const path = { id: 'p-1', name: 'mill path', kind: 'eden:footpath@x', parent: 's-0', pos: [0, 0, 0], line: [[0, 36_000], [80_000, 36_000]], width: 4000 };
+  // a name laid along the hills, 100 m wide, over all of it: no way, so its ground is free
+  const hills = { ...path, id: 'h-1', name: 'the hills', kind: 'eden:place@x', line: [[-90_000, 40_000], [90_000, 40_000]], width: 100_000 };
+  const nodes = [...copied().slice(0, 3), wood, path, hills], sent = [];
+  const ask = async (r) => {
+    if (r.op === 'space') return { ok: true, nodes, at: 7 };
+    sent.push(r);
+    const [x, , z] = r.ops[1].at.map((v) => v / 1000);
+    return Math.hypot(x - 30, z - 30) < 3 ? { ok: false, code: 'edit.overlaps-thing' } : { ok: true, checked: true, names: {} };
+  };
+  const f = await runSpace('free', ['6x4', '--near', '30,30', '--most', '5', '--within', '40'], { home: tmpdir(), ask, pw: null });
+  assert.deepEqual([f.ok, f.world, f.spots.length], [true, 'takes', 5], JSON.stringify(f));
+  for (const [i, a] of f.spots.entries()) for (const b of f.spots.slice(i + 1)) assert.ok(Math.abs(a.at[0] - b.at[0]) >= 6 || Math.abs(a.at[1] - b.at[1]) >= 4, `${a.at} and ${b.at}`);
+  assert.deepEqual(f.spots[0].areas.filter((a) => a.name === 'old wood'), [{ name: 'old wood', kind: 'eden:woodland' }]);
+  assert.ok(f.spots.every(({ at: [, z] }) => Math.abs(z - 36) >= 4), `none on the path: ${JSON.stringify(f.spots.map((x) => x.at))}`);
+  assert.ok(sent.every((r) => r.check === true) && f.passed[0].code === 'edit.overlaps-thing');
+  // A point deep in a wood, a meadow far off: the answer names both, and the open ground, not five spots under trees.
+  const land = [...copied().slice(0, 3), ...[['w-2', 'wood', -40, 40], ['m-2', 'meadow', 60, 160]].map(([i, name, x0, x1]) => ({ id: i, name, kind: `eden:${name}@x`, parent: 's-0', pos: [0, 0, 0], outline: [[x0, -40], [x1, -40], [x1, 40], [x0, 40]].map((p) => p.map((v) => v * 1000)) }))];
+  const over = async (no, args) => runSpace('free', ['10x10', '--near', '0,0', ...args], { home: tmpdir(), pw: null, ask: async (r) => (r.op === 'space' ? { ok: true, nodes: land, at: 7 } : no) });
+  const wide = await over({ ok: true }, ['--most', '5', '--within', '200']);
+  assert.equal(wide.spots.length, 5);
+  for (const only of ['wood', '', 'meadow']) assert.ok(wide.spots.some((x) => x.areas.map((a) => a.name).join() === only), `${only}: ${JSON.stringify(wide.spots)}`);
+  const none = await over({ ok: false, code: 'edit.overlaps-thing' }, ['--most', '5']);
+  assert.deepEqual([none.spots, none.world, none.passed.length], [[], 'refuses', 12]);
+  assert.match(none.note, /^the world refused 12 spots, and no more were asked about/);
+  for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
+});
+
 test('#8271: free gives no spot under a picnic table\'s top: it asks the world, and passes over what it refuses', async () => {
   // A 2 x 1.6 m picnic table at 0,0: four 0.1 m legs at its corners, its top 0.75 m up. The world's own rule (a
   // stand-in here): a box over the table's span that reaches through its top's height overlaps it.

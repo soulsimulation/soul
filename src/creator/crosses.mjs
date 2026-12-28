@@ -1,0 +1,100 @@
+// soulsimulation/soulsimulation#11484: what a large thing put on the open ground stands across that the world does not
+// refuse. Nothing here judges: the world does that, and refuses a solid through another's, a Soul shut in or stood on, and a
+// seat nobody could reach any more. But a path, a road and water have no solids, and the ground before a door is only
+// ground, so a house across a path is made without a word. The answer says it, with the nearest ground that is clear.
+//
+// It is read from the thing's own shape and from what the copy says is drawn or walked there, and from no list of kinds.
+
+import { commandPrefix } from '../cli/help-text.mjs';
+import { boxesOf, rows, yawQ } from './under-ground.mjs';
+import { freeOf, GATHER_M, overlap, STAND_KEEP_M, standsOf } from './space.mjs';
+
+/** A thing under this size, m, is told nothing: a lamp or a bench at a path's edge is meant so. */
+export const LARGE_M = 3;
+/** What is no higher than this is stepped over (fallen leaves, a puddle), and what begins as high as this is walked under, mm. */
+const LOW_MM = 150, OVER_MM = 2200;
+/** The most things an answer names; past them the rest are counted, and nothing more is worked out for them. */
+export const NAMED_MOST = 8;
+const F = { OUTLINE: 11, SOLIDS: 12, LINE: 16, SCALE: 23 }, Q = 2 ** 30;
+
+/** The plans of the boxes a Soul would walk against, `[[x, z] m of each corner]`, by `on(x, z)` from the thing's own frame, mm. */
+function plansOf(entry, own, on) {
+  const solids = rows(own).length || rows(entry?.geometry?.solids_mm).length;
+  // `boxesOf` gives the bounds beside the solids; they are its shape only where it has none
+  const all = boxesOf(solids ? { geometry: { solids_mm: entry?.geometry?.solids_mm } } : entry, own);
+  return all.filter((b) => b[6] > LOW_MM && b[5] < OVER_MM).map(([cx, cz, hx, hz, yaw]) => {
+    const [w, , y] = yawQ(yaw), co = w * w - y * y, si = 2 * w * y;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => on(cx + u * hx * co + k * hz * si, cz - u * hx * si + k * hz * co));
+  });
+}
+const spanOf = (plans, k) => { const v = plans.flat().map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; };
+
+/**
+ * `{ things, more }` for the operations `ops` (as `underGround` takes them, positions in µm): `things`, each large one
+ * that stands across something, `{ name | id, over: [{ id, name, what }], nearest: { at: [x, z], distance } | null }`;
+ * `what` is `path`, `water` or `doorway`, `nearest` the clear spot for its plan as it is turned, by the copy (the world
+ * is not asked), null for none near. `space()` is the copy's plan (`copySpace`), asked for once and only when something
+ * large is put on the ground. `refused`: the world would not have the edit, so each large thing is told, across something or
+ * not, for its clear spot. Left out, as meant to be there: land and what is laid as a place (a hill, a bridge, a pier),
+ * what carries Souls about (a boat, a wagon), what goes about by itself (it has no box: it stands in nobody's way), and what is
+ * drawn along a line.
+ */
+export function crosses(ops, { ground, entryOf, rowOf, space, refused = false }) {
+  const out = { things: [], more: 0 };
+  let plan, over;
+  for (const o of ops) {
+    if (!['place', 'move'].includes(o?.op) || !Array.isArray(o.at) || (o.slot !== undefined && o.slot !== null)) continue;
+    const was = o.op === 'move' ? rowOf(String(o.node)) : { parent: o.in, kind: o.kind, fields: o.fields };
+    if (!was || !ground || String((o.op === 'move' && o.in) || was.parent) !== String(ground)) continue;
+    const entry = entryOf(was.kind), fields = was.fields ?? {};
+    if (!entry || entry.owner === 'place' || entry.vehicle || entry.roams || entry.card?.category === 'getting_around' || rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
+    const q = Array.isArray(o.orientation) && (o.yaw === undefined || o.yaw === null) ? o.orientation.map((c) => Number(c) / Q) : o.yaw === undefined || o.yaw === null ? was.rot ?? [1, 0, 0, 0] : yawQ(o.yaw);
+    const co = q[0] * q[0] - q[2] * q[2], si = 2 * q[0] * q[2], mm = Number(fields[F.SCALE] ?? 1e6) / 1e6, at = o.at.map((v) => Number(v) / 1000);
+    const local = plansOf(entry, fields[F.SOLIDS], (x, z) => [at[0] + mm * (x * co + z * si), at[2] + mm * (z * co - x * si)]);
+    if (!local.length) continue;
+    const size = [0, 1].map((k) => { const [a, b] = spanOf(local, k); return (b - a) / 1000; });
+    if (Math.max(...size) < LARGE_M) continue;
+    plan ??= space();
+    over ??= [...plan.ways().map((w) => ({ ...w, what: 'path' })), ...plan.waters().map((w) => ({ ...w, what: 'water' })), ...plan.doorways().map((w) => ({ ...w, what: 'doorway' }))];
+    const boxes = local.map((b) => b.map(([x, z]) => plan.pointOf(ground, [x, 0, z]))), hit = new Map();
+    const mine = o.op === 'move' ? new Set([String(o.node), ...plan.within(String(o.node))]) : new Set(), others = over.filter((w) => !mine.has(w.id));
+    for (const w of others) if (!hit.has(w.id) && boxes.some((b) => overlap(b, w.poly))) hit.set(w.id, { id: w.id, name: w.name, what: w.what });
+    if (!hit.size && !refused) continue;
+    if (out.things.length >= NAMED_MOST) { out.more++; continue; }
+    // the clear spot is one for the middle of its plan; the thing's own point may lie beside that
+    const middle = [0, 1].map((k) => { const [a, b] = spanOf(boxes, k); return (a + b) / 2; }), wide = [0, 1].map((k) => { const [a, b] = spanOf(boxes, k); return Math.max(0.1, b - a); });
+    const here = plan.gather(middle.map((v) => v.toFixed(3)).join(','), GATHER_M);
+    // nor where a Soul stands to use what is there: the world refuses what would cover that
+    const stands = here.things.filter((t) => !t.soul && !mine.has(String(t.id))).flatMap((t) => { const e = entryOf(plan.planOf(t.id)?.kind); return standsOf(e).map((st) => ({ id: t.id, name: t.name, at: plan.standAt(t.id, e, st) })); });
+    const kept = stands.map(({ at: [x, z], ...st }) => ({ ...st, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [x + u * STAND_KEEP_M, z + k * STAND_KEEP_M]) }));
+    const spot = freeOf({ ...here, fills: [...here.fills.filter((f) => !mine.has(String(f.id))), ...others, ...kept] }, wide);
+    const own = plan.pointOf(ground, [at[0], 0, at[2]]);
+    out.things.push({
+      ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), over: [...hit.values()],
+      nearest: spot.at ? { at: spot.at.map((v, k) => Math.round((v + own[k] - middle[k]) * 100) / 100), distance: spot.distance } : null,
+    });
+  }
+  return out;
+}
+
+/** An answer whose edit put large things across something (`crosses`, each placed one by its new id now), with the words: each
+ *  row's `fix`, the command that stands it on the nearest clear ground, and one `warning`, as `withUnderGround` has them. */
+export function withCrosses(answer, creator) {
+  const all = answer?.crosses;
+  if (!Array.isArray(all) || !all.length) return answer;
+  const said = all.map(({ name: _, ...r }) => (r.id === undefined || !r.nearest ? r : { ...r, fix: `${commandPrefix()} god move ${r.id} --at ${r.nearest.at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
+  const words = ({ over }) => over.slice(0, 3).map((w) => `${w.what === 'doorway' ? 'the doorway of' : w.what === 'water' ? 'the water' : 'the path'} ${w.name ? `${w.name} (${w.id})` : w.id}`).join(', ') + (over.length > 3 ? ` and ${over.length - 3} more` : '');
+  const [first] = said, more = answer.crosses_more ?? 0;
+  const clear = first.nearest ? `if it isn't meant to, clear ground is ${first.nearest.distance} m away: ${first.fix ? `\`${first.fix}\`` : `--at ${first.nearest.at.join(',')}`}` : 'no clear ground for it is near';
+  const warning = `${said.length + more === 1 ? 'it stands' : `${said.length + more} large things stand across something, the first`} across ${words(first)}, which the world allows; ${clear}`;
+  return { ...answer, crosses: said, warning: [answer.warning, warning].filter(Boolean).join('. ') };
+}
+
+/** What the world refuses for where a thing stands, saying at most a spot within a few metres and for a seat's way none. */
+export const WHERE_REFUSED = new Set(['edit.free-place-blocked', 'edit.overlaps-thing', 'edit.place-in-passage']);
+/** A refusal of one large thing (`found`, `crosses` with `refused`), its text with the nearest clear ground when the world named no spot. */
+export function withClearGround(answer, found) {
+  const near = found?.things.length === 1 && !found.more ? found.things[0].nearest : null;
+  if (!near || !near.distance || !WHERE_REFUSED.has(answer?.code) || /free spot[^;]*: \(/.test(String(answer.detail))) return answer;
+  return { ...answer, detail: `${answer.detail ? `${answer.detail}; ` : ''}clear ground for it is ${near.distance} m away: --at ${near.at.join(',')}` };
+}

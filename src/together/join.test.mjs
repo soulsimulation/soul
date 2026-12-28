@@ -1897,6 +1897,24 @@ test('a take-down that ended before the join, or was opened and is not seen yet,
   assert.deepEqual([b.joined, b.code, b.next], [false, 'take-down-unseen', again]);
 });
 
+test('another opened it first and this copy shows that one only seconds later: it is joined, not refused', async () => {
+  const w = siteOf('mars:deck_single'), opens = { ok: true, ...w.plan('down') }, joins = { ok: true, activity: id(30), word: 'take-down', role: 'souls:any', place: 'any', world_run: true };
+  const run = (code) => {
+    let plans = 0, slept = 0;
+    const d = recorder((r) => (r.step === 'plan' ? (plans++ < 20 ? opens : joins) : r.step === 'open' ? { ok: false, phase: 'refused', code, detail: 'one is open here' } : { ok: true, phase: 'done', sequence: 5 }));
+    return joinSteps(d.ask, { activity: w.site, place: 'down' }, d.end, { sleep: async (t) => { slept += t; } }).then((a) => ({ a, slept }));
+  };
+  const late = await run('activity-open-here');
+  assert.deepEqual([late.a.ok, late.a.joined, late.a.opened], [true, id(30), undefined]);
+  assert.ok(late.slept > 3000 && late.slept < 10_000, `${late.slept} ms`);
+  const never = await joinSteps(recorder((r) => (r.step === 'plan' ? opens : { ok: false, phase: 'refused', code: 'activity-open-here', detail: 'one is open here' })).ask, { activity: w.site, place: 'down' },
+    async () => ({ ok: false, phase: 'refused', code: 'activity-open-here', detail: 'one is open here' }), { sleep: async () => {} });
+  assert.deepEqual([never.joined, never.code, never.next], [false, 'activity-open-here', `\`join ${w.site} down\` once more`]);
+  assert.match(never.note, /^not joined: another Soul has opened the take-down of .*, and this copy does not hold it yet$/);
+  const other = await run('nothing-to-take-down');
+  assert.deepEqual([other.a.ok, other.a.joined, other.slept], [false, false, 800], 'any other refusal is said within a second');
+});
+
 test('soulsimulation#9233: far from a build the world runs, one command walks to the place the refusal names and joins once more', async () => {
   const far = { ok: false, phase: 'refused', reason: 'together.too-far', code: 'together.too-far', detail: 'far', sequence: 3, stand: { on: ground, at: [12_000_000, 0, 9_000_000], again: true, carried: false } };
   const steps = async (take, walk = { ok: true, phase: 'done', sequence: 4 }, plan = { word: 'carry', role: 'souls:any', place: 'any' }) => {

@@ -21,6 +21,8 @@ export const STOREY_UM = 3_000_000;
 const STEP_UM = 500_000, STEPS_MOST = 16;
 /** The most things an answer names, each with its command: past them the rest are counted, their shapes not read. */
 export const NAMED_MOST = 16;
+/** Whether an edit writes the open ground itself: its heights as the copy has them are the old ones then, and nothing is judged by them. */
+export const writesGround = (ops) => ops.some((o) => Number(o?.field) === F.TILES);
 
 const Q = 2 ** 30;
 export const rows = (v) => (Array.isArray(v) ? v : []);
@@ -69,9 +71,8 @@ export function inside([x, z], pts) {
 }
 
 /** The walked floors of `nodes` (the copy's, `{ id, parent, fields, pose }`) that are in things on the open ground, each
- *  in the ground's own frame: `[{ of: the thing it is in, y, ring }]`, µm. */
-export function floorsOn(nodes, ground) {
-  const held = nodes.filter((n) => n.id !== ground && rows(n.fields?.[F.SURFACES]).length);
+ *  in the ground's own frame: `[{ id, of: the thing it is in, y, ring }]`, µm. `held`: those with surfaces, when known. */
+export function floorsOn(nodes, ground, held = nodes.filter((n) => n.id !== ground && rows(n.fields?.[F.SURFACES]).length)) {
   if (!held.length) return [];
   // without the ground itself, a pose composed up its parents is one in the ground's own frame
   const byId = new Map(nodes.filter((n) => n.id !== ground).map((n) => [n.id, n]));
@@ -82,7 +83,7 @@ export function floorsOn(nodes, ground) {
     const f = worldPose({ byId }, n.id);
     return rows(n.fields[F.SURFACES]).flatMap(([y, ring]) => {
       const pts = rows(ring).map(([x, z]) => plus(f.at, turn(f.q, [Number(x) * 1000, Number(y) * 1000, Number(z) * 1000])));
-      return pts.length < 3 ? [] : [{ of: top.id, y: pts[0][1], ring: pts.map((p) => [p[0], p[2]]) }];
+      return pts.length < 3 ? [] : [{ id: n.id, of: top.id, y: pts[0][1], ring: pts.map((p) => [p[0], p[2]]) }];
     });
   });
 }
@@ -101,7 +102,7 @@ export const onFloor = (floors, at, self) => floors.some((f) => f.of !== self &&
 export function underGround(ops, { ground, lift, entryOf, rowOf, nodes }) {
   const out = { things: [], more: 0 };
   // a batch that writes the ground (a landform and what it lifts) is judged by neither the ground before nor after it
-  if (!ground || !lift || ops.some((o) => Number(o?.field) === F.TILES)) return out;
+  if (!ground || !lift || writesGround(ops)) return out;
   let floors;
   for (const o of ops) {
     if (!['place', 'move'].includes(o?.op) || !Array.isArray(o.at) || (o.slot !== undefined && o.slot !== null)) continue;
@@ -136,5 +137,5 @@ export function withUnderGround(answer, creator) {
   const first = said[0], stands = first.fix ? `\`${first.fix}\` stands it there` : `--at ${first.at.join(',')} stands it there`;
   const warning = all.length === 1 && !more ? `${m(first)}, where nobody sees it; ${stands}`
     : `${all.length} things are under the ground, where nobody sees them, the first ${m(first)}; ${stands}${first.fix ? ', and each has its own fix' : ''}${more ? `; ${more} more were put lower than the ground too and not looked at` : ''}`;
-  return { ...answer, under_ground: said, warning };
+  return { ...answer, under_ground: said, warning: [answer.warning, warning].filter(Boolean).join('. ') };
 }

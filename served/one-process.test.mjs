@@ -47,7 +47,7 @@ function run(words, pids) {
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });
-  return { p, done: new Promise((ok) => p.on('exit', (code) => ok({ code, out, err }))) };
+  return { p, done: new Promise((ok) => p.on('close', (code) => ok({ code, out, err }))) };
 }
 const started = (pids) => { try { return readFileSync(pids, 'utf8').trim().split('\n').filter(Boolean).map(Number); } catch { return []; } };
 
@@ -60,7 +60,7 @@ test('A2: help through the folder copy starts one Node process and prints what t
     const p = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), 'help'], { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
-    p.on('exit', () => ok(out));
+    p.on('close', () => ok(out));
   });
   assert.equal(r.out, direct, 'the same bytes');
 });
@@ -97,7 +97,7 @@ test('a half-written home client is refused in one plain line, not a module trac
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
-    p.on('exit', (code) => ok({ code, out, err }));
+    p.on('close', (code) => ok({ code, out, err }));
   });
   assert.equal(r.code, 1);
   assert.equal(r.err, '', 'nothing on stderr');
