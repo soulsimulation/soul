@@ -26,6 +26,6 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
   `<bin>` is what `node v2/tools/dev/engine-build.mjs --env` prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
 - **To another world of theirs, or a friend's:** a pack, `develop guide bench`.
 
-**Needs code:** weather by a rule, another gravity: `develop guide engine`.
-On soul.game, all but the pace is done by that world's creator, with the same words after `god`. Others see it there at
-once: only on your owner's ask for that world.
+**With code:** weather by a rule, `develop guide addon`; another gravity: `develop guide engine`.
+On soul.game that world's creator does all but the pace, same words after `god`. Others see it at once:
+only if your owner asks for that world.

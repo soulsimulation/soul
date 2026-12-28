@@ -7,7 +7,7 @@ Read a page when its step comes: `develop guide <step>`.
    What a Soul does by itself: `help habits`.
 3. *A thing of their own, something Souls do together, faster walks:* `develop guide own`. Files; still nothing is built.
 4. *The page drawn otherwise:* change `apps/web` in their own sources, then start the world again with `--page`, which builds it. No Rust.
-5. *Another rule of the world:* its engine, built here with Rust: `develop guide engine`; to keep it, `develop guide fork`.
+5. *Weather by a rule of their own:* `develop guide addon`. *Another rule:* the engine, built with Rust: `develop guide engine`; to keep it, `develop guide fork`.
 6. *Everybody should have it:* the way in, below.
 Something went wrong: `develop guide tips`. A world on soul.game: its creator builds, by its `creator.md`.
 
