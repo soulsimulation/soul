@@ -5,7 +5,7 @@
 // from a piece of furniture. Here on a 0.1 m grid of the room's outline in the building's frame, mm; boxes are
 // axis-aligned [x0, z0, x1, z1].
 
-const CELL = 100, WALL = 430, PIECE = 500, REACH = 1200;
+const CELL = 100, WALL = 430, PIECE = 500, REACH = 1200, BODY = 340, MOST = 0.85;
 
 const inside = (poly, x, z) => {
   let c = false;
@@ -101,6 +101,47 @@ export function waysOf(outline, doors, ends) {
       const own = approach(now, box, front), doorKeys = keys.slice(0, mine.length).filter((k) => k >= 0);
       if (own < 0 || !doorKeys.some((k) => ln[k] === ln[own])) return { ok: false, why: 'no way to it from the doors' };
       return { ok: true };
+    },
+  };
+}
+
+/**
+ * Whether a body still gets everywhere in a room, asked of what is really there (soulsimulation/soulsimulation#11650): `waysOf` knows the
+ * outline alone, and finds a way through a flight of stairs or over the open well. `closed(point)` says where nobody walks. A
+ * piece at `box` is all right when every door and stair end that was joined to the others stays so, the spots the pieces are used
+ * from (`spots`) are reached, and no more than a corner of the free floor is shut off.
+ */
+export function roamOf(outline, doors, ends, closed) {
+  // a narrow landing is asked again with closer spots, then with a slimmer body: else the room looked cut in two before anything stood in it
+  let last; for (const [body, cell] of [[BODY, CELL], [BODY, CELL / 2], [300, CELL / 2]]) { last = roamWith(outline, doors, ends, closed, body, cell); if (last.whole) break; }
+  return last;
+}
+function roamWith(outline, doors, ends, closed, BODY, CELL) {
+  const xs = outline.map((p) => p[0]), zs = outline.map((p) => p[1]), x0 = Math.min(...xs), z0 = Math.min(...zs), nx = Math.ceil((Math.max(...xs) - x0) / CELL), nz = Math.ceil((Math.max(...zs) - z0) / CELL);
+  const edges = outline.map((p, i) => [p, outline[(i + 1) % outline.length]]), mine = doors.filter((d) => edges.some(([a, b]) => toSegment(d.c, a, b) < 300)), keys = [...mine.map((d) => d.c), ...ends];
+  const centre = (k) => [x0 + ((k % nx) + 0.5) * CELL, z0 + (Math.floor(k / nx) + 0.5) * CELL], base = new Uint8Array(nx * nz);
+  for (let k = 0; k < base.length; k++) { const c = centre(k); if (inside(outline, c[0], c[1]) && (mine.some((d) => Math.hypot(c[0] - d.c[0], c[1] - d.c[1]) < d.width / 2 - 50) || edges.every(([a, b]) => toSegment(c, a, b) >= BODY)) && !closed(c, BODY)) base[k] = 1; }
+  const less = (g, b) => {
+    const out = g.slice();
+    for (let j = Math.max(0, Math.floor((b[1] - BODY - z0) / CELL)); j <= Math.min(nz - 1, (b[3] + BODY - z0) / CELL); j++) for (let i = Math.max(0, Math.floor((b[0] - BODY - x0) / CELL)); i <= Math.min(nx - 1, (b[2] + BODY - x0) / CELL); i++) if (out[j * nx + i] && toBox(centre(j * nx + i), b) < BODY) out[j * nx + i] = 0;
+    return out;
+  };
+  /** The pieces of the free floor by number, how large each is, and the one each key is at (-1: none within reach). */
+  const parts = (g) => {
+    const l = new Int32Array(g.length).fill(-1), sizes = [];
+    for (let k = 0; k < g.length; k++) if (g[k] && l[k] < 0) { const todo = [k]; l[k] = sizes.length; let n = 0; while (todo.length) { const q = todo.pop(), i = q % nx; n++; for (const m of [i ? q - 1 : -1, i < nx - 1 ? q + 1 : -1, q - nx, q + nx]) if (g[m] && l[m] < 0) { l[m] = sizes.length; todo.push(m); } } sizes.push(n); }
+    const of = (p, reach) => { let best = -1, d = reach; for (let k = 0; k < g.length; k++) if (g[k]) { const c = centre(k), e = Math.hypot(c[0] - p[0], c[1] - p[1]); if (e < d) { d = e; best = l[k]; } } return best; };
+    return { sizes, all: sizes.reduce((s, n) => s + n, 0), of, at: keys.map((p) => of(p, 700)) };
+  };
+  const share = (q) => { const at = new Set(q.at.filter((v) => v >= 0)); return q.all ? [...at].reduce((s, v) => s + q.sizes[v], 0) / q.all : 0; };
+  let stands = base, was = parts(base), many = 0;
+  return {
+    whole: !keys.length || share(was) >= MOST,
+    ok(pieces, box, spots = []) {
+      if (!keys.length) return true;
+      if (pieces.length !== many) { many = pieces.length; stands = pieces.reduce(less, base); was = parts(stands); }
+      const now = parts(less(stands, box));
+      return was.at.every((v, i) => v < 0 || (now.at[i] >= 0 && was.at.every((u, j) => u !== v || now.at[j] === now.at[i]))) && share(now) >= Math.min(MOST, share(was)) && spots.every((list) => list.some((p) => now.at.includes(now.of(p, 250))));
     },
   };
 }

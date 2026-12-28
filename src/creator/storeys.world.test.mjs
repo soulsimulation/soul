@@ -211,14 +211,31 @@ async function uses(room) {
   return k;
 }
 
+/** Puts `kind` down on the first ground that is free, (the test world has buildings of its own), with the answer. */
+let lot = 0;
+function settle(kind) {
+  for (let tried = 0; ; tried++) {
+    const x = -30 - 24 * (lot % 6), z = 24 * Math.floor(lot++ / 6), said = cli(GOD, godHome, ['place', kind, '--in', groundId(), '--at', `${x},${z}`]);
+    if (said.ok || said.code !== 'edit.overlaps-thing' || tried === 8) { assert.equal(said.ok, true, JSON.stringify(said)); return { said, x, z }; }
+  }
+}
+/** Whether the body is in `room`: held by it or by a thing there, or on its floor within its walls (the world has a body that walks stand on the floor). */
+function isIn(room) {
+  const b = spot(), on = b.in?.[0]?.id, r = node(room.id);
+  if (on === room.id || nodes().find((n) => n.id === on)?.parent === room.id) return true;
+  if (on !== r.in?.[0]?.id || Math.abs(b.at[1] - r.at[1]) > 0.5) return false;
+  const x = (b.at[0] - r.at[0]) * 1000, z = (b.at[2] - r.at[2]) * 1000, ring = r.fields[11];
+  return ring.reduce((odd, [ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]; return (az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax ? !odd : odd; }, false);
+}
+
 /** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
 const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
-for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the ${name}, furnished as it is placed, uses a thing there, and comes out again`, async () => {
-  const x = -30 - 24 * (k % 6), z = 24 * Math.floor(k / 6), file = join(dir, `${name}.json`);
+for (const [name, building] of asked) test(`rooms inside a storey: the Soul walks into every room of the ${name}, furnished as it is placed, uses a thing there, and comes out again`, async () => {
+  const file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify({ name, building }));
   const said = cli(GOD, godHome, ['define-kit', file, '--ns', 'mine']);
   assert.equal(said.ok, true, JSON.stringify(said));
-  const put = cli(GOD, godHome, ['place', `mine:${name}`, '--in', groundId(), '--at', `${x},${z}`]);
+  const { said: put, x, z } = settle(`mine:${name}`);
   assert.match(put.furnished ?? '', /^its rooms got \d+ things/, JSON.stringify(put));
   console.log(`# ${name}: ${put.furnished}`);
   tower = Object.values(put.names)[0];
@@ -228,9 +245,9 @@ for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey
   for (const room of rooms) {
     const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
     assert.equal(cup.ok, true, JSON.stringify(cup));
-    const id = Object.values(cup.names)[0], went = act(`walk:${id}`), here = () => { const b = spot().in?.[0]?.id; return b === room.id || nodes().find((n) => n.id === b)?.parent === room.id; };
+    const id = Object.values(cup.names)[0], went = act(`walk:${id}`);
     assert.notEqual(went.ok, false, `${name}, ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(went)}`);
-    await waitFor(here, 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
+    await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`${name}: the Soul does not get into ${JSON.stringify(node(room.id)).slice(0, 200)}: ${JSON.stringify(spot())}`));
     did.push(`${room.name ?? room.id}: ${await uses(room)}`);
   }
   console.log(`# ${name}, used: ${did.join(', ')}`);

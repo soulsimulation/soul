@@ -6,7 +6,9 @@ import { furnishOps } from './furnish.mjs';
 import { RECIPES } from './recipes.mjs';
 import { kitEntry } from './kit.mjs';
 import { ROOM_NAMES, rowOf } from './room-table.mjs';
+import { building as built } from './storeys.mjs';
 import { HOUSES, library, pinnedOf, putDown } from '../../test/houses.mjs';
+import { visited } from '../../test/walker.mjs';
 
 const all = library(), kinds = pinnedOf(all), top = `${'0'.repeat(32)}-2`;
 /** The house of `building` furnished: `{ section, out, rooms }`, `rooms` the pieces that stand on each room's floor, by its id. */
@@ -34,7 +36,7 @@ test('each room of twelve houses gets what its name asks, whole in the room and 
       if (/^living/.test(r.room.id)) has(r, 'sofa', 'armchair', 'round_table', 'floor_lamp');
       if (/^(bedroom|guest)/.test(r.room.id)) assert.ok(r.pieces.some((p) => /^(bed|bunk)$/.test(p.kind)), `${name}: no bed in ${r.room.id}`);
       if (/^store/.test(r.room.id)) has(r, 'provision_rack', 'basket');
-      if (/^classroom|^exam|^cafe/.test(r.room.id)) continue; // the library's own recipes, not the table
+      if (/^exam/.test(r.room.id)) continue; // the library's own recipe, not the table
       for (const p of r.pieces) for (const c of cornersOf(p)) assert.ok(inside(r.room.polygon, c), `${name}: ${p.kind} out of ${r.room.id}`);
       const solid = r.pieces.filter((p) => all[`eden:${p.kind}`].geometry.bounds_mm[1] >= 60);
       solid.forEach((p, i) => solid.slice(i + 1).forEach((q) => {
@@ -64,7 +66,7 @@ test('a bath with no room for a tub has its basin and toilet, and the tub is nam
 
 test('the words people use for a room lead to its furniture; one nobody knows says so and gets a lamp', () => {
   const to = (name) => rowOf(name, RECIPES, {}).row;
-  const said = { WC: 'toilet', 'shower room': 'bath', study: 'office', library: 'library', 'reading room': 'library', garage: 'workshop', larder: 'pantry', "Anna's bedroom": 'bedroom', 'anna-s-room': 'bedroom', 'kids-room': 'nursery', 'dining-room': 'dining', 'games room': 'playroom', loft: 'attic', lounge: 'living', 'master bath': 'bath', 'first floor': 'living', cafe: 'cafe', classroom: 'classroom', observatory: null, constructor: null };
+  const said = { WC: 'toilet', 'shower room': 'bath', study: 'office', library: 'library', 'reading room': 'library', garage: 'workshop', larder: 'pantry', "Anna's bedroom": 'bedroom', 'anna-s-room': 'bedroom', 'kids-room': 'nursery', 'dining-room': 'dining', 'games room': 'playroom', loft: 'attic', lounge: 'living', 'master bath': 'bath', 'first floor': 'living', cafe: 'cafe', classroom: 'classroom', closet: 'dressing', restaurant: 'cafe', pub: 'bar', 'main room': 'living', upstairs: 'living', 'bunk room': 'bedroom', lab: 'workshop', wash: 'bath', washroom: 'bath', gym: 'gym', observatory: null, constructor: null };
   assert.deepEqual(Object.fromEntries(Object.keys(said).map((n) => [n, to(n)])), said);
   for (const n of ROOM_NAMES) assert.equal(to(n), n);
   const { out, rooms } = furnished({ size: [9, 7], storeys: [['hall', 'observatory', 'office']] });
@@ -83,4 +85,39 @@ test('a style asked for is that style; a world without the library\'s washbasin 
   assert.match(furnished(HOUSES.two, { style: 'cottage' }).out.says, /cottage/);
   const few = Object.fromEntries(Object.entries(kinds).filter(([k]) => !/washbasin|stove/.test(k))), section = kitEntry({ name: 'house', building: HOUSES.two }, { ns: 'mine' }).entry.building;
   assert.match(furnishOps(putDown(section, 'mine:house'), top, { kinds: few, entries: all }).notes[0], /no .* furnish recipe/);
+});
+
+/** The rooms a body from outside no longer gets to once the house stands furnished. */
+function shutOff(building) {
+  const { section, rooms } = furnished(building), made = built(building), first = visited(made), boxes = Object.values(rooms).flatMap(({ room, pieces }) => pieces.filter((p) => all[`eden:${p.kind}`].geometry.bounds_mm[1] >= 60).map((p) => {
+    const [w, h, d] = all[`eden:${p.kind}`].geometry.bounds_mm, y = made.section.floors.find((f) => f.level === room.floor).y;
+    return [p.at[0] + room.pose[0] * 1_000, p.at[1] + room.pose[2] * 1_000, w / 2, d / 2, Math.round((p.yaw * 180_000) / Math.PI), y, y + h];
+  }));
+  assert.equal(section.rooms.length, made.section.rooms.length);
+  const now = visited({ section: made.section, solids: [...made.solids, ...boxes] });
+  return [...first].filter((id) => !now.has(id));
+}
+test('furniture shuts nobody off from a room, a door or the stairs', () => {
+  const up = ['landing', 'bedroom', 'bedroom', 'bath'], plans = [[['hall', 'kitchen', 'living room', 'toilet'], up], [['living room', 'kitchen', 'dining room'], ['bedroom', 'bedroom', 'bath']], [['dining room', 'kitchen', 'bath'], ['bedroom', 'studio']]];
+  for (const [name, b] of Object.entries(HOUSES)) assert.deepEqual(shutOff(b), [], name);
+  for (const size of [[7, 9], [8, 10], [10, 10]]) for (const storeys of plans) {
+    let ok = true; try { built({ size, storeys }); } catch (e) { assert.equal(e.code, 'kit.building'); ok = false; }
+    if (ok) assert.deepEqual(shutOff({ size, storeys }), [], JSON.stringify({ size, storeys }));
+  }
+  assert.deepEqual(shutOff({ round: 5.8, storeys: ['kitchen', 'office', 'bedroom'] }), []);
+});
+
+test('a shop, a cafe and a classroom of any shape: whole in the room, nothing tall before a window, a chair at every school desk', () => {
+  const shop = furnished({ polygon: [[-3.1, 2.65], [3.1, 2.65], [3.1, 0], [0, 0], [0, -2.65], [-3.1, -2.65]], storeys: ['shop'] }).rooms.shop;
+  has(shop, 'shop_shelving');
+  for (const p of shop.pieces) for (const c of cornersOf(p)) assert.ok(inside(shop.room.polygon, c), `${p.kind} out of the shop`);
+  const { section, rooms } = furnished({ size: [12, 9], storeys: [['shop', 'store', 'cafe'], ['classroom', 'hall']] }), { classroom, cafe } = rooms, of = (r, k) => r.pieces.filter((p) => p.kind === k);
+  assert.ok(of(classroom, 'school_desk').length >= 6 && of(classroom, 'school_desk').length === of(classroom, 'chair').length, classroom.pieces.map((p) => p.kind).join());
+  has(cafe, 'shop_counter', 'round_table', 'chair');
+  for (const w of section.openings.filter((o) => o.kind === 'window')) { const r = rooms[w.from]; for (const p of r.pieces) if (all[`eden:${p.kind}`].geometry.bounds_mm[1] > 1_300) assert.ok(Math.hypot(p.at[0] + r.room.pose[0] * 1_000 - w.at[0], p.at[1] + r.room.pose[2] * 1_000 - w.at[1]) > 500, `${p.kind} before ${w.id}`); }
+});
+
+test('where the first choice finds no place the room is still what its name says', () => {
+  const { living } = furnished({ size: [9, 7], storeys: [['living room', 'kitchen', 'dining room'], ['bedroom', 'bedroom', 'bath']] }).rooms;
+  assert.ok(living.pieces.some((p) => /^(sofa|bench_seat)$/.test(p.kind))); has(living, 'round_table', 'armchair', 'bookshelf');
 });

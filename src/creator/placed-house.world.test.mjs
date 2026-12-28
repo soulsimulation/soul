@@ -160,7 +160,8 @@ test('a cottage comes furnished in every room, with --bare in none; a Soul goes 
   await waitFor(() => roomsOf(nodes(), empty).length === 3, 10_000);
   assert.deepEqual(standsIn(nodes(), empty), { Bedroom: [], Kitchen: [], 'Living room': [] });
 
-  const a = god('place', 'eden:cottage', '--in', ground, '--at', '16,40'), id = placed(a);
+  // in the square, clear of the first cottage; the test world's hall begins at z 42
+  const a = god('place', 'eden:cottage', '--in', ground, '--at', '16,8'), id = placed(a);
   assert.match(a.furnished ?? '', /^its rooms got \d+ things: .*; one undo takes back house and furniture; `--bare` places a house empty$/, JSON.stringify(a));
   const put = Number(/got (\d+)/.exec(a.furnished)[1]);
   const stands = await waitFor(() => { const s = standsIn(nodes(), id); return Object.values(s).flat().length >= put ? s : null; }, 10_000);
@@ -180,7 +181,7 @@ test('a cottage comes furnished in every room, with --bare in none; a Soul goes 
   const all = nodes(), kitchen = roomsOf(all, id).find((r) => r.name === 'Kitchen'), chair = all.find((n) => plain(n.kind) === 'eden:chair' && within(all, n, kitchen.id));
   done(soul('act', `sit:${chair.id}`, '--wait'));
   done(soul('act', 'rise', '--wait'));
-  done(soul('walk', '16,50', '--wait'));
+  done(soul('walk', '16,14', '--wait'));
   assert.equal(god('undo').ok, true, 'after somebody was in it');
   await gone();
 });
