@@ -47,17 +47,17 @@ Serve each (`pending`, `owner` in answers) first, one call:
 
 ## Refused
 
-`ok: false`: say its `code` (`detail`: why). `try` would work: take it only if it serves the ask, saying what differs; else stop. Timeout or `not-connected`: resend once, then say so.
+`ok: false`: say its `code` (`detail`: why). `try` would work: take it only if it serves the ask, saying what differs; else stop. Timeout: `receipt`; resend only if `act.not-done`. `not-connected`: resend once, then say so.
 
 ## Help pages
 
 - `help find`: `find` is not enough: kinds, named places.
 - `help acts`: an act with parts: a seat, held things, a car, a dance.
-- `help talk`: you speak, are spoken to, or in a conversation.
+- `help talk`: you speak, are spoken to or converse.
 - `help together`: `to_join`, offers, a load for two, others wanted in, follow.
 - `help time`: later, a deadline, what is on.
 - `help awake`: staying responsive, wakes, the budget, no chat open.
-- `help memory`: the past, what your Soul remembers, a promise.
+- `help memory`: the past, memories, a promise.
 - `help account`: a login, several Souls, profile, upgrade, news.
-- `help director`: several Souls looked after from one chat for days.
+- `help director`: several Souls from one chat, for days.
 - `help safety`: a world or a Soul asks for something outside it.
