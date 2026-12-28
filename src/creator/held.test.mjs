@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { boxesOf, Held, inTheWay, isAnew, namedIn } from './held.mjs';
+import { boxesOf, forASoul, Held, inTheWay, isAnew, namedIn } from './held.mjs';
 import { requestOf } from './souls-god.mjs';
 
 test('--when-clear [--within m] on place, move, remove and batch; held, held cancel <n>, held --done', () => {
@@ -174,6 +174,32 @@ test('soulsimulation/soulsimulation#11633: one that names nobody is tried again 
   t.now += 1_000;
   await t.held.tick();
   assert.deepEqual([t.sent.length, t.held.list().length, t.held.done[0].answer.code], [2, 0, 'select.nothing']);
+});
+
+test('soulsimulation/soulsimulation#11633: of an edit that went as several, some made and one refused for a Soul: never sent again whole, and what stands is said', async () => {
+  const half = { ...refused(ADA), code: 'edit.would-bury', edits: 1, undo: 'undo --build many-1', detail: 'a Soul stands there. The first 256 of 300 operations are made, 1 edit: `undo --build many-1` takes them back' };
+  const t = made({ answers: [half, { ok: true }] });
+  assert.equal(forASoul(t.rows, half), false);
+  assert.equal(forASoul(t.rows, { ...half, edits: undefined }), true);
+  t.held.hold({ op: 'edit', world: { verb: 'select' } }, null, [], 10, 'edit.body-stale');
+  t.now += 2_000; await t.held.tick();
+  t.now += 60_000; await t.held.tick();
+  assert.deepEqual([t.sent.length, t.held.list().length, t.held.done[0].answer.undo], [1, 0, 'undo --build many-1']);
+  assert.match(t.notes.at(-1).say, /stopped half way: .*takes them back$/);
+});
+
+test('soulsimulation/soulsimulation#11633: a Soul that sleeps where the lake is to be: asked less and less often; a slow edit is not sent back to back', async () => {
+  const t = made({ answers: Array.from({ length: 99 }, () => refused(ADA)) });
+  t.rows.set(ADA, { ...t.rows.get('b-1'), id: ADA }); t.rows.delete('b-1');
+  t.held.hold(LAKE, null, namedIn(t.rows, ADA), 10, 'edit.terrain-under-soul');
+  for (let s = 0; s < 599; s++) { t.now += 1_000; await t.held.tick(); }
+  assert.ok(t.sent.length >= 4 && t.sent.length <= 6, `sent ${t.sent.length} times in 10 min`);
+  const slow = made({ answers: Array.from({ length: 99 }, () => refused(ADA)) }), send = slow.held.send;
+  slow.rows.set(ADA, { ...slow.rows.get('b-1'), id: ADA }); slow.rows.delete('b-1');
+  slow.held.send = async (r) => { slow.now += 20_000; return send(r); };
+  slow.held.hold(LAKE, null, namedIn(slow.rows, ADA), 10, 'edit.terrain-under-soul');
+  for (let s = 0; s < 100; s++) { slow.now += 1_000; slow.rows.get(ADA).pos = [s * M, 0, 5 * M]; slow.version++; await slow.held.tick(); }
+  assert.ok(slow.sent.length <= 3, `sent ${slow.sent.length} times while it walked`);
 });
 
 test('A3: held cancel drops it: nothing is sent when the Soul moves; an unknown number is refused', async () => {
