@@ -12,7 +12,7 @@ const FOOT = 100, SLAB = 200, HEAD = 2_000, TREAD = 250;
 /** mm: a flight's distance from the wall and from the open edge; the clear floor before its foot and after its top. */
 const OFF_WALL = 60, OFF_EDGE = 40, LANDING = 1_100, STEP_ON = 250;
 /** mm: a body stands this far, from its middle, from what is beside it (a Soul of the common size and 60 to spare); a floor it is not caught on goes on this far. */
-const BODY = 340, ON = 1_500;
+const BODY = 340, ON = 1_500, SHOULDER = 300; // on a flight nothing comes nearer than SHOULDER to its middle
 /** How far a flight goes along for each mm it rises, and how high a step is, about, mm. */
 const GOES = 1.45, RISER = 210;
 /** The fewest steps a flight is drawn with, where a high building has to do with the shapes one kind may have. */
@@ -117,6 +117,16 @@ function roams(polygon, inner, boxes, from, to, spare = 50) {
   free.forEach((v, c) => { if (v) all++; if (v && near(c, from)) visit(c); });
   while (next.length) { const c = next.pop(), x = c % wide; got++; if (x) visit(c - 1); if (x < wide - 1) visit(c + 1); if (c >= wide) visit(c - wide); if (c + wide < free.length) visit(c + wide); }
   return all > 0 && got >= MOST * all && (!spare || roams(polygon, inner, boxes, from, to, 0)) && (!to || free.some((v, c) => v === 2 && near(c, to)));
+}
+
+/** Whether a body on the way `path` up from `y0` to `y` keeps clear of `boxes`, the rail round the well below or another flight over it:
+ *  of what is higher than a step above its feet and lower than its head. */
+function passes(path, y0, y, boxes) {
+  const longs = path.slice(1).map((p, i) => len(add(p, path[i], -1))), all = longs.reduce((n, l) => n + l, 0); let done = 0;
+  return longs.every((long, i) => {
+    for (let u = 0; u < long; u += 50) { const feet = y0 + ((done + u) / all) * (y - y0), p = lerp(path[i], path[i + 1], u / long); if (boxes.some((b) => b[5] < feet + 1_800 && b[6] > feet + 220 && apart(b, p) < SHOULDER)) return false; }
+    done += long; return true;
+  });
 }
 
 /** `[x, z, half length, half thickness, turn, bottom, top]` from `a` to `b`, and as a shape. */
@@ -235,8 +245,8 @@ function built(b, most, windows = 8) {
       for (let on = 0; on < ring.all && !made; on += 150) {
         const door = crossed(s + on);
         if (door) { way ??= door; continue; }
-        const f = flight(s + on), here = [...floor.boxes, ...f.treads(steps).filter((t) => t[5] < y0 + 1_800 && t[6] > y0 + 220)];
-        if (floor.from.every((p) => walks(floor.polygon, inner, here, p, f.path[0])) && walks(f.polygon, inner, f.posts, f.path.at(-1)) && roams(floor.polygon, inner, here, floor.from[0], f.path[0]) && (k < up - 1 || roams(f.polygon, inner, f.posts, f.path.at(-1)))) { made = f; s += on; }
+        const f = flight(s + on), its = f.treads(steps), here = [...floor.boxes, ...its.filter((t) => t[5] < y0 + 1_800 && t[6] > y0 + 220)];
+        if (passes(f.path, y0, y, floor.boxes) && section.stairs.every((e) => passes(e.path, e.y0, e.y1, its)) && floor.from.every((p) => walks(floor.polygon, inner, here, p, f.path[0])) && walks(f.polygon, inner, f.posts, f.path.at(-1)) && roams(floor.polygon, inner, here, floor.from[0], f.path[0]) && (k < up - 1 || roams(f.polygon, inner, f.posts, f.path.at(-1)))) { made = f; s += on; }
       }
       if (!made) throw refuse(way ? `the stairs would cross the ${way.side} door: make the building larger, or put that door on another side` : `no room to walk to the stairs ${names}, or on from their top: make the building larger, the storey lower, or stairs.wide less`);
       const { path, polygon, posts, rail } = made;

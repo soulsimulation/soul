@@ -63,6 +63,8 @@ test('nobody is shut in on a landing, and no part of a room is cut off by the st
     { size: [10.4, 7.2], storeys: ['gym', { rooms: ['kitchen', 'library', 'office', 'shop', 'bath', 'gym'], high: 3.6 }, ['library', 'hall']] },
     { size: [7.6, 5.5], storeys: ['hall', 'bedroom', 'attic'], stairs: { wide: 1.4 }, wall: { thick: 0.3 } },
     ...[[7.6, 5.5, 1.2, 0.2], [4, 6.2, 1.4, 0.15], [3.7, 8.7, 1.4, 0.2], [5.4, 4.7, 1.2, 0.2]].map(([w, d, wide, thick]) => ({ size: [w, d], storeys: ['hall', 'bedroom', 'attic'], stairs: { wide }, wall: { thick } })),
+    // the second flight went through the rail round the well below it
+    { round: 3.6, storeys: [{ name: 'hall', high: 4.2 }, { name: 'b', high: 3 }, { name: 'c', high: 2.9 }], stairs: { wide: 1.3 }, wall: { thick: 0.3 } },
   ]) { let bad = []; const no = said(() => { bad = wrong(b); }); assert.ok(!no || /^kit\.building no room (for|to walk to) .*: (size \[|make)/.test(no), no); assert.deepEqual(bad, [], JSON.stringify(b)); }
   assert.equal(building({ size: [8, 6], storeys: [['constructor', 'hall']] }).section.rooms[0].id, 'constructor');
 });
