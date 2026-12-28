@@ -13,7 +13,7 @@ many there are. All of them count: 512 in one thing at most. `look <file>` draws
 | the stones of an arch | `"about": "z", "arc": 3.1416`: half a ring, the same to both sides of the top |
 
 - In a ring each turns with it: its top (`about` y: its front) looks away from the middle. `"turn": false`: all as written.
-- `ring` [across, up] is an oval. `start` turns the ring. `arc` and `start` as every angle: radians in a kit.
+- `ring` [across, up] is an oval. `start` turns the ring. All in the file's unit: m and radians in a kit, mm and mdeg in a record.
 - A box as wide as its share of the ring, or nearly, becomes a stone: a wedge with its neighbours' corners, no gap. A little
   less wide leaves a joint. A narrow one (a spoke, a picket) stays a box, as does one with `"wedge": false`.
 - Left out: `"skip": 3` every third, `"skip": [5, 6]` those two (a gate).

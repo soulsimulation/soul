@@ -118,6 +118,21 @@ test('a record repeats in its own units; what has no repeat is sent byte for byt
   assert.equal(JSON.parse(opsOf('define-kit', [JSON.stringify({ name: 'row', shapes: [box({ repeat: { n: 3, step: [1, 0, 0] } })] })])[0].entry).geometry.parts.length, 3);
 });
 
+test('a record written in metres by mistake is refused by name, never rounded into another thing; a harmless fraction is made whole', () => {
+  const out = (...shapes) => drawnOut({ looks: { shape: { shapes } } }), row = (more, repeat) => ({ kind: 'box', at: [0, 500, 0], size: [100, 100, 100], ...more, repeat: { n: 4, ...repeat } });
+  for (const [shapes, where] of [
+    [[row({}, { step: [0.15, 0, 0] })], '\\[0\\]\\.repeat\\.step is 0\\.15, 0, 0'], [[row({}, { ring: 2.5 })], '\\[0\\]\\.repeat\\.ring'], [[row({}, { ring: 2500, arc: 3.1416 })], '\\[0\\]\\.repeat\\.arc'],
+    [[row({ at: [0, 0.5, 0] }, { step: [150, 0, 0] })], '\\[0\\]\\.at'], [[row({}, { step: [150, 0, 0] }), { kind: 'box', at: [0, 0.5, 0], size: [100, 100, 100] }], '\\[1\\]\\.at'],
+  ]) assert.match(said(() => out(...shapes)) ?? 'nothing', new RegExp(`^kind\\.not-drawn looks\\.shape\\.shapes${where}.*a record counts in mm`), where);
+  assert.deepEqual(ats(out(row({ at: [6e-14, 500, 0] }, { step: [83.3333, 0, 0] })).record.looks.shape.shapes).map(([x]) => x), [0, 83, 167, 250]);
+});
+
+test('an activity\'s file repeats too: what goes to the world has no word of it', () => {
+  const short = JSON.parse(readFileSync(new URL('../../skills/creator/activities.md', import.meta.url), 'utf8').match(/```json\n([\s\S]*?)```/)[1]);
+  const [op] = opsOf('define-activity', [JSON.stringify({ ...short, looks: { shape: { shapes: [{ kind: 'box', at: [0, 500, 0], size: [100, 100, 100], repeat: { n: 4, step: [150, 0, 0] } }] } } })]);
+  assert.deepEqual(ats(JSON.parse(op.entry).looks.shape.shapes).map(([x]) => x), [0, 150, 300, 450]);
+});
+
 test('refused in words that say what to write, naming the shape and which copy', () => {
   const no = (repeat, more = {}) => said(() => parts(box({ ...more, repeat })));
   for (const [repeat, why] of [

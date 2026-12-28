@@ -964,7 +964,7 @@ export function definitionOf(verb, words) {
   let json;
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') { const { record, said } = drawnOut(json); return said ? { entry: JSON.stringify(record), said } : { entry: text }; }
-  if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
+  if (verb === 'define-activity') { const { record, said } = drawnOut(activityRecord(text, args[0], ns)); return { entry: JSON.stringify(record), ...(said ? { said } : {}) }; }
   const { entry, not_carried, said } = kitEntry(json, ns ? { ns } : {});
   return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}), ...(said ? { said } : {}) };
 }

@@ -33,6 +33,15 @@ function turnsOf(m, unit) {
   };
   return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, num((v * unit.turn) / (2 * Math.PI), unit)]).filter(([, v]) => v !== 0));
 }
+/** In a record a fraction this small is metres, radians or degrees by mistake. Written out it would be rounded away and nobody told, so it is
+ *  refused here, as the world refuses it on a shape without a repeat. */
+const LEAST = { at: 10, position: 10, pos: 10, from: 10, to: 10, pivot: 10, step: 10, ring: 10, yaw: 361, pitch: 361, roll: 361, arc: 361, start: 361 };
+function inUnit(o, where, unit) {
+  if (unit.whole) for (const [k, least] of Object.entries(LEAST)) {
+    const v = [o[k]].flat().filter(Number.isFinite);
+    if (v.some((x) => Math.abs(x - Math.round(x)) > 1e-3) && v.every((x) => Math.abs(x) < least)) throw refused(`${where}.${k} is ${v.join(', ')}: a record counts in mm and thousandths of a degree, a kit (define-kit) in metres and radians`);
+  }
+}
 const num = (v, unit) => { const n = unit.whole ? Math.round(v) : Math.round(v * 1e6) / 1e6; return n === 0 ? 0 : n; };
 
 /** A ring's places: `at(length)` the angle that lies so far along it from where it begins. An oval's are as far apart as a round one's. */
@@ -54,6 +63,7 @@ function readRepeat(s, where, unit) {
   const r = s.repeat, no = (why) => refused(`${where}.repeat${why}`);
   if (!r || typeof r !== 'object' || Array.isArray(r)) throw no(' is {"n": 12, "step": [x, y, z]} along a line, or {"n": 12, "ring": r} round at');
   for (const k of Object.keys(r)) if (!FIELDS.includes(k)) throw no(`.${cleanName(k)} is none of its fields: n, with step or to (a line), or with ring, about, arc, start, turn, wedge (a ring); skip`);
+  inUnit(r, `${where}.repeat`, unit);
   const n = r.n ?? r.count;
   if (!Number.isInteger(n) || n < 1 || n > MOST) throw no(`.n is how many there are, a whole number, 1 to ${MOST}`);
   if ([r.step, r.to, r.ring].filter((v) => v !== undefined).length !== 1) throw no(' has one of step ([x, y, z] from each to the next), to (where the last one stands) and ring (how far from at they stand round it)');
@@ -140,6 +150,7 @@ export function writtenOut(list, unit, { where = 'shapes', most = Infinity } = {
     for (const [i, s] of items.entries()) {
       const name = `${at}[${i}]`, group = s && typeof s === 'object' && s.shapes !== undefined;
       if (!s || typeof s !== 'object' || Array.isArray(s)) { shapes.push(s); from.push(name); continue; } // no shape: said by whoever reads it
+      inUnit(s, name, unit);
       if (group) {
         if (!some(s.shapes)) throw refused(`${name}.shapes is the list of shapes of a group`);
         const odd = Object.keys(s).find((k) => !['at', 'position', 'pos', 'yaw', 'pitch', 'roll', 'repeat', 'shapes', 'name'].includes(k));
