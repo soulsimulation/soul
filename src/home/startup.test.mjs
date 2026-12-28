@@ -113,6 +113,14 @@ test('the start starts each Soul with work of its own: a schedule entry, or list
   assert.deepEqual([r.ok, r.started, r.failed], [false, ['s_rule'], [{ soul: 's_listen', code: 'no-route' }]]);
 });
 
+test('a habit, a standing yes and a wake rule are work of its own too, while they last', () => {
+  const now = Date.now(), over = now - 1, saved = { s_habit: { habits: { rules: [{ id: 'h1' }] } }, s_yes: { reflex: { rules: [{ id: 'r1', fired: 0, max: 3, expiresAt: now + 1000 }] } }, s_wake: { wake: { rules: [{ id: 'w1', expiresAt: null }] } },
+    s_over: { reflex: { rules: [{ id: 'r1', fired: 0, max: 3, expiresAt: over }, { id: 'r2', fired: 3, max: 3, expiresAt: now + 1000 }] }, wake: { rules: [{ id: 'w1', expiresAt: over }] } }, s_none: { habits: { rules: [] } }, s_odd: 'half a fi' };
+  const home = newHome(Object.keys(saved));
+  for (const [soul, s] of Object.entries(saved)) writeFileSync(runtimeOf(home, soul).state, typeof s === 'string' ? s : JSON.stringify(s));
+  assert.deepEqual(startupSouls(home), ['s_habit', 's_yes', 's_wake']);
+});
+
 test('doctor\'s reading: a repeating rule whose client has not run since the computer started', () => {
   const home = newHome(['s_old', 's_new', 's_never', 's_once', 's_quit']);
   const now = Date.now(), bootAt = now - 3_600_000;

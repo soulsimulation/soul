@@ -4,7 +4,7 @@
 // `startup`: the question the agent asks once, with its app's question form, in a turn with no request of its owner's
 // to answer; never in a reply to one (it had come with `listening yes`, and so ended every first reply). On the
 // owner's yes, `automation startup yes` writes the per-system start entry (`../away/install.mjs`, `installStartJob`): as the owner logs in, the OS runs `automation startup run`,
-// which starts the background process of each Soul with work of its own (a schedule entry, or listening on) and does
+// which starts the background process of each Soul with work of its own (a rule of any kind, or listening on) and does
 // nothing else: no model, no turn, no agent run. `automation startup no` takes the entry away, in one command.
 //
 //   <home>/startup/answer.json   the owner's answer and when (`{answer: 'yes'|'no', at}`); with none, the question
@@ -43,12 +43,18 @@ export const startupAsk = (home, souls) => (startupOf(home) || !startupSouls(hom
 export const repeats = (e) => Boolean(e.every || e.interval);
 export const repeatingOf = (home, soul) => readSchedule(schedulePath(home, soul)).entries.filter(repeats);
 
+/** Whether a Soul has a rule that lives in what its client saved: a habit, a standing yes to an offer, a wake rule. */
+function keepsRules(home, soul, now) {
+  let s; try { s = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')); } catch { return false; } // never ran
+  const lasts = (r) => !Number.isFinite(r?.expiresAt) || r.expiresAt > now;
+  return [s.habits?.rules, s.wake?.rules, s.reflex?.rules?.filter((r) => !(r.fired >= r.max))].some((rules) => Array.isArray(rules) && rules.some(lasts));
+}
 /** The Souls whose processes the start entry starts: each with a login, not quit by its owner, and with work of its
- *  own: a schedule entry, or its owner's yes to listening. */
-export function startupSouls(home, souls = soulsWithTokens(home)) {
+ *  own: a rule of any kind (`rule`), or its owner's yes to listening. */
+export function startupSouls(home, souls = soulsWithTokens(home), now = Date.now()) {
   return souls.filter((soul) => {
     if (existsSync(runtimeOf(home, soul).quit)) return false;
-    return readSchedule(schedulePath(home, soul)).entries.length > 0 || listeningOf(join(home, 'souls', soul))?.answer === 'yes';
+    return readSchedule(schedulePath(home, soul)).entries.length > 0 || listeningOf(join(home, 'souls', soul))?.answer === 'yes' || keepsRules(home, soul, now);
   });
 }
 
