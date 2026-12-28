@@ -2,7 +2,7 @@
 // `fields`) and the kinds' entries the home keeps: the extent of what stands on the ground, the buildings (a thing with
 // rooms in it), the named things, the roads and paths, and the land-use zones, each with its centre and size in metres.
 // Read only. A centre is its frames' spots added up, mm in each parent, so a thing inside a turned frame is approximate;
-// a building or anything on the open ground is exact. At most MAP_MOST of each, the rest counted. A thing's name is its
+// a building or anything on the open ground is exact. At most `most` (MAP_MOST) of each, the rest counted; `map --full` gives them all. A thing's name is its
 // own (describe's `name`: a title, a name given it), never the words its other fields hold (#5006 row 17); a building
 // is the thing whose rooms stand in it, directly or on its floors. What is laid along a line or over an area stands at
 // its parent's origin: its line or outline (the daemon's `space`) says where it is and how big.
@@ -25,7 +25,7 @@ function laidOver(n) {
 /** `{ ok, extent, arrives, buildings, named, roads, zones }`, each list `{ shown: [...], more }`; `arrives` is where
  *  the world's host puts new Souls, `[x, z]` metres on the open ground, or null when the world says none. `shapes`: the
  *  nodes of the daemon's `space`, for what is laid. */
-export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, pointField = 93, shapes = [] } = {}) {
+export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, pointField = 93, shapes = [], most = MAP_MOST } = {}) {
   const nodes = new Map(d.nodes.map((n) => [String(n.id), n]));
   const laid = new Map(shapes.map((n) => [String(n.id), laidOver(n)]).filter(([, l]) => l));
   const world = new Map();
@@ -43,7 +43,7 @@ export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, poin
     const [x, , z] = centre(String(n.id)), s = size(n), l = laid.get(String(n.id)), [mx, mz] = l?.middle ?? [0, 0];
     return { id: n.id, kind: n.kind, ...(typeof n.name === 'string' ? { name: n.name } : {}), at: [m(x + mx), m(z + mz)], ...(s ? { size: s } : {}), ...(l?.along ?? {}) };
   };
-  const list = (rows) => ({ shown: rows.slice(0, MAP_MOST), ...(rows.length > MAP_MOST ? { more: rows.length - MAP_MOST } : {}) });
+  const list = (rows) => ({ shown: rows.slice(0, most), ...(rows.length > most ? { more: rows.length - most } : {}) });
   const byX = (a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1];
   // the ground: a root's child that holds the world's things (the one most of them stand in)
   const roots = d.nodes.filter((n) => n.parent == null).map((n) => String(n.id));

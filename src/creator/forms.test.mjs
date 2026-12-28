@@ -15,7 +15,7 @@ test('god <verb> --help answers with that verb\'s forms, and sends nothing', () 
   for (const f of ['--at x,y,z', '--yaw r', '--facing', '--row', '--beside', '--on <id>', '--what']) assert.ok(forms.includes(f), f);
   assert.doesNotMatch(forms, /#\d{4}/, 'no issue numbers');
   assert.match(requestOf(['sky', '--sun', '--help']).forms, /^god sky/, 'last word too');
-  assert.match(requestOf(['free', '-h']).forms, /free WxD --near/);
+  assert.match(requestOf(['free', '-h']).forms, /free WxD \[--near/);
   assert.match(requestOf(['look', '--help']).forms, /--eyes/);
 });
 

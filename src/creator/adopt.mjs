@@ -403,6 +403,13 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
       note: 'Nothing was sent. Tell your owner `made.told`, and look at the file if you can; `next` brings it into the world.' };
   }
 
+  if (a.dry) {
+    // `check adopt`: the record as it is defined, but for the model, whose name in the world only its upload gives
+    const { model: _, ...looks } = record.looks, tried = await ask({ op: 'check', ops: [{ op: 'define', name: 1, entry: JSON.stringify({ ...record, looks }) }] });
+    return { ok: tried.ok !== false, sent: false, kind: a.kind, measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, record,
+      ...(tried.ok === false ? { code: tried.code ?? 'adopt.define', detail: tried.detail ?? 'the world refused the record' } : { note: `Nothing was sent. The model is within the limits, and its record is good as this client reads it; not tried: the upload itself${a.place ? ', and the place, which is looked for once the kind is there' : ''}.` }) };
+  }
+
   const up = await ask({ op: 'upload', path: file }, 120_000);
   if (up?.ok === false) return up;
   const kept = keepUpload(home, up);

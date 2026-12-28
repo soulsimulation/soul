@@ -5,8 +5,9 @@
 //
 //   where <x,z|name|id>                   the room and the areas it is in, and the nearest things
 //   clear <x,z|name|id> --size WxD         whether a W x D footprint there is free of things and buildings, and what is in it
-//   free WxD --near <x,z|name|id>          the nearest such footprint that is free, searched outward to FREE_M; from the
-//                                          copy also its ground in words (`ground-words.mjs`)
+//   free WxD [--near <x,z|name|id>]        the nearest such footprint that is free, searched outward to FREE_M; with no
+//                                          place, from where new Souls arrive; from the copy also its ground in
+//                                          words (`ground-words.mjs`)
 //
 // What fills ground is a thing's footprint (its solids, at any height) or a building's room outline; a thing with no
 // solids counts as a disc of THING_M. Areas (a plaza, a quarter) hold ground and never fill it, nor do roads and paths;
@@ -30,7 +31,9 @@ import { pointOf } from './said.mjs';
 import { distance } from './things.mjs';
 import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
 
-export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id> [--most <1-8>] [--within <m>]  [--page <url>]';
+export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD [--near <x,z|name|id>] [--most <1-8>] [--within <m>]  [--page <url>]';
+/** The root's field for where new Souls arrive, `[x, z]` mm on the open ground (map.mjs). */
+const F_ARRIVES = 93;
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
 export const GATHER_M = 80, FREE_M = 60, STEP_M = 1, THING_M = 0.5;
 /** The most things a words-`look` lists as in the named one. */
@@ -40,8 +43,9 @@ const NEAREST = 6;
 export const SPOTS_MOST = 8, WITHIN_M = 250;
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
+const SIZE = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/;
 const size = (t) => {
-  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(t ?? ''));
+  const m = SIZE.exec(String(t ?? ''));
   if (!m || +m[1] <= 0 || +m[2] <= 0 || +m[1] > 500 || +m[2] > 500) throw fail('usage', `a size is WxD in metres, up to 500, not ${t}. ${USAGE}`);
   return [+m[1], +m[2]];
 };
@@ -53,10 +57,17 @@ export function parseSpace(verb, args) {
   if (verb === 'where') { if (a.length !== 1) throw fail('usage', USAGE); return { verb, at: a[0], page }; }
   if (verb === 'clear') { const s = take('--size'); if (a.length !== 1) throw fail('usage', USAGE); return { verb, at: a[0], size: size(s), page }; }
   if (verb === 'free') {
-    const near = take('--near'), whole = (k, least, most) => { const v = take(k); if (v === undefined) return undefined; if (!/^\d+$/.test(v) || +v < least || +v > most) throw fail('usage', `${k} is a whole number from ${least} to ${most}. ${USAGE}`); return +v; };
+    // `10 8` is `10x8`; a word beside the size is the place; with none it looks round where new Souls arrive (`runSpace`)
+    const whole = (k, least, most) => { const v = take(k); if (v === undefined) return undefined; if (!/^\d+$/.test(v) || +v < least || +v > most) throw fail('usage', `${k} is a whole number from ${least} to ${most}. ${USAGE}`); return +v; };
     const most = whole('--most', 1, SPOTS_MOST), within = whole('--within', 1, WITHIN_M);
-    if (a.length !== 1 || !near) throw fail('usage', USAGE);
-    return { verb, at: near, size: size(a[0]), page, ...(most ? { most } : {}), ...(within ? { within } : {}) };
+    let near = take('--near') ?? take('--at');
+    const s = take('--size');
+    const n = (t) => /^\d+(?:\.\d+)?$/.test(t ?? '');
+    if (s !== undefined) a.unshift(s);
+    if (n(a[0]) && n(a[1])) a.splice(0, 2, `${a[0]}x${a[1]}`);
+    if (near === undefined && a.length === 2) [near] = a.splice(SIZE.test(a[0]) ? 1 : 0, 1);
+    if (a.length !== 1) throw fail('usage', USAGE);
+    return { verb, at: near ?? null, size: size(a[0]), page, ...(most ? { most } : {}), ...(within ? { within } : {}) };
   }
   throw fail('usage', USAGE);
 }
@@ -967,20 +978,22 @@ async function saidGround(out, { space, size: sz, nodes, ask }) {
  * `--page`, or with no creator here, from the page drawn on this machine.
  */
 export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd(), pw, ask = null } = {}) {
-  const o = parseSpace(verb, args);
+  const o = parseSpace(verb, args), noPlace = o.at === null;
+  if (noPlace) o.at = '0,0';
   if (ask && !o.page) {
+    if (noPlace) { const f = await ask({ op: 'fields' }), p = f?.fields?.[F_ARRIVES]; if (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) o.at = p.map((mm) => mm / 1000).join(','); }
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
     const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...space.ways(), ...space.waters()] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
     const said = verb === 'free' ? await saidGround(out, { space, size: o.size, nodes, ask }) : {};
-    return { ok: true, ...out, ...said, from: 'copy', version: at };
+    return { ok: true, ...out, ...said, ...(noPlace ? { looked_round: `${o.at === '0,0' ? 'the middle of the world' : 'where new Souls arrive'}, ${o.at} (no --near)` } : {}), from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
   const roots = playwrightRoots(home, env, cwd);
   return withWorld({ address: page, profile: join(home, 'cache', 'shoot-browser'), size: [640, 360], pw: pw !== undefined ? pw : findPlaywright([...roots, globalNodeModules()]) }, async (p) => {
     const input = await p.evaluate(gatherSpace, [o.at, reachOf(verb)]);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the page; give x,z or an id describe lists`);
-    return { ok: true, ...answerOf(verb, o, input), t: input.t };
+    return { ok: true, ...answerOf(verb, o, input), ...(noPlace ? { looked_round: 'the middle of the world, 0,0 (no --near)' } : {}), t: input.t };
   });
 }
 
