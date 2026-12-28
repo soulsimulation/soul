@@ -7,10 +7,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { takeFrom } from '../upgrade/served.mjs';
 import { client, ownNames } from './client.mjs';
 import { help } from '../cli/souls.mjs';
+import { commandPath } from '../cli/command-names.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'develop-client-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -46,7 +47,7 @@ test('without --yes it says what the world lacks and what would be fetched, and 
   assert.deepEqual(asked, [SITE]);
   assert.deepEqual(a.missing, { soul: ['sing'], soul_pages: ['songs'], god: ['customs'], god_pages: ['movements'] });
   assert.match(a.say, /has client 0\.6\.40; your own site serves 0\.6\.42\. Not known there: sing, god customs, help songs, god help movements\. On your owner's yes/);
-  assert.equal(a.then, `develop client ${w.folder} --yes`); assert.ok(a.bytes > 0);
+  assert.equal(a.then, `develop client ${commandPath(w.folder)} --yes`); assert.ok(a.bytes > 0);
   assert.equal(readFileSync(join(w.home, 'config.json'), 'utf8'), before);
 });
 
@@ -109,7 +110,7 @@ test('typed as a command it answers: the program names its own commands and does
       req.write = req.setTimeout = req.destroy = () => req;
       req.end = () => { setImmediate(() => took(Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { statusCode: 200, headers: {}, headersDistinct: {} }))); return req; };
       return req; };`);
-  const r = spawnSync(process.execPath, ['--import', net, fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), 'develop', 'client', w.folder],
+  const r = spawnSync(process.execPath, ['--import', pathToFileURL(net).href, fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), 'develop', 'client', w.folder],
     { cwd: root, encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH, HOME: join(home, '..'), SOULS_HOME: home } });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const a = JSON.parse(r.stdout);
