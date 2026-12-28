@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { on: [windows-2025, ubuntu-24.04] }
+      matrix: { on: [windows-2025], beside: [3, 6, 10] }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,10 +24,13 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: The answer to stop, when the one who asked is held up
+      - name: Requests cut off with no answer, and whether the program is still there
         shell: bash
         run: |
-          run() { echo "== $1"; node --test --test-reporter=tap src/daemon/why-held.test.mjs > out.txt 2>&1 || true; grep -E "HELD|^not ok|error:" out.txt | sort | uniq -c || true; }
-          run "as it is"
-          sed -i 's/setTimeout(() => process.exit(0), 1000).unref();/setTimeout(() => process.exit(0), c \&\& !c.destroyed ? 10_000 : 1000).unref();/' src/daemon/daemon.mjs; git diff --stat
-          run "waits 10 s for the one who asked"
+          export CUTS="$RUNNER_TEMP/cuts.txt"; : > "$CUTS"
+          for k in 1 2 3; do node pipe-micro.mjs 60 & done; wait
+          end=$((SECONDS + 900)); : > reds.txt
+          worker() { n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); node --test --test-reporter=tap "$2" > "out-$1.txt" 2>&1 || { echo "RED $2"; grep -aE "^not ok|code:|error:" "out-$1.txt" | head -6; }; done; echo "RUNS $2 $n"; }
+          for k in $(seq ${{ matrix.beside }}); do worker $k src/daemon/repeat.test.mjs & done
+          worker f src/daemon/first-read.test.mjs & worker e src/daemon/start-ending.test.mjs &
+          wait; sort "$CUTS" | uniq -c | sort -rn | head -60

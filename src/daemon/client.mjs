@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -50,22 +50,30 @@ const closed = () => Object.assign(new Error('the Soul\'s program ended before i
 export function request(socket, req, ms = 5000) {
   return new Promise((ok, fail) => {
     const c = atSocket(socket, (path) => createConnection(path));
-    let buf = '', late = null, reached = false;
+    let buf = '', late = null, reached = false; const at0 = performance.now(); let atC = null, errs = null;
     // soulsimulation/soulsimulation#8638: when this process was itself held past `ms` (a stalled disk, its own work),
     // the loop runs its due timers before it reads what came meanwhile: an answer already here would be thrown away and
     // the daemon said not to answer. So the time's end gives the loop one turn to read it, and only then fails.
     const timer = setTimeout(() => { late = setImmediate(() => { c.destroy(); fail(notAnswering(req, ms)); }); }, ms);
     const settle = () => { clearTimeout(timer); clearImmediate(late); };
-    c.on('connect', () => { reached = true; c.write(JSON.stringify(req) + '\n'); });
+    c.on('connect', () => { reached = true; atC = performance.now(); c.write(JSON.stringify(req) + '\n'); });
     c.on('data', (d) => {
       buf += d;
       const k = buf.indexOf('\n');
       if (k >= 0) { settle(); c.end(); ok(JSON.parse(buf.slice(0, k))); }
     });
     // Reset while it still stood in line (Linux): it was never let in, so nothing was sent, as where nobody listens.
-    c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : !CUT.includes(e.code) ? e : reached ? closed() : Object.assign(e, { code: 'ECONNREFUSED' })); });
+    c.on('error', (e) => { errs = e.code; settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : !CUT.includes(e.code) ? e : reached ? closed() : Object.assign(e, { code: 'ECONNREFUSED' })); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
-    c.on('close', () => { settle(); fail(closed()); });
+    c.on('close', () => { settle(); fail(closed());
+      if (buf.indexOf('\n') < 0 && !errs && req?.op !== 'probe' && process.env.CUTS) {
+        const row = { op: req?.op, connected: atC === null ? null : Math.round(atC - at0), ms: Math.round(performance.now() - at0), got: buf.length, wrote: c.bytesWritten, late: late !== null };
+        const p = createConnection(atSocket(socket, (x) => x)); let said = '';
+        p.on('connect', () => p.write('{"op":"status","peek":true}\n')); p.on('data', (d) => { said += d; if (said.includes('\n')) { p.end(); tell(`alive pid ${JSON.parse(said).pid} uptime ${JSON.parse(said).uptimeS ?? ''}`); } });
+        p.on('error', (e) => tell(`gone ${e.code}`)); p.on('close', () => tell('cut again'));
+        let told = false; const tell = (then) => { if (told) return; told = true; try { appendFileSync(process.env.CUTS, `CUT ${process.argv[1]?.split(/[\\/]/).pop()} ${JSON.stringify(row)} then ${then}\n`); } catch {} };
+      }
+    });
   });
 }
 
