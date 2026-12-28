@@ -151,3 +151,12 @@ test('one code of several causes: the way on is that of the cause', () => {
   assert.match(fix('select.nothing', 'all 3 are mine:lamp@1f212e34 already; nothing changed'), /nothing is left/);
   assert.match(fix('select.nothing', 'nothing matches; nothing changed'), /widen the filters/);
 });
+
+test('a record refused for its measures, or for a change this world is too old for, says what to do about that', () => {
+  const fix = (code, detail) => withFix({ ok: false, code, detail }).fix;
+  assert.match(fix('kind.invalid', 'operation 0: mine:bench has another physical revision, use a distinct name'), /give it a name of its own/);
+  assert.match(fix('kind.invalid', 'forms.reply.effects.0.change: this world does not know the change "draw"; it knows set, link'), /use those the detail names.*an older one/);
+  assert.match(fix('kind.invalid', 'geometry: missing'), /a souls-entry\/1 record/, 'any other keeps the record to copy');
+  assert.match(fix('edit.batch', 'mine:well (ab-12) at 1, 2: "Yes. | No." is not a name (ASCII, at most 64). Nothing changed'), /a state that holds a text is set by its name, `set <id>/);
+  assert.match(fix('edit.batch', 'operation 0: "frame 1" is not a name (ASCII, at most 64)'), /in a batch, .*"title": "rack frame 1"/, 'a text among the fields of a batch');
+});

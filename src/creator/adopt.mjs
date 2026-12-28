@@ -31,7 +31,7 @@
 import { cleanEntry, otherNameWrong } from '../soul/clean.mjs';
 import { commandPath, quotedWords } from '../cli/command-names.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
-import { takeOpt, usage } from './flags.mjs';
+import { noMore, takeOpt, usage } from './flags.mjs';
 import { COMPASS } from './space.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
@@ -66,6 +66,8 @@ export function adoptOf(words) {
   if (about !== undefined && (!ABOUT.test(about) || about.length > ABOUT_MOST)) throw usage(`--about is one plain line of at most ${ABOUT_MOST} characters, without < and >: --about 'a red enamel chair'`);
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
+  if (args.includes('--instead')) throw usage('--instead goes with define: adopt it without --place, then `define kinds-own/<namespace>.<name>.json --instead <id>` (its record, in the home); nothing was sent');
+  noMore(args, 1, HOW);
   if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
