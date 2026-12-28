@@ -310,7 +310,23 @@ async function filled(home) {
   try { const wrote = await fillHistory(home); return wrote.length ? { history: wrote } : {}; } catch { return {}; }
 }
 
-const ROLLBACK_NOTE = 'Today\'s client is back with its Souls; its upgrade passes over the client left until a world serves a newer one.';
+const ROLLBACK_NOTE = 'The earlier client is back with its Souls; its upgrade passes over the client left until a world serves a newer one.';
+
+/**
+ * What `upgrade` says when it asked for no Soul: the Souls this client runs are counted first, so nobody reads that theirs
+ * are gone, and those whose crossing was refused under a day ago (`refused`, their number) are told apart from them.
+ */
+function noneAsked(home, refused = 0) {
+  const { souls = {} } = readJson(join(home, 'config.json')), one = refused === 1;
+  const here = Object.entries(credentialsOf(home).souls).filter(([id, worlds]) => !souls[id]?.retiredAt && Object.values(worlds ?? {}).some((w) => V2_TOKEN.test(w?.token))).length;
+  if (refused) {
+    return `${one ? 'One Soul' : `${refused} Souls`} of this home still ${one ? 'belongs' : 'belong'} to the earlier client: bringing ${one ? 'it' : 'them'} over was refused less than a day ago, so ${one ? 'it was' : 'they were'} not asked for again now. `
+      + `\`upgrade\` asks again a day after a refusal; \`souls\` says why.${here ? ` Your other ${here === 1 ? 'Soul is here and needs' : `${here} Souls are here and need`} nothing.` : ''}`;
+  }
+  if (!here) return 'No Soul is paired in this home, so there was none to bring over from the earlier client. To pair one, run `pair`.';
+  return here === 1 ? 'Your Soul is here. It does not have to be brought over from the earlier client, so there is nothing to do for it.'
+    : `Your ${here} Souls are all here. None of them has to be brought over from the earlier client, so there is nothing to do for them.`;
+}
 
 // 4 Dec: the agent runs `upgrade` at every session's start, and a pair request never expires (directoryd #2258), so
 // while the detached half of an earlier `upgrade` is alive and waits on its owners no other is started: its asks are
@@ -350,8 +366,8 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
   const waiting = all.filter((s) => !parked[record.souls[s.old]] && recentRefusal(home, s.old, now()));
   const souls = all.filter((s) => !waiting.includes(s));
   const waits = waiting.map((s) => waitingOf(s.old, recentRefusal(home, s.old, now())));
-  if (!souls.length && waits.length) return { ok: true, upgraded: false, souls: waits, note: 'No Soul was asked for: each refused crossing is asked for again a day after it was refused.', ...(await filled(home)) };
-  if (!souls.length) return { ok: true, upgraded: false, note: 'No Soul of today\'s client is left in this home.', ...(await filled(home)) };
+  if (!souls.length && waits.length) return { ok: true, upgraded: false, souls: waits, note: noneAsked(home, waits.length), ...(await filled(home)) };
+  if (!souls.length) return { ok: true, upgraded: false, note: noneAsked(home), ...(await filled(home)) };
   const log = join(home, 'upgrade.log'), pending = finishing(home, now());
   if (pending && !logLines(log).some((l) => l.done)) {
     const asks = asksOf(logLines(log)), held = heldOf(logLines(log));
