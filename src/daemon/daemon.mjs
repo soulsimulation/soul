@@ -183,7 +183,7 @@ import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } fr
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
-import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rememberRooms, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
@@ -236,6 +236,8 @@ import { Table } from '../reflex/reflex.mjs';
 import { STATE_CHANGED, Wakes, addressedWords, ruleMaker, saysName } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
+import { weatherOf, weatherText } from '../clock/weather.mjs';
+import { customsOf, customsTeller, customsToCreator } from '../brief/customs.mjs';
 import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/changes.mjs';
 import { stateNeedsOnly } from '../check/state-fix.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
@@ -262,6 +264,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { flushed } from '../home/flushed.mjs';
 import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
+import { doesAsked } from '../together/together.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedForms, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
@@ -277,7 +280,7 @@ import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchi
 import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, lastTouched, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
@@ -458,6 +461,7 @@ const kept = async (written) => {
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
+const tellCustoms = customsTeller(); // soulsimulation/soulsimulation#11545: whole once, then in one line
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
 // soulsimulation/soulsimulation#7239: the copy is kept by applying the stream's entries
@@ -602,6 +606,8 @@ const replacedBy = new Map(); // #5670: a serving act → the agent's newer move
 const endedOf = new Map(); // #5920: the latest own acts' ends, {kind, reason}: a replacer's end may come before the one it replaced
 const mailGot = new Map(); // #5670: a message → when this daemon was given it (ms, this machine's clock)
 const replyOf = new Map(); // C15: a message's reply, sent with its close
+let saidAt = 0; // when the last of these came here, ms
+const metresOf = (p) => [Number(p[0]) / 1e6, Number(p[2]) / 1e6];
 const saidOf = new Map(); // what a creator's last messages were about (id → `said`), kept past their close for `look --message`
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
@@ -1527,7 +1533,7 @@ function onText(text, sock) {
     return;
   }
   if (seat.grant.actor === 'creator') Object.assign(m, splitAbout(m.text)); // what the page had selected, beside the words
-  if (m.said) { saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
+  if (m.said) { saidAt = Date.now(); saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
   mail.set(m.id, m);
   if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
     closedMail.delete(m.id);
@@ -2056,8 +2062,9 @@ function dial() {
       // #4978: an answer to another client of this Soul is not this one's; an own intent sent under a later sequence
       // is answered under the one its agent was told.
       if (a !== '-' && state.alias[a] === undefined && foreign(Number(a))) { counts.foreign++; save(); return; }
-      // Refused by the gateway before the world took it: the other client may number it.
-      if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use')) lent(Number(a));
+      // Refused by the gateway before the world took it: the other client may number it. One asked about again (soul#849)
+      // is this client's own, still under way from a socket it had before: its answer comes under it, and is read.
+      if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use') && !(d === 'intent.seq-in-use' && editsWaiting.get(Number(a))?.asks)) lent(Number(a));
       if (a !== '-' && state.alias[a] !== undefined) {
         const told = state.alias[a];
         if (Number(c) !== 3) delete state.alias[a];
@@ -2661,7 +2668,9 @@ function onEntry(e, raw = null) {
       // Who declined, or did not answer (the event's field 3), for the offerer. One asked is told its offer's `from`,
       // and the offer's word from the offer it was told of (its node may never have been in this Soul's copy).
       const was = n?.from ? logged.findLast((x) => (x.what === 'offered' ? x.offer : x.what === 'invited' ? x.conversation : null) === n.conversation) : null;
-      if (n) note({ ...n, ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
+      // soulsimulation#10932: one asked sees what its members do, in order, before it says yes
+      const does = n?.kind === 'together' && n.what === 'offered' ? doesAsked(activitiesServed(home, seat.world), ev.fields?.[2], ev.fields?.[9]) : null;
+      if (n) note({ ...n, ...(does ? { does } : {}), ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
     // #8522: an end's notice names its event (field 5) by the calendar's facts: its title and when it ended
     // #9552: what the world says to this member of its hold, in words: one such event is in an entry of its own
@@ -3432,6 +3441,7 @@ function heldKinds() {
     // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
     const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
     const entries = folderKinds(dir, me?.kind);
+    rememberRooms(copy, entries); // a house placed since the world began: its rooms by name
     const kinds = { ...definedIn(copy, markerBindings.value), ...entries };
     // Kinds that say the same are the same object (`sameKinds`), so the state's memo of records holds across a changed
     // copy and a bindings answer that brought nothing new; and so do the same world's words for them, so `find`'s index
@@ -3563,6 +3573,7 @@ const OPS = new Set([
   'import-look',
   'inspect',
   'kept',
+  'last-place',
   'lie',
   'listen',
   'look',
@@ -3572,6 +3583,7 @@ const OPS = new Set([
   'next', 'printed',
   'now',
   'object',
+  'outcome',
   'pending',
   'plan',
   'pray',
@@ -3730,6 +3742,15 @@ async function answer(req, conn = null) {
       if (mail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
       return { ok: false, code: 'look.message-unknown', detail: `no message ${id} here: pending lists those still open` };
     }
+    // soulsimulation/soulsimulation#11580: the spot this creator was last at, [x, z] m: where its owner's newest message points
+    // (what they had selected, the point they clicked, what they looked at), or what its own last edit touched, the later.
+    case 'last-place': {
+      const said = [...saidOf.values()].at(-1), rows = rowsOf(copy), told = said ? saidAt : 0;
+      const spots = { message: () => { const s = said?.selected?.find((x) => x.at ?? spotOf(rows, x.id)); if (s) return s.at?.split(',').map(Number) ?? metresOf(spotOf(rows, s.id)); if (said?.box) return [(said.box[0] + said.box[2]) / 2, (said.box[1] + said.box[3]) / 2]; const p = said?.point ?? said?.view?.to; return p ? [p[0], p[2]] : null; },
+        edit: () => { for (const [i, one] of (lastTouched?.ids ?? []).entries()) { const p = spotOf(rows, one) ?? lastTouched.spots[i]; if (p) return metresOf(p); } return null; } };
+      for (const by of told > (lastTouched?.ms ?? 0) ? ['message', 'edit'] : ['edit', 'message']) { const at = spots[by](); if (at) return { ok: true, by, at }; }
+      return { ok: true };
+    }
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It
       // sends nothing and takes nothing. A daemon just signed in waits for the gateway's first read of the mailbox
@@ -3878,6 +3899,7 @@ async function answer(req, conn = null) {
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
         ...(req.worn === true ? { worn: wornOf([...rows.values()].find((r) => r.soul === ME), signedIn && confirmedAt !== null && !ageNow().stale) } : {}), // soulsimulation#11007: `cast up`'s second run
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
+        ...(seat.grant.actor === 'creator' && customsOf(rows) ? { customs: customsToCreator(customsOf(rows).words) } : {}), // soulsimulation/soulsimulation#11545: a copied world brings the first creator's along
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
     }
@@ -3896,8 +3918,9 @@ async function answer(req, conn = null) {
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(apart ? { take_down: apart } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
     const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
-    const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
-    return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
+    const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy))), lookWeather = { ...(weather ? { weather } : {}), ...tellCustoms(customsOf(rowsOf(copy)), Boolean(req.away), req.quiet === true) }; // soulsimulation/soulsimulation#11526, #11545
+    const lookMost = BRIEF_MOST - CLOCK_BYTES - (Object.keys(lookWeather).length ? Buffer.byteLength(JSON.stringify(lookWeather)) - 1 : 0) - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
+    return closing({ ok: true, ...lookRecovered, ...lookExtra, ...lookWeather }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
       const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
       delete b.changed; // the answer's own closes it
@@ -4226,7 +4249,7 @@ async function answer(req, conn = null) {
       // the CLI rises first and then sends it (riseFirst), so the world never refuses its first send.
       if (req.rise === true) {
         const age = await ageAfter();
-        const first = isCurrent(age, CURRENT_MS) ? riseBefore(candidates) : null;
+        const first = isCurrent(age, CURRENT_MS) ? riseBefore(candidates, { alone: true }) : null;
         if (first) return closing({ ok: false, code: 'rise-first', sent: false, try: first }, null, { age });
       }
       let age = null, keep = candidates, dropped = [];
@@ -4375,7 +4398,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': case 'outcome': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);
@@ -4626,12 +4649,12 @@ async function answer(req, conn = null) {
  * `refused` (soul#196): the world has just refused these acts as held, so its verdict stands for the local check's, and
  * this Soul's own last move (a sit or a lie done) says it sits as well as the copy's body slot does.
  */
-function riseBefore(candidates, { refused = false } = {}) {
+function riseBefore(candidates, { refused = false, alone = false } = {}) {
   const rows = rowsOf(copy), body = [...rows.values()].find((x) => x.soul === ME), on = body?.parent ? rows.get(body.parent) : null;
   if (!inBodySlot(rows) && !(refused && state.seated === true)) return null;
   const nodes = heldState(heldKinds()).nodes;
   const verdict = (c) => moveVerdict(wire.move_check, onGround(c), { nodes, seated: true });
-  if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict })) return null;
+  if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict, alone })) return null;
   const c = candidates[0], verb = moveForm(c.verb) ?? String(c.verb).replace(/^.*:/, '');
   return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: verb === 'walk' && c.this ? c.this : `${verb}:${c.this ?? ''}`,
     why: on ? `${nameSaid(body.name)} is in ${nameSaid(on.name)}` : `${nameSaid(body?.name, 'this Soul')} sits or lies`, from: on?.name ?? null };

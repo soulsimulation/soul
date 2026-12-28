@@ -117,7 +117,7 @@ test('souls#7216: a steps rule\'s skipped runs are counted by its name, or by it
   const soulDir = mkdtempSync(join(tmpdir(), 'souls-7216-rule-')), stateFile = join(soulDir, 'state.json');
   try {
     const a = ruleLocal({ do: 'add', when: 'every 5m', steps: ['act wave'] }, { soulDir, stateFile });
-    const b = ruleLocal({ do: 'add', when: 'every 5m', steps: ['act wave'], name: 'walk', refused: 'wake' }, { soulDir, stateFile });
+    const b = ruleLocal({ do: 'add', when: 'every 5m', steps: ['act wave'], name: 'walk', onRefused: 'wake' }, { soulDir, stateFile });
     assert.match(a.then, /a refused step skips that run/);
     assert.match(b.then, /you are woken if a step is refused/);
     writeFileSync(stateFile, JSON.stringify({ schedule: { skips: { [a.added.id]: 2, walk: 1 }, skipped: [{ routine: a.added.id, plan: 'p1', step: 1 }] } }));

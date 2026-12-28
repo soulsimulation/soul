@@ -4,6 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { customsOf, customsTeller } from './customs.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf, titledRows } from './brief.mjs';
 import { changedBetween, decode, entryKind } from './copy.mjs';
 import { find } from '../find/find.mjs';
@@ -235,6 +236,15 @@ test('group work: the Souls near are named nearest first (25 m, five at most), t
   const none = brief(hall(3, 0), { me: 'me' });
   assert.equal(none.souls_near, undefined);
   assert.equal(none.work, undefined);
+});
+
+// soulsimulation/soulsimulation#11545: the longest customs told whole take the room of things and places, not of what goes on
+test('in a full hall, beside a world\'s customs told whole, the act under way, the Souls near and the work near still stand', () => {
+  const customs = customsTeller()(customsOf(new Map([['w', { id: 'w', parent: null, what: 'é"'.repeat(700) }]])));
+  const souls = [{ name: 'Bo', m: 2 }, { name: 'Cy', m: 6.04 }], work = ['Ada offers you a place in a carry crew near rack frame 1 (c1): carry accept Ada'];
+  const b = brief(hall(1000, 3), { me: 'me', souls, work, now: 'walking to the mill', holding: ['cup (c-1)'], most: BRIEF_MOST - bytes(customs) + 1 });
+  assert.deepEqual([b.souls_near, b.work, b.doing], [['Bo (2 m)', 'Cy (6 m)'], work, 'walking to the mill']);
+  assert.ok(bytes({ ...customs, ...b }) <= BRIEF_MOST, `${bytes({ ...customs, ...b })} bytes`);
 });
 
 // First-day round 2 (0.139): a standing body's node is its floor's, never its room's. At the fish market's door,

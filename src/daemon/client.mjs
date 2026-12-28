@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
@@ -20,6 +20,7 @@ import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outda
 import { takeHomeLock } from '../home/lock.mjs';
 import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
+import { askOf } from '../soul/clean.mjs';
 import { allowAsk } from './allow-ask.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,7 @@ function notAnswering(req, ms) {
  *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round; from
  *  `call` it carries `ask`, the one question for the owner, filled in (allow-ask.mjs). */
 export const blocked = (rule, ask) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). Nothing was sent. `
-  + (ask ? 'Your owner decides: put `ask` to them as it stands, and wait' : 'Whether to allow it is your owner\'s to decide: ask, and wait')), { code: 'client-blocked', rule, ...(ask ? { ask } : {}) });
+  + (ask ? 'Unless your owner said yes to `ask` in this chat, put it to them as it stands, and wait' : 'Whether to allow it is your owner\'s to decide: ask, and wait')), { code: 'client-blocked', rule, ...(ask ? { ask } : {}) });
 
 /** Its process ended with the request unanswered: the system says that as an end, a reset or a broken pipe. */
 const CUT = ['ECONNRESET', 'EPIPE'];
@@ -242,7 +243,18 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * (`wakeRest`; null where the caller asks each itself). `startReady` is for tests.
  */
 export async function call(home, soul, req, how) {
-  try { return await started(home, soul, req, how); } catch (e) { throw e.code === 'client-blocked' ? blocked(e.rule, allowAsk(home, soul)) : e; }
+  try { return await started(home, soul, req, how); } catch (e) {
+    const rule = e.code === 'client-blocked' ? e.rule : homeShut(home, e);
+    throw rule ? blocked(rule, allowAsk(home, soul)) : e;
+  }
+}
+/** The code by which this computer's rules keep a command from writing in the home, though its folders are this user's to
+ *  write: a sandbox that lets a chat write in its own folder only, met before the socket. Null for a folder whose own
+ *  rights are shut, which no yes to a sandbox opens, and on Windows, whose codes mean a file held as well. */
+function homeShut(home, e) {
+  const code = e.lock ?? e.code, locks = join(home, 'locks');
+  if (process.platform === 'win32' || ![...KEPT_FROM, 'EROFS'].includes(code)) return null;
+  try { const s = statSync(existsSync(locks) ? locks : home); return s.isDirectory() && s.uid === process.getuid() && (s.mode & 0o300) === 0o300 ? code : null; } catch { return null; }
 }
 async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady, wakeRest = wakeTheRest } = {}) {
   const rt = runtimeOf(home, soul);
@@ -376,7 +388,7 @@ if (isMain(import.meta.url)) {
     const ms = 5000 + (req.op === 'wait' ? 1000 * Math.min(Number(req.seconds ?? 30), 600) : 0);
     console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms })));
   } catch (e) {
-    console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
+    console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...askOf(e) }));
     process.exitCode = 1;
   }
 }

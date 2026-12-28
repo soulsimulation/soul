@@ -4,7 +4,7 @@
 //
 //   develop                                                the entry (soulsimulation/soulsimulation#10892): the smallest step that
 //                                                          does what the owner wants, the four rules, the way in for everybody
-//   develop guide <step>                                   one step's page (./pages/<step>.md), read when it comes
+//   develop guide <step>                                   one step's page (./pages/<step>.md), read when it comes; `develop <step>` too
 //   develop known … | develop work … | develop mine …      reads of public GitHub (./reads.mjs)
 //   develop folder [--in <folder>]                         the rehearsal's folder, and its lines written out (./folder.mjs)
 //   develop outgoing <file>...                             what is about to be published, checked here (./outgoing.mjs)
@@ -35,6 +35,8 @@ export async function developCommand(args = [], { home = null, env = process.env
     if (rest.length !== 1 || !STEPS.includes(rest[0])) fail('develop-usage', `develop guide <step>: ${STEPS.join(', ')}`);
     return { text: pageText(rest[0]) };
   }
+  // The journey names steps and commands side by side, and an agent types `develop built`: its page, all the same.
+  if (STEPS.includes(verb) && !rest.length) return { text: pageText(verb) };
   if (verb === 'known' || verb === 'work' || verb === 'mine') return (await import('./reads.mjs'))[verb](rest, { home, env, ...io });
   if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env, short: io.short, temp: io.temp });
   if (verb === 'outgoing') return (await import('./outgoing.mjs')).outgoing(rest, { home });

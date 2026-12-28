@@ -51,7 +51,7 @@ export const FLAGS = rows({
   memory: '',
   now: '--clear',
   object: '--for --key',
-  pair: '--name --within --another --move --look --wait --as',
+  pair: '--name --within --another --no-listener --move --look --wait --as',
   part: '--wait',
   'part put': '--joins --wait',
   pending: '--check',

@@ -31,6 +31,7 @@ test('develop prints the steps as text, and each step has a short page', async (
   assert.ok(Buffer.byteLength(journey) <= PAGE_MOST, `the first page is ${Buffer.byteLength(journey)} bytes`);
   for (const [step, text] of Object.entries(pages)) {
     assert.deepEqual(await developCommand(['guide', step], { env: {} }), { text });
+    assert.deepEqual(await developCommand([step], { env: {} }), { text }, `develop ${step}, without the word guide`);
     assert.ok(Buffer.byteLength(text) <= PAGE_MOST, `${step} is ${Buffer.byteLength(text)} bytes, over ${PAGE_MOST}`);
     assert.ok(text.startsWith(`# develop guide ${step}\nWhen: `), `${step}: its title and when`);
     assert.ok(coded(journey).some((c) => c === step || c === `develop guide ${step}`), `the first page names ${step}`);

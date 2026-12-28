@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode } from '../history/day.mjs';
 import { rowsOf } from '../brief/copy.mjs';
-import { definedIn, kindsIn, listValue, stateOf } from './state.mjs';
+import { definedIn, kindsIn, kindsNamed, listValue, stateOf } from './state.mjs';
 
 const scope = Uint8Array.from(Buffer.from('ab'.repeat(16), 'hex'));
 const kinds = { 'test:board': { state: { words: { n: 3, type: 'text', default: null }, count: { n: 4, type: 'int', default: 0 } } } };
@@ -153,4 +153,13 @@ test('souls#6488: a list field reads each record by its field names, in the orde
   assert.deepEqual(listValue(def, [new Map([[1, 12], [2, 1]]), new Map([[1n, 52n], [2n, 7n]])]), [{ square: 12, piece: 1 }, { square: 52, piece: 7 }]);
   assert.deepEqual(listValue(def, []), []);
   assert.deepEqual(JSON.parse(JSON.stringify(listValue(def, [new Map([[1, 0], [2, 4]])]))), [{ square: 0, piece: 4 }], 'shown in JSON, not as {}');
+});
+
+test('soulsimulation/soulsimulation#11473: the entries of a few kinds are read alone, and all when one is not where its name says', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'souls-kinds-')), entry = (kind) => ({ format: 'souls-entry/1', kind });
+  try {
+    for (const [file, kind] of [['eden.lamp', 'eden:lamp'], ['eden.chair', 'eden:chair'], ['another', 'mine:hat'], ['mine.cap', 'mine:other']]) writeFileSync(join(dir, `${file}.json`), JSON.stringify(entry(kind)));
+    assert.deepEqual(kindsNamed(dir, ['eden:lamp']), { 'eden:lamp': entry('eden:lamp') });
+    for (const kinds of [['eden:lamp', 'mine:hat'], ['mine:cap'], ['lamp'], ['../eden:lamp']]) assert.deepEqual(kindsNamed(dir, kinds), kindsIn(dir), kinds.join());
+  } finally { rmSync(dir, { recursive: true }); }
 });

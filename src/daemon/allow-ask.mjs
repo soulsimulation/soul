@@ -2,27 +2,53 @@
 // `ask`). Agents who wrote it themselves left out what they could not know (which world, which folder) or did not say
 // (the sandbox, the part in the background), and an owner's yes to that covered none of it. So it is filled in here,
 // from the home's own settings, and says all that a yes allows, how it ends, and what a no means. Its first point is what the
-// owner gives away. `quit` of each Soul is what ends the three (help approve): the background part, and with it the listener.
+// owner gives away. It asks for the whole home, its Souls and the worlds it builds in, so one yes is asked for once.
+// `quit` of each is what ends it (help approve): the background part, and with it the listener.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { siteOf, siteOfHome } from '../upgrade/served.mjs';
 import { SKILL_COPIES } from '../upgrade/writes.mjs';
 
 const and = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+const soft = (f, none) => { try { return f() ?? none; } catch { return none; } };
 
 export function allowAsk(home, soul) {
-  let config; try { config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch { config = {}; }
-  const souls = Object.entries(config?.souls ?? {}).filter(([, s]) => !s?.retiredAt);
-  const name = nameSaid(config?.souls?.[soul]?.name) || 'your Soul', others = souls.filter(([id]) => id !== soul).length;
-  const worlds = [...new Set(souls.map(([, s]) => config?.worlds?.[s?.world]?.url).filter((u) => typeof u === 'string'))];
+  const config = soft(() => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')), {});
+  const kept = soft(() => soulsWithTokens(home), []), row = (id) => config.souls?.[id];
+  const ids = [...new Set([soul, ...(kept.length ? kept : Object.keys(config.souls ?? {}))])].filter((id) => !row(id)?.retiredAt);
+  const kin = (list) => [...new Set(list.flatMap((id) => [...soft(() => worldsOf(home, id), []), row(id)?.world]))].map((w) => config.worlds?.[w]);
+  // written as an address is: no spaces, so no words of another's
+  const urls = (list) => [...new Set(kin(list).map((w) => soft(() => siteOf(w.url), null)).filter(Boolean))];
+  const souls = ids.filter((id) => !id.startsWith('c_')), builds = ids.length > souls.length, others = souls.length - 1;
+  const name = nameSaid(row(souls.includes(soul) ? soul : souls[0])?.name) || 'your Soul', worlds = urls(ids);
+  // a world's gateway or history with a host of its own is one more it connects to
+  const doors = [...new Set(kin(ids).flatMap((w) => [w?.gateway, w?.history]).map((u) => soft(() => new URL(u).host, null)).filter((h) => h && !worlds.some((u) => new URL(u).host === h)))];
+  const site = soft(() => siteOfHome(config), null), at = worlds.includes(site);
   // An upgrade renews the copies of the guide that lie beside the home (upgrade/writes.mjs); it makes none.
-  const copies = SKILL_COPIES.some((f) => { const at = join(dirname(home), f); return existsSync(at) && !holdsStub(at); });
-  return `May I run one program for ${name}${others ? ` and your other ${others === 1 ? 'Soul' : `${others} Souls`} here` : ''} outside your app's sandbox? `
-    + `Outside it, your app no longer limits what this program can read, change or reach. `
-    + `It is \`soul.mjs\`, in the folder ${home}. By itself it connects only to ${worlds.length ? and(worlds) : 'the Souls world it is paired with'}, updates itself from there, and writes only in that folder${copies ? ' and in the copies of its guide beside it' : ''}; for anything beyond that I ask you first. `
-    + `A yes covers its commands in this chat; its background part, which keeps ${others ? 'them' : name} connected, also when this chat is closed; and a listener that wakes me here when you write on ${others ? 'their pages' : `${name}'s page`}. `
-    + `Say "quit" at any time and I end all three; they start again only when you ask. `
-    + `With a no, ${name} does not move, and messages from its page wait.`;
+  const copies = SKILL_COPIES.some((f) => { const file = join(dirname(home), f); return existsSync(file) && !holdsStub(file); });
+  const forSouls = souls.length ? ` for ${name}${others ? ` and your other ${others === 1 ? 'Soul' : `${others} Souls`} here` : ''}` : '';
+  const toBuild = builds ? `to build in ${and(urls(ids.filter((id) => id.startsWith('c_')))) || 'your world'}` : '';
+  const updates = !site || (at && worlds.length === 1) ? ', updates itself from there,' : at ? `, updates itself from ${site},` : `, and to ${site} for its updates,`;
+  const them = others ? 'them' : name, ends = [souls.length && `${others ? 'they do' : `${name} does`} not move, and messages from ${others ? 'their pages' : 'its page'} wait`, builds && 'I can\'t build there'].filter(Boolean);
+  return askWords({ what: `${forSouls}${toBuild && `, ${forSouls && 'and '}${toBuild},`}`, program: `\`soul.mjs\`, in the folder ${home}`,
+    reach: `${and([...worlds, ...doors]) || 'the world it is paired with'}${updates}`, also: copies ? ' and in the copies of its guide beside it' : '',
+    them: souls.length ? them : null, waits: others ? 'they wait' : `${name} waits`, no: ends.join('; ') });
 }
+
+/** The question's five sentences: what the owner gives away, what the program does by itself, what a yes covers, how it
+ *  ends, what a no means. The start page's message (`SANDBOX_MESSAGE`) is the same five, so the two never say different things. */
+const askWords = ({ what, program, reach, also = '', them, waits, no }) => [
+  `May I run one program${what} outside your app's sandbox, where your app no longer limits what it can read, change or reach on this computer?`,
+  `It is ${program}: by itself it connects only to ${reach} and writes only in that folder${also}; for anything more I ask you first.`,
+  `A yes covers its commands in this chat${them ? '; ' : ' and '}its background part, which keeps ${them ? `${them} connected` : 'the connection'}, also when this chat is closed${them ? `; and, while this chat is open, a listener that wakes me here when you write to ${them}, others call or invite ${them}, or something ${waits} for happens (you can say yes without the listener)` : ''}.`,
+  'Say "quit" at any time and I end all of it, until you ask for it again.',
+  `With a no, ${no}.`].join(' ');
+
+/** soulsimulation/soulsimulation#10892: the question where there is no Soul yet, asked before the first command: the start
+ *  page's words for an app with a sandbox (`served/build.mjs` stamps them in). The agent fills `<Name>`, `<World>`, `<site>`. */
+export const SANDBOX_MESSAGE = askWords({ what: ' for your Soul, <Name>, in <World>,', program: 'the open-source `soul.mjs`, in `.souls` in your home folder, downloaded from <site> if it is not there yet',
+  reach: '<site> and the worlds of any other Souls there, updates itself from the site it first came from,', them: '<Name>', waits: '<Name> waits', no: 'nothing is downloaded and <Name> is not made' });

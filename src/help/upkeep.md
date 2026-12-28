@@ -8,6 +8,6 @@ When: upgrade, rollback, a broken home, ending the client.
 - `doctor` also names Souls kept in a home in another folder (`home-elsewhere`), and the command that brings them into your `.souls` folder.
 - `import <folder>`: what would move from that folder's home into your `.souls` folder, and what stays there. Show your owner first.
 - `import <folder> --yes`, on your owner's yes: moves them; the emptied home is renamed `.souls.moved-<date>` and kept.
-- `quit` ends a Soul's background program and its listener; the next command starts them again. So on your owner's "quit", or "stop" meant for all of it: `<name> quit` for each Soul here, then no command until they ask for one; say what ended.
+- `quit` ends a Soul's background program and its listener; the next command starts them again. So on your owner's "quit", or "stop" meant for all of it: `<name> quit` for each Soul here, and if you build in a world, `node ~/.souls/soul.mjs god quit`, then no command until they ask for one; say what ended.
 
 See also: `help news`, `help safety`, `help approve`
