@@ -21,12 +21,7 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: Placed, offered, used
+      - name: Which low floors are stepped onto
         run: |
           b="$PWD/kit/bin/linux-x64"
-          SOULS_REPLICA_PKG="$PWD/kit/lib" ASSETS_CHECK="$b/assets-check" WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" TESTWORLD="$b/testworld" node .github/trial/six.mjs
-      - name: The two world tests of this change
-        if: always()
-        run: |
-          b="$PWD/kit/bin/linux-x64"
-          SOULS_REPLICA_PKG="$PWD/kit/lib" ASSETS_CHECK="$b/assets-check" WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" TESTWORLD="$b/testworld" node --test --test-reporter=spec src/creator/ways-up.world.test.mjs src/creator/tops.world.test.mjs
+          SOULS_REPLICA_PKG="$PWD/kit/lib" ASSETS_CHECK="$b/assets-check" WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" TESTWORLD="$b/testworld" node .github/trial/steps.mjs
