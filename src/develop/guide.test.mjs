@@ -213,7 +213,7 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   assert.match(pages.setup, /The Soul there is a stand-in: their own is not touched, and\s+what works you give it afterwards \(`develop guide yours`\)/);
   assert.match(pages.yours, /^# develop guide yours\nWhen: .*\n\n\*\*The Soul in the world at home is a stand-in\.\*\*/);
   for (const what of ['A habit,', 'A thing, a corner, an activity:', 'A pace:']) assert.ok(pages.yours.includes(`- **${what}**`), what);
-  assert.match(pages.yours, /first without `--yes`: put its `ask` to your owner,\s+and only on their yes run it again with `--yes`/);
+  assert.match(pages.yours, /first without `--yes`: put its `ask` to your owner,\s+and only on their yes run it again with `--yes`\. A timed act has no `ask`: ask your\s+owner before you set it\./);
   assert.match(journey, /"My Soul" should do or have it:\* `develop guide yours`/);
   for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '')), step);
 });
