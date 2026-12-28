@@ -446,6 +446,22 @@ test('soulsimulation/soulsimulation#11484: free --most gives several spots the w
   for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
 });
 
+test('soulsimulation/soulsimulation#11484: free finds room for something large beside a Soul, and names who it keeps clear of', async () => {
+  const nodes = [...copied().slice(0, 3), { id: 'b-9', name: 'Bea', kind: 'souls:body@x', parent: 's-0', pos: [300_000, 0, 200_000], soul: 'soul-1' }], bea = [0.3, 0.2];
+  // the world's own rule, in short: nothing is put on one that stands there
+  const free = async (size, most = []) => { let asked = 0; return { ...await runSpace('free', [size, '--near', '0,0', ...most], { home: tmpdir(), pw: null, ask: async (r) => {
+    if (r.op !== 'edit') return r.heights ? { ok: true } : { ok: true, nodes, at: 7 };
+    asked++;
+    const [x, , z] = r.ops[1].at.map((v) => v / 1000), [w, , d] = r.ops[0].entry.geometry.bounds_mm.map((v) => v / 1000);
+    return Math.abs(x - bea[0]) < w / 2 && Math.abs(z - bea[1]) < d / 2 ? { ok: false, code: 'edit.would-bury' } : { ok: true, checked: true, names: {} };
+  } }), asked }; };
+  for (const size of ['2x2', '14x14', '30x30']) {
+    const f = await free(size), half = Number(size.split('x')[0]) / 2;
+    assert.deepEqual([f.world, f.kept_clear_of, f.asked], ['takes', ['Bea'], 1], `${size}: ${JSON.stringify(f)}`);
+    assert.ok(Math.max(Math.abs(f.at[0] - bea[0]), Math.abs(f.at[1] - bea[1])) >= half, `${size} at ${f.at} is clear of Bea`);
+  }
+});
+
 test('#8271: free gives no spot under a picnic table\'s top: it asks the world, and passes over what it refuses', async () => {
   // A 2 x 1.6 m picnic table at 0,0: four 0.1 m legs at its corners, its top 0.75 m up. The world's own rule (a
   // stand-in here): a box over the table's span that reaches through its top's height overlaps it.

@@ -562,20 +562,44 @@ export function probeOps(ground, [x, z], [w, d]) {
   return [{ op: 'define', name: 1, entry }, { op: 'place', name: 2, kind: { defined: 1 }, in: String(ground), at: [Math.round(x * 1000), 0, Math.round(z * 1000)], on_ground: true }];
 }
 
+/**
+ * The spots `free` asks about, nearest first. The plan leaves Souls out, as they move on, but the world takes nothing on
+ * one that stands there now (`edit.would-bury`), and a large footprint a metre further is on the same Soul: one near the
+ * point used up every question. So spots clear of the Souls the copy has come first (`souls`: who stands in a spot). And
+ * each refusal (`passed`) widens the step from the refused ones, by a twelfth of the footprint, so that what the plan
+ * does not know is walked round as well. Only when none of those is left come the ones between, then those on a Soul.
+ */
+function* spotsToAsk(input, sz, most, passed, souls) {
+  const given = new Set(), close = (p) => passed.some((o) => [0, 1].every((i) => Math.abs(o.at[i] - p[i]) < (sz[i] * passed.length) / PROBE_MOST));
+  for (const [wide, on] of [[true, false], [false, false], [false, true]]) {
+    for (const s of freeSpots(input, sz, most)) {
+      if (given.has(s.p.join()) || (wide && close(s.p)) || (!on && souls(s.p).length)) continue;
+      given.add(s.p.join());
+      yield s;
+    }
+  }
+}
+
+/** Why no more spots: the asking ended, or there is no more room. */
+const refusedAll = (passed, within) => (passed.length >= PROBE_MOST ? `the world refused ${PROBE_MOST} spots, and no more were asked about: try from another place, or a smaller size` : `no more room for it within ${within} m`);
+
 /** `free` on the copy, each spot asked of the world (`ask`, the daemon) until it would take one. */
 export async function freeAsked(input, sz, nodes, ask, most = FREE_M) {
   const near = input.point.map(r1), ground = nodes.find((n) => /:ground$/.test(String(n.kind ?? '').split('@')[0]));
-  const spots = freeSpots(input, sz, most), first = spots.next().value, plan = freeAt(input, sz, most, first);
+  const passed = [], bodies = input.things.filter((t) => t.soul), souls = (p) => bodies.filter((t) => [0, 1].every((i) => Math.abs(t.p[i] - p[i]) < sz[i] / 2 + WALK_CLEAR_M));
+  const spots = spotsToAsk(input, sz, most, passed, souls), first = spots.next().value, nearest = freeSpots(input, sz, most).next().value;
+  // who the spot given makes room for: they stand where a nearer one would be
+  const kept = nearest && nearest.p.join() !== first.p.join() ? { kept_clear_of: souls(nearest.p).map((t) => t.name ?? t.id) } : {};
+  const plan = { ...freeAt(input, sz, most, first), ...kept };
   if (!ground || !plan.at) return { ...plan, world: 'unasked', ...(ground ? {} : { why: 'this world has no open ground' }) };
-  const passed = [];
   for (let s = first; s; s = spots.next().value) {
     if (passed.length >= PROBE_MOST) break;
     const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
-    if (a.ok !== false) return { near, size: sz, at: s.p, distance: r1(s.d), world: 'takes', ...(passed.length ? { passed } : {}) };
+    if (a.ok !== false) return { near, size: sz, at: s.p, distance: r1(s.d), world: 'takes', ...kept, ...(passed.length ? { passed } : {}) };
     if (!SPOT_TAKEN.has(a.code)) return { ...plan, world: 'unasked', why: a.code, ...(a.detail ? { detail: a.detail } : {}), ...(passed.length ? { passed } : {}) };
     passed.push({ at: s.p, code: a.code });
   }
-  return { near, size: sz, at: null, within: most, world: 'refuses', passed };
+  return { near, size: sz, at: null, within: most, world: 'refuses', ...kept, note: refusedAll(passed, most), passed };
 }
 
 /**
@@ -606,7 +630,7 @@ export async function freeMany(input, sz, nodes, ask, { most, within = FREE_M })
   }
   spots.sort((a, b) => a.distance - b.distance);
   // Fewer than asked for: whether there is no more room, or the asking ended.
-  const note = spots.length >= most || why ? null : passed.length >= PROBE_MOST ? `the world refused ${PROBE_MOST} spots, and no more were asked about: try from another place, or a smaller size` : `no more room for it within ${within} m`;
+  const note = spots.length >= most || why ? null : refusedAll(passed, within);
   return { near, size: sz, within, spots, world: why ? 'unasked' : spots.length ? 'takes' : passed.length ? 'refuses' : 'unasked', ...(why ? { why } : {}), ...(note ? { note } : {}), ...(passed.length ? { passed } : {}) };
 }
 
