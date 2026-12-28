@@ -25,8 +25,9 @@ import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
 import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
-import { habitSaid } from '../reflex/habit.mjs';
-import { chooseSoul } from './commands.mjs';
+import { habitDoes, habitSaid } from '../reflex/habit.mjs';
+import { missedSaid, runsByItself } from '../schedule/paused.mjs';
+import { chooseSoul, listSouls } from './commands.mjs';
 import { setStartup, startupRun, startupView } from './startup.mjs';
 import { call } from '../daemon/client.mjs';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +55,7 @@ export function spending(rows, now, awayLog = []) {
 }
 
 /** One Soul's automation, from its running client when it answers, else from what it saved. */
-async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
+async function soulView(home, soul, { askSoul, now, away, turnsToday, pausedAt }) {
   let status = null, snap = null;
   try { status = await askSoul(soul, { op: 'status' }); } catch { /* not running */ }
   if (status?.ok) try { snap = await askSoul(soul, { op: 'away', do: 'snapshot' }); } catch { /* answered once, not twice */ }
@@ -71,7 +72,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
   const reflexes = (saved.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
     .map((r) => ({ id: r.id, when: r.when, send: r.send, fired: r.fired, max: r.max, expiresAt: iso(r.expiresAt),
       lastFired: iso(r.lastFired), recent: (r.firings ?? []).map((f) => ({ ...f, at: iso(f.at) })) })); // K30: its firings
-  const habits = (saved.habits?.rules ?? []).map((r) => ({ id: r.id, says: habitSaid(r, now) }));
+  const habits = (saved.habits?.rules ?? []).map((r) => ({ id: r.id, says: habitSaid(r, now), does: habitDoes(r) }));
   const schedule = listed(readSchedule(join(home, 'souls', soul, 'memory', 'schedule.md')), saved.schedule?.marks ?? {}, now);
   const open = (snap?.pending ?? []).filter((p) => p.kind === 'message').map((m) => ({ id: m.id, since: iso(m.happenedAt) }));
   return {
@@ -79,7 +80,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
     listening: { answer, attached: streams > 0, how, ...(answer === 'yes' && !streams ? { warning: 'your owner said yes to listening, but no listener is attached' } : {}) },
     wakeRules: rules, waiting: snap?.pending ? snap.pending.filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
     schedule: schedule.entries.filter((e) => e.status === 'waiting'), plan: stateOf(readPlan(planFile(home, soul))),
-    reflexes, habits, away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
+    reflexes, habits, ...(pausedAt !== null && saved.schedule?.inPause?.since === pausedAt ? { missedInPause: missedSaid(saved.schedule.inPause.missed) } : {}), away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
     // Only a running client knows them; without its answer an empty list is no "none" (soulsimulation/soulsimulation#9920).
     openMessages: open, ...(snap?.pending ? {} : { openUnknown: running ? 'its client did not answer' : 'its client is not running' }), turnsToday,
   };
@@ -102,7 +103,7 @@ export async function automationView({ home, souls = soulsWithTokens(home), askS
   const each = [];
   for (const soul of souls) {
     const turnsToday = { charged: used.get(soul) ?? 0, share: shares.get(soul).n, set: shares.get(soul).set };
-    each.push(await soulView(home, soul, { askSoul, now, away: awayState, turnsToday }));
+    each.push(await soulView(home, soul, { askSoul, now, away: awayState, turnsToday, pausedAt: settings.pausedAt }));
   }
   const spent = spending(rows, now, awayLog);
   const budget = { hour: b.hour, day: b.day, ...(settings.budget.default ? { default: true } : {}), hourLeft: b.hourLeft, dayLeft: b.dayLeft,
@@ -149,10 +150,16 @@ export async function automationCommand(args, { home, env = process.env, ...rest
   if (sub === undefined) return automationView({ home, ...rest });
   const unattended = Boolean(env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION);
   if ((sub === 'pause' || sub === 'resume') && !more.length) {
+    const was = sub === 'resume' ? await automationView({ home, ...rest }) : null; // what the pause that ends now missed
     setAutomation(home, { paused: sub === 'pause' }, { unattended });
-    return { ...await automationView({ home, ...rest }), say: sub === 'pause'
-      ? 'Paused. No wake is handed, no scheduled act or reflex is sent, and Away starts no turn until automation resume. Your messages still reach your Souls.'
-      : 'Running again. What waited is handed within the budget.' };
+    const view = await automationView({ home, ...rest });
+    const bySoul = (of, souls) => souls.map((s) => ({ soul: s.soul, ...(names[s.soul] ? { name: names[s.soul] } : {}), what: of(s) })).filter((s) => s.what.length);
+    const names = Object.fromEntries(listSouls(home).map((s) => [s.id, s.name]));
+    const rules = bySoul(runsByItself, view.souls);
+    if (sub === 'pause') return { ...view, held: rules, say: `Paused. ${rules.length ? 'None of what `held` lists' : 'Nothing'} runs by itself, and Away starts no turn, until automation resume; the rules stay. ` +
+      'What a Soul has already begun or joined goes on to its ordinary end. A timed act whose moment passes meanwhile is not done late: automation resume lists it. An offer that comes meanwhile is not answered by itself. Your messages still reach your Souls.' };
+    const missed = bySoul((s) => s.missedInPause ?? [], was.souls);
+    return { ...view, runs: rules, ...(missed.length ? { missed } : {}), say: `Running again${rules.length ? ': what `runs` lists' : ''}. ${missed.length ? '`missed` lists the timed acts whose moment passed in the pause: they were not done and are not sent now; a repeating one goes on at its next time. ' : was.paused ? 'No timed act was missed. ' : ''}Wakes that waited are handed within the budget.` };
   }
   if (sub === 'budget') {
     const req = {};

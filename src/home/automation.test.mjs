@@ -74,7 +74,20 @@ test('pause and resume stop and start it all at once; budget; an unattended turn
   const h = home(), opts = { home: h, souls: [SOUL], askSoul: running, now: NOW, env: {} };
   const p = await automationCommand(['pause'], opts);
   assert.equal(p.paused, true); assert.match(p.lines[0], /paused/); assert.equal(readAutomation(h).paused, true);
-  assert.equal((await automationCommand(['resume'], opts)).paused, false);
+  // what is held, each kind by its rule, and what is not
+  assert.deepEqual(p.held, [{ soul: SOUL, what: [`s1: ${p.held[0].what[0].slice(4, 15)}, wake: meet Ada at the cafe`, 'r1: eden:wave on souls:said', 'w1: wake: someone spoke to you'] }]);
+  assert.match(p.say, /already begun or joined goes on to its ordinary end\. A timed act whose moment passes meanwhile is not done late/);
+  // paused twice is one pause: what it missed is still told on resume, and only then
+  const file = runtimeOf(h, SOUL).state, saved = JSON.parse(readFileSync(file, 'utf8')), since = readAutomation(h).pausedAt;
+  await automationCommand(['pause'], { ...opts, now: NOW + MIN });
+  assert.equal(readAutomation(h).pausedAt, since);
+  writeFileSync(file, JSON.stringify({ ...saved, schedule: { marks: {}, inPause: { since, missed: [{ id: 's7', does: 'clap', at: NOW, times: 3 }] } } }));
+  const r = await automationCommand(['resume'], opts);
+  assert.equal(r.paused, false);
+  assert.match(r.missed[0].what[0], /^s7: clap, due \d\d-\d\d \d\d:\d\d, 3 times$/);
+  assert.match(r.say, /were not done and are not sent now/);
+  assert.deepEqual(r.runs, p.held);
+  assert.equal((await automationCommand(['resume'], opts)).missed, undefined, 'told once');
   const b = await automationCommand(['budget', 'normal', '--day', '48'], opts);
   assert.deepEqual([b.budget.hour, b.budget.day], [12, 48]);
   const away = { ...opts, env: { SOULS_AWAY_TURN_ID: 't1', SOULS_AWAY_GENERATION: 'g1' } };

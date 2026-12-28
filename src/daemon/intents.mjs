@@ -588,10 +588,11 @@ export function wheelOnly(ranked, target, rows, kinds) {
  * Builds the next intent, `ranked` verbs on `target` with `words`, and sends it once (now, or at the next sign-in).
  * `reflex` marks an R9 reflex's intent (#3764); an agent's never is.
  */
-export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic = false }) {
+export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic: unasked = false, begun = false }) {
   const still = target && wheelOnly(ranked, target, rowsOf(copy), heldKinds());
   if (still) throw Object.assign(new Error(`that only turns the wheel of ${still}: it would stand where it is. Say where to: act drive:<place>`), { code: 'drive-where', try: { command: 'help drive' } });
-  const authority = automatic ? null : requestAuthority.getStore();
+  // `begun`: the rest of what is already under way (a drive's steering and brake), which a pause lets end
+  const authority = unasked ? null : requestAuthority.getStore(), automatic = unasked && !begun;
   awayControl.authorize(authority, automatic);
   daemon.namedFirst?.(); // every intent goes by here, and the first one bears the Soul: thrown, nothing is sent
   // Encoded first: an intent that does not encode throws by name and takes no sequence. Held, it may go under a later

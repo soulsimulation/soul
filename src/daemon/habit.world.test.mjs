@@ -52,6 +52,7 @@ const cli = (s, ...args) => {
   console.log(`${s.name}$ ${args.join(' ')}\n${last.slice(0, 700)}`);
   return JSON.parse(last);
 };
+const sequenceOf = (s) => JSON.parse(readFileSync(s.rt.state, 'utf8')).sequence; // the last act its client sent
 const habitOf = (s) => cli(s, 'rule').rules.find((r) => r.do === 'habit');
 
 before(async () => {
@@ -100,24 +101,51 @@ test('each waves once at the one who comes, and nobody at a wave', async () => {
   assert.equal(cli(a, 'act', 'walk:6,6', '--wait').ok, true);
   await sleep(25_000);
   assert.deepEqual(souls.map((s) => habitOf(s).done), [0, ...others.map(() => 1)]);
-  const said = cli(others[0], 'look').changed?.habits;
+  // now one of those who waved comes itself: the first waves back at it, once, the rest too, and it is quiet again
+  const [b, ...rest] = others;
+  assert.equal(cli(b, 'act', 'walk:4,6', '--wait').ok, true);
+  await waitFor(() => habitOf(a).done === 1 && rest.every((s) => habitOf(s).done === 2));
+  await sleep(25_000);
+  assert.deepEqual(souls.map((s) => habitOf(s).done), [1, 1, ...rest.map(() => 2)]);
+  const said = cli(b, 'look').changed?.habits;
   assert.deepEqual(said?.map((x) => [x.habit, x.act, x.refused]), [['h1', 'wave:them', undefined]], JSON.stringify(said));
 });
 
-test('a Soul in the middle of something leaves it out and says so; an ended habit does nothing', async () => {
-  const [a, b, c] = souls;
+test('a Soul in the middle of something leaves it out and says so', async () => {
+  const [a, , c] = souls;
   assert.equal(cli(a, 'plan', 'wait 10m').ok, true); // its own plan runs
-  assert.equal(cli(b, 'act', 'walk:4,7', '--wait').ok, true);
+  assert.equal(cli(c, 'act', 'walk:4,7', '--wait').ok, true);
   const h = await waitFor(() => { const x = habitOf(a); return x.left >= 1 && x; });
-  assert.equal(h.done, 0);
+  assert.equal(h.done, 1);
   assert.match(h.says, /Left out \d+ times?, last at \d\d:\d\d: its plan was under way\./);
   assert.equal(cli(a, 'plan', 'stop').ok, true);
-  assert.equal(cli(a, 'automation', 'pause').ok, true);
-  assert.equal(cli(b, 'act', 'walk:6,6', '--wait').ok, true);
-  await waitFor(() => /its owner had paused what runs by itself/.test(habitOf(a).says));
-  assert.equal(cli(a, 'automation', 'resume').ok, true);
-  assert.equal(cli(a, 'rule', 'remove', 'h1').removed, 'h1');
+});
+
+test('`automation pause` holds every kind and says which; what falls due is listed on resume, never sent late; then all goes on', async () => {
+  const [a, b, c] = souls;
+  assert.ok(cli(a, 'rule', 'add', `offer from ${b.id}`, 'accept', 'conversation', '--yes').added, 'a standing yes');
+  const timed = cli(a, 'rule', 'add', 'in 12s', 'act', 'clap', '--missed', 'late', '30m').added, every = cli(a, 'rule', 'add', 'every 1m', 'act', 'nod').added;
+  const p = cli(a, 'automation', 'pause');
+  assert.deepEqual(p.held[0].what.map((w) => w.split(':')[0]).sort(), ['h1', timed.id ?? timed, every.id ?? every, 'r1'].sort(), JSON.stringify(p.held));
+  const { done, left } = habitOf(a), sent = sequenceOf(a);
   assert.equal(cli(c, 'act', 'walk:7,4', '--wait').ok, true);
+  await sleep(75_000); // both moments and their five seconds pass
+  assert.deepEqual([habitOf(a).done, habitOf(a).left, sequenceOf(a)], [done, left, sent], 'nothing was sent');
+  const r = cli(a, 'automation', 'resume');
+  assert.deepEqual(r.missed[0].what.map((w) => w.split(':')[0]).sort(), [timed.id ?? timed, every.id ?? every].sort(), JSON.stringify(r.missed));
+  await sleep(4000);
+  assert.equal(cli(a, 'rule').rules.find((x) => x.id === (timed.id ?? timed)).status, 'missed', 'not sent late, though its rule allows it');
+  assert.equal(cli(c, 'act', 'walk:4,5', '--wait').ok, true);
+  await waitFor(() => habitOf(a).done === done + 1); // the habit goes on
+  await waitFor(() => cli(a, 'rule').rules.find((x) => x.id === (every.id ?? every)).status !== 'missed', 90_000); // and so does the repeating act, at its next time
+});
+
+test('an ended habit does nothing more', async () => {
+  const [a, b] = souls;
+  assert.equal(cli(a, 'rule', 'remove', 'h1').removed, 'h1');
+  const sent = sequenceOf(a);
+  assert.equal(cli(b, 'act', 'walk:7,5', '--wait').ok, true);
+  assert.equal(cli(a, 'rule').rules.some((r) => r.do === 'habit'), false);
   await sleep(3000);
-  assert.deepEqual(cli(a, 'rule').rules, []);
+  assert.equal(sequenceOf(a), sent);
 });

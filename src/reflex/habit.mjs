@@ -170,10 +170,14 @@ export function habitWhen(r) {
   return `when ${r.when.event.map((e) => EVENTS[e] ?? e).join(' or ')}${r.when.from?.length ? `, by ${who}` : ''}`;
 }
 
+/** What a habit does and when, without what became of it. */
+export function habitDoes(r) {
+  const [, word, on] = HAS_THING.exec(r.act);
+  return `${habitWhen(r)}: ${word.replace(/[_-]/g, ' ')}${on === 'them' ? (word === 'walk' ? ' up to them' : ' at them') : on ? ` to ${on}` : ''}`;
+}
 /** What a habit does, how often, and what became of it, in one line an owner reads. */
 export function habitSaid(r, now) {
-  const [, word, on] = HAS_THING.exec(r.act), act = `${word.replace(/[_-]/g, ' ')}${on === 'them' ? (word === 'walk' ? ' up to them' : ' at them') : on ? ` to ${on}` : ''}`;
-  const said = [`By itself, ${habitWhen(r)}: ${act}, at most once in ${lengthSaid(r.every)}${r.when.event.includes(IDLE) ? '' : ' for the same Soul'}.`];
+  const said = [`By itself, ${habitDoes(r)}, at most once in ${lengthSaid(r.every)}${r.when.event.includes(IDLE) ? '' : ' for the same Soul'}.`];
   if (r.last) said.push(`Done ${r.done} time${r.done === 1 ? '' : 's'}, last at ${clock(r.last.at, now)}${r.last.name ? ` for ${nameSaid(r.last.name)}` : ''}.`);
   else said.push('Not done yet.');
   if (r.left) said.push(`Left out ${r.left} time${r.left === 1 ? '' : 's'}, last at ${clock(r.lastLeft.at, now)}: ${r.lastLeft.why}.`);

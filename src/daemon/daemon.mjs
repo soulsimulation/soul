@@ -254,6 +254,7 @@ import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
+import { missedInPause, pausedDue } from '../schedule/paused.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
@@ -2361,7 +2362,6 @@ function fire(event) {
 /** Why a habit is left out now, in words for the owner, or null: whatever the Soul does, has joined, carries or rests in
  *  comes first, and so does a message of its owner's. `walk`: one that is to walk is not taken from its seat either. */
 function busyFor(rows, body, walk) {
-  if (readAutomation(home).paused) return 'its owner had paused what runs by itself'; // `automation pause`
   if (mail.size) return 'a message of its owner was open';
   if (going.length || state.unanswered.length) return 'it was doing something';
   if (plans.plan?.status === 'running') return 'its plan was under way';
@@ -3056,12 +3056,13 @@ const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
 const driving = driveKeeper({
   kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
   // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
+  // `begun`: a pause of the owner's does not leave a drive under way without its steering or its brake.
   steer: (car, to, near) => {
-    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true });
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true, begun: true });
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
-  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
+  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true, begun: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
   aboard: (car) => [...rowsOf(copy).values()].filter((r) => r.parent === car && r.soul !== undefined && r.soul !== ME && r.id !== ME).map((r) => ({ id: r.id, name: r.name ?? 'somebody' })),
   gotOut: (car, id) => { const r = rowsOf(copy).get(id); return Boolean(r) && r.parent !== car; },
   edge: (d, from) => { const c = driveCtx(), g = groundOf(c.rows, d.goal.id), car = c.rows.get(d.car); return g?.ring && car ? c.spot({ car, ring: g.ring, middle: d.goal.place ?? g.at, from, edge: d.goal.at })?.at ?? null : null; },
@@ -4892,6 +4893,7 @@ async function fireEntry(e, now, late, moment = false) {
       ruleRefused(e.key, e, dropped[0]?.reason ?? 'stopped-locally', stoppedWords(dropped));
       return;
     }
+    if (awayControl.isPaused()) return; // paused while its names were looked up
     dueAct.start(e, { keep, listed, late, at: now });
   } catch (err) {
     if (err.stale) return; // the copy, not the name: the next beat asks again, till its time is past (then it is told as missed)
@@ -4983,6 +4985,24 @@ function idleCheck(now) {
   }
 }
 
+/** The entries whose moment passed unsent: marked, told as their rule says, and while paused listed for `automation resume`. */
+function missThem(missed, now) {
+  const s = state.schedule, since = missed.length && awayControl.isPaused() ? readAutomation(home).pausedAt : undefined;
+  for (const m of missed) {
+    s.marks[m.e.key] = { at: now, missed: true };
+    if (since !== undefined && !m.e.wake) s.inPause = missedInPause(s.inPause, m.e, since, now);
+    if (!m.told) { s.dropped++; continue; }
+    const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}), ...(since !== undefined ? { paused: true } : {}) };
+    // a repeating one is told once for the whole pause, with its count (`merge`)
+    const rule = since !== undefined && m.e.interval ? `${m.e.id}#paused` : m.e.key;
+    if (rule !== m.e.key) s.missed = s.missed.filter((x) => !(x.paused && x.id === m.e.id));
+    s.missed.push(missed);
+    wakes.merge([{ rule, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
+      intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
+    state.wake = wakes.snapshot();
+  }
+}
+
 /** How late the beat came at worst, this minute and the last (`status`'s `beatLateMs`): how long the daemon's loop was
  *  held by work that did not yield. A beat a second late or more is logged; past GAP_MS it is the machine asleep. */
 const beatLate = { worst: 0, last: 0, since: Date.now() };
@@ -5003,17 +5023,8 @@ function beat() {
   const off = s.beat !== null && now - s.beat > GAP_MS ? [s.beat, now] : null;
   if (off) log(`schedule: no beat for ${Math.round((now - s.beat) / 1000)} s`);
   s.beat = now;
-  const { fire, missed } = due(scheduleNow(), s.marks, now, off);
-  for (const m of missed) {
-    s.marks[m.e.key] = { at: now, missed: true };
-    if (m.told) {
-      const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
-      s.missed.push(missed);
-      wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
-      state.wake = wakes.snapshot();
-    } else s.dropped++;
-  }
+  const dueThen = due(scheduleNow(), s.marks, now, off), { fire, missed } = awayControl.isPaused() ? pausedDue(dueThen) : dueThen;
+  missThem(missed, now);
   if ((missed.length || fire.length) && pruneOccurrences(scheduleNow(), s.marks)) beatSaved = 0;
   if (missed.length || now - beatSaved >= BEAT_SAVED_MS) { beatSaved = now; save(); }
   for (const f of fire) fireEntry(f.e, now, f.late);
@@ -5068,19 +5079,11 @@ function scheduleWorld(now = Date.now(), off = null) {
   worldTimer = prepareTimer = null;
   if (!signedIn) return;
   const s = state.schedule;
-  const { fire, missed, next, resolved, cancelled } = worldDue(dueNow(), s.marks, s.targets, clockOf(copy), calendarOf(copy), now, off, itemsNow(s));
+  const dueThen = worldDue(dueNow(), s.marks, s.targets, clockOf(copy), calendarOf(copy), now, off, itemsNow(s));
+  const { fire, missed, next, resolved, cancelled } = awayControl.isPaused() ? pausedDue(dueThen) : dueThen;
   // #5892: an entry whose calendar item is gone, or no longer posted, never fires.
   for (const e of cancelled) { s.marks[e.key] = { at: now, cancelled: true }; log(`schedule: ${e.id} dropped: its calendar item is cancelled`); }
-  for (const m of missed) {
-    s.marks[m.e.key] = { at: now, missed: true };
-    if (m.told) {
-      const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
-      s.missed.push(missed);
-      wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
-      state.wake = wakes.snapshot();
-    } else s.dropped++;
-  }
+  missThem(missed, now);
   if (resolved || missed.length || cancelled.length) save(); // keep the occurrence before a restart, and before any send
   for (const f of fire) fireEntry(f.e, now, f.late, true);
   ready.clear();
@@ -5198,9 +5201,9 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
     const current = candidates.some((c) => c.form) && isCurrent(named ?? await ageAfter(), CURRENT_MS);
     return { ...checkOf({ acts }, current, candidates), listed: candidates, resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
   },
-  send: (keep, listed) => {
+  send: (keep, listed, { begun = false } = {}) => {
     const { args, params } = intentArgs(keep, { listed });
-    const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
+    const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true, begun });
     beginDrive(sent.sequence, keep[0]);
     if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence: sent.sequence, car: keep[0].this });
     return sent;
@@ -5243,7 +5246,7 @@ const dueAct = dueActs({
   now: () => Date.now(),
   marks: () => state.schedule.marks,
   next: () => state.sequence + 1,
-  send: (acts, listed) => { awayControl.authorize(null, true); return runs.send(acts, listed); },
+  send: (acts, listed) => runs.send(acts, listed, { begun: true }), // `fireEntry` asked for the pause; the act after a rise is the same errand
   seated: (acts) => { const first = isCurrent(ageNow(), CURRENT_MS) ? riseBefore(acts) : null; return first ? [candidateOf(first.act)] : null; },
   rise: (acts) => runs.rise(acts, { refused: true }),
   achieved: runs.achieved,
