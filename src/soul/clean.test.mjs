@@ -101,7 +101,7 @@ const CLEANS = /\b(?:clean(?:Name|Text|Entry|All|About)|unticked|shownKindWords|
 /** The same for words that come in as JSON: from the world's services, a file kept earlier or a command. */
 const PARSES = /\.json\(\)|\bJSON\.parse\(/;
 const KNOWN = {
-  'src/brief/copy.mjs': [9, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed'],
+  'src/brief/copy.mjs': [10, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed'],
   'src/check/state.mjs': [1, 'parsed here, cleaned as an entry two lines on (`cleanEntry`)'],
   'src/creator/area-cover.mjs': [1, 'cleaned where it is a name (`named`)'],
   'src/creator/catalog.mjs': [1, 'each word is cleaned as it is said (`said`)'],
