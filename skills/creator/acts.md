@@ -18,7 +18,7 @@ When: a whole thing of your own to copy; what moves, glows, does something.
     "solids_mm": [[0, -350, 750, 450, 0, 0, 1800], [0, 600, 400, 150, 0, 0, 450]]},
   // Where a Soul stands (350 mm clear of the solids), and what its hand goes to.
    "points": {"side": {"role": "stand", "at_mm": [850, 0, 600], "yaw_mdeg": -90000},
-    "beater": {"role": "contact", "at_mm": [0, 950, 150]}},
+    "beater": {"role": "contact", "at_mm": [450, 950, 150]}},
   // Each place to sit or `lie`: the seat's top, where one looks (0 is the front), the point one gets there from.
    "slots": {"bench": {"admits": "body", "posture": "sit", "most": 1, "at_mm": [0, 450, 600], "yaw_mdeg": 180000, "stand": "side"}},
   // What Souls do: needs, steps of the body, what is different after. Leave `sit` as it is.
@@ -68,7 +68,7 @@ When: a whole thing of your own to copy; what moves, glows, does something.
 - Leave out what nobody asked for: a bench has only `sit`, and no `state`, `table`, lamp or sound; a statue has no `points`,
   `slots` or `forms` either.
 - Rough first: a few shapes, placed, then `look <id>`. Then finer: `define ... --place` again, and `remove` the old one.
-- A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`: from the seat, as it is in reach; one who stands walks up to the point.
+- A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`: from the seat, or walking up to it.
 
 ## How it looks
 
@@ -92,7 +92,7 @@ When: a whole thing of your own to copy; what moves, glows, does something.
 - `needs`, all of them: `state` (`is`, `not`, `at_least`, `at_most`), `within_reach` (a `point`), `slot_free` (a `slot`),
   `hand` (`free` true). `says`: a key of `text`, what a refused Soul reads.
 - `steps`: `walk_to` (a `point`), `wait` (`us`), `sit`, `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump`
-  `at` a point the hand reaches, 600 mm; a first `move` walks up to it). With no step at the thing an act is done from anywhere, however far.
+  `at` a point within 600 mm of the seat or of a free spot to stand: a first `move` walks there). With no step at the thing an act is done from anywhere, however far.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
 - Nothing is drawn by chance. In an order: an `int` counts the steps, each form needs its number.
 - An effect moves only the Soul or what it holds: a bar that lifts is a `slide` row.
