@@ -39,6 +39,7 @@ const ROWS = Object.fromEntries(Object.entries({
   parlour: [['sofa', 'sofa', 'wall', { like: 'middle' }], ['table', 'round-table', 'before', { to: 'sofa', gap: 680 }], ['rug', 'rug', 'under', { to: 'table' }], ['armchair', 'armchair', 'at', { to: 'table', gap: 750 }], ['piano', 'piano', 'wall', { like: 'middle' }], ['lamp', 'floor-lamp', 'wall'], ['plant', 'potted-plant', 'wall']],
   hall: [['bench', 'bench-seat', 'wall', { like: 'middle' }], ['lamp', 'floor-lamp', 'wall'], ['plant', 'potted-plant', 'wall']],
   landing: [['lamp', 'floor-lamp', 'wall'], ['plant', 'potted-plant', 'wall']],
+  terrace: [['bench', 'bench', 'wall', { like: 'middle', must: true }], ['table', ['parasol-table', 'round-table'], 'middle', { spare: true }], ['planter-1', 'planter', 'wall'], ['planter-2', 'planter', 'wall'], ['plant', 'potted-plant', 'wall']],
   music: [['piano', 'piano', 'wall', { like: 'middle' }], ['armchair', 'armchair', 'wall'], ['shelf', 'bookshelf', 'wall'], ['plant', 'potted-plant', 'wall'], ['lamp', 'floor-lamp', 'wall']],
   laundry: [['sink', 'sink', 'wall', { like: 'middle', must: true }], ['shelves', ['provision-rack', 'bookshelf'], 'wall'], ['basket-1', 'basket', 'wall'], ['basket-2', 'basket', 'wall'], ['stool', 'stool', 'wall']],
 }).map(([k, row]) => [k, row.map(piece)]));
@@ -50,7 +51,7 @@ const LAMP = [piece(['lamp', 'floor-lamp', 'wall'])];
 const ALSO = {
   bath: 'bathroom shower ensuite en-suite washroom', toilet: 'wc loo lavatory restroom powder cloakroom', kitchen: 'kitchenette galley cookhouse scullery', dining: 'dinner breakfast mess tea', living: 'lounge sitting family drawing salon den parlor day tv common snug',
   bedroom: 'bed guest guestroom master sleeping chamber dormitory dorm', studio: 'atelier art artist craft crafts sewing painting', workshop: 'garage tool tools shed work smithy forge', office: 'study workroom desk writing', library: 'reading book books', store: 'storage storeroom stores cellar basement box',
-  pantry: 'larder food', attic: 'loft garret', nursery: 'child childs children childrens kid kids baby', playroom: 'play games game toy toys rec', music: 'piano', meeting: 'conference boardroom', consulting: 'exam examination treatment doctor doctors surgery', laundry: 'utility wash', hall: 'entrance entry foyer lobby vestibule corridor hallway porch', landing: 'gallery stairs',
+  pantry: 'larder food', attic: 'loft garret', nursery: 'child childs children childrens kid kids baby', playroom: 'play games game toy toys rec', music: 'piano', meeting: 'conference boardroom', consulting: 'exam examination treatment doctor doctors surgery', laundry: 'utility wash', hall: 'entrance entry foyer lobby vestibule corridor hallway porch', landing: 'gallery stairs', terrace: 'balcony deck rooftop patio veranda',
 };
 const LEADS = new Map(Object.entries(ALSO).flatMap(([to, from]) => from.split(' ').map((w) => [w, to])));
 

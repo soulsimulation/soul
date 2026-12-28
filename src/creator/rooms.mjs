@@ -241,7 +241,7 @@ export function divided(inner, storeys, doors, climb, stair, seed = 11_620) {
       const others = rooms.flatMap((l) => (l === rooms[main] ? [] : l.map((r) => grown(r, THIN))));
       const landed = boxes(squares(floor, below?.over ?? []));
       let taken = 0;
-      const flights = k < up ? function* () { const long = climb(home, k, 0)?.all ?? 0; for (let s = 0; s < long; s += 250) { const f = climb(home, k, s); if (f && !f.low.some((b) => shut.some((r) => cross(b, r))) && !(rooms[main].length > 1 && [...f.low, ...f.over].some((b) => others.some((r) => cross(b, r)))) && clear(f.foot, rails)) yield f; } } : function* () { yield null; };
+      const flights = k < up ? function* () { const long = climb(home, k, 0)?.all ?? 0; for (let s = 0; s < long; s += 250) { const f = climb(home, k, s); if (f && !f.low.some((b) => shut.some((r) => cross(b, r))) && !(rooms[main].length > 1 && [...f.low, ...f.over, grown([...f.path.at(-1), ...f.path.at(-1)], 200)].some((b) => others.some((r) => cross(b, r)))) && clear(f.foot, rails)) yield f; } } : function* () { yield null; };
       for (const flight of flights()) {
         if (++looked > IN_ALL) return best;
         const busy = [...(below?.over ?? []), ...(flight?.low ?? [])];

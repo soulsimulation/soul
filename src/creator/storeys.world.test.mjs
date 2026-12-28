@@ -171,7 +171,7 @@ test('taken away it is gone with its rooms, and undone it stands again', () => {
 /** What a Soul does with a piece, by its kind (soulsimulation/soulsimulation#11650): steps at the piece `id`, the last one shows it was used. */
 const USE = {
   washbasin: ['walk', 'turn_on'], sink: ['walk', 'turn_on'], stove: ['walk', 'switch_on'], bathtub: ['walk', 'fill'], toilet: ['sit'], desk: ['write'], office_chair: ['sit'], sofa: ['sit'], armchair: ['sit'],
-  bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'],
+  bed: ['lie'], bunk: ['lie'], chair: ['sit'], bench_seat: ['sit'], stool: ['sit'], bench: ['sit'], parasol_table: ['sit'],
 };
 const used = {};
 /** The Soul uses the piece in `room` whose kind it has used least so far; none there is `null`. */
@@ -187,7 +187,7 @@ async function uses(room) {
 }
 
 /** soulsimulation/soulsimulation#11620: one house of several rooms on a storey; EVERY_HOUSE=1 walks through all twelve (about ten minutes). */
-const asked = Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1);
+const asked = [...Object.entries(HOUSES).slice(0, process.env.EVERY_HOUSE ? Infinity : 1), ['terrace', { size: [8, 7], storeys: [['hall', 'kitchen', 'living room']], roof: 'terrace' }]];
 for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey: the Soul walks into every room of the ${name}, furnished as it is placed, uses a thing there, and comes out again`, async () => {
   const x = -30 - 24 * (k % 6), z = 24 * Math.floor(k / 6), file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify({ name, building }));
@@ -197,7 +197,7 @@ for (const [k, [name, building]] of asked.entries()) test(`rooms inside a storey
   assert.match(put.furnished ?? '', /^its rooms got \d+ things/, JSON.stringify(put));
   console.log(`# ${name}: ${put.furnished}`);
   tower = Object.values(put.names)[0];
-  const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s]));
+  const rooms = await waitFor(() => { const r = within(/:room/); return r.length && r; }), want = [...building.storeys.flatMap((s) => (Array.isArray(s) ? s : s.rooms ?? [s])), ...(building.roof === 'terrace' ? ['terrace'] : [])];
   assert.equal(rooms.length, want.length);
   const did = [];
   for (const room of rooms) {

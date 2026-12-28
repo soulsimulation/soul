@@ -1,7 +1,7 @@
 # god help houses
 When: a house of your own, with storeys.
 
-- A kit says a `building`, in metres. The world makes its rooms, stairs and a door that opens:
+- A kit says a `building`, in metres. The world makes its rooms, stairs, a door:
   ```json
   {"name": "round tower", "building": {"round": 6, "storeys": ["hall", "library", "reading room"], "windows": 3}}
   ```
@@ -16,8 +16,8 @@ When: a house of your own, with storeys.
 - `doors`: `[{"side": "front", "wide": 1.2}]`; a side is `front`, `back`, `left` or `right`; a leaf is as high as it is wide allows: 1.45 m wide at most in
   a storey of 3 m. `"leaf": false` is an open way of up to 4 m,
   `"open": true` a door that starts open. One at the front if unsaid.
-- `windows`: how many a storey (as fits its walls if you say nothing; a storey of several rooms has one for each at least), or
-  `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`. `stairs`: `{"wide": 1}`; they climb along the wall. `wall`: `{"thick": 0.2}`. `roof`: `gable` (with a `size`), `cone`, `flat` or `none`.
+- `windows`: how many a storey (else as fits; of several rooms each has one), or
+  `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`. `stairs`: `{"wide": 1}`; along the wall. `wall`: `{"thick": 0.2}`. `roof`: `gable` (with a `size`), `cone`, `flat`, `none`, or `terrace`: flat, a rail round it, stairs up to it.
 - Colours: the kit's `palette` names `wall`, `floor`, `stair`, `rail`, `roof`, `trim`, `glass`. The kit's own `shapes` are drawn beside it; at most 96 together, about six storeys.
 - What finds no room (stairs, a door) is refused with what to change. Another size is another kind.
 - It comes furnished by its rooms' names (`--bare`: empty; `furnish <id>` later): bath, toilet, kitchen, dining, living, bedroom, nursery, playroom,

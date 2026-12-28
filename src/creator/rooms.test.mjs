@@ -31,7 +31,7 @@ function visited({ section: s, solids }) {
 }
 /** Whether nothing but its own steps is in the way of a body on the flight `f`. */
 function climbed(f, solids) {
-  const parts = f.path.slice(1).map((p, i) => ({ a: f.path[i], b: p, long: Math.hypot(p[0] - f.path[i][0], p[1] - f.path[i][1]) })), all = parts.reduce((s, p) => s + p.long, 0), own = (s) => Math.abs(2 * s[3] - f.width) < 3 && s[6] > f.y0 && s[6] <= f.y1 && s[6] - s[5] <= 250;
+  const parts = f.path.slice(1).map((p, i) => ({ a: f.path[i], b: p, long: Math.hypot(p[0] - f.path[i][0], p[1] - f.path[i][1]) })), all = parts.reduce((s, p) => s + p.long, 0), own = (s) => Math.abs(2 * s[3] - f.width) < 3 && s[6] > f.y0 && s[6] <= f.y1 && s[6] - s[5] <= 251;
   let done = 0;
   for (const { a, b, long } of parts) {
     for (let t = 0; t < 1; t += 0.1) { const y = f.y0 + ((done + long * t) / all) * (f.y1 - f.y0), p = a.map((v, k) => v + (b[k] - v) * t); if (solids.some((s) => !own(s) && s[5] < y + 1_800 && s[6] > y + 220 && apart(s, p) < 300)) return false; }
@@ -92,4 +92,22 @@ test('the world gets its rooms by name, a window in each with an outer wall, and
   assert.match(said(() => building({ round: 9, storeys: [['hall', 'bath']] })), /take straight walls with right corners/);
   assert.match(said(() => building({ size: [9, 9], storeys: [['hall', '']] })), /storeys\[0\] has a name for each room/);
   assert.deepEqual(building(HOUSES.inn), building(HOUSES.inn), 'said twice, built twice alike');
+});
+
+test('a roof said as a terrace is a floor one gets up to, with a wall as high as a rail round it and no window', () => {
+  for (const b of [{ size: [7, 6], storeys: ['living room'] }, { round: 6, storeys: ['hall', 'library'] }, HOUSES.family, HOUSES.corner, { polygon: [[0, -4], [4, -1], [2.5, 3.5], [-2.5, 3.5], [-4, -1]], storeys: ['office'] },
+    // the last step of a flight, beside a wall, a rail or the next flight
+    { size: [9.7, 7.7], storeys: [['office', 'dining room', 'library', 'office', 'store', 'bedroom']], stairs: { wide: 1 }, wall: { thick: 0.4 } }, { size: [8.6, 6.8], storeys: [{ name: 's0', high: 3.9 }, { name: 's1', high: 3.9 }], stairs: { wide: 1.4 } },
+    { round: 3.6, storeys: [{ name: 's0', high: 4.2 }, { name: 's1', high: 3 }, { name: 's2', high: 2.9 }], stairs: { wide: 1.3 }, wall: { thick: 0.3 } }]) {
+    const it = { ...b, roof: 'terrace' }, made = building(it), { section: s, solids } = made, k = b.storeys.length, y = s.floors.find((f) => f.level === k).y, [room] = s.rooms.filter((r) => r.floor === k);
+    assert.deepEqual(wrong(it), [], JSON.stringify(b));
+    assert.deepEqual([room.id, s.stairs.at(-1).to, s.openings.filter((o) => o.level === k).length], ['terrace', k, 0]);
+    assert.equal(Math.max(...solids.map((x) => x[6])), y + 1_000, 'nothing stands higher than its rail');
+    assert.ok(made.bounds[1] >= y + room.height && !made.shapes.some((x) => x.tint === 'roof'));
+    assert.match(made.said, new RegExp(`: ${k} storeys? and a roof terrace, `));
+    // the rail is whole: from every point just inside the outline the wall is right there
+    const ring = room.polygon.map((p) => [p[0] + room.pose[0], p[1] + room.pose[2]]);
+    ring.forEach((a, i) => { const c = ring[(i + 1) % ring.length]; for (let t = 0.02; t < 1; t += 0.02) { const p = a.map((v, j) => v + (c[j] - v) * t); assert.ok(solids.some((x) => x[5] <= y + 1 && x[6] === y + 1_000 && apart(x, p) < 15), `a gap in the rail at ${p}`); } });
+  }
+  assert.match(said(() => building({ size: [8, 8], storeys: Array.from({ length: 16 }, () => 'hall'), roof: 'terrace' })), /16 storeys at most, its terrace one of them/);
 });

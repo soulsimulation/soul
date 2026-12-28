@@ -12,14 +12,14 @@ const FOOT = 100, SLAB = 200, HEAD = 2_000, TREAD = 250;
 /** mm: a flight's distance from the wall and from the open edge; the clear floor before its foot and after its top. */
 const OFF_WALL = 60, OFF_EDGE = 40, LANDING = 1_100, STEP_ON = 250;
 /** mm: a body stands this far, from its middle, from what is beside it (a Soul of the common size and 60 to spare); a floor it is not caught on goes on this far. */
-const BODY = 340, ON = 1_500, SHOULDER = 300; // on a flight nothing comes nearer than SHOULDER to its middle
+const BODY = 340, ON = 1_500, SHOULDER = 310; // on a flight nothing comes nearer than SHOULDER to its middle
 /** How far a flight goes along for each mm it rises, and how high a step is, about, mm. */
 const GOES = 1.45, RISER = 210;
 /** The fewest steps a flight is drawn with, where a high building has to do with the shapes one kind may have. */
 const STEPS_LEAST = 7;
 /** The most points a floor's outline or a flight's path has in a record; the most sides a round building has, so that a floor with an opening keeps within them. */
 const POINTS = 32, ROUND = 16;
-const RAIL = 1_000, SIDES = { front: 0, right: 90, back: 180, left: 270 };
+const RAIL = 1_000, OVERHEAD = 1_800, SIDES = { front: 0, right: 90, back: 180, left: 270 };
 /** The opening a door of the library fits at its own size, mm. */
 const LEAF = { wide: 1_200, high: 2_330 };
 /** The colours of its parts where the kit's palette names none: `recolor --part wall` finds them. */
@@ -124,7 +124,7 @@ function roams(polygon, inner, boxes, from, to, spare = 50) {
 function passes(path, y0, y, boxes) {
   const longs = path.slice(1).map((p, i) => len(add(p, path[i], -1))), all = longs.reduce((n, l) => n + l, 0); let done = 0;
   return longs.every((long, i) => {
-    for (let u = 0; u < long; u += 50) { const feet = y0 + ((done + u) / all) * (y - y0), p = lerp(path[i], path[i + 1], u / long); if (boxes.some((b) => b[5] < feet + 1_800 && b[6] > feet + 220 && apart(b, p) < SHOULDER)) return false; }
+    for (let u = 0; u < long + 20; u += 20) { const feet = y0 + ((done + u) / all) * (y - y0), p = lerp(path[i], path[i + 1], u / long); if (boxes.some((b) => b[5] < feet + 1_800 && b[6] > feet + 220 && apart(b, p) < SHOULDER)) return false; }
     done += long; return true;
   });
 }
@@ -174,6 +174,8 @@ function built(b, most, windows = 8) {
     const rooms = names.map((n) => n.trim().slice(0, 60));
     return { name: rooms.join(', '), rooms, several: rooms.length > 1, high: mm(o.high ?? 3, `storeys[${k}].high`, 2.6, 12) };
   });
+  // a roof one goes up to is a storey more: its floor on top of the last one, open to the sky, its walls as high as a rail
+  if (b.roof === 'terrace') { if (storeys.length > 15) throw refuse('a building has 16 storeys at most, its terrace one of them'); storeys.push({ name: 'terrace', rooms: ['terrace'], several: false, high: OVERHEAD + SLAB, open: true }); }
   const up = storeys.length - 1, stairs = b.stairs ?? {}, w = b.wall ?? {};
   known(stairs, ['wide'], '.stairs'); known(w, ['thick'], '.wall');
   const thick = mm(w.thick ?? 0.2, 'wall.thick', 0.05, 1), wide = mm(stairs.wide ?? 1, 'stairs.wide', 0.8, 4), asked = b.doors ?? [{}];
@@ -188,7 +190,7 @@ function built(b, most, windows = 8) {
   const { ring: outer, middle: from } = outline(b, Math.max(...doors.map((d) => d.wide))), inner = inset(outer, thick), n = outer.length;
   if (!inner) throw refuse('the walls are thicker than the building');
   const middle = inset(outer, thick / 2), base = []; let top = FOOT;
-  for (const s of storeys) { base.push(top); top += s.high; }
+  for (const s of storeys) { base.push(top); top += s.open ? RAIL : s.high; }
   const section = { floors: [], rooms: [], openings: [], stairs: [], doors: [] }, solids = [], shapes = [], sills = [], text = {};
   const plan = { b, most, windows, storeys, up, thick, wide, doors, outer, inner, middle, base, top, from, section, solids, shapes, sills, text };
   if (storeys.some((s) => s.several)) return finished({ ...plan, ...roomed(plan) });
@@ -276,7 +278,7 @@ function built(b, most, windows = 8) {
   for (let i = 0; i < n; i++) {
     const u = along(middle, i), d = ways.get(i), m = lerp(middle[i], middle[(i + 1) % n], 0.5), end = len(add(middle[(i + 1) % n], middle[i], -1)) / 2, [left, right] = [i, i + 1].map((j) => { const p = along(outer, (j + n - 1) % n), q = along(outer, j % n); return end + (thick / 2) * Math.tan(Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1]))) / 2); }), [x, z] = at(m), yaw = faces(out(outer, i));
     const put = (a, c, y0, y1) => { if (y1 > y0 && c - a > 1) { const row = wall(add(m, u, a), add(m, u, c), thick, y0, y1); solids.push(row); shapes.push({ ...drawn(row, 'wall'), round: 0 }); } };
-    const panes = storeys.map((s, k) => [base[k] + glass.sill, Math.min(base[k] + glass.sill + glass.high, base[k] + s.high - SLAB - 100)]);
+    const panes = storeys.filter((s) => !s.open).map((s, k) => [base[k] + glass.sill, Math.min(base[k] + glass.sill + glass.high, base[k] + s.high - SLAB - 100)]);
     const pieces = [...(d ? [{ c: 0, half: d.wide / 2, gaps: [[0, d.high + FOOT]] }] : []), ...lit.filter(([side]) => side === i).map(([, c]) => ({ c, half: glass.wide / 2, gaps: panes, glazed: true }))].sort((a, c) => a.c - c.c);
     let done = -left;
     for (const { c, half, gaps, glazed } of pieces) {
@@ -357,7 +359,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
   const named = new Map(), size = (l) => { const r = round(l); return `${((r[2] - r[0]) / 1000).toFixed(1)} x ${((r[3] - r[1]) / 1000).toFixed(1)} m${l.length > 1 ? ' with a corner out' : ''}`; }, turned = (k, up) => (k ? (up > 0 ? 0 : 180_000) : up > 0 ? 90_000 : 270_000);
   let leaf = 0;
   made.forEach((storey, k) => {
-    const y = base[k], end = y + storeys[k].high, ceil = k < up ? end - SLAB : end, cuts = [];
+    const y = base[k], { open } = storeys[k], end = y + (open ? RAIL : storeys[k].high), ceil = k < up ? end - SLAB : end, cuts = [];
     const ids = storey.rooms.map((r, j) => {
       const name = storeys[k].rooms[j], id = idOf(name, used);
       const same = (named.get(name) ?? 0) + 1; named.set(name, same); const say = same > 1 ? `${name} ${same}` : name;
@@ -390,7 +392,7 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
       }
     } });
     const some = storey.rooms.map((_, j) => walls.filter((w) => w.room === j)), next = (list) => list.filter((w) => w.to - w.from >= (w.has + 1) * (glass.wide + 300)).sort((p, q) => (q.to - q.from) / (q.has + 1) - (p.to - p.from) / (p.has + 1))[0], outside = some.filter((l) => l.length).length;
-    if (glass.each !== 0 && windows) {
+    if (glass.each !== 0 && windows && !open) {
       for (const l of some) if (l.length) l.reduce((p, q) => (q.to - q.from > p.to - p.from ? q : p)).has++;
       const long = walls.reduce((v, w) => v + w.to - w.from, 0), want = glass.each ?? Math.min(windows, Math.max(outside, whole(long / 4_500)));
       for (let n = outside; n < want; n++) { const w = next(walls); if (!w) break; w.has++; }
@@ -430,8 +432,9 @@ function roomed({ b, windows, storeys, up, thick, wide, doors, outer, inner, mid
 /** The roof, the steps as many as are drawn, and what a building can do without; then all of it as `building` gives it. */
 function finished({ b, most, storeys, up, doors, outer, middle, base, top, from, section, solids, shapes, sills, text, flights, short, asks, told }) {
   const roof = b.roof ?? (b.round !== undefined ? 'cone' : b.size !== undefined ? 'gable' : 'flat'), reach = [0, 1].map((k) => Math.max(...outer.map((p) => Math.abs(p[k])))); let high = top;
-  if (!['cone', 'gable', 'flat', 'none'].includes(roof)) throw refuse('building.roof is cone, gable, flat or none (none: draw your own)');
+  if (!['cone', 'gable', 'flat', 'terrace', 'none'].includes(roof)) throw refuse('building.roof is cone, gable, flat, terrace (a flat one people go up to) or none (none: draw your own)');
   if (roof === 'gable' && b.size === undefined) throw refuse('a gable roof goes on a building said by its size: roof flat, cone or none here');
+  if (roof === 'terrace') high = base[up] + OVERHEAD; // whoever stands there is still within it
   if (roof === 'flat') { shapes.push(flat(tidy(outer), top, SLAB, 'roof')); high += SLAB; }
   if (roof === 'gable') { // its ridge along the longer way, two boards over a gable end of wall
     const across = reach[0] >= reach[1], [half, short] = across ? reach : reach.toReversed(), rise = whole(short * 0.75), slope = Math.atan2(rise, short), eaves = 350, board = 140, long = short / Math.cos(slope) + eaves, turn = across ? 0 : 90_000;
@@ -450,9 +453,10 @@ function finished({ b, most, storeys, up, doors, outer, middle, base, top, from,
     for (const flight of flights) shapes.push(...flight(many));
   } else if (shapes.length > most) throw refuse(`this building takes ${shapes.length} shapes and a page draws ${most} of one kind: fewer windows, or fewer corners`, true);
   // what it can do without: a moulding round it at each storey, a sill under each window, as far as the shapes go
-  const band = [...inset(outer, -60), inset(outer, -60)[0], middle[0], ...middle.slice(1).toReversed(), middle[0]], round = storeys.slice(1).map((_, k) => flat(band, base[k + 1] - 60, 120, 'trim'));
+  const band = [...inset(outer, -60), inset(outer, -60)[0], middle[0], ...middle.slice(1).toReversed(), middle[0]], round = [...storeys.slice(1).map((_, k) => flat(band, base[k + 1] - 60, 120, 'trim')), ...(roof === 'terrace' ? [flat(band, top, 50, 'trim')] : [])];
   for (const extra of [round, sills]) if (shapes.length + extra.length <= most) shapes.push(...extra);
   for (const s of shapes) s.material = MADE_OF[s.tint];
+  const floors = storeys.filter((s) => !s.open).length;
   return { section, solids, shapes, bounds: [2 * Math.ceil(reach[0] + 70), high + 20, 2 * Math.ceil(reach[1] + 70)], text,
-    said: `${told ?? storeys.map((s) => s.name).join(', ')}: ${storeys.length} storey${up ? 's' : ''}, ${doors.length} way${doors.length > 1 ? 's' : ''} in${up ? `, ${up} flight${up > 1 ? 's' : ''} of stairs along the wall` : ''}${short != null ? `; ${short} window${short === 1 ? '' : 's'} a storey, not ${asks}: its walls hold no more of that width` : ''}${from.some((v) => Math.abs(v) > 1) ? `; it stands about the middle of its plan, [${from.map((v) => whole(v) / 1000)}]` : ''}; ${shapes.length} shapes` };
+    said: `${told ?? storeys.map((s) => s.name).join(', ')}: ${floors} storey${floors > 1 ? 's' : ''}${roof === 'terrace' ? ' and a roof terrace' : ''}, ${doors.length} way${doors.length > 1 ? 's' : ''} in${up ? `, ${up} flight${up > 1 ? 's' : ''} of stairs along the wall` : ''}${short != null ? `; ${short} window${short === 1 ? '' : 's'} a storey, not ${asks}: its walls hold no more of that width` : ''}${from.some((v) => Math.abs(v) > 1) ? `; it stands about the middle of its plan, [${from.map((v) => whole(v) / 1000)}]` : ''}; ${shapes.length} shapes` };
 }
