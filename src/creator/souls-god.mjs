@@ -65,7 +65,8 @@
 //   souls-god.mjs set <id> <field> <value>       one field, by its kind's name for it (lit) or its number: an integer,
 //                                                true, false or a name
 //   souls-god.mjs stock <id> [n]                 its stock counts (a postbox's letters) full, or n
-//   souls-god.mjs remove <id>                    it and everything in it
+//   souls-god.mjs remove <id> [--owned]          it and everything in it, counted in the answer; with a Soul or a Soul's
+//                                                own things in it, refused once: --when-clear, --owned
 //   souls-god.mjs hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun ...] | --closed
 //                                                its opening hours, the whole schedule at once (field 81, E7)
 //   souls-god.mjs batch '<json list>'            several at once, all or none: [{"op":"place","name":1,...}, ...]; a
@@ -131,7 +132,7 @@
 //                                                and surfaces to the model's own tops (adopt.mjs); the record printed,
 //                                                kept in kinds-own/ to edit and define again, defined, then placed
 //   souls-god.mjs make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n]
-//                 [--colour <part>=#rrggbb] [--with <kind>@x,y,z] [--place ... | --instead <id>]
+//                 [--colour <part>=#rrggbb] [--with <kind>[@x,y,z]] [--place ... | --instead <id>]
 //                                                a kind of one's own from one that exists, without a record written
 //                                                by hand (make.mjs)
 //   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
@@ -388,6 +389,7 @@ import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { withOffTop } from './off-top.mjs';
+import { withThroughWall } from './through-wall.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
@@ -626,6 +628,8 @@ export const FIX = {
   'edit.cannot-take-out': 'this world cannot take rows out of a field yet: it needs a later release',
   'edit.terrain-under-building': 'a building stands where the ground would change: shape the land clear of it',
   'edit.terrain-unsettled': 'a thing resting there was not moved with the ground: describe again and send the land verb again',
+  'remove.holds': 'tell the person what goes; on their yes, send the command `detail` gives. Or move what should stay out of it first: move <id> --in <parent>',
+  'flag.does-nothing': 'leave it out, or give one the detail names instead',
   'land.flag': 'the creator guide (creator.md, which the world serves) lists land\'s shapes and their flags',
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
@@ -923,7 +927,7 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
   if (verb === 'about') return aboutOps(args);
   if (verb === 'remove') {
     if (!args[0]) throw usage('remove <id>');
-    noMore(args, 1, 'remove <id>, one at a time; many at once: select <filter> --remove');
+    noMore(args, 1, 'remove <id> [--owned], one at a time; many at once: select <filter> --remove');
     return [{ op: 'remove', node: node(args[0]) }];
   }
   if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
@@ -942,8 +946,8 @@ export function definitionOf(verb, words) {
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
-  const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
-  return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+  const { entry, not_carried, size_m, notes } = kitEntry(json, ns ? { ns } : {});
+  return { entry: JSON.stringify(entry), size_m, ...(notes.length ? { notes } : {}), ...(not_carried.length ? { not_carried } : {}) };
 }
 
 /** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
@@ -1368,7 +1372,11 @@ export function worldVerbOf(verb, words) {
     out.extent = args.shift();
   }
   if (verb === 'place') {
-    const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
+    const fields = Object.fromEntries(takeAll(args, '--field').map((f) => {
+      const k = f.indexOf('='); // a value may hold one itself
+      if (k < 1) throw usage(`--field <n>=<value>, not ${f}: nothing was sent`);
+      return [f.slice(0, k), valueOf(f.slice(k + 1))];
+    }));
     const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) }).fields);
     if (Object.keys(fields).length) out.fields = fields;
@@ -1585,8 +1593,8 @@ export function requestOf(argv) {
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   if (verb === 'define-kit') {
-    const { not_carried } = definitionOf(verb, rest);
-    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}) };
+    const { not_carried, size_m, notes } = definitionOf(verb, rest), told = { ...(not_carried ? { not_carried } : {}), ...(size_m ? { size_m } : {}), ...(notes?.length ? { notes } : {}) };
+    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(Object.keys(told).length ? { say: told } : {}) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
   // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
@@ -1610,8 +1618,12 @@ export function requestOf(argv) {
   const other = relation && [relation.beside, relation.near, relation.against, relation.along, relation.between?.[0], relation.inside].find((x) => x !== undefined);
   if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
   const turned = !!relation && Object.keys(relation).every((k) => k === 'facing'); // it says which way, not where
+  // soulsimulation/soulsimulation#11583: what a `remove` takes with it, a Soul's own things or a Soul, is said before it goes
+  const theirs = v === 'remove' && plain.includes('--owned');
+  if (theirs) plain = plain.filter((w) => w !== '--owned');
+  const taking = v === 'remove' ? { taking: { owned: theirs, waits: clear.whenClear !== undefined } } : {};
   const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
-  const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
+  const req = verb === 'check' ? { op: 'check', ops, ...taking, ...under } : { op: 'edit', ops, ...taking, ...named, ...under, ...clear };
   return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}) };
 }
 
@@ -2078,7 +2090,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}) };
+  return { ...withThroughWall(withOffTop(withUnderGround(answer, creator), creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2466,7 +2478,7 @@ if (isMain(import.meta.url)) {
     }
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
-    let moved = null;
+    let moved = null, left = null;
     if (req?.ops) {
       try {
         const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
@@ -2489,10 +2501,11 @@ if (isMain(import.meta.url)) {
           }
           // the parent it is in already, with its place there named: the move as it is, not a new thing
           const plain = plainMove(mv, world.nodes?.find((n) => n.id === String(mv.node))?.parent);
-          const { ops, not_carried } = plain ? { ops: [plain], not_carried: [] } : reparentOps({ ...mv, into, at, yaw, on_ground }, world, kindsHere());
+          const { ops, not_carried, lost } = plain ? { ops: [plain], not_carried: [] } : reparentOps({ ...mv, into, at, yaw, on_ground }, world, kindsHere());
           req = { ...req, ops };
           if (!plain) moved = String(mv.node);
           if (not_carried.length) asked.say = { ...asked.say, not_carried };
+          left = lost ?? null;
         }
         let kindOf;
         if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
@@ -2536,7 +2549,7 @@ if (isMain(import.meta.url)) {
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
       const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsOf(home, creator), mine: homeScenes(home) });
-      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withThroughWall(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2625,10 +2638,10 @@ if (isMain(import.meta.url)) {
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
     if (req?.op === 'upload') asked.say = { ...asked.say, ...keepUpload(home, answer) };
     // souls#6464: a move into another parent gives the thing a new id, said plainly
-    if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
+    if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: `placed again in its new parent, so its id changed: use now${left ? `. Not carried along: ${left.join(', ')}` : ''}` } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withThroughWall(withOffTop(withUnderGround(answer, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

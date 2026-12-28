@@ -21,6 +21,11 @@ import { conj, qmul, quatOfYaw, signed, unit } from './named.mjs';
 const WORDS = [4, 101, 106, 109], MARKS = [143, 144];
 /** The numbers a kind's state fields take (souls-god.mjs FIX `kind.field-reserved`): 28 to 79. */
 const STATE_FIRST = 28, STATE_LAST = 79;
+/** What a creator gave the thing itself, beside its state: opening hours, size, colours. */
+const HOURS = 81, LOOKS = [23, 145];
+/** What a thing may have of its own that a new place cannot take, in words: the rest of its fields come with its kind. */
+const OWN_WORDS = { 4: 'its title', 23: 'its size', 81: 'its opening hours', 101: 'its other names', 106: 'its description', 109: 'its uses', 143: 'its owner', 144: 'who may use it', 145: 'its colours' };
+const STAYS = { 11: 'its outline', 16: 'its line', 80: 'its course', 120: 'its road', 172: 'its openings' };
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
@@ -184,7 +189,7 @@ export function plainMove(mv, parent) {
  * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
  * `on_ground`: no height given, so on the ground there when that is the open ground),
  * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried }`: the
- * field numbers whose values have no batch form. `as`: another kind to be there instead, where it stands (make.mjs).
+ * field numbers whose values have no batch form or that go with the old place, `lost` all that did not go along, in words. `as`: another kind to be there instead, where it stands (make.mjs).
  * `atUm`, `slot`, `orientation` and `support`: the place as a batch may name it, taken as it is.
  */
 export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, as }, world, entries = {}) {
@@ -197,14 +202,21 @@ export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, 
   const state = Object.values(entryFor(entries, n.kind)?.state ?? {}), states = new Set(state.map((s) => s?.n));
   // The export writes a yes-or-no as 1 or 0 (genesis.mjs plainValue): a bool state goes back as one.
   const bools = new Set(state.filter((s) => s?.type === 'bool').map((s) => s.n));
-  const carried = (k) => WORDS.includes(k) || MARKS.includes(k) || states.has(k) || (k >= STATE_FIRST && k <= STATE_LAST);
-  const fields = {}, not_carried = [];
+  // soulsimulation/soulsimulation#11583: its hours, and as the same kind its size and colours, went without a word
+  const carried = (k) => WORDS.includes(k) || MARKS.includes(k) || k === HOURS || (as === undefined && LOOKS.includes(k)) || states.has(k) || (k >= STATE_FIRST && k <= STATE_LAST);
+  const fields = {}, not_carried = [], lost = [];
   for (const [k, v] of Object.entries(n.fields ?? {})) {
-    if (!carried(Number(k))) continue;
+    if (!carried(Number(k))) {
+      if (Object.hasOwn(STAYS, k)) { not_carried.push(Number(k)); lost.push(STAYS[k]); }
+      continue;
+    }
     const b = batchValue(v, SAME, world.words ?? {});
-    if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
+    if (b === null) { not_carried.push(Number(k)); lost.push(OWN_WORDS[k] ?? `field ${k}`); } else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
   const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
   const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
-  return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
+  // a link names the thing by its id, which ends: an event held at it, a joint
+  const links = nodes.flatMap((x) => (x.links ?? []).filter((l) => l.ends?.includes(n.id)).map((l) => plainOf(l.type)));
+  if (links.length) lost.push(`${links.length === 1 ? 'its link' : `its ${links.length} links`} (${[...new Set(links)].join(', ')})`);
+  return { ops: [{ op: 'remove', node: n.id }, place], not_carried, ...(lost.length ? { lost } : {}) };
 }

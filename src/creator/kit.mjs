@@ -171,7 +171,23 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
     text: { name: String(kit.name), ...(kit.description ? { description: String(kit.description) } : {}) },
     ...(Array.isArray(kit.tags) && kit.tags.length ? { card: { tags: kit.tags.map(String) } } : {}),
   };
-  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)) };
+  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), size_m: bounds.map((v) => v / 1000), notes: notesOf(kit, parts, bounds) };
+}
+
+/** soulsimulation/soulsimulation#11583: what a kit made that its maker may not have meant, in words: shapes under the ground
+ *  it stands on or past the box it was given, and a glow above the most there is. */
+function notesOf(kit, parts, bounds) {
+  const boxes = parts.map(boxOf), m = (v) => `${Math.round(v / 10) / 100} m`, out = [];
+  const low = boxes.filter((b) => b.hi[1] <= 0), part = boxes.filter((b) => b.lo[1] < -10 && b.hi[1] > 0), many = (n) => (n === 1 ? 'one shape is' : `${n} shapes are`);
+  if (low.length) out.push(`${many(low.length)} wholly under its own ground (y 0), where nobody sees ${low.length === 1 ? 'it' : 'them'}`);
+  if (part.length) out.push(`${many(part.length)} partly under its own ground (y 0), down to ${m(-Math.min(...part.map((b) => b.lo[1])))}`);
+  if (kit.box) {
+    const past = [0, 1, 2].map((k) => Math.max(...boxes.map((b) => (k === 1 ? b.hi[1] - bounds[1] : Math.max(-b.lo[k], b.hi[k]) - bounds[k] / 2)))), far = Math.max(...past);
+    if (far > 10) out.push(`its shapes reach ${m(far)} past the box it was given, which is what the world keeps clear and finds it by`);
+  }
+  const bright = kit.shapes.filter((s) => Number(s?.glow) > 1).length;
+  if (bright) out.push(`${bright === 1 ? 'a glow' : `${bright} glows`} above 1 ${bright === 1 ? 'is' : 'are'} kept as 1, the most there is`);
+  return out;
 }
 
 /** A box round the parts, mm, when the kit gives none, each part turned as it is drawn. */
