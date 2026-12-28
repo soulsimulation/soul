@@ -63,7 +63,7 @@ export function wantedNear(rows, cards, { metres, entryOf, kinds = {}, claimed =
  *  filled now and that no crew is bringing (`can`, its `now` counted; `now` null when the copy holds no statement of
  *  the world's that agrees with it: nothing is guessed). */
 function countsOf(card) {
-  const empty = card.slots.filter((s) => s.empty), stated = empty.some((s) => s.can_seat || s.waits_on);
+  const empty = card.slots.filter((s) => s.empty), stated = empty.some((s) => s.can_seat || s.build_waits || s.waits_on);
   const can = stated ? empty.filter((s) => s.can_seat === 'now' && !s.bringing) : [];
   return { filled: card.slots.length - empty.length, all: card.slots.length, can, now: stated ? can.length : null, bringing: empty.filter((s) => s.bringing).length };
 }
@@ -119,7 +119,7 @@ export function holderLines(rows, crew, { slotOf, kinds, mine, metres = () => un
 /**
  * `look <assembly id>`: every place of it, a line each, in the plan's order: what fills it and, for a standing part
  * where the world states it, whether it is braced; else what it takes, how many hands, and that it can be filled now
- * or what it waits on, and the crew bringing it. Null for a thing with no places for things.
+ * or what it waits on, or that its build waits at it, and the crew bringing it. Null for a thing with no places for things.
  * → {assembly, id, kind, filled, status?: 'built', places: [line]}
  */
 export function assemblyLook(rows, row, entry, { slotOf, kinds }) {
@@ -131,7 +131,7 @@ export function assemblyLook(rows, row, entry, { slotOf, kinds }) {
       const braced = part && standing(kinds[part.entry ?? part.kind]) ? bracedText(row, k + 1) : null;
       return `${s.slot}: ${s.holds}${braced ? `, ${braced}` : ''}`;
     }
-    const state = s.can_seat ? 'can be filled now' : s.waits_on ? `waits on ${s.waits_on}` : null;
+    const state = s.can_seat ? 'can be filled now' : s.build_waits ? 'its build waits here' : s.waits_on ? `waits on ${s.waits_on}` : null;
     return `${s.slot}: ${a(s.takes ?? 'part')}${s.hands !== undefined ? `, ${handsText(s.hands)}` : ''}${state ? `, ${state}` : ''}${s.bringing ? `; being brought by ${s.bringing}` : ''}`;
   });
   const c = countsOf(card);

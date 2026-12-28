@@ -4,14 +4,12 @@
 // 6: the thing, 9: [the bodies whose leaves wait]}` (worldd's `say_wait`). This turns that event into what a member is
 // told. A build's own waits are said from its node (`../daemon/build-waits.mjs`).
 import { idsOf } from '../together/members.mjs';
-import { readableDetail } from '../daemon/refusal.mjs';
+import { waitKey, waitSaid } from '../daemon/refusal.mjs';
 import { textOf } from '../daemon/stuck.mjs';
 import { LEAVE_KEPT, loadWaitWords, shown, stillWhy } from './load-waits.mjs';
-import { saidWords, nameSaid } from '../soul/clean.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 export const MEMBER_WAITS = 'souls:member-waiting';
-/** The world's words for a wait may hold what a kind's author wrote: in quotes, whole. */
-const theirs = (words) => (words ? saidWords(words) : '');
 const ID = /^[0-9a-f]{32}-\d+$/;
 const idIn = (v) => (ID.test(String(v ?? '')) ? v : null);
 const inCrew = (rows, id, mine) => Boolean(rows.get(id)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
@@ -33,11 +31,12 @@ export const holdsMyLeave = (w, mine) => w.leaving.some((b) => mine.includes(b))
 export function memberWaitWords(rows, w, mine = [], asked = false) {
   const own = w.body !== null && mine.includes(w.body), known = own ? null : rows.get(w.body), thing = rows.get(w.thing);
   const named = (r, or) => `${nameSaid(r.name, or)} (${r.id})`;
+  const says = waitSaid(w.words, rows.values()); // the world's words: whole, in quotes, for they may hold what a kind's author wrote
   const why = own ? 'you stand in the way'
     : known ? `${named(known, 'a body')} stands in the way`
       : w.tested === 'body' ? 'somebody stands in the way'
-        : thing ? `${named(thing, 'a thing')} is in the way`
-          : theirs(shown(readableDetail(w.words, rows.values()), 300)) || `the world refuses its next step (${shown(w.why, 60)})`;
+        : thing ? `${named(thing, 'a thing')} is in the way${w.words.trim().split(/\s+/).length > 4 ? `; the world says: ${says}` : ''}`
+          : says || `the world refuses its next step (${shown(w.why, 60)})`;
   const ask = own ? 'step out of the way' : known ? `ask them to step aside: \`say --to ${known.id} "<words>"\`` : null;
   if (asked) return { why, next: ask };
   const kept = holdsMyLeave(w, mine) ? LEAVE_KEPT : null;
@@ -116,8 +115,10 @@ export class MemberWaits {
     const leave = holdsMyLeave(w, mine), left = was !== undefined && holdsMyLeave(was, mine);
     // the same to this Soul: the same reason and what is in the way, or another reason in the same words (soulsimulation/soulsimulation#9915:
     // a part that stops for good under who stands there has a name of its own)
-    const same = was !== undefined && ((was.why === w.why && was.body === w.body && was.thing === w.thing)
-      || memberWaitWords(rows, was, mine).why === memberWaitWords(rows, w, mine).why);
+    // the same reason in other words is news where a member reads them (no body stands in the way): each once, whatever numbers are in them
+    const alike = was !== undefined && was.why === w.why && was.body === w.body && was.thing === w.thing, key = w.tested === 'body' ? '' : waitKey(w.words);
+    w.heard = new Set([...(alike ? was.heard : []), key]);
+    const same = was !== undefined && ((alike && was.heard.has(key)) || memberWaitWords(rows, was, mine).why === memberWaitWords(rows, w, mine).why);
     // a word on others' leaves alone ends no wait of this Soul's own, which stands as it was said
     const own = same && left && !leave;
     this.now.set(w.activity, own ? was : w);

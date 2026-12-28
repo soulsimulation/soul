@@ -7,7 +7,7 @@ import { lineOf } from '../daemon/stream-lines.mjs';
 import { keptLeave, leaveStands, memberWaitNote, memberWaitOf, EARLY_MS, MemberWaits, memberWaitWords } from './leave-waits.mjs';
 import { loadWaitNote, loadWaitOf, standsOf } from './load-waits.mjs';
 
-const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x58, s.length]), Buffer.from(s)]).toString('hex');
+const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x59, s.length >> 8, s.length & 255]), Buffer.from(s)]).toString('hex');
 const [me, meBody, boBody, hidden, crew, beam, ground, cyBody] = [1, 2, 4, 5, 6, 7, 9, 3].map(id), mine = [me, meBody];
 const world = (bo = 'Bo') => new Map([[meBody, { id: meBody, name: 'Ada', soul: me, parent: ground }], [boBody, { id: boBody, name: bo, parent: ground }], [beam, { id: beam, name: 'beam', parent: crew }],
   [crew, { id: crew, kind: 'mars:carry_activity', members: [{ role: 'front', body: meBody, soul: me }, { role: 'back', body: cyBody, soul: id(8) }] }]]);
@@ -76,6 +76,15 @@ test('soulsimulation#9915: the same one in the way under another reason is nothi
   assert.equal(hear(event('', '', {}, [cyBody])), null);
   assert.equal(hear(stopped(cyBody)), 'leave-waits', 'told again once a wait of the crew was taken back');
   assert.equal(hear(blocked(boBody, [cyBody])), 'crew-waits', 'another\'s leave waits for somebody else');
+});
+
+test('the world\'s sentence stands whole beside the thing it names, and is told again when it says something else, not with each try', () => {
+  const waits = new MemberWaits(), rows = world(), part = (n, step = '') => `the way to its place is blocked by a post that stands there: ${'no room beside it, '.repeat(16)}${n} poses tried${step}`;
+  const hear = (words) => waits.heard(event('souls:carry-load-blocked', words, { 4: 0, 6: beam }, []), rows, mine)?.note ?? null, next = '; next: carry it round by the west side';
+  assert.equal(hear(part(10)), `your crew's work waits: beam (${beam}) is in the way; the world says: "${part(10)}"`);
+  assert.equal(hear(part(12)), null, 'another try');
+  assert.ok(hear(part(12, next)).endsWith(`${next}"`), 'its next step is not cut off');
+  assert.deepEqual([hear(part(14, next)), hear(part(15))], [null, null], 'each once');
 });
 
 test('a wait heard before the copy shows this Soul in the crew is told by the first copy that does, once', () => {

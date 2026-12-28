@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
+import { ownRecord } from './adopt.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -147,4 +148,12 @@ test('A3, A5: kind-words gives the bench kind a world word; the Soul finds a ben
   const cleared = cli(GOD, godHome, ['kind-words', 'eden:bench', '--clear']);
   assert.equal(cleared.ok, true, JSON.stringify(cleared));
   await waitFor(() => !(cli(SOULS, soulHome, ['find', 'settle']).found ?? []).some((r) => r.id === bench), 5_000);
+});
+
+test('soulsimulation/soulsimulation#11731: the world takes a copy whose record says what it was made like, and the Soul finds it', async () => {
+  const made = cli(GOD, godHome, ['make', '--name', 'yard:long_bench', '--like', 'eden:bench', '--width', '2.4', '--place', '--at', '13,9']);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.equal(JSON.parse(readFileSync(ownRecord(godHome, 'yard:long_bench'), 'utf8')).looks.like, 'eden:bench');
+  const [id] = Object.values(made.placed.names);
+  await waitFor(() => (cli(SOULS, soulHome, ['find', 'long bench']).found ?? []).some((r) => r.id === id), 20_000);
 });

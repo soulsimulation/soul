@@ -779,12 +779,12 @@ test('soulsimulation#11390: a steer that names a car goes in that car or in none
   assert.equal(other.code, 'drive-wrong-vehicle');
   for (const n of [3, 6]) assert.ok(other.message.includes(`"Open Car" (${id(n)})`), 'both, each by its id: they bear one name');
   assert.ok(other.message.length <= 330, String(other.message.length));
-  assert.equal(other.try.command, `plan 'act rise' 'act ride:${id(6)}' 'act drive:${id(2)}'`);
+  assert.equal(other.try.command, `plan 'act rise' 'act ride:${id(6)}' 'act steer:${id(6)} toward=${id(2)}'`);
   assert.equal(refusal(() => driveAct('', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'with no place too');
   assert.equal(refusal(() => driveAct('12,5', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'and to a point');
   // in nothing: told to take the wheel of the one named, not of the nearest
   const out = refusal(() => driveAct('the inn', { ...two({}), car: id(6) }));
-  assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act drive:the inn'`]);
+  assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act steer:${id(6)} toward=the inn'`]);
   assert.match(out.message, /you sit in nothing you can drive/);
   // a name that would end the command's quotes is left out of it
   for (const said of ["Ada's inn", "x'; echo hi; echo 'y", 'a "b"']) assert.deepEqual(refusal(() => driveAct(said, { ...two({}), car: id(6) })).try, { act: `ride:${id(6)}` }, said);
@@ -795,6 +795,9 @@ test('soulsimulation#11390: a steer that names a car goes in that car or in none
   assert.equal(refusal(() => driveAct(id(6), { ...on, car: id(3) })).code, 'drive-where');
   assert.equal(refusal(() => driveAct(id(3), { ...world({ 11: 2 }), car: id(3) })).code, 'drive-where', 'from another seat of it too');
   on.rows.get(id(6)).moving = false;
+  // whatever is missing, the step offered keeps the car named and the place, the place a car too: from another seat of it
+  assert.equal(refusal(() => driveAct(id(6), { ...two({ 11: 2 }), car: id(3) })).try.command, `plan 'act ride:${id(3)}' 'act steer:${id(3)} toward=${id(6)}'`);
+  assert.match(refusal(() => driveAct('the moon', { ...on, car: id(3) })).message, new RegExp(`then steer:${id(3)} toward=<its id>$`));
   assert.deepEqual(driveAct(id(6), on), { word: `ride:${id(6)}` }, '`drive:<car>`, which names no other, still gets in');
 });
 

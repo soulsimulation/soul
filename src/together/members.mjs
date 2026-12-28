@@ -441,7 +441,8 @@ export function activityCard(rows, row, mine) {
  * what it takes and how many carry that (`crewNeeds` of the part's entry, as the world reads it), and how many are
  * left to fill; with every slot filled, `status: "built"`. Each empty slot also says, from the world's own check
  * (the bay's `waits`, `../brief/copy.mjs`): `can_seat: "now"`, or the empty slots it `waits_on`, shown only where the
- * copy agrees (each slot it names is empty); and the crew `bringing` a part to it (a crew whose `goal` names it).
+ * copy agrees (each slot it names is empty); `build_waits: "here"` in place of the first where the world says that its build waits at that very
+ * slot (`waitOf`'s `place`): it waits on no other slot, but nothing got there; and the crew `bringing` a part to it (a crew whose `goal` names it).
  * `slotOf(id)`: a node's slot number (from 1, as the entry lists them); `entryOf(kind)`: a kind's entry on this machine
  * (none: its hands are not said). Null for a thing with no such slots.
  */
@@ -454,6 +455,7 @@ export function slotsCard(rows, row, entry, slotOf, entryOf = () => null) {
   // was written: a creator's edit, a frame laid down) and each slot it waits on is empty.
   const stated = row.waits && ![...row.waits.keys()].some((k) => filled.has(k)) ? row.waits : null;
   const crews = [...rows.values()].filter((r) => r.goal?.bay === row.id);
+  const waitsAt = new Set([...rows.values()].filter((r) => r.wait?.place && (r.parent === row.id || rows.get(r.memberActivity)?.parent === row.id)).map((r) => r.wait.place));
   const slots = names.map((name, k) => {
     const s = entry.slots[name], held = inside.filter((r) => slotOf(r.id) === k + 1);
     if (held.length) return { slot: name, holds: held.map((h) => `${nameSaid(h.name)} (${h.id})`).join(', ') };
@@ -467,12 +469,12 @@ export function slotsCard(rows, row, entry, slotOf, entryOf = () => null) {
     return {
       slot: name, empty: true, ...(takes.length ? { takes: takes.join(' or ') } : {}),
       ...(hands.length ? { hands: hands.length === 1 ? hands[0] : hands.join(' or ') } : {}),
-      ...(first ? (first.length ? { waits_on: first.map((n) => names[n - 1] ?? String(n)).join(', ') } : { can_seat: 'now' }) : {}),
+      ...(first ? (first.length ? { waits_on: first.map((n) => names[n - 1] ?? String(n)).join(', ') } : waitsAt.has(k + 1) ? { build_waits: 'here' } : { can_seat: 'now' }) : {}),
       ...(bringing.length ? { bringing: bringing.join(', ') } : {}),
     };
   });
   const left = slots.filter((s) => s.empty);
   const line = (s) => `${s.slot}${s.takes ? `: a ${s.takes}` : ''}${s.hands ? `, ${s.hands} hands` : ''}`
-    + `${s.can_seat ? ', can be seated now' : s.waits_on ? `, waits on ${s.waits_on}` : ''}${s.bringing ? `; being brought by ${s.bringing}` : ''}`;
+    + `${s.can_seat ? ', can be seated now' : s.build_waits ? ', its build waits here' : s.waits_on ? `, waits on ${s.waits_on}` : ''}${s.bringing ? `; being brought by ${s.bringing}` : ''}`;
   return { slots, built: `${slots.length - left.length} of ${slots.length} slots filled`, ...(left.length ? { left: left.map(line) } : { status: 'built' }) };
 }

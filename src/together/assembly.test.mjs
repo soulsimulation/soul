@@ -25,7 +25,7 @@ const kindOfPlace = (p) => plan.slots[p].kinds[0];
  * in that place. Its waits are what the world's rule gives for this plan: a standing place waits on nothing (its crew
  * holds it), any other on the empty places its joins name.
  */
-function made({ filled = [], braced, loose = [], crews = [], held = null }) {
+function made({ filled = [], braced, loose = [], crews = [], held = null, wait = null }) {
   const rows = new Map(), slots = new Map();
   const add = (r) => rows.set(r.id, r);
   add({ id: ground, kind: 'eden:ground', name: 'ground', parent: null });
@@ -45,6 +45,7 @@ function made({ filled = [], braced, loose = [], crews = [], held = null }) {
     const c = { id: id(400 + k), kind: 'mars:carry_activity', name: `carry ${k + 1}`, parent: ground, pos: [0, 0, 3e6], members };
     add(Object.defineProperty(c, 'goal', { value: { bay: row, slot: names.indexOf(goal) + 1 } }));
   });
+  if (wait) add({ id: id(600), kind: 'mars:build_activity', parent: row, members: [], wait });
   if (held) {
     const part = [...rows.values()].find((r) => r.parent === row && slots.get(r.id) === names.indexOf(held[0]) + 1);
     add({ id: id(500), kind: 'mars:carry_activity', name: 'carry held', parent: part.id, members: held[1] });
@@ -53,7 +54,7 @@ function made({ filled = [], braced, loose = [], crews = [], held = null }) {
   const slotOf = (k) => slots.get(k) ?? null;
   const card = slotsCard(rows, asm, plan, slotOf, (k) => kinds[k]);
   const wanted = wantedNear(rows, [{ row: asm, entry: plan, card }], { metres, entryOf: (r) => kinds[r?.kind], kinds });
-  return { rows, slotOf, metres, lines: toJoinLines([], wanted, { nameOf: (k) => rows.get(k)?.name ?? k }), wanted };
+  return { rows, slotOf, metres, kinds, lines: toJoinLines([], wanted, { nameOf: (k) => rows.get(k)?.name ?? k }), wanted };
 }
 /** The line of place `p` in `look <assembly id>`: by its name, never by a number, as the plan may put its places in another order. */
 const lineAt = (look, p) => look.places[names.indexOf(p)];
@@ -154,6 +155,18 @@ test('#10056: from the empty plan to the full one, the next place in its order c
     assert.ok(offered.length > 0, `after ${k} places`);
     for (const p of offered) assert.match(lineAt(all, p), /, can be filled now$/, `${p} after ${k} places`);
   });
+});
+
+test('the place a build waits at is not said to be open: not in its line, not in the count, and no command for it', () => {
+  const loose = Object.keys(KIND).flatMap((w, k) => [2, 3, 4].map((x) => [w, x, k])), base = { filled: names.slice(0, 2), loose };
+  const of = (wait) => { const m = made({ ...base, wait }); return { all: assemblyLook(m.rows, m.rows.get(row), plan, m), offered: m.wanted[0].places.map((p) => p.slot), now: m.wanted[0].now, card: slotsCard(m.rows, m.rows.get(row), plan, m.slotOf) }; };
+  const free = of(null), place = free.offered[0], n = names.indexOf(place) + 1, waits = of({ name: 'carry-load-blocked', place: n });
+  assert.match(lineAt(free.all, place), /, can be filled now$/);
+  assert.match(lineAt(waits.all, place), /, its build waits here$/);
+  assert.deepEqual([waits.offered.includes(place), waits.now], [false, free.now - 1]);
+  const { slot, build_waits, can_seat } = waits.card.slots[n - 1];
+  assert.deepEqual([slot, build_waits, can_seat], [place, 'here', undefined], 'inspect says the same');
+  assert.deepEqual(of({ name: 'member.crew-missing' }).all, free.all, 'a wait that is about no place changes none');
 });
 
 test('E303.1: two assemblies near: each count line fits the budget; a part in another assembly or in hands is not loose', () => {

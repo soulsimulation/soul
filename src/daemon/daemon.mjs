@@ -4041,8 +4041,9 @@ async function answer(req, conn = null) {
       // souls#6498: an activity the world runs on it: its members and its one join
       const mine = mineIn(rows), run = card && (buildAt(rows, row, mine, runCtx()) ?? [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly === row)), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
+      const waits = run && !leave?.done ? waitLine(rows, run, mine, workWord(run, kinds), true) : null; // who stands by it reads why it waits too
       const build = run ? { activity: run.id, ...(takesApart(run, kinds) ? { work: workWord(run, kinds) } : {}), started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null, why: leave?.why }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
+        ...(waits ? { waiting: waits } : {}), ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null, why: leave?.why }) }) }
         // #10042: nobody is building it: the join that opens its build
         : card && opensBuild(rows, row, runCtx()) ? { members: [], join: `join ${row.id}`, note: NOBODY_BUILDS } : null;
       const apart = card && takeDownLine(rows, row, mine, runCtx()); // the one place, with `inspect <id>`, that says how it is taken down

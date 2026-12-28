@@ -19,7 +19,7 @@ import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { nameSaid } from '../soul/clean.mjs';
-import { nearFor } from '../drive/drive.mjs';
+import { drivenAt, nearFor } from '../drive/drive.mjs';
 import { actOnId, idsJoined } from '../check/id-word.mjs';
 import { calledSo } from '../find/said-id.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, notWalkedByName, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
@@ -305,6 +305,12 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     // (`toward=<id>`, `the inn`) it is the drive there, and so is `carrier:steer:<car>` with anything but a point
     // The form goes by the name the car's entry gives it, with or without the world's own prefix (`dev:steer:<car>`).
     const wheel = /^([a-z][a-z0-9_-]*:)?([a-z][a-z0-9_-]*):([^:]+)$/i.exec(w), steered = wheel && ID.test(wheel[3]) ? (rows ??= rowsOf(copy)).get(wheel[3]) : null;
+    // What it steers it sits in, so its own copy shows that: for an id it does not show once it is current
+    // (`resolvable`: one just made may not have come yet), nothing goes out.
+    if (wheel?.[2] === 'steer' && ID.test(wheel[3]) && !steered && own().row) {
+      const on = rows.get(own().row.parent), sits = on && drivenOf((kinds ??= heldKinds())[on.entry ?? on.kind]) ? `; you sit in ${nameSaid(on.name)} (${on.id})${drivenAt(rows, own().row.id, driveCtx())?.wheel ? ', and `act drive:<place>` drives that one' : ''}` : '';
+      throw resolvable(Object.assign(new Error(`nothing here has the id ${wheel[3]}, so nothing was sent: the one you named to steer is gone, or its id is another${sits}`), { code: 'steer-not-here', try: { command: 'look' } }));
+    }
     const byCourse = wheel?.[1] === 'carrier:', driven = steered ? drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind]) : null;
     if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
       const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
@@ -324,7 +330,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
-      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal });
+      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal, ...(car ? { steered: car } : {}) });
       continue;
     }
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
@@ -333,7 +339,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (out.length && (ID.test(w) || arg)) {
       const c = out.at(-1), args = (c.args ??= {});
       // soulsimulation/soulsimulation#11422: a drive's place is its point; an x or z beside it would send the car elsewhere.
-      if (arg && c.drive && /^[xz]$/.test(arg[1])) throw Object.assign(new Error(`a drive goes to one place: ${nameSaid(c.drive.name)} or a point, not both, so nothing was sent; for a point: act drive:<x>,<z>`), { code: 'drive-place-and-point', try: { act: `drive:${c.drive.id ?? c.drive.at.join(',')}` } });
+      if (arg && c.drive && /^[xz]$/.test(arg[1])) throw Object.assign(new Error(`a drive goes to one place: ${nameSaid(c.drive.name)} or a point, not both, so nothing was sent; for a point: act drive:<x>,<z>`), { code: 'drive-place-and-point', try: { act: `${c.steered ? `steer:${c.steered} toward=` : 'drive:'}${c.drive.id ?? c.drive.at.join(',')}` } });
       // #3603: a carrier verb's point is in metres, a decimal allowed.
       if (arg && c.carrier) { c.args[arg[1]] = /^-?\d{1,7}(\.\d{1,6})?$/.test(arg[2]) ? Number(arg[2]) : arg[2]; continue; }
       // #3686: a value that is not an id is a name (`pattern=along`) or a whole number (`grams=50`, or a world time in

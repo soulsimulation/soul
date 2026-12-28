@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from 'cborg';
+import { commandOf, shortJoin } from '../brief/brief.mjs';
 import { SEEN_HELD, judge } from '../check/check.mjs';
 import { stateOf } from '../check/state.mjs';
 import { actWords, argDefault, argDefaults, offersOf, useCommand } from '../check/offers.mjs';
@@ -2673,4 +2674,12 @@ test('soulsimulation#9497: each role of the kit\'s entries gets the place it got
   }
   assert.ok(same > 50, `${same} places the same`);
   assert.deepEqual([...wrong], ['eden:band player: at_the_stand'], 'the one place that was wrong: the leader\'s, once both players\' are taken');
+});
+
+test('a build near that waits says where its reason stands; one that goes on says nothing of it', () => {
+  const RACK = `${'3c'.repeat(16)}-1`, RUN = `${'3c'.repeat(16)}-2`;
+  const line = (waits) => toJoinLines([{ id: RUN, word: 'build', members: [], places: [], started: true, m: 3, build: { assembly: { id: RACK, name: 'two-floor rack' }, filled: '17 of 43 places filled', waits } }], [], { nameOf: (k) => k })[0];
+  assert.ok(line(true).includes(`, 17 of 43 places filled, waiting: \`look ${RACK}\` says why) has free places: `), line(true));
+  assert.doesNotMatch(line(false), /waiting/);
+  for (const waits of [true, false]) assert.equal(commandOf(shortJoin(line(waits))), `\`join ${RUN}\``, 'its command stands last, for a `look` that has no room for the line');
 });

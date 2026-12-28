@@ -16,6 +16,7 @@ import { takeDownLine } from '../together/join.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
+import { argWords } from './ranked.mjs';
 import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, stepIn, walkedFor } from './refusal.mjs';
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
@@ -52,7 +53,7 @@ const OWN_STOP = new Set(['act.stopped', 'act.stopped-still-seated']);
  * cannot judge here (`unknown`, a move such as a sit); never one they refuse, one needing arguments it has no default
  * or choice for, nor the verb that was refused. Walking there comes last. Null when there is none. A refusal no other
  * offer can answer gives the refused act again, with what to do first: `not_held` (pick it up), `resource-held` (rise),
- * `thing-reserved` (wait until it is free) and `place-taken` (send it with no place named). A refused move on a thing
+ * `thing-reserved` (wait until it is free) and `place-taken` (at a place that is free). A refused move on a thing
  * with roles (souls#7920) gives `join <id>` when this Soul holds none, and never names a role's act it does not hold.
  * soulsimulation#8796: what the thing allows and what this Soul is to it decide: an act only a role's holder sends gives
  * its join, an act of the body's on a thing (a `pick_up`) another of the body's that moves it, or nothing: never a
@@ -80,11 +81,16 @@ export function suggestionFor(r) {
   if (!ID.test(target)) return null;
   const t = thingOf(target);
   if (!t.ok) return null;
+  const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
+  // the same act with all it was given: a seat it named stays the seat asked for
+  const whole = argWords(r.args), asGiven = `${again}${whole ?? ''}`, all = whole === null ? ' with all you gave it' : '';
+  // held for a moment by another Soul's act: the same act once it is free, at the place it named
+  const freed = r.answers.at(-1)?.reason === 'thing-reserved' ? { act: asGiven, name: verb, checked: 'unknown', why: `held by another Soul's act: wait until it is free, then send it again${all}` } : null;
   // soulsimulation#8451: a refused join of one of the thing's roles: only the refusal's own next step, never another
   // of its offers (a `leave_<role>` of a role the Soul does not hold)
   // (a thing the world says to look for first is its own next step, soulsimulation#10067)
   const joined = r.answers.at(-1)?.step?.find ? undefined : joinTry(r, t.entry);
-  if (joined !== undefined) return joined;
+  if (joined !== undefined) return joined ?? freed; // a place in a game (`play`) is held for a moment as a seat is
   // soulsimulation#8631: an amount refused (too little, no room): the way the world's words name, never a sibling offer
   // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
   const amount = amountTry(r, t.offers);
@@ -96,7 +102,6 @@ export function suggestionFor(r) {
   const body = t.row.soul === ME, thing = body ? Object.values(r.args ?? {}).find((v) => typeof v === 'string' && ID.test(v)) : undefined;
   const moved = movesTry(r, t.entry, thing);
   if (moved !== undefined) return passing(moved);
-  const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
   // #8532: refused on a state the world named no fix for (a fish not yet cooked, a game not begun): the form that sets
   // it, from the published forms, decided on the copy on the act's state needs alone (its hands are the world's).
   const state = verb === 'walk' || r.answers.at(-1)?.reason !== 'field_differs' ? undefined : stateTry(again);
@@ -113,13 +118,13 @@ export function suggestionFor(r) {
     // soulsimulation/soulsimulation#8122: also an act of the thing it sits in, when the world's words name the rise
     const rise = /\bnext: rise\b/.test(String(r.answers.at(-1)?.detail ?? ''));
     const slots = on && (on.id !== target || rise) ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
-    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${nameSaid(body.name)} is in ${nameSaid(on.name)}`, from: on.name };
+    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: asGiven, why: `${nameSaid(body.name)} is in ${nameSaid(on.name)}${all && `: rise, then send it again${all}`}`, from: on.name };
   }
   // A thing another Soul's act holds is held for every offer of it (a balloon's `board` is refused as its `ride` is):
   // the same act once it is free, never another offer refused the same way. A seat named that is taken: the same act
   // with no seat named, and the world gives the first free one.
-  if (r.answers.at(-1)?.reason === 'thing-reserved') return { act: again, name: verb, checked: 'unknown', why: 'held by another Soul\'s act: wait until it is free, then send it again' };
-  if (r.answers.at(-1)?.reason === 'place-taken') return { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
+  if (freed) return freed;
+  if (r.answers.at(-1)?.reason === 'place-taken') return freePlace(r, t, verb) ?? { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
   // #8185: the thing the form selects (a letter to post) is missing: a take of the nearest of its kind, or a find of it
   const selected = selectedTry(r, t.entry, { nearest: (kinds, passed) => nearestOfKinds(kinds, target, { puts, passed }), walked: (kinds) => walkedOfKinds(r, kinds, rowsNow), inside: (kinds) => [...rowsNow.values()].find((x) => x.parent === target && ofKinds(kinds, x))?.id, inHand: rowsNow.get(rowsNow.get(target)?.parent)?.soul === ME });
   if (selected !== undefined) return selected;
@@ -189,6 +194,37 @@ function stateTry(again) {
     }
   }
   return { act: `${fix.form}:${on}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
+}
+
+/** The step after refused act `r` (`verb`) whose place on thing `t` is taken: the same act at the place nearest it in the
+ *  kind's list that is free on this copy, by its name, so that a Soul sitting elsewhere keeps its seat should that one be
+ *  taken too (with none named it rises first, soulsimulation/soulsimulation#11484). An act that named none lost the place
+ *  the world had picked, which its words number (`slot 1 of ...`). A place its kind gives only by name
+ *  (soulsimulation#10926) is told of, never offered. None is free: no act there, and it says so. Null when this machine
+ *  cannot tell its places. */
+function freePlace(r, t, verb) {
+  const takes = Object.entries(t.entry?.forms?.[verb]?.takes ?? {}).find(([, x]) => x?.type === 'slot' && (!x.select || x.select.in === 'this')), args = r.args ?? {};
+  if (!takes) return null;
+  const [word, { of }] = takes, slots = t.entry.slots ?? {}, detail = String(r.answers.at(-1)?.detail ?? ''), plain = (p) => argWords({ [word]: p.slot }) !== null;
+  const places = thingParts(t.row, t.entry, (id) => [...rowsOf(copy).values()].filter((x) => x.parent === id)).filter((p) => p.slot && slots[p.slot]?.admits === 'body' && (!of || of.includes(p.slot)));
+  if (!places.length) return null;
+  const bare = args[word] === undefined, named = bare ? null : argWords({ [word]: args[word] })?.split('=')[1], number = Number(/^slot (\d+) of /.exec(detail)?.[1]);
+  const lost = places.find((p) => (bare ? p.part.slot === number || p.slot === detail : [p.slot, p.id].includes(named)));
+  if (!bare && !lost) return null;
+  const far = (p) => (lost ? Math.abs(p.part.slot - lost.part.slot) : 0);
+  const free = places.filter((p) => p !== lost && p.state === 'free').sort((a, b) => far(a) - far(b) || (lost ? b.part.slot - a.part.slot : a.part.slot - b.part.slot));
+  const to = free.find((p) => plain(p) && !slots[p.slot].by_name);
+  if (to) {
+    const { [word]: _, ...rest } = args, more = argWords(rest);
+    // a place asked for by name stays the one asked for: the free one is another (`other`), for whom any place will do
+    const all = more === null ? ', with all you gave it' : '', why = bare ? `that place is taken, ${word}=${to.slot} is free${all && `: send it${all}`}`
+      : `${word}=${lost.slot} is taken, ${word}=${to.slot} is free: send this only if that one will do too${all}; else keep to ${word}=${lost.slot} and wait until it is free`;
+    return { act: `${verb}:${t.row.id} ${word}=${to.slot}${more ?? ''}`, name: verb, checked: 'unknown', ...(bare ? {} : { other: true }), why };
+  }
+  if (free.some((p) => !slots[p.slot].by_name)) return null; // free, under a name no command can hold
+  const only = free.find(plain);
+  if (only) return { next: `of its places for \`${verb}\` only ${word}=${only.slot} is free, which goes to whoever asks for it by name: ask for it if you mean that one, or wait until another is free` };
+  return free.length ? null : { next: `every place there for \`${verb}\` is taken: wait until one is free, or find another like it` };
 }
 
 /** A fix's arguments as an act's command writes them; a value no command can hold is one to give. */
