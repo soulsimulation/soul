@@ -191,17 +191,15 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     }
     /** The heights somebody can stand at over `x, z`, each with what they stand on. What is laid along the land is as high as the land. */
     const floorsAt = (x, z) => {
-      const g = layer.groundAt?.(x, z) ?? null, bed = model?.terrain?.sample?.(x, z), out = floors.filter((f) => within([x, z], f.ring) && !(f.land && g !== null && f.y < g - 0.05)).map((f) => ({ y: f.y, of: f.of, id: f.id }));
+      const g = layer.groundAt?.(x, z) ?? null, bed = model?.terrain?.sample?.(x, z), out = floors.filter((f) => within([x, z], f.ring) && !(f.land && g !== null && f.y < g - 0.05)).map((f) => ({ y: f.y, of: f.of, id: f.id, ring: f.ring }));
       if (g !== null && !(Number.isFinite(bed) && g - bed > 0.4)) out.push({ y: g });
       return out;
     };
     // everything drawn that can stand in the way, its triangles in the world, read once and only where asked about; of what is laid along the land only what stands up
     const drawn = new Map([...world.nodes.values()].map((n) => [drawnAs(n.id), n.id])), solid = [], reach = span + at;
-    // what stands right on a spot is what one came to see there: it hides nothing
-    const onIt = (b) => !!around && around[0] > b.lo[0] - 0.5 && around[0] < b.hi[0] + 0.5 && around[1] > b.lo[2] - 0.5 && around[1] < b.hi[2] + 0.5;
     for (const [key, d] of built) {
       const n = world.nodes.get(drawn.get(key)), m = d.obj?.matrixWorld?.elements; if (!m || (d.world ? !/(^|[:_])(wall|fence|hedge)([_@]|$)/.test(n?.kind ?? '') : !mine.has(key) && !near(m[12], m[14], reach))) continue;
-      const b = boxOf(d); if (b) solid.push({ ...b, d, id: drawn.get(key) ?? key, mine: mine.has(key) || onIt(b) });
+      const b = boxOf(d); if (b) solid.push({ ...b, d, id: drawn.get(key) ?? key, mine: mine.has(key) });
     }
     const facesOf = (o) => o.faces ??= (() => {
       const out = [], put = (geometry, ms) => {
@@ -236,18 +234,27 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       return first;
     };
     // the floor it stands on itself: the highest that is not over its foot
-    const room = asked && rooms.find((r) => r.id === asked.id), low = room ? room.y : lo[1] + (around ? 0.5 : 0), base = floorsAt(room ? mid[0] : (around?.[0] ?? mid[0]), room ? mid[2] : (around?.[1] ?? mid[2])).filter((f) => f.y <= low + 0.35).reduce((y, f) => Math.max(y, f.y), -Infinity), foot = Number.isFinite(base) ? base : low;
+    const room = asked && rooms.find((r) => r.id === asked.id), low = room ? room.y : lo[1] + (around ? 0.5 : 0), [cx, cz] = around ?? [mid[0], mid[2]], under = floorsAt(cx, cz), land = under.find((f) => !f.of);
+    // of a spot: the floor over the ground there (a house's, a deck's), not that of an upper storey
+    const base = around ? under.filter((f) => f.of && (!land || (f.y > land.y - 0.1 && f.y < land.y + 1.5))).sort((a, b) => a.y - b.y)[0] ?? land : under.filter((f) => f.y <= low + 0.35).sort((a, b) => b.y - a.y)[0], foot = base?.y ?? low;
+    // the room it is in, or else that floor's edge: from in there it is seen where walls stand round it
+    const inner = room?.ring ?? rooms.find((r) => Math.abs(r.y - foot) < 0.6 && within([cx, cz], r.ring))?.ring ?? base?.ring;
+    // what stands right on a spot is what one came to see there, and hides nothing; what the spot is in, a house, hides it as ever
+    if (around) {
+      const holds = new Set(), box = { lo: [cx - WIDE, foot + KNEE, cz - WIDE], hi: [cx + WIDE, foot + HIGH, cz + WIDE] };
+      for (const id of [...under.map((f) => f.of), ...rooms.filter((r) => within([cx, cz], r.ring)).map((r) => r.id)]) for (let n = world.nodes.get(id), k = 0; n && k < 12; n = world.nodes.get(n.parent), k++) holds.add(n.id);
+      for (const o of solid) if (!holds.has(o.id) && meets(o, box) && facesOf(o).some((f) => meets(f, box) && cuts(f.t, box))) o.mine = true;
+    }
     let points, target;
-    if (room) {
-      const xs = room.ring.map((p) => p[0]), zs = room.ring.map((p) => p[1]), [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-      const spots = (n) => Array.from({ length: n * n }, (_, i) => [x0 + ((x1 - x0) * ((i % n) + 0.5)) / n, z0 + ((z1 - z0) * (Math.floor(i / n) + 0.5)) / n]).filter((p) => within(p, room.ring));
-      points = spots(4).map(([x, z]) => [x, foot + 0.9, z]); target = [(x0 + x1) / 2, foot + 1.1, (z0 + z1) / 2]; room.spots = spots(8);
-    } else {
+    const flat = Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) / 2;
+    const xs = inner?.map((p) => p[0]) ?? [0], zs = inner?.map((p) => p[1]) ?? [0], away = room ? Infinity : 1.5 * (around ? Math.max(2, 0.7 * around[2]) : flat + 2), [x0, x1, z0, z1] = [Math.max(cx - away, Math.min(...xs)), Math.min(cx + away, Math.max(...xs)), Math.max(cz - away, Math.min(...zs)), Math.min(cz + away, Math.max(...zs))]; // of a wide floor, a square, only what lies near
+    const spots = (n) => (inner ? Array.from({ length: n * n }, (_, i) => [x0 + ((x1 - x0) * ((i % n) + 0.5)) / n, z0 + ((z1 - z0) * (Math.floor(i / n) + 0.5)) / n]).filter((p) => within(p, inner)) : []);
+    if (room) { points = spots(4).map(([x, z]) => [x, foot + 0.9, z]); target = [(x0 + x1) / 2, foot + 1.1, (z0 + z1) / 2]; } else {
       const inset = (k, i) => mid[i] + k * 0.35 * (hi[i] - lo[i]);
-      points = around ? boxes.flatMap((b) => b.of ?? []).map((b) => b.lo) : boxes.length > 1 ? boxes.slice(0, 27).map((b) => b.lo.map((v, i) => (v + b.hi[i]) / 2)) : [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => (i && j ? [-1, 1] : [0]).map((k) => [inset(i, 0), inset(j, 1), inset(k, 2)])));
+      points = around ? boxes.flatMap((b) => b.of ?? []).map(({ lo: [x, y, z] }) => [x, inner ? foot + 0.3 : y, z]).filter(([x, , z]) => !inner || within([x, z], inner)) : boxes.length > 1 ? boxes.slice(0, 27).map((b) => b.lo.map((v, i) => (v + b.hi[i]) / 2)) : [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => (i && j ? [-1, 1] : [0]).map((k) => [inset(i, 0), inset(j, 1), inset(k, 2)])));
       target = around ? [around[0], foot + 0.6, around[1]] : mid;
     }
-    const flat = Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) / 2, fit = flat + 1.15 * Math.max((hi[1] - lo[1]) / 2 / Math.tan(half), flat / (Math.tan(half) * wide)), want = around ? Math.max(2, 0.7 * around[2]) : Math.max(2, flat + 0.8, Math.min(fit, flat + FEW));
+    const fit = flat + 1.15 * Math.max((hi[1] - lo[1]) / 2 / Math.tan(half), flat / (Math.tan(half) * wide)), want = around ? Math.max(2, 0.7 * around[2]) : Math.max(2, flat + 0.8, Math.min(fit, flat + FEW));
     /** What somebody at `x, z` on the floor `f` sees. */
     const seenFrom = (x, z, f) => {
       const eye = [x, f.y + EYE, z], far = Math.hypot(target[0] - x, target[2] - z), up = Math.max(-1, Math.min(0.5, Math.atan2(target[1] - eye[1], Math.max(0.3, far)))), to = [target[0], eye[1] + Math.tan(up) * Math.max(0.3, far), target[2]];
@@ -271,8 +278,9 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       best = seenFrom(x, z, f);
     } else {
       const side = (x, z) => { if (from === null) return true; const a = Math.atan2(z - target[2], x - target[0]) - (from * Math.PI) / 180; return Math.cos(a) > 0.7; };
-      if (room) for (const [x, z] of room.spots) { if (!side(x, z)) continue; const f = fits(x, z).find((g) => Math.abs(g.y - foot) < 0.5); if (f && Math.hypot(x - target[0], z - target[2]) > 0.3) better(seenFrom(x, z, f)); }
-      else for (const k of [1, 0.75, 1.35, 1.8]) {
+      const fromIn = () => { for (const [x, z] of spots(8)) { if (!side(x, z)) continue; const f = fits(x, z).find((g) => Math.abs(g.y - foot) < 0.5); if (f && Math.hypot(x - target[0], z - target[2]) > (room ? 0.3 : 1)) better(seenFrom(x, z, f)); } };
+      if (room || around) fromIn();
+      if (!room && !(around && best?.seen > 0.5)) for (const k of [1, 0.75, 1.35, 1.8]) {
         const r = Math.max(k * want, around ? 1 : flat * 0.7 + 0.4);
         for (const turn of from === null ? Array.from({ length: 16 }, (_, i) => 45 + i * 22.5) : [0, 12, -12, 24, -24].map((d) => from + d)) {
           const a = (turn * Math.PI) / 180, x = target[0] + r * Math.cos(a), z = target[2] + r * Math.sin(a), f = fits(x, z)[0];
@@ -281,6 +289,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
         }
         if (best?.seen === 1) break;
       }
+      if (!room && !around && !(best?.seen > 0.5)) fromIn(); // a small room, all of whose floor is nearer than one would stand outdoors
       if (!best) return { blocked: null };
     }
     const inRoom = rooms.find((r) => Math.abs(r.y - best.y) < 0.6 && within([best.x, best.z], r.ring)), turned = ((Math.atan2(best.z - target[2], best.x - target[0]) * 180) / Math.PI + 360) % 360;

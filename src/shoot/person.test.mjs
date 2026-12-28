@@ -71,6 +71,25 @@ test('upstairs a person stands on the floor there, in the room, not on the groun
   assert.ok(Math.abs(room.eye[0]) < 3.6 && Math.abs(room.eye[2]) < 2.6 && room.framed > 0.4, `the room, from in it: ${room.eye}`);
 });
 
+test('a spot in a house is seen from in the house; from outside the house is in between, whatever stands on the spot', () => {
+  for (const more of [{}, { 't.1': { name: 'table 1', parent: 'f.1', boxes: [[-0.5, 0.1, -0.5, 0.5, 0.9, 0.5]] } }]) {
+    pageOf({ ...house, ...more });
+    const v = person(null, { around: [0, 0, 8] });
+    near(v.eye[1], 1.7);
+    assert.ok(Math.abs(v.eye[0]) < 3.6 && Math.abs(v.eye[2]) < 2.6, `in the house: ${v.eye}`);
+    assert.deepEqual([v.stands.of.name, v.seen > 0.5, v.behind], ['the cottage', true, []]);
+    for (const at of [[0, 8], [9, 0]]) { const out = person(null, { around: [0, 0, 8], at }); assert.deepEqual([out.seen, out.behind.map((b) => b.name)], [0, ['the cottage']]); }
+    assert.ok(Math.abs(person(null, { around: [0, 0, 8], from: 0 }).eye[0]) < 3.6, 'on the east side, in it');
+  }
+  // a square of 200 by 200 m is no room: a few metres off, as anywhere
+  pageOf({ 'q.1': { name: 'the square', outline: ring(-100, -100, 100, 100) }, 'f.1': { kind: 'eden:floor@1', parent: 'q.1', surfaces: [[0, ring(-100, -100, 100, 100)]] } });
+  assert.ok(person(null, { around: [3, 4, 8] }).metres < 8);
+  // a small room of 2.4 by 2.4 m with a bed in it, and a wall round it
+  pageOf({ 'h.1': { name: 'the hut', boxes: [[-1.4, 0, -1.4, 1.4, 3, -1.2], [-1.4, 0, 1.2, 1.4, 3, 1.4], [-1.4, 0, -1.4, -1.2, 3, 1.4], [1.2, 0, -1.4, 1.4, 3, 1.4]] }, 'f.1': { kind: 'eden:floor@1', parent: 'h.1', surfaces: [[0, ring(-1.2, -1.2, 1.2, 1.2)]] }, 'b.1': { name: 'the bed', parent: 'f.1', boxes: [[-1.2, 0, -1.2, 1.2, 0.6, 0]] } });
+  const bed = person('b-1');
+  assert.ok(Math.abs(bed.eye[0]) < 1.2 && bed.eye[2] > 0 && bed.eye[2] < 1.2 && bed.stands.of.name === 'the hut', `${bed.eye}`);
+});
+
 test('nobody stands on a table or on what is only drawn, in a thing, or where the head meets a beam', () => {
   // a bench among tables: all round it but for the south
   pageOf({ 's.1': bench, 't.1': { name: 'table 1', boxes: [[-9, 0, -9, 9, 0.8, 1.2], [-9, 0, 1.2, -1.2, 0.8, 9], [1.2, 0, 1.2, 9, 0.8, 9]] } });
