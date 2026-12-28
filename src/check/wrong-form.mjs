@@ -8,7 +8,7 @@
 // same search's whole answer (`found`, `tied`, `unmatched`, `read`), `extra`, the act words no kind names (the
 // world's moves, the hands' words), and `hands`, the act of the own body each hands' word is (`take`: `pick_up`).
 
-import { askable, hit, tokensOf, verbsOf } from '../find/find.mjs';
+import { askable, cardWordsOf, hit, tokensOf, verbsOf } from '../find/find.mjs';
 import { oneOfName } from '../find/exact.mjs';
 import { saidId } from '../find/said-id.mjs';
 import { nearActs, offersOf } from './offers.mjs';
@@ -146,6 +146,22 @@ function namedInstead(verb, words, row, ctx) {
   return named.map((r) => ({ ...r, ...all.found?.find((f) => f.id === r.id), can: has(r) }));
 }
 
+/** The lines of a found row's `why` that do not say a word is its own: where it stands, and its description, whose words `find` takes by their beginning. */
+const NOT_ITS = /^(?:in|on|card):/;
+/** soulsimulation/soulsimulation#11707: a place is named and nothing here is called what was said to be there ("the prep-spoon on the prep-table", the
+ *  spoon gone): why nothing is sent, or null where what `find` gives for the act has each of those words itself, whole ("the porridge on
+ *  the table" of a bowl described so). A bowl on that table, of "four spoonfuls", has neither. */
+function noneThere(form, words, { none, at }, ctx) {
+  const by = onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form, a = ctx.findOne(words, by), row = ctx.rows.get(a?.found?.[0]?.id), itself = at.some((p) => p.id === row?.id);
+  if (!row || a.read?.length || row.soul !== undefined || row.members || (itself && by)) return null; // "sit down on the bench": the bench
+  const told = (a.found[0].why ?? []).filter((l) => !ASKED.test(l) && !NOT_ITS.test(l)).flatMap((l) => tokensOf(l.replace(/^\w+:/, '')));
+  if (a.unmatched?.length && told.length && !itself) return null; // "the big mug" beside a mug: refused already, with the mug to try
+  const own = [...told, ...cardWordsOf(ctx.kinds[row.entry ?? row.kind])], said = tokensOf(none), name = tokensOf(row.name);
+  if (said.every((w) => hit(w, own, false)) || (name.length && name.every((w) => hit(w, said, false)))) return null; // "the big greens-bowl" is the greens-bowl
+  const on = new Set(at.map((p) => p.id)), there = [...ctx.rows.values()].filter((r) => on.has(r.parent) && r.soul === undefined && r.name).slice(0, CHOICES_MOST).map((r) => `${nameSaid(r.name)} (${r.id})`);
+  return `nothing here is called ${JSON.stringify(none)}${there.length ? `; ${nameSaid(at[0].name)} holds ${there.join(', ')}` : ''}`;
+}
+
 /**
  * soulsimulation/soulsimulation#11707: the things `words` name where they say (`namedOn`), nearest first, each with `can` as `namedInstead` says it, for
  * an act but a walk; `{ rows, wrong?, away? }`, or null when the words are to be read as a whole. `away`: none of them is known
@@ -154,6 +170,7 @@ function namedInstead(verb, words, row, ctx) {
 function namedThere(verb, words, ctx) {
   const form = snakeOf(verb), at = form === 'walk' ? null : namedOn(words, ctx);
   if (!at || at.wrong) return at && { rows: [], wrong: at.wrong };
+  if (at.none) { const wrong = noneThere(form, words, at, ctx); return wrong ? { rows: [], wrong } : null; }
   // near a thing or in a room, which the rows' holders do not tell: what the search takes, when it is one so named
   if (at.away && at.loose && at.also.has(ctx.findOne(words, onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length ? null : form)?.found?.[0]?.id)) return null;
   const can = (r) => {

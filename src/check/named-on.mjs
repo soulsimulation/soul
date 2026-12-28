@@ -30,8 +30,9 @@ function splits(words) {
 }
 
 /**
- * What `words` name for an act, when they say where it is; null when they say no place, are a thing's whole name, or the words before the place
- * name nothing here (a word of a description then finds its thing, as before). Else `{ things }`: the rows so named at that place,
+ * What `words` name for an act, when they say where it is; null when they say no place, are a thing's whole name, or neither the words before
+ * the place nor the place name anything here. `{ none, at }` when only the place does: the words that name nothing, and the rows it may be (a
+ * word of a description may still find its thing). Else `{ things }`: the rows so named at that place,
  * by their whole name, else by words of what they are called; or `{ wrong }`, the sentence of an id said with the name that is
  * not its own; or `{ away }`, the rows so named, none of which is known to be there. An id said for the thing is that thing,
  * wherever it is by now. `at`: the rows the place may be. Of a place whose name several bear, a thing on any of them is there.
@@ -69,12 +70,17 @@ export function namedOn(words, ctx) {
     }
     return null;
   };
+  let none = null;
   for (const { what, where, place } of ways) {
     const c = called(what);
     if (c.wrong) return { wrong: c.wrong };
     if (c.one) return thing(c.one) ? { things: [c.one] } : null;
     const tiers = [c.whole.filter(thing), c.some.filter(thing)].filter((t) => t.length);
-    if (!tiers.length) continue;
+    if (!tiers.length) {
+      const at = tokensOf(what).length && placeWords(String(words)) <= PLACES_MOST ? placesOf(place) : null;
+      if (at && !at.some((p) => p.wrong)) none = { none: what, at: at[0] }; // the last way has the fewest words for the thing
+      continue;
+    }
     if (placeWords(String(words)) > PLACES_MOST) return { wrong: `more than ${PLACES_MOST} places are named: say the thing and where it is, or its id` };
     const places = placesOf(place), bad = places?.find((p) => p.wrong);
     if (bad) return { wrong: bad.wrong };
@@ -83,5 +89,5 @@ export function namedOn(words, ctx) {
     const loose = !places || NEAR.has(where) || places.some((p) => p.some((r) => PLACE.test(String(r.kind))));
     return { away: tiers[0], also: new Set(tiers.flat().map((r) => r.id)), loose, at: places?.[0] ?? [] };
   }
-  return null;
+  return none;
 }

@@ -115,3 +115,18 @@ test('a named place the search finds and the copy has no row of is a place, said
   ctx.findOne = (w, v) => (w.includes(id(60)) ? { found: [square], exact: [] } : by(w, v));
   for (const w of [`greens-bowl on Market Square (${id(60)})`, `Market Square (${id(60)}) on prep-table`]) assert.doesNotThrow(() => { if (!oneMatch('take', w, ctx)) needsAnId('take', w, ctx); }, w);
 });
+
+test('a thing that is gone, named with its table: nothing is sent, the reason says what is there; what the thing itself has in it still finds it', () => {
+  const { ctx, does, says } = kitchen();
+  ctx.rows.delete(id(30));
+  for (const verb of ['take', 'grab']) for (const w of ['prep-spoon on prep-table', 'the spoon on the prep-table', 'prep-spoon from prep-table', `prep-spoon on prep-table (${id(10)})`, 'prep-spoon on prep-table in Kitchen']) {
+    assert.equal(does(w, verb), null, `${verb}: ${w}`);
+    const no = says(w, verb);
+    assert.match(no.message, /^nothing was sent: nothing here is called "(?:prep-spoon|the spoon)[^"]*"; prep-table holds greens-bowl \(/, no.message);
+    assert.equal(no.try, undefined);
+  }
+  for (const w of ['stew on prep-table', 'the greens on prep-table', 'bowl on prep-table', 'the bowl of stew on prep-table']) assert.equal(does(w), `take:${id(20)}`, w);
+  assert.equal(does('the big greens-bowl on prep-table'), `take:${id(20)}`, 'its whole name and a word more, as before');
+  assert.equal(does('the big bowl on prep-table'), null, 'refused as before');
+  assert.match(says('the big bowl on prep-table').message, /prep-table holds greens-bowl \(/);
+});
