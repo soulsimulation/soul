@@ -210,7 +210,7 @@ test('after a second revision the plain name places the newest, and each thing s
 });
 
 // soulsimulation/soulsimulation#10090: here and not in creator.test.mjs, whose world has no bodies: such a world
-// refuses every form that sets a timer (`effect-needs-the-runner`), and the music box falls silent by one.
+// refuses every form that sets a timer (`effect-needs-the-runner`), and the loom comes to rest by one.
 // #11484: the page is what an agent has in place of the whole format, so all it shows is made and used here.
 test('the record in `help acts`, copied as it stands, is made and placed by the page\'s one command, and a Soul sits down and does its act, twice', async () => {
   const page = readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'), text = /```json\n([\s\S]*?)```/.exec(page)[1];

@@ -62,7 +62,7 @@ When: things that move, glow, sound, do something.
      {"do": "glow", "part": "light", "field": "weaving", "at": {"true": 1000, "false": 200}},
      {"do": "sound", "sound": "creak", "field": "weaving", "at": {"true": 700, "false": 0}, "reach_mm": 12000}]},
   // What it is, and what a refused Soul reads (`says`).
-   "text": {"card": "A loom: sit on its bench and weave, row by row.", "sit_first": "Sit on the bench first.", "busy": "The shuttle is still running."},
+   "text": {"card": "A loom: sit on its bench and weave, row by row.", "sit_first": "Sit on the bench first.", "busy": "The shuttle is still running.", "art": "art"},
    "card": {"text": "card", "category": "art"}}
   ```
 - Rough first: a few shapes, placed, then `look <id>`. Then finer: `define ... --place` again, and `remove` the old one.

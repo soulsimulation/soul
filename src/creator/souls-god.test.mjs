@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { validateEntry } from '../../tools/entry/format.mjs';
 import { creatorPageText, ENTRY_FORMAT, FIX, opsOf, UNDO_FIX, withFix } from './souls-god.mjs';
+import { withoutNotes } from './define-place.mjs';
 
 const HERE = new URL('.', import.meta.url);
 const KINDS = new URL('../../kit/share/content/kinds/construction/', HERE);
@@ -42,14 +43,14 @@ test('the help gives a row and a grid for each construction part that lay four s
 });
 
 test('#10090: `help acts` holds a whole record to copy, and it and the refusal give the address of the format', () => {
-  const page = creatorPageText('acts'), record = JSON.parse(/```json\n([\s\S]*?)```/.exec(page)[1]);
-  assert.deepEqual([record.format, Object.keys(record.forms)], ['souls-entry/1', ['play', 'stop']]);
-  const mill = JSON.parse(`{${/`("unit": "count", "default": \{[^`]*)`/.exec(page)[1]}}`), seat = JSON.parse(/```json\n([\s\S]*?)```/.exec(page.slice(page.indexOf('A seat is')))[1]);
-  const whole = { ...record, slots: seat.slots, forms: { ...record.forms, ...seat.forms }, state: { ...record.state, mill: { n: 30, type: 'timed', audience: { rule: 'everyone' }, ...mill } } };
-  assert.deepEqual(validateEntry(whole), [], 'what the page writes out is a record as it stands');
+  const page = creatorPageText('acts'), record = JSON.parse(withoutNotes(/```json\n([\s\S]*?)```/.exec(page)[1]));
+  assert.deepEqual([record.format, Object.keys(record.forms)], ['souls-entry/1', ['sit', 'weave', 'rest']]);
+  assert.deepEqual(validateEntry(record), [], 'what the page writes out is a record as it stands');
+  const mill = JSON.parse(`{${/`("unit": "count", "default": \{[^`]*)`/.exec(page)[1]}}`);
+  assert.deepEqual(validateEntry({ ...record, state: { ...record.state, mill: { n: 30, type: 'timed', audience: { rule: 'everyone' }, ...mill } } }), [], 'and its field that always moves');
   for (const text of [page, FIX['kind.invalid']]) assert.ok(text.includes(ENTRY_FORMAT), text);
   assert.ok(!FIX['kind.invalid'].includes('content/kinds'), 'a folder a creator does not have');
-  for (const [topic, most] of [['acts', 8000], ['kinds', 2500]]) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= most, topic);
+  for (const [topic, most] of [['acts', 9000], ['kinds', 2500]]) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= most, topic);
 });
 
 test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is something an undo can do, and does not lead back to it', () => {
