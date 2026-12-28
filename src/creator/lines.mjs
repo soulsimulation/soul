@@ -163,6 +163,7 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
         const { own: _, name: __, ...op } = o;
         if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
+        if (l.shifted) op.at = [l.shifted.to[0], op.at[1], l.shifted.to[1]];
         ops.push({ ...op, name }); by.push(l);
         if (k === 0 && title !== undefined) { here.set(title, name); gone = gone.filter((x) => !same(x.title, title)); }
         // it stands there for the lines after it: found by its name, its ground taken
@@ -176,6 +177,21 @@ function gather(lines, { requestOf, resolve, world, done, needs }) {
     }
   }
   return { ops, by, no, here };
+}
+/** How far a line's thing steps aside by itself, mm: more, and the place was meant for something else. */
+const ASIDE_MOST = 2000, CLOSE_MOST = 500, CLOSE = ['--beside', '--against', '--between'];
+/**
+ * A thing on the open ground that would stand through another, refused with a free spot close by, takes that spot, once,
+ * and the answer says so (`shifted`): in the wishes of 27 Dec 2026 an agent laying 49 things in a market street wrote
+ * itself a loop that did this, a refusal at a time. A row, a grid, or what stands in or on another thing is not moved.
+ */
+function stepsAside(l, a, op, places, ground) {
+  const m = a.code === 'edit.overlaps-thing' && /free spot: \((-?[\d.]+), -?[\d.]+, (-?[\d.]+)\)/.exec(String(a.detail));
+  if (!m || l.shifted || l.words[0] !== 'place' || places !== 1 || op?.op !== 'place' || !op.at || !(op.in === undefined || String(op.in) === String(ground))) return false;
+  const to = [Math.round(Number(m[1]) * 1000), Math.round(Number(m[2]) * 1000)], by = Math.hypot(to[0] - op.at[0], to[1] - op.at[2]);
+  if (by > (l.words.some((w) => CLOSE.includes(w)) ? CLOSE_MOST : ASIDE_MOST)) return false; // beside means close
+  l.shifted = { to, by };
+  return true;
 }
 const turnOf = (mdeg = 0) => { const h = (mdeg / 1000) * (Math.PI / 360); return [Math.round(Math.cos(h) * 2 ** 30), 0, Math.round(Math.sin(h) * 2 ** 30), 0]; };
 /** The ground a thing not yet there takes: its kind's walk boxes, else its bounds. */
@@ -252,6 +268,7 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
       if (a.unsure || tries >= REFUSED_MOST) return a;
       const of = ops.length === g.ops.length && Number.isInteger(a.op) && g.by[a.op] ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
+      if (of.length === 1 && Number.isInteger(a.op) && stepsAside(of[0], a, ops[a.op], ops.filter((_, i) => g.by[i] === of[0]).length, at.ground)) continue;
       if (of.length) { for (const l of new Set(of)) refuse(l, a); continue; }
       if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
       // it names no operation: the halves by themselves, until it is one line's
@@ -279,11 +296,13 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     for (const { id: _, under_m, ...s } of beside.stands_in) { const k = `${s.in} ${under_m ?? ''}`, was = per.get(k); per.set(k, was ? { ...was, things: was.things + 1 } : { ...s, things: 1, ...(under_m === undefined ? {} : { under_m }) }); }
     beside.stands_in = [...per.values()];
   }
+  const aside = lines.filter((l) => l.shifted && !l.dropped).map((l) => ({ line: l.line, said: l.words.join(' ').slice(0, 160), at: l.shifted.to.map((v) => v / 1000), by_m: Math.round(l.shifted.by / 10) / 100 }));
   const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - no.length - unsure.length - waits;
   const open = unsure.length ? `; nobody knows whether line${unsure.length > 1 ? 's' : ''} ${unsure[0]}${unsure.length > 1 ? ` to ${unsure.at(-1)}` : ''} ${unsure.length > 1 ? 'were' : 'was'} made: \`describe\` before you send ${unsure.length > 1 ? 'them' : 'it'} again` : '';
   return {
     ok: made + waits > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
     ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${open}${left ? `; ${left} lines not made` : ''}`, ...(unsure.length ? { unsure } : {}) } : made + waits ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
+    ...(aside.length ? { shifted: aside } : {}),
     ...(no.length ? { refused: no } : {}),
     ...(verb === 'check' || !Object.keys(ids).length ? {} : { ids }),
     ...beside, ...(held.length ? { held } : {}), ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),

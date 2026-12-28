@@ -115,6 +115,18 @@ test('the third edit in a row sent by itself is answered with the three as one, 
   assert.deepEqual([said('c', 200_000), said('d', 201_000)], [{}, {}], 'and so does a pause');
 });
 
+test('a thing on the ground in another\'s way takes the free spot beside it, once, and the answer says so; a farther one is left out', async () => {
+  const says = { '5000,5000': '(6.00, 0.00, 5.50)', '9000,9000': '(13.00, 0.00, 9.00)', '20000,20000': '(21.00, 0.00, 20.00)', '21000,20000': '(21.50, 0.00, 20.00)' };
+  const w = worldOf((o) => (says[`${o.at?.[0]},${o.at?.[2]}`] ? `it would stand through the table (g-7) at (5.0, 0.0, 5.0) m; free spot: ${says[`${o.at[0]},${o.at[2]}`]} m` : null));
+  const a = await run('place eden:barrel --at 5,5 --title barrel\nplace eden:barrel --at 9,9\nplace eden:crate --at 20,20\nplace eden:cup --in barrel --at 0,1,0\nplace eden:lamp --at 1,1', w);
+  assert.deepEqual([a.made, a.edits], [3, 1]);
+  assert.deepEqual(a.shifted, [{ line: 1, said: 'place eden:barrel --at 5,5 --title barrel', at: [6, 5.5], by_m: 1.12 }]);
+  assert.deepEqual(a.refused.map((r) => r.line), [2, 3], 'four metres off is another place; a spot refused again is not tried on and on');
+  assert.deepEqual(w.sent.at(-1).ops[0].at, [6000, 0, 5500]);
+  const row = await run('place eden:barrel --in g-1 --at 5,0,5 --row 2 --gap 2\nplace eden:cup --in g-7 --at 5,0,5', worldOf(() => 'through the table; free spot: (4.50, 0.00, 5.00) m'));
+  assert.equal(row.shifted, undefined, 'nor a row, nor what stands in another thing');
+});
+
 test('a line finds a thing where an earlier line puts it, and not where an earlier line takes it away', async () => {
   const w = worldOf();
   const a = await run('move g-7 --at 20,20\nplace eden:chair --beside g-7 --dir w\nremove g-7\nplace eden:cup --beside g-7 --dir w', w);
