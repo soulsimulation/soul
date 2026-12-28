@@ -458,7 +458,7 @@ test('a creator describes, checks on its copy alone, and builds a room with a th
   assert.equal(gone.ok, false);
   assert.equal(gone.code, 'edit.node-missing');
   assert.equal(gone.sent, false);
-  assert.match(gone.fix, /describe/);
+  assert.match(gone.fix, /god search/);
   // Without the kinds text the copy checks only the nodes, and the world's own refusal comes back with the operation
   // that failed and a fix.
   const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
