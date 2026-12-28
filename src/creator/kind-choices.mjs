@@ -32,6 +32,18 @@ export const matching = (names, asked) => {
   return names.filter((n) => n === s || n.split('@')[0] === s || n.split('@')[0].split(':')[1] === s);
 };
 
+/**
+ * The kind `asked` names among those the same list defines, by its full name, or undefined: whoever defines a lantern and
+ * places a lantern in one list means that lantern, also where the world has another of the name. `defines`: `[{ at, full }]`,
+ * `at` their places in the list; `at`: the place of the operation that asks. Of several of one name it is the last before it.
+ * A name with a hash, or a piece of one, says which revision it means, so it is never read so.
+ */
+export function definedInList(defines, asked, at) {
+  if (typeof asked !== 'string' || asked.includes('@')) return undefined;
+  const hit = defines.filter((d) => matching([d.full], asked).length);
+  return (hit.filter((d) => d.at < at).at(-1) ?? hit[0])?.full;
+}
+
 /** The words of a kind's name, as `find` takes them; '' for none. */
 export const wordsOf = (asked) => (partsOf(asked).bare.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ').slice(0, 60).trim();
 
