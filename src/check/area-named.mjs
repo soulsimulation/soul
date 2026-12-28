@@ -72,7 +72,7 @@ export function stepInside(rows, r, at) {
 }
 
 /** What keeps a body from standing all over the area of row `r`, as words after its name, or null. Told by what the world serves of it and of
- *  every row that is one ground with it: water in it or round it, things that stand in it, a height, floors that leave its middle out, a building with several storeys round it. */
+ *  every row that is one ground with it: water in it or round it, things that stand in it, a height, floors that leave its middle out, a building it is a part of, or one with several storeys round it. */
 export function notOpen(rows, r) {
   const its = [...rows.values()].filter((o) => o === r || sameGround(o, r)), ids = new Set(its.map((o) => o.id));
   const water = wet(rows, r);
@@ -81,6 +81,7 @@ export function notOpen(rows, r) {
   if (its.some((o) => Number(o.pos?.[1] ?? 0) !== 0) || tops.some(([y]) => Number(y) > RAISED_MM)) return 'is raised above the ground';
   if (its.some((o) => field(o, F_SOLIDS)?.length)) return 'has things standing in it that a body walks round';
   if (tops.length && tops.reduce((n, [, ring]) => n + sizeOf(ring), 0) < FILLS * sizeOf(outlineOf(r))) return 'is only the edge round something else';
-  if (its.some((o) => o.within) || indoors(rows, r)) return 'is in a building with several storeys, and its outline does not say on which';
+  if (its.some((o) => o.within)) return 'is a part of a building'; // its own entry names the building
+  if (indoors(rows, r)) return 'is in a building with several storeys, and its outline does not say on which';
   return null;
 }

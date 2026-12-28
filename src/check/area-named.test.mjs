@@ -97,6 +97,11 @@ test('an upper room drawn as an area has no height, so inside a building with st
   assert.equal(hall.walk('place-eden-office-1-floor-2'), undefined);
   assert.match(hall.refused('place-eden-office-1-floor-2'), /^nothing was sent: place-eden-office-1-floor-2 \(86 m E\) is in a building with several storeys, and its outline does not say on which, so /);
   assert.equal(hall.walk('place-eden-quarter')?.id, id(72), 'a district with a building in it is walked to');
+  // One whose own entry names the building it is in: how many storeys that has is not asked, so none is spoken of.
+  const kiosk = eden([[70, 'eden-office-1', 'hall', {}], [71, 'place-eden-cinema', 'place', { area: office }]]);
+  Object.defineProperty(kiosk.rows.get(id(71)), 'within', { value: { in: id(70), level: 1 } });
+  assert.equal(kiosk.walk('place-eden-cinema'), undefined);
+  assert.match(kiosk.refused('place-eden-cinema'), /^nothing was sent: place-eden-cinema \(86 m E\) is a part of a building, so where a walk to it ends is not known here; /);
 });
 
 test('one ground: the same outline at the same spot, whatever its rows are; a row without a pose is at the origin', () => {
