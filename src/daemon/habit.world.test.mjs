@@ -140,6 +140,7 @@ test('`automation pause` holds every kind and says which; what falls due is list
   assert.equal(cli(c, 'act', 'walk:4,5', '--wait').ok, true);
   await waitFor(() => habitOf(a).done === done + 1); // the habit goes on
   await waitFor(() => cli(a, 'rule').rules.find((x) => x.id === (every.id ?? every)).status !== 'missed', 90_000); // and so does the repeating act, at its next time
+  assert.equal(cli(a, 'rule', 'remove', every.id ?? every).ok, true); // no nod of its own in the tests that follow
 });
 
 test('an ended habit does nothing more', async () => {
@@ -157,12 +158,14 @@ test('a walk habit never gets a Soul up from the ground, and goes once it stands
   const now = () => cli(a, 'rule').rules.find((r) => r.id === id);
   const sat = cli(a, 'act', 'sit_down', '--wait'); // beside the nearest of the world's small boxes
   assert.equal(sat.ok, true, JSON.stringify(sat));
+  assert.equal(cli(b, 'act', `walk:${a.body}`, '--wait').ok, true); // the box is farther off than talk is heard (4 m)
   assert.equal(cli(b, 'say', 'come here').ok, true);
   const h = await waitFor(() => { const x = now(); return x.left >= 1 && x; });
   assert.deepEqual([h.done, h.left], [0, 1], h.says);
   assert.match(h.says, /Left out 1 time, last at \d\d:\d\d: it was not standing\./);
   assert.match(cli(a, 'look').doing, /sit/, 'it still sits');
   assert.equal(cli(a, 'act', 'stand', '--wait').ok, true);
+  assert.equal(cli(a, 'act', 'walk:6,6', '--wait').ok, true); // back to within earshot of the third, who stands at 4,5
   assert.equal(cli(c, 'say', 'and here').ok, true);
   await waitFor(() => now().done === 1);
 });
