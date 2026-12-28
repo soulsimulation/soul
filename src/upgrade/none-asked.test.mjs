@@ -37,7 +37,7 @@ async function said({ n = 0, retired = false, former = 0 } = {}) {
 }
 
 test('a home whose Souls all run on this client reads that they are here, with their number, and that nothing is to do', async () => {
-  assert.equal((await said({ n: 6, retired: true })).note, 'Your 6 Souls are all here. None of them has to be brought over from the earlier client, so there is nothing to do for them.');
+  assert.equal((await said({ n: 6, retired: true })).note, 'Your 6 Souls are here. None of them has to be brought over from the earlier client, so there is nothing to do for them.');
   assert.equal((await said({ n: 1 })).note, 'Your Soul is here. It does not have to be brought over from the earlier client, so there is nothing to do for it.');
 });
 
@@ -48,8 +48,8 @@ test('a home with no Soul reads that none is paired, and what pairs one', async 
 test('a Soul whose crossing was refused under a day ago is told apart from those that are here', async () => {
   const one = await said({ n: 4, former: 1 });
   assert.deepEqual(one.souls.map((s) => [s.formerly, s.refused]), [['s_old1', 'declined']]);
-  assert.equal(one.note, 'One Soul of this home still belongs to the earlier client: bringing it over was refused less than a day ago, so it was not asked for again now. `upgrade` asks again a day after a refusal; `souls` says why. Your other 4 Souls are here and need nothing.');
+  assert.equal(one.note, 'One Soul of this home still belongs to the earlier client: bringing it over was refused less than a day ago, so it was not asked for again now. `upgrade` asks again a day after a refusal; the list `souls` in this answer says why. Your other 4 Souls are here and need nothing.');
   const two = await said({ former: 2 });
   assert.equal(two.souls.length, 2);
-  assert.equal(two.note, '2 Souls of this home still belong to the earlier client: bringing them over was refused less than a day ago, so they were not asked for again now. `upgrade` asks again a day after a refusal; `souls` says why.');
+  assert.equal(two.note, '2 Souls of this home still belong to the earlier client: bringing them over was refused less than a day ago, so they were not asked for again now. `upgrade` asks again a day after a refusal; the list `souls` in this answer says why.');
 });

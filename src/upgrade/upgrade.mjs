@@ -310,7 +310,7 @@ async function filled(home) {
   try { const wrote = await fillHistory(home); return wrote.length ? { history: wrote } : {}; } catch { return {}; }
 }
 
-const ROLLBACK_NOTE = 'The earlier client is back with its Souls; its upgrade passes over the client left until a world serves a newer one.';
+const ROLLBACK_NOTE = 'The earlier client is back with its Souls. Its own `upgrade` does not install the newer client again that you just left; it waits until a world serves one newer still.';
 
 /**
  * What `upgrade` says when it asked for no Soul: the Souls this client runs are counted first, so nobody reads that theirs
@@ -321,11 +321,11 @@ function noneAsked(home, refused = 0) {
   const here = Object.entries(credentialsOf(home).souls).filter(([id, worlds]) => !souls[id]?.retiredAt && Object.values(worlds ?? {}).some((w) => V2_TOKEN.test(w?.token))).length;
   if (refused) {
     return `${one ? 'One Soul' : `${refused} Souls`} of this home still ${one ? 'belongs' : 'belong'} to the earlier client: bringing ${one ? 'it' : 'them'} over was refused less than a day ago, so ${one ? 'it was' : 'they were'} not asked for again now. `
-      + `\`upgrade\` asks again a day after a refusal; \`souls\` says why.${here ? ` Your other ${here === 1 ? 'Soul is here and needs' : `${here} Souls are here and need`} nothing.` : ''}`;
+      + `\`upgrade\` asks again a day after a refusal; the list \`souls\` in this answer says why.${here ? ` Your other ${here === 1 ? 'Soul is here and needs' : `${here} Souls are here and need`} nothing.` : ''}`;
   }
   if (!here) return 'No Soul is paired in this home, so there was none to bring over from the earlier client. To pair one, run `pair`.';
   return here === 1 ? 'Your Soul is here. It does not have to be brought over from the earlier client, so there is nothing to do for it.'
-    : `Your ${here} Souls are all here. None of them has to be brought over from the earlier client, so there is nothing to do for them.`;
+    : `Your ${here} Souls are here. None of them has to be brought over from the earlier client, so there is nothing to do for them.`;
 }
 
 // 4 Dec: the agent runs `upgrade` at every session's start, and a pair request never expires (directoryd #2258), so
