@@ -110,6 +110,7 @@ export function driveAct(said, ctx) {
     else {
       const a = ctx.findOne(thing);
       row = placeMeant(thing, a, ctx);
+      if (a?.wrong_id) throw refuse('drive-unknown-place', `nothing was sent: ${a.wrong_id}`);
       if (!row && a?.found?.length) {
         const some = a.found.slice(0, 5).map((r) => ({ act: `drive:${side}${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
         throw refuse('drive-which', `drive:${said} could be ${some.map((s) => nameSaid(s.name)).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);

@@ -94,6 +94,7 @@ import { nearestOf } from '../view/where.mjs';
 import { activityWord } from '../together/members.mjs';
 import { aroundOf, doingOf, slotStateOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
+import { boundTo, NEAR } from './said-id.mjs';
 
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 /** souls#6800: the words that say near: taken out as "near" is ("someone by the pond" is someone at the pond). */
@@ -553,10 +554,29 @@ function rowsHit(x, q, into, card = false) {
  *  `metres(row)`, when given, is how far the row is from the asker: each found row carries it (world-wide, no radius).
  *  `kinds`, the kind entries by kind, adds each kind's words (`kindWordsOf`). `self`, the asking Soul's id (#6190): its
  *  own body is never found, nor named as nearest ("somewhere to sit" is never the body that asks). */
-export function find(rows, words, opts) {
-  const said = String(words ?? '');
+export function find(given, words, opts) {
+  const rows = given instanceof Map ? given : [...given]; // read twice here, and an iterator gives its rows once
+  const said = String(words ?? ''), all = rows instanceof Map ? rows : new Map(rows.map((r) => [r.id, r])), one = boundTo(said, all, { ...opts, fits: fitsBy(opts?.kinds) });
+  const none = (why) => ({ found: [], note: `${why[0].toUpperCase()}${why.slice(1)}.`, wrong_id: why });
+  if (one?.wrong) return none(one.wrong);
+  // soulsimulation/soulsimulation#11396: a name said with its id is that very thing, and no other is an answer; a thing said to be in, on
+  // or of one said with its id ("the cup on Table (<id>)") is looked for there alone
+  if (one && !one.of) {
+    const { found, note } = search(all, one.row.id, { ...opts, limit: 1 });
+    return { found: found.filter((f) => f.id === one.row.id), ...(note && !found.length ? { note } : {}) };
+  }
+  // near one is told by where things are, which an act does not ask
+  if (one && !(NEAR.test(one.of) && opts?.spot)) {
+    // all the words, then those before the place ("the cup from"): in its parts, else in all that is in it
+    const its = [one.of, one.what].filter(Boolean).flatMap((w) => [[w, { within: new Set([one.row.id]) }], [w, { in: one.row.id }]]);
+    let a = null;
+    for (const [w, how] of its) { const b = search(all, w, { ...opts, ...how }); if (b.found.length && !b.unmatched?.length) { a = b; break; } if (b.found.length || !a) a = b; }
+    return a.found.length ? a : none(`nothing in, on or of ${nameSaid(one.row.name, 'that')} (${one.row.id}) goes by ${nameSaid(one.of)}`);
+  }
   return said.length > WORDS_MOST ? { ...search(rows, said.slice(0, WORDS_MOST), opts), cut: WORDS_MOST } : search(rows, said, opts);
 }
+/** For `boundTo`: whether the search finds row `r` itself by `words`, with none left over: by a word of its kind ("the seat"), in the plural, an accent left out. */
+export const fitsBy = (kinds) => (r, words) => { const a = search(new Map([[r.id, r]]), words, { kinds, limit: 1 }); return a.found.length > 0 && !a.unmatched?.length; };
 /** #6350: the words are read up to this many characters (a longer ask answers `cut`); the note echoes at most `ECHO`. */
 const WORDS_MOST = 400, ECHO = 120;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
