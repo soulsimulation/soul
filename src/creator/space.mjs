@@ -30,6 +30,7 @@ import { answersTo, nameSaid } from '../soul/clean.mjs';
 import { ASKED_OF, clearBeyond, groundOf, roomFor } from './open-ground.mjs';
 import { blocking, blockingPlan, boxOf, clearOf, filled, FREE_M, freeAt, freeOf, freeSpots, inside, lies, meets, named, offLine, overlap, r1, rectOf, segs, THING_M, whereOf } from './plan-geometry.mjs';
 import { pointOf } from './said.mjs';
+import { stillHere, useOf } from './what-for.mjs';
 import { distance } from './things.mjs';
 import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
 
@@ -836,7 +837,7 @@ export const planOfCopy = async (ask) => (await copyOf(ask)).space;
 async function copyOf(ask) {
   const d = await ask({ op: 'space', written: true });
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
-  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true };
+  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true, placed: d.placed ?? [] };
 }
 
 /** No spot: what does fit here, and where the size asked for would (`open-ground.mjs`); a spot that isn't clear: the nearest clear one beyond. */
@@ -995,13 +996,22 @@ async function canBeSeen(o, ask) {
 /** An edit this young may not be on the page yet, ms. */
 const FRESH_MS = 10_000;
 
+/** What a look's answer says of the thing `id` besides its picture (`what-for.mjs`), or `{}`: the picture stands whatever becomes of it. */
+async function besides(id, ask, recordOf, release) {
+  if (!id || !ask) return {};
+  const key = String(id).replace(/\.(\d+)$/, '-$1'), god = `${commandPrefix()} god`;
+  const [e, c] = await Promise.all([recordOf ? recordOf(key).catch(() => null) : null, copyOf(ask).catch(() => null)]);
+  const use = useOf(key, e, { boxes: c ? c.nodes.find((n) => String(n.id) === key)?.solids ?? [] : null, release, god });
+  return { ...(use ? { use } : {}), ...(c ? stillHere(c.space, c.placed, key, { nodes: c.nodes, god }) : {}) };
+}
+
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
  * as `shoot` does. `message` (`look --message <id>`): what the owner saw as they wrote it, from the view their message
  * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null, beside = null } = {}) {
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null, lit = null, beside = null, recordOf = null, release = null } = {}) {
   const o = message === null ? parseLook(args) : parseShoot([`message-${message.slice(0, 12)}`, ...args]);
   // a name said with its place is found on the copy: the page knows names alone (soulsimulation/soulsimulation#11580)
   if (o.last) {
@@ -1030,8 +1040,10 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     // through the page kept open between looks; where there can be none, and for a view of a message, a browser of its own
     const kept = pw === undefined && message === null && env.SOULS_LOOK_KEPT !== '0' ? await lookKept(profile, { o: asked, address: page, out, roots: roots.filter(Boolean), beside }) : null;
     const drawn = kept ?? await shoot(asked, { page, out, profile, roots, ...(pw !== undefined ? { pw } : {}) });
-    const light = await lightOf(o, o.made ? o.made.rows.filter((r) => !r.gone).map((r) => r.id) : drawn.spot && drawn.spot.role !== 'soul' ? [drawn.spot.id] : [], ask, lit);
-    return { ...drawn, light, ...(about ? { about } : {}) };
+    const of = o.made ? o.made.rows.filter((r) => !r.gone).map((r) => r.id) : drawn.spot && drawn.spot.role !== 'soul' ? [drawn.spot.id] : [];
+    // what a Soul can do with it is said of one thing; of several, each has its own look
+    const [light, more] = await Promise.all([lightOf(o, of, ask, lit), besides(of.length === 1 ? of[0] : null, ask, recordOf, release)]);
+    return { ...drawn, light, ...more, ...(about ? { about } : {}) };
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
     const step = { ...(about ? { about } : {}), ...(e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {}) };
@@ -1039,7 +1051,8 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     // the words are of one thing or spot: of what was just made the newest that stands, of a spot its middle
     const newest = o.last && (o.made.rows.findLast((r) => r.last && !r.gone) ?? o.made.rows.findLast((r) => !r.gone))?.id, spot = o.around ?? (o.last && !newest ? o.made.around : null);
     if (o.last && !newest && !spot) throw e;
-    return { ...(await lookInWords({ ...o, name: spot ? spot.slice(0, 2).join(',') : newest || o.name }, `${e.code}: ${e.message}`, ask)), ...step };
+    const said = await lookInWords({ ...o, name: spot ? spot.slice(0, 2).join(',') : newest || o.name }, `${e.code}: ${e.message}`, ask);
+    return { ...said, ...await besides(said.words?.of?.id, ask, recordOf, release), ...step };
   }
 }
 

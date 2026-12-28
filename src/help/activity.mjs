@@ -34,7 +34,7 @@ const told = (e, key) => entrySaid(e, said(e, key), CREATOR_TOLD);
 const words = (name, not = /[^\p{L}\p{M}\p{N}]+/gu) => String(name).replace(not, ' ').trim();
 
 /** Who may send a form, in plain words: anyone, whoever has the thing, the holder of a place, or the world itself. */
-function whoOf(who, e) {
+export function whoOf(who, e) {
   if (who === 'anyone') return 'anyone';
   if (who === 'world') return 'the world';
   if (who === 'holder') return e.vehicle?.drive ? `whoever sits in its ${words(e.vehicle.drive)}` : 'whoever holds it';

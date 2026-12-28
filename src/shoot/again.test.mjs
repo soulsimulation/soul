@@ -40,11 +40,11 @@ const files = (more = {}) => {
 
 /** The page: a table and a Soul; a camera under the ground (y < 0.2) is lifted, as the page's own does. `shows(us)`: the
  *  time it draws when it is asked for `us`. */
-function fakePw({ shows = (us) => us, fps = 30, aims = true } = {}) {
+function fakePw({ shows = (us) => us, fps = 30, aims = true, table = 'n4' } = {}) {
   const seen = { launches: 0, urls: [], tracks: [], pins: [] }, routes = [];
   const hit = (path) => routes.find(([m]) => m(new URL(path, PAGE)))?.[1];
   let t = NOW, track = null;
-  const spots = { 'table-4': { spot: { id: 'n4', name: 'Table 4', role: 'thing' }, at: [10, 0, -3] }, Wren: { spot: { id: 'n9', name: 'Wren', role: 'soul' }, at: [11, 0, -3] },
+  const spots = { 'table-4': { spot: { id: table, name: 'Table 4', role: 'thing' }, at: [10, 0, -3] }, Wren: { spot: { id: 'n9', name: 'Wren', role: 'soul' }, at: [11, 0, -3] },
     'Picnic table': { spot: { id: 'n5', name: 'Picnic table', role: 'place' }, at: [20, 1, 5] } };
   const v2 = {
     get director() { return { t }; },
@@ -162,7 +162,15 @@ test('a name nobody has there, an older page, a computer that cannot draw it: sa
   const who = await film([...at, '--from', '1,2,3', '--look', 'the well']);
   assert.deepEqual([who.code, who.detail], ['nothing-by-that-name', 'no Soul, place or thing was called "the well" at d3 14:02:11.50; some there: Table 4, Wren, Picnic table']);
   assert.equal((await film([...at, ...THERE], { pw: fakePw({ aims: false }) })).code, 'page-cannot-aim');
-  assert.equal((await film([...at, ...THERE], { pw: fakePw({ fps: 3 }) })).code, 'cannot-draw');
+  const slow = await film([...at, ...THERE], { pw: fakePw({ fps: 3 }) });
+  assert.equal(slow.code, 'cannot-draw');
+  assert.match(slow.detail, /^This clip was drawn too slowly \(3 frames a second, under 5\), so it was not kept; /);
+  const instead = async (table) => (await film([...at, ...THERE], { pw: fakePw({ fps: 3, table }) })).instead, full = `${'a1'.repeat(16)}.77`;
+  assert.match(await instead(full), new RegExp(`god look ${full}$`));
+  for (const odd of ['n4', `${full}; ls`, '$(ls)', '']) assert.match(await instead(odd), /god look 10,-3$/, 'what is no id of a world\'s is not put into a command');
+  const rough = await film([...at, ...THERE], { pw: fakePw({ fps: 11.7 }) });
+  assert.equal(rough.ok, true, JSON.stringify(rough));
+  assert.match(rough.note, /11\.7 frames a second.*good for checking a thing by, not for showing/);
   assert.equal((await film([...at, ...THERE], { pw: null })).code, 'cannot-draw');
   // A world whose files say nothing of its beginning is asked through its page alone.
   const offline = async () => { throw new Error('offline'); };

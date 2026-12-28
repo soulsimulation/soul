@@ -652,6 +652,12 @@ export async function clientUpdate({ home, version, now = Date.now(), within = C
 function readKept(home) {
   try { return JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); } catch { return null; /* not checked yet */ }
 }
+/** The release a world of the home (`world`, its row in config.json) named when the home last asked it what it serves, or null: nothing is asked here.
+ *  A row's `url` is only the site's origin; the world's own address there, under which its answer is kept, is in `gateway` (`wss://site/w/<world>/v2/ws`). */
+export function releaseKept(home, world) {
+  const own = String(world?.gateway ?? '').replace(/^ws/, 'http').replace(/\/v2\/ws\/?$/, '');
+  try { return readKept(home)?.worlds?.[siteOf(/\/w\/[^/]+$/.test(own) ? own : world?.url)]?.world?.release ?? null; } catch { return null; /* no address */ }
+}
 /** Every world site of the home, its one trusted site first; none when it has no trusted site. */
 function sitesOfHome(cfg) {
   const first = siteOfHome(cfg), out = first ? [first] : [];
