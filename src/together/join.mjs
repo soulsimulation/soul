@@ -219,8 +219,8 @@ export const NOBODY_BUILDS = 'nobody is building it yet: your join begins the bu
 export const allFilled = (row, { kinds, card }) => card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds);
 
 /** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave. */
-export function worldRunNext(row, { kinds, card, leaving = null }) {
-  if (leaving !== null) return leavePending(leaving);
+export function worldRunNext(row, { kinds, card, leaving = null, why }) {
+  if (leaving !== null) return leavePending(leaving, why);
   if (row.wait?.name === PARTS_OUT) return `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${row.id}\``;
   if (allFilled(row, { kinds, card })) {
     return `all places are filled, and you are still joined. To go, use \`leave ${row.id}\``;
@@ -229,18 +229,25 @@ export function worldRunNext(row, { kinds, card, leaving = null }) {
 }
 
 /** souls#6498: what a leave of an activity the world runs says while its receipt has no final answer: the world lets
- *  a member go at its next safe point, and until then it is in it. */
-export const leavePending = (sequence) => `leave asked; you are in it until the world lets you go at its next safe point: hold \`wait\`${sequence !== undefined ? `, or \`receipt ${sequence} --wait\`` : ''}`;
+ *  a member go at its next safe point, and until then it is in it. soulsimulation/soulsimulation#11742: `why`, what the
+ *  world said keeps it (`keptLeave`); and how to take it back, which leaves this Soul a member as before. */
+export const leavePending = (sequence, why) => {
+  const known = sequence !== undefined;
+  return `${why ? `your leave waits: ${why}; it goes through by itself` : 'leave asked; you are in it until the world lets you go at its next safe point'}: hold \`wait\`${known ? `, or \`receipt ${sequence} --wait\`; to stay in it instead: \`stop ${sequence}\`` : ''}`;
+};
+/** soulsimulation/soulsimulation#11742: a join of activity `id`, which this Soul is in: `open`, its leave of it that stands
+ *  (`{sequence, why?}`), if any. */
+const alreadyIn = (id, open) => (open ? `you are still in ${id}, and your leave of it is open${open.why ? `: it waits: ${open.why}` : ''}. To stay in it, take the leave back: \`stop ${open.sequence}\`` : `you are in ${id} already`);
 
 /** soulsimulation/soulsimulation#7793: a leave that ran out of time: a member that holds a part is let go once the part rests. Nothing for any other refusal. */
 const leaveLate = (reason, id) => (reason === 'act.timed-out' ? { next: `you are still in it: the world found no safe point to let you go in time (you may be holding a part up). Ask again: \`leave ${id}\`` } : {});
 
 /** souls#6498: a leave of an activity the world runs, from its receipt as this daemon holds it: `pending` until its
  *  final answer (none yet, or `accepted`), `done` with its receipt, else `refused` (its refusal says why).
- *  → {leave, next?} */
-export function leaveStatus(receipt) {
+ *  `why`: what keeps it, when the world said so. → {leave, next?} */
+export function leaveStatus(receipt, why) {
   const last = receipt?.answers?.at(-1)?.answer;
-  if (last === undefined || last === 'accepted') return { leave: 'pending', next: leavePending(receipt?.sequence) };
+  if (last === undefined || last === 'accepted') return { leave: 'pending', next: leavePending(receipt?.sequence, why) };
   if (last === 'receipt') return { leave: 'done', next: 'you are free: `look`' };
   return { leave: 'refused', ...leaveLate(receipt.answers.at(-1).reason, receipt.target) };
 }
@@ -248,14 +255,14 @@ export function leaveStatus(receipt) {
 /**
  * souls#6498: the line `look` and the brief say for the activity the world runs that this Soul is in (`run`:
  * `worldRunIn`'s): its assembly's filled places, its members and the next command. Give the leave command when full, the end of the turn while the world runs
- * it, or, its leave asked and not answered yet (`leaving`: that leave's sequence), that it is in it until then.
+ * it, or, its leave asked and not answered yet (`leaving`: that leave's sequence, `why`: what keeps it), that it is in it until then.
  * `filled`: `N of M places filled`, or null.
  */
-export function worldRunLine(rows, run, { mine, card = null, kinds = {}, filled = card?.filled, leaving = null }) {
+export function worldRunLine(rows, run, { mine, card = null, kinds = {}, filled = card?.filled, leaving = null, why }) {
   const { row, assembly } = run, word = assembly && memberSteps(row, kinds) !== 'moves' ? workWord(row, kinds) : activityWord(row.kind) ?? local(plainKind(row.kind));
   const what = assembly ? `${nameSaid(assembly.name, 'an assembly')}'s ${word}` : word;
   const names = row.members.map((m) => nameIn(rows, m.body, mine)), n = names.length;
-  const step = worldRunNext(row, { kinds, card, leaving });
+  const step = worldRunNext(row, { kinds, card, leaving, why });
   const next = step === WORLD_RUN_NEXT ? `${step}; to go: \`leave ${row.id}\`` : step;
   return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${takesApart(row, kinds) ? filled.replace(/ filled$/, ' still filled') : filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.map((x) => nameSaid(x)).join(', ')}; ${next}`;
 }
@@ -345,9 +352,9 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
  * names it, and where this Soul walks first: a crew's end or side of its load (`{carry: {thing, end}}`, `carry grip`'s
  * own place), else beside its opener (`{point: [x, z]}` µm, 1 m short of it, or none when within `near` µm already).
  * A refusal by name (the world's own codes where it would answer the same) when the copy shows it cannot be joined.
- * `at(id)`: a node's place ({pos}); `me`: this Soul's body id.
+ * `at(id)`: a node's place ({pos}); `me`: this Soul's body id; `leaveOpen(id)`: this Soul's leave of an activity that stands.
  */
-export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {}, applies }) {
+export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {}, applies, leaveOpen = () => null }) {
   if (req.leave && req.activity === undefined) return leaveOne(rows, { mine, entryOf, kinds });
   const id = req.activity, row = rows.get(id);
   // soulsimulation#10351: `leave` with the words for what it is in, or with the thing that is played at
@@ -362,19 +369,19 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
   const ctx = { kinds, entryOf }, down = !req.leave && req.place === DOWN;
   if (down && row?.members && !placesOf(row, servedOf(served, row.kind)).some((p) => p.place === DOWN)) {
     const on = memberSteps(row, kinds) === 'assembly' ? worldRunOf(rows, row, ctx)?.assembly : null;
-    if (on) return joinPlan(rows, { ...req, activity: on.id }, { served, mine, me, at, entryOf, kinds, applies });
+    if (on) return joinPlan(rows, { ...req, activity: on.id }, { served, mine, me, at, entryOf, kinds, applies, leaveOpen });
   }
   if (buildOf(row, ctx) || takeDownOf(row, ctx) || (down && isAssembly(row, entryOf))) {
     const open = buildAt(rows, row, mine, ctx);
     if (open && !req.leave && memberSteps(open, kinds) === 'assembly' && takesApart(open, kinds) !== down) return otherWork(rows, row, open, { mine, kinds, entryOf });
     // in moves the world gives there: neither its build nor its take-down, so `down` meets the refusal of whoever is busy
-    if (open && !(down && memberSteps(open, kinds) !== 'assembly')) return joinPlan(rows, { ...req, activity: open.id, ...(down ? { place: undefined } : {}) }, { served, mine, me, at, entryOf, kinds, applies });
+    if (open && !(down && memberSteps(open, kinds) !== 'assembly')) return joinPlan(rows, { ...req, activity: open.id, ...(down ? { place: undefined } : {}) }, { served, mine, me, at, entryOf, kinds, applies, leaveOpen });
     if (req.leave) return no('not-joined', `nobody is building ${nameSaid(row.name, id)}: \`look\``);
     return openPlan(rows, row, req, { served, mine, kinds, entryOf, down });
   }
   if (req.leave) return leavePlan(rows, row, id, mine, { kinds, entryOf });
   if (!row?.members) return no('activity-missing', `no activity ${id} in the copy: \`look\` lists the open ones near (to_join)`);
-  if (row.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return no('already-member', `you are in ${id} already`);
+  if (row.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return no('already-member', alreadyIn(id, leaveOpen(id)));
   const busy = busyIn(rows, mine, { kinds, entryOf });
   if (busy) return busyRefusal(busy, wordOfRow(rows, busy, { kinds, entryOf }));
   const record = servedOf(served, row.kind), places = placesOf(row, record), word = wordOfRow(rows, row, { kinds, entryOf });
@@ -1993,7 +2000,7 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
     if (done?.receiptUnavailable) return done;
     // souls#6498: a leave the world has not answered yet (it lets a member of one it runs go at its next safe point)
     // is pending: this Soul is in it until its receipt, and is never told it is free before then
-    if (done?.ok === true && done.stillRunning) return { ...done, ok: true, left: false, pending: true, word: plan.word, next: leavePending(done.sequence) };
+    if (done?.ok === true && done.stillRunning) return { ...done, ok: true, left: false, pending: true, word: plan.word, next: leavePending(done.sequence, done.receipt?.leave_waits?.why) };
     return done?.ok === true ? { ok: true, left: plan.leave, word: plan.word, next: 'you are free: `look`' }
       : { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.leave}) is as it was`, ...(plan.world_run ? leaveLate(done?.code, plan.leave) : {}) };
   }

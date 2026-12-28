@@ -108,6 +108,10 @@ test('T5.2: join plans the place, by its plain name or any, and where to walk; i
   assert.deepEqual({ ...d, walk: d.walk.point.map((v) => Math.round(v / 1e3)) }, { activity: dance, word: 'dance-together', role: 'eden:partner', place: 'partner', crew: false, walk: [29000, 0] });
   assert.equal(joinPlan(rows, { activity: id(77) }, ctx).code, 'activity-missing');
   assert.equal(joinPlan(rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: me }] }]]), { activity: crew }, ctx).code, 'already-member');
+  // soulsimulation/soulsimulation#11742: while its leave of it stands, a join says so, and how to take the leave back
+  for (const [open, said] of [[null, `you are in ${crew} already`], [{ sequence: 7 }, `you are still in ${crew}, and your leave of it is open. To stay in it, take the leave back: \`stop 7\``], [{ sequence: 7, why: 'you hold a beam' }, `you are still in ${crew}, and your leave of it is open: it waits: you hold a beam. To stay in it, take the leave back: \`stop 7\``]]) {
+    assert.deepEqual(joinPlan(rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: me }] }]]), { activity: crew }, { ...ctx, leaveOpen: (x) => (x === crew ? open : null) }), { code: 'already-member', detail: said });
+  }
   // In one activity already (its own crew), it joins no other.
   const busy = rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: ada }] }],
     [mineCrew, { id: mineCrew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: me }] }]]);
@@ -1678,6 +1682,7 @@ test('#10042: a plan whose entry names a build is offered by its own id while no
     // in it: the plan's id joins no second time, and leaves it
     w.build(30, [{ role: 'mars:back', body: me, soul: id(99) }]);
     assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).code, 'already-member');
+    assert.match(joinPlan(w.rows, { activity: w.site }, { ...w.ctx(), leaveOpen: () => ({ sequence: 7 }) }).detail, /your leave of it is open\. .*`stop 7`$/, 'by the assembly\'s id too');
     assert.equal(joinPlan(w.rows, { activity: w.site, leave: true }, w.ctx()).leave, id(30));
     assert.equal(byAct('join', id(30)).try.command, `join ${id(30)}`, 'the open build, by its own id');
   }
@@ -2002,7 +2007,9 @@ test('souls#6498: the in line says the filled places, the members and wait, or t
   assert.equal(worldRunLine(rows, run, { mine, filled: '2 of 6 places filled' }),
     `you are in "rack bay"'s build (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
   const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
-  assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
+  assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`; to stay in it instead: `stop 14`$/);
+  // soulsimulation/soulsimulation#11742: what keeps it, once the world has said so
+  assert.ok(worldRunLine(rows, run, { mine, leaving: 14, why: 'you hold a beam' }).endsWith('; your leave waits: you hold a beam; it goes through by itself: hold `wait`, or `receipt 14 --wait`; to stay in it instead: `stop 14`'));
   assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
 });
 

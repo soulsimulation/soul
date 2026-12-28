@@ -15,7 +15,7 @@ const world = (bo = 'Bo') => new Map([[meBody, { id: meBody, name: 'Ada', soul: 
 const list = (ids) => `8${ids.length}${ids.map((i) => `8250${'ab'.repeat(16)}0${i.split('-')[1]}`).join('')}`;
 const event = (why, words, more = {}, leaving = [meBody]) => ({ name: 'souls:member-waiting', fields: { 1: crew, 2: why ? hex(why) : '40', 3: words ? hex(words) : '40', ...more, ...(leaving.length ? { 9: list(leaving) } : {}) } });
 const blocked = (body, leaving) => event('laydown.no-room', 'ab:4 stands where it would lie', { 4: 1, 5: body }, leaving);
-const kept = `your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`leave ${crew}\``;
+const kept = 'your leave waits and goes through once that clears';
 
 test('the one who asked to leave is told that it waits, for whom, and what to do', () => {
   const note = memberWaitNote(world(), memberWaitOf(blocked(boBody)), mine);
@@ -120,8 +120,16 @@ test('soulsimulation#9559: a leave that stands says what it waits for, and never
   assert.deepEqual(kept(leave(), { waits: said }), { why: `Bo (${boBody}) stands in the way`, next: ask });
   assert.deepEqual(kept(leave()), {}, 'the world has not said why');
   for (const r of [leave({ answers: [] }), leave({ answers: [{ answer: 'accepted' }, { answer: 'receipt' }] }), leave({ answers: [{ answer: 'refused' }] }), leave({ verbs: ['carry:set-down'] }), undefined]) assert.equal(kept(r, { over: loads }), null);
+  // soulsimulation#11742: a build keeps its member for a part it holds up, and says why on the crew that holds it
+  const build = id(3), of = (x) => (x === crew ? build : undefined), holds = new MemberWaits(), mineToo = leave({ target: build });
+  const byCrew = (r, w, parentOf = of) => keptLeave(r, { waits: w, loads: new Map(), rows, mine, poses, parentOf, now: 2000 });
+  holds.heard(event('member.leave-bracing', 'you hold ab:7, which falls until it is braced'), rows, mine);
+  assert.match(byCrew(mineToo, holds).why, /^"you hold .*, which falls until it is braced"$/);
+  assert.deepEqual(byCrew(mineToo, holds, () => id(9)), {}, 'a crew of another build');
+  holds.heard(event('member.leave-bracing', 'you hold ab:7, which falls until it is braced', {}, [cyBody]), rows, [cyBody]);
+  assert.deepEqual(byCrew(mineToo, holds), {}, 'the leave of another');
   // the line a member gets while its own leave stands
-  assert.equal(loadWaitNote(rows, load, mine, true).next, `${ask}; your leave is kept and goes through once that clears`);
+  assert.equal(loadWaitNote(rows, load, mine, true).next, `${ask}; your leave waits and goes through once that clears`);
   assert.ok(leaveStands(leave(), crew));
   assert.ok(!leaveStands(leave({ answers: [] }), crew), 'sent and never answered: the world may never have had it');
   assert.ok(!leaveStands(leave(), beam) && !leaveStands(leave({ answers: [{ answer: 'receipt' }] }), crew));

@@ -214,7 +214,7 @@ function joinOptions(rows) {
   const kinds = heldKinds(), poses = posesOf(copy), unreached = unreachedOf(noReachServed(home, seat.world));
   const entryOf = (r) => (r ? reachableEntry(kinds[r.entry ?? r.kind], unreached, r.id) : null);
   return { kinds, entryOf, served: activitiesServed(home, seat.world), mine: mineIn(rows), at: placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf),
-    me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, applies: appliesNow() };
+    me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, applies: appliesNow(), leaveOpen: daemon.leaveOpen };
 }
 
 /** soulsimulation#8796: the join of thing `activity` (at `place`, or a plain one) as it would be planned on `rows` now:

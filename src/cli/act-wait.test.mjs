@@ -394,7 +394,7 @@ test('soulsimulation#9559: a leave that waits comes back as waiting, with why; i
   const w = world(wait), held = await w.end(sent, { ms: 300_000 });
   assert.equal(w.t, 10_000, 'not the 60 s or 300 s of an act that runs');
   assert.deepEqual([held.ok, held.phase, held.stillRunning, held.sequence, held.end], [true, 'running', true, 9, 'comes as an act-end line']);
-  assert.equal(held.detail, `you are still in it: your leave is kept and waits: ${wait.why}. It goes through by itself, so don't ask again; to clear the way: ${wait.next}. You hear that it is done as an act-end line, or with \`receipt 9 --wait\``);
+  assert.equal(held.detail, `you are still in it: your leave waits: ${wait.why}. It goes through by itself, so don't ask again; to clear the way: ${wait.next}. You hear that it is done as an act-end line, or with \`receipt 9 --wait\``);
   // the world has not said why, and no listener is marked
   const bare = await world({}).end(sent, { line: false });
   assert.equal(bare.detail, 'you are still in it: your leave is under way, not done yet. It goes through by itself, so don\'t ask again. To hear that it is done: `receipt 9 --wait`');

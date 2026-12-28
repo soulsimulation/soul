@@ -3026,7 +3026,7 @@ function shownOf(rows, e) {
     if (inRun) {
       const leaving = runLeaving(run.row);
       if (told || leaving?.done) return shownE;
-      const next = worldRunNext(run.row, { kinds, card: runCard(rows, run.assembly, kinds), leaving: leaving?.sequence ?? null });
+      const next = worldRunNext(run.row, { kinds, card: runCard(rows, run.assembly, kinds), leaving: leaving?.sequence ?? null, why: leaving?.why });
       // #10059: that the world runs it is said with the build's own events, not again with each part's crew
       return step && next === WORLD_RUN_NEXT ? shownE : { ...shownE, next: `you are in ${run.row.id}: ${next}` };
     }
@@ -3238,8 +3238,8 @@ function meNow(rows) {
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
-    const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
-    now = driving.current()?.sequence === r.sequence ? `driving to ${nameSaid(driving.current().goal.name)}${left !== null ? `, about ${left} s left` : ''}` : `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${nameSaid(t.name)} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
+    const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null, leaves = leaveStands(r, String(r.target ?? '').split(' ')[0]);
+    now = driving.current()?.sequence === r.sequence ? `driving to ${nameSaid(driving.current().goal.name)}${left !== null ? `, about ${left} s left` : ''}` : `${verb === 'walk' ? 'walking to' : leaves ? 'waiting to leave' : verb}${t && t.id !== body.id ? ` ${nameSaid(t.name)} (${t.id})` : ''}${left !== null && !leaves ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
   // soulsimulation/soulsimulation#10182: aboard a bus, where it is, its next stop and when, and how to get off
   const ride = aboardWords(rideNow(rows), { refused: true });
@@ -3322,8 +3322,12 @@ function runLeaving(row) {
   if (!leave) return null;
   if (leave.runJoin && row.members.some((m) => m.soul === ME && m.intent && m.intent !== leave.runJoin)) return null;
   const status = leaveStatus(leave).leave;
-  return status === 'refused' ? null : { done: status === 'done', sequence: leave.sequence };
+  return status === 'refused' ? null : { done: status === 'done', sequence: leave.sequence, why: leaveKept(leave)?.why };
 }
+/** soulsimulation/soulsimulation#9559, #11742: what the leave of receipt `r` waits for while the world keeps it (`keptLeave`), else null. */
+const leaveKept = (r) => { const rows = rowsOf(copy); return keptLeave(r, { waits: memberWaits, loads: loadWaits, rows, mine: mineIn(rows), poses: () => posesOf(copy), parentOf: (id) => rows.get(id)?.memberActivity ?? activityParents.get(id) }); };
+/** This Soul's leave of activity `id` that stands, `{sequence, why?}`; null: none, or it is over. */
+const leaveOpen = (id) => { const r = [...receipts.values()].findLast((x) => leaveStands(x, id)); return r && going.includes(r.sequence) ? { sequence: r.sequence, why: leaveKept(r)?.why } : null; };
 // The same slot numbers used by assemblyLook, already on the current rows. Avoid walking the copy
 // again for every member event. A vanished child is never evidence of a completed build.
 function runCard(rows, row, kinds) {
@@ -3340,7 +3344,7 @@ function doingOf(rows) {
   const rest = new Map([...rows].filter(([id, r]) => id !== run.row.id && (r.memberActivity ?? activityParents.get(id)) !== run.row.id));
   const lines = doingLines(rest, mine);
   const waiting = leave?.done ? null : waitLine(rows, run.row, mine, workWord(run.row, kinds)); // #8743: why it waits, while it does
-  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }), ...(waiting ? [waiting] : []));
+  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null, why: leave?.why }), ...(waiting ? [waiting] : []));
   return lines;
 }
 /** #5375: `look`'s `to_join` (`../together/join.mjs`): each open activity near this Soul and each wanted step, a line
@@ -4030,7 +4034,7 @@ async function answer(req, conn = null) {
       const mine = mineIn(rows), run = card && (buildAt(rows, row, mine, runCtx()) ?? [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly === row)), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, ...(takesApart(run, kinds) ? { work: workWord(run, kinds) } : {}), started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null, why: leave?.why }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
         // #10042: nobody is building it: the join that opens its build
         : card && opensBuild(rows, row, runCtx()) ? { members: [], join: `join ${row.id}`, note: NOBODY_BUILDS } : null;
       const apart = card && takeDownLine(rows, row, mine, runCtx()); // the one place, with `inspect <id>`, that says how it is taken down
@@ -4649,7 +4653,10 @@ async function answer(req, conn = null) {
       // of them (a carry's next point): asked for by itself, so the words with no names are in no answer a person reads
       if (req.words === 'sent') return { ok: true, sequence: r.sequence, sent: sentOf(r.answers.at(-1)) ?? '' };
       // D1: `act --wait` asks `quiet` while it waits, so what changed is kept for its last answer, not spent on a poll.
-      const got = { ok: true, receipt: { ...r, going: going.includes(r.sequence) }, ...(r.runLeave ? leaveStatus(r) : {}) };
+      // soulsimulation/soulsimulation#9559: a leave the world keeps says so, and what it waits for when the world said why.
+      // #11742: it goes on until its way is clear: the limit the world repeats with it is none, so no time is told
+      const kept = leaveKept(r), answers = kept ? r.answers.map(({ ends_by, left_s, ...a }) => a) : r.answers;
+      const got = { ok: true, receipt: { ...r, answers, going: going.includes(r.sequence) }, ...(r.runLeave ? leaveStatus(r, kept?.why) : {}) };
       // soulsimulation/soulsimulation#8853: a sit the world holds while a body stands still in its way says so, and who
       // (an entry after the newest seen when it went, and before its end)
       {
@@ -4657,8 +4664,6 @@ async function answer(req, conn = null) {
         const w = wayWaitsSeen.findLast((x) => x.sequence > after && x.sequence < end);
         if (w) got.receipt.way_waits = w.words;
       }
-      // soulsimulation/soulsimulation#9559: a leave the world keeps says so, and what it waits for when the world said why
-      const kept = keptLeave(r, { waits: memberWaits, loads: loadWaits, rows: rowsOf(copy), mine: mineIn(rowsOf(copy)), poses: () => posesOf(copy) });
       if (kept) got.receipt.leave_waits = kept;
       // soul#424: a rider's place (carried there by its seat) says when the seat stands at that stop and whether this
       // Soul is still on it, from the copy (a quiet read too: a rider's wait reads it)
@@ -5471,7 +5476,7 @@ const daemon = {
   get signedIn() { return signedIn; }, namedFirst,
   refuseHeld,
   get ws() { return ws; },
-  partsTold: () => partsTold(),
+  partsTold: () => partsTold(), leaveOpen,
 };
 // K49: `find` on the copy as the find command answers it, for a wrong act form's `try`; souls#6429: its whole answer
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
