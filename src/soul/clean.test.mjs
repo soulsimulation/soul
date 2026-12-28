@@ -144,7 +144,7 @@ const KNOWN_JSON = Object.fromEntries([
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
     'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 18, daemon/ops-creator 14'],
+    'creator/catalog 1, creator/named 4, creator/names 2, creator/never 2, creator/make 1, creator/own-names 1, creator/souls-god 18, daemon/ops-creator 14'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
@@ -158,7 +158,7 @@ const KNOWN_JSON = Object.fromEntries([
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
     'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 3'],
-  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 16'],
+  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean; what a try changed, whose words `try.mjs` cleans', 'daemon/daemon 17'],
   ['marks and refusal codes; the kinds and served files are written here as they came and cleaned where they are read (`shownKindsIn`, `activitiesServed`)', 'pair/pair 6'],
 ].flatMap(([why, files]) => files.split(', ').map((f) => { const [file, n] = f.split(' '); return [`src/${file}.mjs`, [Number(n), why]]; })));
 const HERE = fileURLToPath(new URL('../..', import.meta.url));

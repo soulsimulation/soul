@@ -582,6 +582,7 @@ export const FIX = {
   'edit.at-unknown': 'export again and make the change in that file: the world may have changed since the old one',
   'try.unavailable': 'have a Soul do it, or read `never` in the answer of define',
   'try.busy': 'another try is under way, or the machine has no room for one: send it again in some seconds',
+  'try.one-each': 'try <act>:<thing> --then <act>:<thing>',
   'try.no-thing': 'try <act>:<thing>, the thing by its id or its name: select --kind <kind> lists the ids',
   'try.too-long': 'try fewer acts at once, or a lower --again',
   'try.too-much': 'try fewer acts at once, or a lower --again',

@@ -2,11 +2,14 @@
 // stand-in in a throwaway copy of the thing and what stands around it, and answers what came of it: nothing of the world
 // itself changes. Here the words are read, and the world's answer is told.
 
+import { cleanName } from '../soul/clean.mjs';
+import { achievedOf } from '../stats/trace.mjs';
 import { noMore, takeOpt, usage } from './flags.mjs';
 
 export const TRY_MOST = 24, AGAIN_MOST = 24;
 const HOW = 'try <act>:<thing> [name=value ...] [--then <act>:<thing> ...] [--again <times>], for example: try ring:<id> --then lift:<id>';
-const LINES_MOST = 24;
+const LINES_MOST = 24, TEXT_MOST = 200;
+const WORD = /^[\w:.-]{1,80}$/;
 
 /** The words after `try` as the daemon's request: a list of words for each act, and how many times all are done. */
 export function tryOf(words) {
@@ -16,18 +19,23 @@ export function tryOf(words) {
   for (const w of args) if (w === '--then') acts.push([]); else acts.at(-1).push(w);
   noMore(args.filter((w) => w !== '--then'), Infinity, HOW);
   if (acts.some((a) => !a.length)) throw usage(HOW);
+  const stray = acts.flatMap((a) => a.slice(1)).find((w) => !/^[A-Za-z0-9_]+=/.test(w));
+  if (stray !== undefined) throw usage(`${cleanName(stray)}: put --then before the next act, and quotes around a name of several words. ${HOW}`);
   const times = Number(again ?? 1);
   if (acts.length * times > TRY_MOST) throw usage(`${acts.length} acts ${times} times are ${acts.length * times}, and one try is at most ${TRY_MOST}`);
   return { op: 'try', acts, again: times };
 }
 
 const seconds = (ms) => Math.round(ms / 100) / 10;
-const shown = (v) => (v === null || v === undefined ? 'unset' : v === true ? 'yes' : v === false ? 'no' : String(v));
+/** A value in a line. A text may be anybody's words that stood in the field, so it is quoted and on one line. */
+const shown = (v) => (v === true ? 'yes' : v === false ? 'no' : typeof v === 'string' && !WORD.test(v) ? JSON.stringify(cleanName(v, TEXT_MOST)) : String(v));
+/** What a field was and is. The copy tells null for a value it does not spell (a list, a long text), and for a field that was not set. */
+const changed = (from, to) => (to === null || to === undefined ? 'changed' : from === null || from === undefined ? `now ${shown(to)}` : `${shown(from)} -> ${shown(to)}`);
 
 /** One change of the copy as a line, null for one that says nothing to a maker. `nameOf(id, kind)`: what a thing is called. */
 function line(c, nameOf, from) {
   const it = c.id === undefined ? '' : nameOf(c.id, c.kind), at = `${seconds(Math.max(0, c.at_ms - from))} s: `;
-  if (c.did === 'set') return `${at}${it} ${c.field}: ${shown(c.from)} -> ${shown(c.to)}`;
+  if (c.did === 'set') return `${at}${it} ${c.field}: ${changed(c.from, c.to)}`;
   if (c.did === 'made') return `${at}${it} is made`;
   if (c.did === 'gone') return `${at}${it} is gone`;
   if (c.did === 'moved') return `${at}${it} goes to ${nameOf(c.in)}${c.slot === undefined ? '' : `, place ${c.slot}`}`;
@@ -41,21 +49,28 @@ function line(c, nameOf, from) {
  * `{ answer, reason, detail }`; `nameOf(id, kind)`: a thing's name in the copy this client holds.
  */
 export function toldTry(raw, { acts, read, nameOf }) {
-  const called = (id, kind) => (id === raw.stand_in ? 'the stand-in' : nameOf(id, kind)), ends = {};
+  // Two things of one name are told apart by their ids: the maker of three bells asks which of them rang.
+  const things = new Map(), ends = new Map(), name = (id, kind) => (id === raw.stand_in ? 'the stand-in' : nameOf(id, kind));
+  for (const c of raw.rows.flatMap((r) => r.changes ?? [])) for (const [id, kind] of [[c.id, c.kind], [c.in], ...(c.ends ?? []).map((e) => [e])]) if (id !== undefined && (kind || !things.has(id))) things.set(id, name(id, kind));
+  const names = [...things.values()];
+  const called = (id, kind) => { const n = things.get(id) ?? name(id, kind); return names.indexOf(n) === names.lastIndexOf(n) || n.includes(id) ? n : `${n} (${id})`; };
   const lines = (row) => {
-    for (const c of row.changes ?? []) if (c.did === 'set') (ends[called(c.id, c.kind)] ??= {})[c.field] = c.to;
+    for (const c of row.changes ?? []) if (c.did === 'set') {
+      if (!ends.has(c.id)) ends.set(c.id, new Map());
+      if (c.to === null) ends.get(c.id).delete(c.field); else ends.get(c.id).set(c.field, typeof c.to === 'string' ? cleanName(c.to, TEXT_MOST) : c.to);
+    }
     const said = (row.changes ?? []).map((c) => line(c, called, row.from_ms)).filter(Boolean), more = said.length - LINES_MOST + (row.more ?? 0);
     return { ...(said.length ? { happened: said.slice(0, LINES_MOST) } : {}), ...(more > 0 ? { more } : {}) };
   };
   const done = raw.rows.filter((r) => r.act !== undefined).map((r) => {
-    const a = r.answer === undefined ? null : read(r.answer), ok = a?.answer === 1 || (a?.answer === 4 && !['stopped', 'blocked', 'lost'].includes(a.reason));
+    const a = r.answer === undefined ? null : read(r.answer), ok = achievedOf(a?.answer, a?.reason);
     return { act: acts[r.act], ...(a === null ? { came: 'to no end in the time of a try' } : ok ? { done: true } : { done: false, code: a.reason, ...(a.detail ? { why: a.detail } : {}) }), took_s: seconds(r.to_ms - r.from_ms), ...lines(r) };
   });
-  const last = raw.rows.find((r) => r.act === undefined), after = last ? lines(last) : {};
+  const last = raw.rows.find((r) => r.act === undefined), after = last ? lines(last) : {}, ended = [...ends].filter(([, f]) => f.size);
   return {
     tried: done,
     ...(after.happened ? { then_by_itself: after.happened, ...(after.more ? { then_more: after.more } : {}) } : {}),
-    ...(Object.keys(ends).length ? { ends } : {}),
+    ...(ended.length ? { ends: Object.fromEntries(ended.map(([id, f]) => [called(id), Object.fromEntries(f)])) } : {}),
     watched_s: seconds(raw.ran_ms),
     ...(raw.cut_short ? { cut_short: 'the time of a try was up before all was seen' } : {}),
     ...(raw.left_out ? { left_out: raw.left_out } : {}),

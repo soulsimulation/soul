@@ -298,7 +298,9 @@ async function tryActs(req) {
   const said = [], acts = [], hex = (b) => Buffer.from(b).toString('hex');
   try {
     for (const words of req.acts) {
-      const [c] = actsOf(words, { resolve: true }), { args, params } = intentArgs([c]);
+      const [c, more] = actsOf(words, { resolve: true });
+      if (more) throw Object.assign(new Error(`${words.join(' ')} are several acts: put --then between them`), { code: 'try.one-each' });
+      const { args, params } = intentArgs([c]);
       if (!c.this) throw Object.assign(new Error(`${words.join(' ')} names no thing: try <act>:<thing>`), { code: 'try.no-thing' });
       acts.push(hex(wire.wireIntent(scope, seat.grant.counter, c.verb, 1n, unhex(daemon.copyVersion), BigInt(Number.MAX_SAFE_INTEGER), String(c.this), c.words, args, params ? JSON.stringify(params) : undefined, false, undefined)));
       said.push(words.join(' '));

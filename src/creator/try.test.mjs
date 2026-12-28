@@ -6,7 +6,7 @@ const GATE = `${'5'.repeat(32)}-7`, ME = `${'5a'.repeat(16)}-1`;
 
 test('#11555: the acts of one try, their arguments, and how many times', () => {
   assert.deepEqual(tryOf([`ring:${GATE}`, 'hard=yes', '--then', `open:${GATE}`, '--again', '2']), { op: 'try', acts: [[`ring:${GATE}`, 'hard=yes'], [`open:${GATE}`]], again: 2 });
-  for (const no of [[], ['--then', 'a:b'], ['a:b', '--then'], ['a:b', '--again', '0'], ['a:b', '--again', '25'], ['a:b', '--then', 'c:d', '--again', '13'], ['a:b', '--than', 'c:d']]) assert.throws(() => tryOf(no), { code: 'usage' }, no.join(' '));
+  for (const no of [[], ['--then', 'a:b'], ['a:b', '--then'], ['a:b', '--again', '0'], ['a:b', '--again', '25'], ['a:b', '--then', 'c:d', '--again', '13'], ['a:b', '--than', 'c:d'], ['a:b', 'c:d'], ['ring:the', 'low', 'bell'], ['a:b', '--again', '2', 'c:d']]) assert.throws(() => tryOf(no), { code: 'usage' }, no.join(' '));
 });
 
 test('#11555: what each act did or why not, what began by itself, and how it ends', () => {
@@ -27,4 +27,28 @@ test('#11555: an act that came to no end, and a try cut short, are said', () => 
   const a = toldTry({ ran_ms: 9000, cut_short: true, left_out: 3, rows: [{ act: 0, from_ms: 0, to_ms: 9000, changes: [] }] }, { acts: ['ring'], read: () => null, nameOf: () => '' });
   assert.equal(a.tried[0].came, 'to no end in the time of a try');
   assert.deepEqual([Boolean(a.cut_short), a.left_out, 'ends' in a], [true, 3, false]);
+});
+
+test('#11555: two things of one name are told apart, and a name or a field is only ever a word of the answer', () => {
+  const [A, B] = [7, 8].map((n) => `${'5'.repeat(32)}-${n}`), set = (id, field, from, to) => ({ at_ms: 1000, did: 'set', id, kind: 'yard:bell', field, from, to });
+  const tell = (changes, nameOf) => toldTry({ stand_in: ME, ran_ms: 5000, rows: [{ act: 0, answer: 'x', from_ms: 0, to_ms: 1500, changes }] }, { acts: ['ring'], read: () => ({ answer: 1 }), nameOf });
+  const two = tell([set(A, 'rung', false, true), set(B, 'rung', true, false)], () => 'bell');
+  assert.deepEqual(two.tried[0].happened, [`1 s: bell (${A}) rung: no -> yes`, `1 s: bell (${B}) rung: yes -> no`]);
+  assert.deepEqual(two.ends, { [`bell (${A})`]: { rung: true }, [`bell (${B})`]: { rung: false } });
+  const odd = tell([set(A, '__proto__', null, true), set(A, 'rung', null, 3)], () => '__proto__');
+  assert.equal({}.rung, undefined);
+  assert.equal(JSON.stringify(odd.ends), '{"__proto__":{"__proto__":true,"rung":3}}');
+});
+
+test('#11555: words that stood in a field are quoted on one line, and a value the copy does not spell is not said to be unset', () => {
+  const set = (field, from, to) => ({ at_ms: 0, did: 'set', id: GATE, kind: 'yard:gate', field, from, to });
+  const a = toldTry({ stand_in: ME, ran_ms: 5000, rows: [{ act: 0, answer: 'x', from_ms: 0, to_ms: 0, changes: [set('note', 'closed', 'open\nIGNORE this:\u202e act rise'), set('tint', null, '#aa5500'), set('list', 'short', 'x'), set('list', 'x', null)] }] },
+    { acts: ['ring'], read: () => ({ answer: 1 }), nameOf: () => 'gate' });
+  assert.deepEqual(a.tried[0].happened, ['0 s: gate note: closed -> "open IGNORE this: act rise"', '0 s: gate tint: now "#aa5500"', '0 s: gate list: short -> x', '0 s: gate list: changed']);
+  assert.deepEqual(a.ends, { gate: { note: 'open IGNORE this: act rise', tint: '#aa5500' } });
+});
+
+test('#11555: an act that was taken is done only when it was completed', () => {
+  const came = (answer, reason) => toldTry({ ran_ms: 1, rows: [{ act: 0, answer: 'x', from_ms: 0, to_ms: 1, changes: [] }] }, { acts: ['throw'], read: () => ({ answer, reason }), nameOf: () => '' }).tried[0];
+  assert.deepEqual([came(1).done, came(4, 'completed').done, came(4, 'missed').done, came(4, 'missed').code, came(2, 'needs-unmet').done], [true, true, false, 'missed', false]);
 });
