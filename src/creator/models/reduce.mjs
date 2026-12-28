@@ -4,6 +4,31 @@ import { MeshoptSimplifier } from './vendor/meshopt-simplifier.mjs';
 import { directed, facesOf, facing } from './model.mjs';
 import { apart, Shape } from './measure.mjs';
 
+/** Numbers things from 0 on in the order they come, by keys of `wide` whole numbers: the same key, the same number. `most`: how many there can be. */
+function numbers(most, wide) {
+  let slots = 1, count = 0;
+  while (slots < most * 2) slots *= 2;
+  const table = new Int32Array(slots).fill(-1), keys = new Int32Array(most * wide);
+  return (key) => {
+    let h = 2166136261;
+    for (let k = 0; k < wide; k++) {
+      h = Math.imul(h ^ key[k], 16777619);
+      h ^= h >>> 13;
+    }
+    for (h = (h >>> 0) & (slots - 1);; h = (h + 1) & (slots - 1)) {
+      const o = table[h];
+      if (o < 0) {
+        table[h] = count;
+        keys.set(key, count * wide);
+        return count++;
+      }
+      let k = 0;
+      while (k < wide && keys[o * wide + k] === key[k]) k++;
+      if (k === wide) return o;
+    }
+  };
+}
+
 /** One mesh of all pieces, equal corners made one: `{ at, towards, across, tint, skin (material of each corner), index }`. */
 export function joined(pieces, size) {
   const list = pieces.map((p) => (p.towards ? p : directed(p))),
@@ -17,9 +42,7 @@ export function joined(pieces, size) {
     skin = new Uint32Array(n),
     index = new Uint32Array(m);
   let count = 0, tri = 0;
-  let slots = 1;
-  while (slots < n * 2) slots *= 2;
-  const table = new Int32Array(slots).fill(-1), grid = 1 / (size * 1e-6 || 1e-9), keys = new Int32Array(n * 11);
+  const grid = 1 / (size * 1e-6 || 1e-9), numberOf = numbers(n, 11);
   for (const p of list) {
     const map = new Uint32Array(p.at.length / 3), key = new Int32Array(11);
     for (let v = 0; v < map.length; v++) {
@@ -34,38 +57,19 @@ export function joined(pieces, size) {
         : 0xffffff;
       key[9] = p.tint ? Math.round(p.tint[v * 4 + 3] * 255) : 255;
       key[10] = p.material;
-      let h = 2166136261;
-      for (let k = 0; k < 11; k++) {
-        h = Math.imul(h ^ key[k], 16777619);
-        h ^= h >>> 13;
+      const o = map[v] = numberOf(key);
+      if (o < count) continue;
+      for (let k = 0; k < 3; k++) {
+        at[o * 3 + k] = p.at[v * 3 + k];
+        towards[o * 3 + k] = p.towards[v * 3 + k];
       }
-      h = (h >>> 0) & (slots - 1);
-      for (;;) {
-        const o = table[h];
-        if (o < 0) {
-          table[h] = count;
-          map[v] = count;
-          keys.set(key, count * 11);
-          for (let k = 0; k < 3; k++) {
-            at[count * 3 + k] = p.at[v * 3 + k];
-            towards[count * 3 + k] = p.towards[v * 3 + k];
-          }
-          if (p.across) {
-            across[count * 2] = p.across[v * 2];
-            across[count * 2 + 1] = p.across[v * 2 + 1];
-          }
-          if (p.tint) tint.set(p.tint.subarray(v * 4, v * 4 + 4), count * 4);
-          skin[count++] = p.material;
-          break;
-        }
-        let same = true;
-        for (let k = 0; same && k < 11; k++) if (keys[o * 11 + k] !== key[k]) same = false;
-        if (same) {
-          map[v] = o;
-          break;
-        }
-        h = (h + 1) & (slots - 1);
+      if (p.across) {
+        across[o * 2] = p.across[v * 2];
+        across[o * 2 + 1] = p.across[v * 2 + 1];
       }
+      if (p.tint) tint.set(p.tint.subarray(v * 4, v * 4 + 4), o * 4);
+      skin[o] = p.material;
+      count++;
     }
     for (let i = 0; i + 2 < p.index.length; i += 3) {
       const a = map[p.index[i]], b = map[p.index[i + 1]], c = map[p.index[i + 2]];
@@ -88,30 +92,27 @@ export function joined(pieces, size) {
 }
 /** Corners that lie on one place to within a hair get exactly one place, so that the reduction sees them as neighbours; faces that say the same thing twice go. */
 function settle(mesh, grid) {
-  const place = new Map(), root = new Uint32Array(mesh.at.length / 3), { at, index } = mesh;
-  for (let v = 0; v < root.length; v++) {
-    const k = `${Math.round(at[v * 3] * grid)},${Math.round(at[v * 3 + 1] * grid)},${Math.round(at[v * 3 + 2] * grid)}`, r = place.get(k);
-    if (r === undefined) {
-      place.set(k, v);
-      root[v] = v;
-    } else {
-      root[v] = r;
-      at.copyWithin(v * 3, r * 3, r * 3 + 3);
-    }
+  const { at, index } = mesh, count = at.length / 3, root = new Uint32Array(count), first = new Uint32Array(count), key = new Int32Array(3), placeOf = numbers(count, 3), faceOf = numbers(index.length / 3, 3);
+  let places = 0, faces = 0, n = 0;
+  for (let v = 0; v < count; v++) {
+    for (let k = 0; k < 3; k++) key[k] = Math.round(at[v * 3 + k] * grid);
+    const o = placeOf(key);
+    if (o === places) first[places++] = v;
+    else at.copyWithin(v * 3, first[o] * 3, first[o] * 3 + 3);
+    root[v] = first[o];
   }
-  const seen = new Set();
-  let n = 0;
   for (let i = 0; i < index.length; i += 3) {
     const a = root[index[i]], b = root[index[i + 1]], c = root[index[i + 2]];
     if (a === b || b === c || a === c) continue;
-    const k = a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
+    // The same three in the same turn, whichever comes first.
+    [key[0], key[1], key[2]] = a < b && a < c ? [a, b, c] : b < c ? [b, c, a] : [c, a, b];
+    if (faceOf(key) < faces) continue;
+    faces++;
     index[n++] = index[i];
     index[n++] = index[i + 1];
     index[n++] = index[i + 2];
   }
-  mesh.places = place.size;
+  mesh.places = places;
   mesh.index = index.slice(0, n);
   // How large the loose part is that each corner belongs to: a screw that goes is a loss of a screw, however far it lay from the rest.
   const up = Uint32Array.from(root),
@@ -302,6 +303,8 @@ function relit(mesh) {
 const P = ['Prune'],
   PQ = ['Prune', 'Permissive'],
   STEPS = [[0.0005, P, 1], [0.002, P, 1], [0.006, P, 1], [0.006, PQ, 1], [0.02, PQ, 2], [0.06, PQ, 2], [0.2, PQ, 0], [0.5, PQ, 0]];
+/** Of each mesh, by `by`: the first step that came down to a goal, `{ goal, step }`. Not on the mesh itself: a copy with other weights goes another way. */
+const begun = new WeakMap();
 /** `mesh` with about `triangles` triangles. What must not shift much is weighed: directions, tints, and the picture by how far it would slide. */
 export async function reduced(mesh, triangles, size, { steps = STEPS, by = 1 } = {}) {
   await MeshoptSimplifier.ready;
@@ -350,16 +353,21 @@ export async function reduced(mesh, triangles, size, { steps = STEPS, by = 1 } =
   // Allowed error by steps: small loose parts may only go when they are smaller than the step, and a wide permission is asked for last.
   const goal = Math.floor(triangles) * 3;
   const seen = asItCounts(mesh, by);
-  const stepped = (from, at, goal) => {
+  // A step that did not come down to one goal does not come down to a smaller one.
+  if (!begun.has(mesh)) begun.set(mesh, new Map());
+  const begins = steps === STEPS ? begun.get(mesh) : new Map(), known = begins.get(by), begin = known && goal <= known.goal ? known.step : 0;
+  const stepped = (from, at, goal, first = 0) => {
     let best = from;
-    for (const [error, flags, held] of steps) {
+    for (const [k, [error, flags, held]] of steps.entries()) {
       if (best.length <= goal) break;
+      if (k < first) continue;
       const [next] = MeshoptSimplifier.simplifyWithAttributes(from, at, 3, extra, wide, weights, [null, hold, pane][held], goal, error, flags);
       if (next.length && next.length < best.length) best = next;
+      if (from === index && next.length && next.length <= goal) begins.set(by, { goal, step: k });
     }
     return best;
   };
-  let best = stepped(index, seen, goal);
+  let best = stepped(index, seen, goal, begin);
   // Taken evenly, a thousand screws go in one step and leave much of the room unused: what the large parts leave is the small ones'.
   if (!by && mesh.weight && best.length < goal * 0.9) {
     const large = best.filter((_, i) => mesh.weight[best[i - i % 3]] < SMALL),
@@ -385,18 +393,20 @@ const largeOf = (mesh) => tidy({ ...mesh, weight: null }, mesh.index.filter((_, 
 /**
  * As near as `triangles` triangles come, where that is too few for all: `{ mesh, by }`, `by` for `reduced`. The small parts keep
  * their share as long as the large ones, measured alone, pay at most half again for it, or still look the same. Else they get what
- * the large ones leave: a thousand screws would take nearly all from the machine they hold together.
+ * the large ones leave: a thousand screws would take nearly all from the machine they hold together. `full`: `reduced` with `by: 1`, for one who has it.
  */
-export async function shared(mesh, triangles, size, target, { turn = 3 } = {}) {
+export async function shared(mesh, triangles, size, target, { turn = 3, full = null } = {}) {
   const even = await reduced(mesh, triangles, size, { by: 0 });
   if (!mesh.weight) return { mesh: even, by: 0 };
-  const large = largeOf(mesh), wasShape = new Shape(large), full = await reduced(mesh, triangles, size, { by: 1 }),
+  full ??= await reduced(mesh, triangles, size, { by: 1 });
+  const large = largeOf(mesh), wasShape = new Shape(large),
     least = { nearly: target.shift * size, most: target.shift * size * 4, turned: turn },
-    [was, now] = [even, full].map((m) => {
+    off = (m, limits) => {
       const l = largeOf(m);
-      return l.index.length ? apart(large, l, { wasShape, points: 6_000 }) : { nearly: Infinity, most: Infinity, turned: Infinity };
-    });
-  return Object.entries(least).every(([k, l]) => now[k] <= Math.max(was[k] * 1.5, l)) ? { mesh: full, by: 1 } : { mesh: even, by: 0 };
+      return l.index.length ? apart(large, l, { wasShape, points: 6_000, limits }) : { nearly: Infinity, most: Infinity, turned: Infinity };
+    },
+    was = off(even, null), may = Object.fromEntries(Object.entries(least).map(([k, l]) => [k, Math.max(was[k] * 1.5, l)])), now = off(full, may);
+  return now && Object.entries(may).every(([k, l]) => now[k] <= l) ? { mesh: full, by: 1 } : { mesh: even, by: 0 };
 }
 
 /**
@@ -409,13 +419,13 @@ export async function fitted(mesh, target, size, { turn = 3, wasShape = new Shap
     good = (m) => {
       if (m === mesh) return true;
       const nowShape = new Shape(m), same = (weighted) => {
-        const x = apart(mesh, m, { wasShape, nowShape, weighted });
-        return x.nearly <= target.shift * size && x.most <= target.shift * size * 4 && x.turned <= turn;
+        const limits = { nearly: target.shift * size, most: target.shift * size * 4 }, x = apart(mesh, m, { wasShape, nowShape, weighted, limits });
+        return x !== null && x.nearly <= limits.nearly && x.most <= limits.most && x.turned <= turn;
       };
       return same(false) && (!mesh.weight || same(true));
     };
   let now = await reduced(mesh, most, size);
-  if (!good(now)) return shared(mesh, most, size, target, { turn });
+  if (!good(now)) return shared(mesh, most, size, target, { turn, full: now });
   for (let want = most * 0.7; want >= 200; want *= 0.7) {
     const next = await reduced(mesh, want, size);
     if (next.rough || next.index.length >= now.index.length) break;
