@@ -15,6 +15,8 @@ import { cleanName } from '../soul/clean.mjs';
 export const CHOICES_MOST = 5;
 /** `near`: how far off a thing may stand to be the one meant, m; of several, the nearest is when the next is twice as far. */
 export const NEAR_SURE_M = 10;
+/** ... and for an edit the next must also be this much farther off than the nearest, m: `312,40` may be a spot rounded. */
+const NEAR_GAP_M = 1;
 /** A spot, `x,z` in metres. */
 export const XZ = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 export const FULL_ID = /^[0-9a-f]{32}[.-]\d+$/;
@@ -38,15 +40,23 @@ export function saidWith(asked) {
  * What `asked` names on `plan`: `{ list }`, the nodes it fits, and when it was said with a place also `at` (what they
  * are measured from, m) and `said`. `plan`: `called(words)`, the nodes of that name (`{ list, exact }`); `at(node)`,
  * [x, z] m; `holds(place, node)`, whether the node is in the place. Throws when the place is unknown, or has none.
+ * `sure` (an edit): the place is one called exactly so at every depth, `near` is near one place and not each of many,
+ * and the nearest is well ahead of the next.
  */
-export function pick(plan, asked, depth = 0) {
+export function pick(plan, asked, { sure = false } = {}, depth = 0) {
   const own = plan.called(asked);
   if (own.list.length || depth > 3) return own;
   let no = null;
   for (const { name, how, place } of saidWith(asked)) {
     const called = plan.called(name);
     if (!called.list.length) continue;
-    const spot = how === 'near' ? XZ.exec(place) : null, places = spot ? [] : pick(plan, place, depth + 1).list;
+    const spot = how === 'near' ? XZ.exec(place) : null, there = spot ? { list: [] } : pick(plan, place, { sure }, depth + 1);
+    const places = sure && !there.exact ? [] : there.list;
+    if (places.length > 1 && sure && (how === 'near' || there.some)) {
+      no ??= fail('name-ambiguous', `${places.length} things are called "${place}", so which "${name}" is not plain: ${NOTHING}`,
+        { ...(depth ? {} : { asked, before: `${name} ${how} ` }), ...told(there.some ?? some(plan, places.map((n) => ({ n })))) });
+      continue;
+    }
     if (!spot && !places.length) { no ??= fail('nothing-by-that-name', `nothing called "${place}" in the world, so "${name}" was not looked for there`); continue; }
     const from = spot ? [[+spot[1], +spot[2]]] : places.map(plan.at), away = (n) => Math.min(...from.map((p) => far(p, plan.at(n))));
     const all = called.list.filter((n) => !places.includes(n)).map((n) => ({ n, d: away(n) })).sort((a, b) => a.d - b.d);
@@ -58,24 +68,26 @@ export function pick(plan, asked, depth = 0) {
       continue;
     }
     if (!all.length) continue;
-    const sure = all[0].d <= NEAR_SURE_M && (all.length === 1 || all[1].d >= 2 * all[0].d);
-    if (sure) return { list: [all[0].n], exact: called.exact, said: { name, how, place } };
+    const plain = all[0].d <= NEAR_SURE_M && (all.length === 1 || all[1].d >= Math.max(2 * all[0].d, sure ? all[0].d + NEAR_GAP_M : 0));
+    if (plain) return { list: [all[0].n], exact: called.exact, said: { name, how, place } };
     return { list: all.map((r) => r.n), exact: called.exact, said: { name, how, place }, some: some(plan, all) };
   }
   if (no) throw no;
   return own;
 }
 const some = (plan, rows) => rows.map(({ n, d }) => ({ id: String(n.id), name: n.name, at: plan.at(n), ...(d === undefined ? {} : { metres: r1(d) }) }));
+const told = (rows) => ({ some: rows, choices: rows.slice(0, CHOICES_MOST).map(({ id, name }) => ({ id, name })) });
 
-/** The one node `asked` names, null for none. Several: `name-ambiguous`, with all of them in `some` for `settle`.
+/** The one node `asked` names, null for none. Several: `name-ambiguous`, with all of them in `some` for `settle`
+ *  (several of its place: those, and `before`, the words to stand before the id).
  *  `sure`: one whose name only holds the words is no answer either (an edit). */
 export function theOne(plan, asked, { sure = false } = {}) {
-  const got = pick(plan, asked), { list, exact, said } = got;
+  const got = pick(plan, asked, { sure }), { list, exact, said } = got;
   if (list.length === 1 && (exact || !sure)) return list[0];
   if (!list.length) return null;
   const rows = got.some ?? some(plan, list.map((n) => ({ n }))), where = said ? ` ${said.how} "${said.place}"` : '';
   throw fail('name-ambiguous', list.length === 1 ? `nothing is called "${said?.name ?? asked}"${where}; one name holds the words: ${NOTHING}`
-    : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, some: rows, choices: rows.slice(0, CHOICES_MOST).map(({ id, name }) => ({ id, name })) });
+    : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, ...told(rows) });
 }
 
 /** The words of an edit that may be names: its operations' nodes and parents, and what its relation is to. */
@@ -118,7 +130,7 @@ export function sideOf(at, middle) {
 /** `words` (the command as it was given) with the first word that is `asked` made `id`; null when it is none of them. */
 export function withId(words, asked, id) {
   const k = words.indexOf(asked);
-  return k < 0 ? null : words.map((w, i) => (i === k ? id : /^[\w./:=,@+-]+$/.test(w) ? w : quotedWords(w))).join(' ');
+  return k < 0 ? null : words.map((w, i) => (i === k && !/\s/.test(id) ? id : i === k ? quotedWords(id) : /^[\w./:=,@+-]+$/.test(w) ? w : quotedWords(w))).join(' ');
 }
 
 /**
@@ -139,7 +151,7 @@ export async function settle(e, ask, { words = [], prefix = '' } = {}) {
     const f = (await quiet({ op: 'find', words: id, path: true, limit: 1, kinds: true })).found?.[0], where = [f?.id === id ? f.in : null, side].filter(Boolean).join(', ');
     choices.push({ id, name: cleanName(name ?? id), ...(where ? { where } : {}), ...(metres === undefined ? {} : { metres }) });
   }
-  const again = choices.length && e.code === 'name-ambiguous' ? withId(words, e.asked, choices[0].id) : null;
+  const again = choices.length && e.code === 'name-ambiguous' ? withId(words, e.asked, `${e.before ?? ''}${choices[0].id}`) : null;
   return { choices, ...(rows.length > choices.length ? { more: rows.length - choices.length } : {}),
     ...(from ? { nearest_to: from.by === 'message' ? 'where your owner\'s last message points' : 'what you changed last' } : {}), ...(again ? { try: `${prefix}${again}` } : {}) };
 }

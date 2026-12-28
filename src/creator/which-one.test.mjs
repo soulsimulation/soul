@@ -63,6 +63,40 @@ test('an edit takes the one that is called so, and never guesses', async () => {
   await meantIds({ ops: [{ op: 'remove', node: `${'0'.repeat(32)}-7` }], relation: null }, () => assert.fail('an id reads no plan'));
 });
 
+test('an edit never takes a thing that was not meant: a place said in part, near one of many, two almost as near', async () => {
+  const at = (id, name, x, z, more = {}) => ({ id, name, kind: 'eden:thing', parent: 'g-1', pos: [x * 1e6, 0, z * 1e6], ...more });
+  const yard = copySpace([
+    { id: 'g-1', name: 'ground 1', kind: 'eden:ground', parent: null },
+    { id: 'g-2', name: 'Tomato garden', kind: 'eden:place', parent: 'g-1', outline: box(0, 0, 10, 10) },
+    at('g-3', 'wardrobe', 5, 5), at('g-4', 'hook', 0.1, 0, { parent: 'g-3' }),
+    ...[0, 1, 2, 3].flatMap((k) => [at(`s-${k}`, 'stool', 50 + 20 * k, 0), at(`l-${k}`, 'lamp', 50 + 20 * k, 1 + k)]),
+    at('c-1', 'chair', 312.45, 40), at('c-2', 'chair', 311.9, 40), at('c-3', 'chair', 330, 40),
+    { id: 'k-1', name: 'kitchen', kind: 'eden:place', parent: 'g-1', outline: box(100, 100, 5, 5) }, { id: 'k-2', name: 'kitchen', kind: 'eden:place', parent: 'g-1', outline: box(500, 100, 5, 5) },
+    at('k-3', 'cup', 502, 102),
+  ]);
+  const edit = async (node) => { const ops = [{ op: 'remove', node }]; await meantIds({ ops }, async () => yard); return ops[0].node; };
+  const no = async (node, code) => { const e = await edit(node).then((got) => assert.fail(`${node} took ${got}`), (x) => x); assert.equal(e.code, code, `${node}: ${e.message}`); return e; };
+  // the place, called so in full, at every depth
+  assert.match((await no('wardrobe in Tom', 'nothing-by-that-name')).message, /nothing called "Tom"/);
+  await no('hook in wardrobe in Tom', 'nothing-by-that-name');
+  assert.equal(await edit('wardrobe in tomato garden'), 'g-3');
+  assert.equal(await edit('hook in wardrobe in Tomato garden'), 'g-4');
+  assert.equal(yard.find('wardrobe in Tom').id, 'g-3', 'a look may');
+  // near a name four things have: which of the four is asked, and the command is ready with the first
+  const e = await no('lamp near stool', 'name-ambiguous');
+  assert.deepEqual(e.some.map((r) => r.id), ['s-0', 's-1', 's-2', 's-3']);
+  const a = await settle(e, async () => ({ ok: false }), { words: ['remove', 'lamp near stool'], prefix: 'god ' });
+  assert.equal(a.try, 'god remove "lamp near s-0"');
+  assert.equal(await edit('lamp near s-0'), 'l-0', 'and that command is taken');
+  assert.equal(yard.find('lamp near stool').id, 'l-0', 'a look may');
+  // two chairs that are both at 312,40 in whole metres
+  assert.deepEqual((await no('chair near 312,40', 'name-ambiguous')).some.map((r) => r.id).slice(0, 2), ['c-2', 'c-1']);
+  assert.equal(await edit('chair near 330,41'), 'c-3');
+  assert.equal(yard.find('chair near 312,40').id, 'c-2', 'a look may');
+  // a place near a spot that is near none of its name
+  await no('cup in kitchen near 300,100', 'name-ambiguous');
+});
+
 test('the refusal is the whole answer: nearest first, where each is, the command ready', async () => {
   const e = refusal(() => plan.find('bedroom-wardrobe')), asked = [];
   const ask = async (req) => { asked.push(req.op); return req.op === 'last-place' ? { ok: true, by: 'message', at: [200, 0] } : { ok: true, found: [{ id: req.words, in: `room of ${req.words}` }] }; };
