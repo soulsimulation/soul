@@ -2,7 +2,7 @@
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { checkedInParts, isMany, leftSaid, partsOf, placeWhatFits, sendParts, splits, tooMany } from './many-edits.mjs';
+import { buildNamed, checkedInParts, isMany, leftSaid, mostOf, partsOf, placeWhatFits, sendParts, splits, tooMany, withoutThoseAlong } from './many-edits.mjs';
 
 const place = (name, more = {}) => ({ op: 'place', name, kind: 'eden:cup', in: '1-1', at: [name * 1000, 0, 0], ...more });
 const many = (n) => Array.from({ length: n }, (_, k) => place(k + 1));
@@ -43,6 +43,20 @@ test('a part refused: what stands and how to take it back is said, the operation
   assert.match(a.detail, /^a wall\. The first 256 of 600 operations are made, 1 edit: `undo --build many-\w+` takes them back$/);
   const first = await sendParts(many(600), worldOf((o) => (o.name === 3 ? 'a wall' : null)).send);
   assert.deepEqual([first.op, first.detail, first.undo], [2, 'a wall', undefined], 'nothing stands');
+  let k = 0;
+  const lost = await sendParts(many(600), async (r) => (++k === 2 ? { ok: false, code: 'edit.unanswered', sent: true } : { ok: true, names: {}, build: r.build }));
+  assert.match(lost.detail, /The first 256 of 600 operations are made.*of the next 256 nobody knows whether they were made too$/);
+  assert.notEqual(buildNamed(1_000_000_001), buildNamed(1_000_000_002), 'two in one second are two builds');
+});
+
+test('what goes with a removed building counts for its own edit, and is not named again in a later one', () => {
+  const kinds = new Map([['1-p', 'eden:place@1'], ['1-q', 'eden:place@1'], ...many(300).map((_, i) => [`1-${i}`, 'eden:hut@1'])]);
+  // the first hut's area goes with it, and forty with every tenth
+  const along = (ops) => [...ops, ...ops.flatMap((o) => (o.node === '1-0' ? [{ op: 'remove', node: '1-p' }] : /0$/.test(o.node) ? many(40).map((_, i) => ({ op: 'remove', node: `${o.node}-${i}` })) : []))];
+  const ops = [...many(300).map((_, i) => ({ op: 'remove', node: `1-${i}` })), { op: 'remove', node: '1-p' }, { op: 'remove', node: '1-q' }];
+  assert.deepEqual(withoutThoseAlong(ops, along, kinds).slice(299).map((o) => o.node), ['1-299', '1-q']);
+  const most = mostOf(ops, along);
+  assert.ok(partsOf(ops, most).every((p) => along(p.ops).length <= 256), `${most}`);
 });
 
 test('looked at in parts: the first refusal in the whole list\'s count; what needs an earlier part is counted, not asked', () => {

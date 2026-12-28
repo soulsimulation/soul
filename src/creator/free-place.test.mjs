@@ -25,7 +25,10 @@ test('up to 2 m on the open ground, 0.5 m in a room or by the thing it was put b
     assert.deepEqual(stepAside(op(), said(3.5, 4), where), { to: [3500, 0, 4000], by_mm: 500 });
     assert.match(stepAside(op(), said(3.6, 4), where).no, /0\.6 m away/);
   }
-  assert.equal(stepAside(op(), no(3.2, 4), room), null, 'words that do not say in what it is');
+  assert.equal(stepAside(op(), no(3.2, 4), room), null, 'words that name no parent: the open ground');
+  const words = (where) => no(0, 0, { detail: `the edit's place 1 would stand through 4e:7 at (3.00, 0.00, 4.00) m; free spot: (3.20, 0.00, 4.00) m in ${where}` }), hall = { parent: '4e4e4e4e-5', indoors: true };
+  assert.deepEqual(stepAside(op(), words('4e:5'), hall), { to: [3200, 0, 4000], by_mm: 200 }, 'the world\'s words for a room');
+  for (const other of ['4e:55', '4f:5']) assert.match(stepAside(op(), words(other), hall).no, /not in the same place/, other);
 });
 
 test('never into another parent, to another height in a room, or where the guard says no', () => {
@@ -86,6 +89,7 @@ test('one thing at a taken spot is sent again at the free one, once, and both sp
   assert.deepEqual([said.says, said.shifted, said.names], ['it stands at 3.42,4, 0.42 m from 3,4, which is taken (--exact refuses instead)', { from: [3, 4], at: [3.42, 4], by_m: 0.42 }, { 1: '1-9' }]);
   const check = await asked([{ ...no(3.42, 4), aside }, { ok: true }], { hint: false, close: true }, { op: 'check', ops: [op()] });
   assert.deepEqual([check.said.says, check.sent[0].aside, check.sent[1].ops[0].at], ['it would stand at 3.42,4, 0.42 m from 3,4, which is taken', { close: [0] }, [3420, 700, 4000]]);
+  assert.match((await asked([{ ...no(3.42, 4), aside }, { ok: true, sent: false, held: 3 }])).said.says, /^it would stand at /, 'held until a Soul has moved');
   assert.equal((await asked([{ ...no(3.42, 4), aside }, { ok: true }], { turned: (o) => ({ ...o, yaw: o.at[0] }) })).sent[1].ops[0].yaw, 3420, 'it faces what it faced');
 });
 

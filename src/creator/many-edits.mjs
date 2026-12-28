@@ -12,11 +12,24 @@ const simple = (v) => v === null || typeof v !== 'object' || (Array.isArray(v) ?
 const movable = (o) => SPLIT.has(o?.op) && typeof (o.kind ?? '') === 'string' && o.joins === undefined && o.links === undefined && Object.values(o.fields ?? {}).every(simple) && simple(o.value ?? null);
 
 /** A name for a build nobody named. */
-export const buildNamed = (now = Date.now()) => `many-${Math.floor(now / 1000).toString(36)}`;
+export const buildNamed = (now = Date.now()) => `many-${now.toString(36)}`;
 /** Whether `ops` can go as several edits. */
 export const splits = (ops) => ops.length > 1 && ops.length <= LIST_MOST && ops.every(movable);
 /** Whether `w` (`{ ops, whole?, most? }`) goes as several: `whole` goes at once or not at all; `most` is what one edit takes of it, for what rides along. */
 export const tooMany = ({ ops, whole, most = OPS_MOST }) => Array.isArray(ops) && ops.length > most && !whole && splits(ops);
+/** The most of `ops` one edit takes, when each takes along what `along(ops)` adds to its own. */
+export function mostOf(ops, along) {
+  let most = Math.min(OPS_MOST, Math.max(1, Math.ceil(ops.length / 2)));
+  while (most > 2 && partsOf(ops, most).some((p) => along(p.ops).length > OPS_MOST)) most = Math.ceil(most / 2);
+  return most;
+}
+/** `ops` without the removals of named places and labelled parts (`kinds`: by id) that go with another of them anyway: named again
+ *  in a later edit, each would be gone. */
+export function withoutThoseAlong(ops, along, kinds) {
+  const own = (o) => o.op === 'remove' && /:(place|part)(@|$)/.test(kinds.get(String(o.node)) ?? ''), rest = ops.filter((o) => !own(o));
+  const gone = new Set(along(rest).filter((o) => o.op === 'remove').map((o) => String(o.node)));
+  return ops.filter((o) => !own(o) || !gone.has(String(o.node)));
+}
 /** `ops` in order, at most `most` each; a thing taken away and what takes its place go together. */
 export function partsOf(ops, most = OPS_MOST) {
   const out = [];
@@ -63,7 +76,7 @@ export async function sendParts(ops, send, { build: its, step, most = OPS_MOST }
     const here = new Set(p.ops.filter((o) => o.op === 'place').map((o) => o.name)), its = p.ops.map((o) => withIds(o, names, here));
     const a = its.includes(null) ? { ok: false, code: 'edit.name-unknown', detail: 'the world gave no id for a thing this needs' } : await send({ op: 'edit', ops: its, build, step: step ?? String(k + 1) });
     if (a.ok === false) {
-      return { ...a, ...(Number.isInteger(a.op) ? { op: a.op + p.from } : {}), ...(done ? { names, edits: done, undo: undo(done), detail: `${a.detail ?? a.code}. The first ${p.from} of ${ops.length} operations are made, ${done} edit${s(done)}: \`${undo(done)}\` takes them back` } : {}) };
+      return { ...a, ...(Number.isInteger(a.op) ? { op: a.op + p.from } : {}), ...(done ? { names, edits: done, undo: undo(done), detail: `${a.detail ?? a.code}. The first ${p.from} of ${ops.length} operations are made, ${done} edit${s(done)}: \`${undo(done)}\` takes them back${a.code === 'edit.unanswered' ? `; of the next ${p.ops.length} nobody knows whether they were made too` : ''}` } : {}) };
     }
     done++;
     Object.assign(names, a.names);

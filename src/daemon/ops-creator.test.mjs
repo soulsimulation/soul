@@ -687,13 +687,13 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   const table = thing(6, 'eden:table@1220ac', 100, 100, { kids: [thing(7, 'eden:stool@1220bb', 0, 0, { parent: 6, y: 0.8 })] }), stool = thing(8, 'eden:stool@1220bb', 104, 100);
   let root = rootOf([bea, shed, harp, table, stool]);
   const editsWaiting = new Map(), sent = [], steps = [];
-  let said = { answer: 1, names: {} };
+  let said = { answer: 1, names: {} }, no300 = false;
   bind({
     ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({ 'eden:harp': { kind: 'eden:harp', geometry: { bounds_mm: [600, 1500, 600] }, slots: { player: { admits: 'body', stand: 'front' } }, points: { front: { role: 'stand', at_mm: [900, 0, 0] } } } }), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
-    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { steps.push({ ops: JSON.parse(a[5]), build: a[6], step: a[7] }); return new Uint8Array(8); }, definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+    wire: { editCheck: (_c, batch) => { const at = no300 ? JSON.parse(batch).findIndex((o) => o.name === 300) : -1; return at < 0 ? '{"ok":true}' : JSON.stringify({ ok: false, code: 'edit.node-missing', op: at }); }, wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { steps.push({ ops: JSON.parse(a[5]), build: a[6], step: a[7] }); return new Uint8Array(8); }, definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
   });
   const place = (world, more = {}) => creatorOp({ op: 'edit', ...more, world: { verb: 'place', ...world } }), at = () => [sent.at(-1)].flatMap((v) => v.ops ?? v).map((o) => [o.at[0] / 1e6, o.at[2] / 1e6]);
   const clear = async (words, from, least, why) => { for (const gap of ['0', '0.1', '0.2']) { const a = await place({ ...words, gap }); assert.equal(a.ok, true, JSON.stringify(a)); for (const p of at()) assert.ok(Math.hypot(p[0] - from[0], p[1] - from[1]) >= least, `${why}: ${p}`); } };
@@ -749,6 +749,36 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   assert.equal(long.undo, `undo --build ${steps[0].build}`);
   const looked = await creatorOp({ op: 'check', ops: list });
   assert.deepEqual([looked.ok, looked.edits, steps.length], [true, 2, 2], JSON.stringify(looked).slice(0, 300));
+  // a place names what the copy has not in its last edit: said before the first is sent
+  no300 = true;
+  const bad = await creatorOp({ op: 'edit', ops: list });
+  assert.deepEqual([bad.ok, bad.op, bad.sent, steps.length], [false, 299, false, 2], JSON.stringify(bad));
+  no300 = false;
+  // a named place that goes with its building, and is named itself further down the list, is taken away once
+  const area = thing(400, 'eden:place@1220ad', 0, 0, { fields: [[11, [[0, 0], [1000, 0], [1000, 1000]]], [107, [[id(500), 0]]]] });
+  root = rootOf([...Array.from({ length: 300 }, (_, k) => thing(500 + k, 'eden:hut@1220ae', k * 3, 0)), area]);
+  steps.length = 0;
+  const all = await creatorOp({ op: 'edit', ops: [...Array.from({ length: 300 }, (_, k) => ({ op: 'remove', node: text(500 + k) })), { op: 'remove', node: text(400) }] }), gone = steps.flatMap((s) => s.ops.map((o) => o.node));
+  assert.deepEqual([all.ok, all.edits, gone.length, new Set(gone).size, gone.includes(text(400))], [true, steps.length, 301, 301, true], JSON.stringify(all).slice(0, 300));
+
+  // soulsimulation/soulsimulation#11484: a taken spot, in the words the world has for it: `m in 4e:41` names the room
+  const spot = (x, y, z, where = '') => ({ answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: `the edit's place 1 would stand through 4e:9 at (0.00, 0.00, 0.00) m; free spot: (${[x, y, z].map((v) => v.toFixed(2)).join(', ')}) m${where}` });
+  const aside = async (op, a) => { said = a; return (await creatorOp({ op: 'edit', aside: { close: [] }, ops: [{ op: 'place', name: 1, kind: 'eden:cup@1220ab', ...op }] })).aside; };
+  const top = [[12, [[0, 0, 500, 300, 0, 780, 800]]]], desk = thing(12, 'eden:desk@1220af', 200, 200, { fields: top, y: 3.2 }), low = thing(41, 'eden:room@1220aa', 0, 0, { parent: 40, fields: [[11, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]], kids: [thing(42, 'eden:desk@1220af', 1, 0, { parent: 41, fields: top })] });
+  // the open ground, 3.2 m up all over
+  const tiles = Array.from({ length: 100 }, (_, k) => [k % 10, Math.floor(k / 10), new Uint8Array(new Int32Array(81).fill(3200).buffer), new Uint8Array(64)]);
+  const hill = (things) => Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [put(new Map([[1, id(2)], [2, 'eden:ground@1220cc'], [3, id(1)], [6, new Map([[24, 24_000], [25, tiles]])], [10, things]]))]]]))).toString('hex');
+  root = hill([thing(4, 'eden:shed@1220aa', 50, 50, { kids: [thing(40, 'eden:floor@1220aa', 0, 0, { parent: 4, kids: [low] })] }), desk]);
+  assert.deepEqual(await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ' in 4e:41')), { op: 0, from: [-1000, 0, 0], to: [-1400, 0, 0], by_mm: 400 }, 'in a room');
+  assert.match((await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0, ' in 4e:4'))).no, /not in the same place/);
+  assert.equal(await aside({ in: text(41), at: [-1000, 0, 0] }, spot(-1.4, 0, 0)), undefined, 'out on the open ground');
+  assert.deepEqual(await aside({ in: text(2), at: [10_000, 0, 4000], on_ground: true }, spot(10.4, 3.2, 4)), { op: 0, from: [10_000, 3200, 4000], to: [10_400, 3200, 4000], by_mm: 400 }, 'on a hill');
+  // the world's spot is at the same height, whatever is under it: on the desk yes, beside it no
+  for (const [at, parent, where] of [[[800, 800, 0], text(41), ' in 4e:41'], [[199_800, 4000, 200_000], text(2), '']]) {
+    const [x, y, z] = at.map((v) => v / 1000);
+    assert.deepEqual((await aside({ in: parent, at }, spot(x + 0.3, y, z, where))).no, undefined, 'another spot on it');
+    assert.match((await aside({ in: parent, at }, spot(x - 0.4, y, z, where))).no, /beside what it would stand on, in the air/, JSON.stringify(at));
+  }
 });
 
 test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s receipt reaches the creator, from one edit and from an import\'s several', async (t) => {

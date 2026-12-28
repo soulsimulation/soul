@@ -1,8 +1,8 @@
 # god help many
 When: swap, line up, place many.
 
-`select <which> <what to do>` changes everything it picks as one edit: one `undo` takes all of it back, and if one
-thing can't be changed, none is, and the answer names it (`thing`).
+`select <which> <what to do>` changes all it picks as one edit: one `undo` takes it back; if one thing can't be
+changed, none is, and it is named. Past 256: in parts, `undo` as said.
 
 | They say | You send, after `god select` |
 |---|---|
@@ -31,7 +31,7 @@ thing can't be changed, none is, and the answer names it (`thing`).
 - `--by dx,dz [--yaw r]`: all of them that far over. `--set <state>=<v>`: `god select --kind eden:candle --set lit=true`.
   `--recolor '#rrggbb' [--part p]`.
 
-New ones, at most 256, each spot chosen; no room: `left_out`; over 20, the same yes:
+New ones, at most 256, spots chosen; no room: `left_out`; over 20, the same yes:
 
 - a lamp at each bench: `god place eden:lamp_post --each eden:bench --in park`
 - a wood on that hill: `god place eden:tree,eden:pine --scatter 30 --in 'Birch Hill'` (or `--circle x,z,r`): off

@@ -13,7 +13,7 @@ Many commands as one edit, one `undo`, in the time of one: a line each, as you w
   thing whose spot is taken stands beside it (`shifted`; `--exact` refuses). `ids`: titles to ids.
 - Many lines: `batch <file>`. `check batch` with the same words sends nothing.
 
-As operations, all or none: `god batch '<json list>'`, each one of:
+As operations, all or none (past 256, in parts): `god batch '<json list>'`, each one of:
 
 ```json
 {"op": "place", "name": 1, "kind": "room", "in": "<id>", "at": [0, 0, 0]}

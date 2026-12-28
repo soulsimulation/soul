@@ -30,11 +30,11 @@ import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
-import { freeIn, offSpot, solidsOf, stepAside, TAKEN } from '../creator/free-place.mjs';
-import { checkedInParts, partsOf, sendParts, splits, tooMany } from '../creator/many-edits.mjs';
+import { freeIn, heldUp, offSpot, RAISED_MM, solidsOf, stepAside, TAKEN } from '../creator/free-place.mjs';
+import { checkedInParts, mostOf, partsOf, sendParts, splits, tooMany, withoutThoseAlong } from '../creator/many-edits.mjs';
 import { crosses, WHERE_REFUSED, withClearGround } from '../creator/crosses.mjs';
 import { throughWall } from '../creator/through-wall.mjs';
-import { underGround } from '../creator/under-ground.mjs';
+import { boxesOf, underGround } from '../creator/under-ground.mjs';
 import { reading } from '../creator/unread.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
@@ -412,6 +412,9 @@ async function inParts(w, req, check) {
     return closing({ ...namingThing(a, w), local: true, ...(v.ok ? { edits: partsOf(w.ops, w.most).length } : {}), ...(unasked ? { note: `${unasked} of the ${w.ops.length} operations need what an earlier edit makes: the world judges them when they are sent` } : {}),
       ...(w.expect ? { expect: w.expect } : {}), ...(w.left_out ? { left_out: w.left_out } : {}), ...(w.says ? { would: w.says } : {}) }, null, { now: true });
   }
+  // what the copy can say of a later edit is said before the first is sent; where one makes room for another it can't
+  const kinds = new Set(w.ops.map((o) => (['remove', 'move'].includes(o.op) ? 'out' : o.op === 'place' ? 'in' : ''))), v = kinds.has('out') && kinds.has('in') ? { ok: true } : checkedInParts(w.ops, (ops) => checkOn(ops, req.claim), w.most);
+  if (v.ok === false) return closing({ ...namingThing(v, w), sent: false, local: true }, null, { now: true });
   const a = await sendParts(w.ops, (r) => editOnce({ ...r, ...(req.claim === undefined ? {} : { claim: req.claim }) }), { most: w.most, ...(req.build === undefined ? {} : { build: String(req.build), step: String(req.step ?? '') }) });
   if (a.ok === false) return namingThing(a, w);
   return { ...a, ...(w.says ? { did: w.says } : {}), ...standsSaid(w.stands, a.names), ...(w.left_out ? { left_out: w.left_out } : {}) };
@@ -1246,17 +1249,26 @@ const guardsIn = ({ rows, nodes, space, entryOf, claim, lift }) => (within = [])
 /** soulsimulation/soulsimulation#11484: where the thing `no` (a refusal) names goes instead of its taken spot, or why it stays refused, as
  *  `{ aside: { op, from, to, by_mm, no } }` in mm (`creator/free-place.mjs`), for an edit that asked (`req.aside`); `{}` for any other. */
 async function asideOf(no, ops, req) {
-  const op = ops[no.op];
-  if (!req.aside || !op || !TAKEN.has(no.code) || !freeIn(no)) return {};
+  const asked = ops[no.op];
+  if (!req.aside || !asked || !TAKEN.has(no.code) || !freeIn(no)) return {};
   try {
+    // `at` is over the ground for what stands on it (things.mjs groundedOps); the world's spot is in the ground's own frame
+    const op = Array.isArray(asked.at) && Array.isArray(asked.atUm) ? { ...asked, at: asked.atUm.map((v) => Math.round(Number(v) / 1000)) } : asked;
     const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), { nodes } = viewOf(copy), entries = heldKinds(), row = op.op === 'move' ? rows.get(String(op.node)) : null;
-    const up = rows.get(String(row ? row.parent : op.in ?? [...rows.values()].find(isGround)?.id));
+    const up = rows.get(String(op.in ?? (row ? row.parent : [...rows.values()].find(isGround)?.id)));
     if (!up) return {};
     const parent = String(up.id), indoors = !isGround(up), entryOf = (k) => kindFacts(k, {}, entries).entry;
     const made = typeof op.kind === 'object' ? ops.find((o) => o?.op === 'define' && (o.name ?? 1) === op.kind.defined)?.entry : null, record = made ? (typeof made === 'string' ? JSON.parse(made) : made) : entryOf(op.kind);
     const half = ((op.yaw ?? 0) / 1000) * (Math.PI / 360), turned = op.yaw === undefined && row ? row.rot : [Math.cos(half), 0, Math.sin(half), 0].map((v) => Math.round(v * 2 ** 30));
     const thing = { ...(row ? space.find(String(row.id)) : { kind: op.kind, solids: solidsOf(record), scale: Number(op.fields?.[23] ?? 1_000_000) }), rot: turned };
-    const guard = offSpot(space, guardsIn({ rows, nodes, space, entryOf, claim: req.claim })(), thing, { parent, indoors, from: op.at });
+    const off = offSpot(space, guardsIn({ rows, nodes, space, entryOf, claim: req.claim })(), thing, { parent, indoors, from: op.at });
+    // what may hold up a thing over the ground or its floor: the one it is in, and what stands beside it there
+    const own = (r, k) => r.fields?.get(k) ?? r.fields?.get(BigInt(k)), level = [2 ** 30, 0, 0, 0], um = (at) => at.map((v) => v * 1000);
+    const shape = (r, at, rot) => ({ at, q: rot.map((v) => Number(v) / 2 ** 30), boxes: boxesOf(entryOf(r.entry ?? r.kind), own(r, 12)), scale: Number(own(r, 23) ?? 1e6) / 1e6 });
+    const beside = [...rows.values()].filter((r) => String(r.parent) === parent && r !== row && !r.soul && r.pos && (r.slot === undefined || r.slot === null));
+    const things = [...beside.map((r) => shape(r, r.pos.map(Number), r.rot ?? level)), ...(indoors ? [shape(up, [0, 0, 0], level)] : [])];
+    const over = indoors ? op.at[1] : op !== asked ? asked.at[1] : op.at[1] - ((await liftOf()).lift?.(...[0, 2].map((k) => op.at[k] * 1000)) ?? 0) / 1000, raised = over > RAISED_MM && heldUp(things, um(op.at));
+    const guard = (to) => off(to) ?? (raised && !heldUp(things, um(to)) ? 'air' : null);
     const step = stepAside(op, no, { parent, indoors, close: req.aside.close?.includes(no.op), guard });
     return step ? { aside: { op: no.op, from: op.at, ...step } } : {};
   } catch { return {}; } // words that cannot be worked out leave the refusal as it is
@@ -1428,7 +1440,10 @@ async function worldBatch(req) {
     if (!Array.isArray(w?.ops) || !w.ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return w;
     const ops = withRiders(viewOf(copy).nodes, w.ops);
     // each edit takes along what rides with its own
-    if (ops.length > OPS_MOST && !w.whole && splits(w.ops)) return { ...w, most: Math.min(OPS_MOST, Math.ceil(w.ops.length / 2)) };
+    if (ops.length > OPS_MOST && !w.whole && splits(w.ops)) {
+      const { nodes } = viewOf(copy), along = (some) => withRiders(nodes, some), its = withoutThoseAlong(w.ops, along, new Map(nodes.map((n) => [n.id, n.kind])));
+      return { ...w, ops: its, most: mostOf(its, along) };
+    }
     return ops.length > 256 && ops.length > w.ops.length ? { ok: false, code: 'edit.too-many-operations', detail: `${w.ops.length} operations and ${ops.length - w.ops.length} named places that go with them: at most 256` } : { ...w, ops };
   };
   if (!req.world) {

@@ -392,6 +392,30 @@ test('a bench at a spot that is taken stands beside it, both spots said; --exact
   assert.deepEqual([held.ok, /Not taken by itself: it is /.test(held.detail)], [false, true], JSON.stringify(held));
 });
 
+// soulsimulation/soulsimulation#11484: in a room the world names the room beside the free spot, in its words.
+test('a chair at a spot that is taken in a room stands beside it, up to half a metre off, in the same room; --exact refuses', async () => {
+  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
+  const [room] = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(q) - height(p)), space = copySpace(nodes);
+  const [x, , z] = ((c) => (c.length === 3 ? c : [c[0], 0, c[1]]))(space.toLocal(room.id, space.planOf(room.id).centre).map((v) => v / 1000));
+  const put = (at, ...more) => god('place', 'eden:chair', '--in', room.id, '--at', at.map((v) => v.toFixed(2)).join(','), ...more);
+  let at = null, first = null;
+  for (const [dx, dz] of [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]]) {
+    const a = put([x + dx, z + dz], '--exact');
+    if (a.ok) { at = [x + dx, z + dz]; first = placed(a); break; }
+  }
+  assert.ok(at, 'a free spot in the room');
+  await waitFor(() => god('describe', first).at, 10_000);
+  const wish = [at[0] + 0.3, at[1]], no = put(wish, '--exact');
+  assert.deepEqual([no.ok, no.code, no.shifted], [false, 'edit.overlaps-thing', undefined], JSON.stringify(no));
+  const a = put(wish), id = placed(a);
+  assert.ok(a.shifted?.by_m > 0 && a.shifted.by_m <= 0.5, JSON.stringify(a));
+  assert.ok(a.says.startsWith(`it stands at ${a.shifted.at.join(',')}, `), a.says);
+  const there = await waitFor(() => { const n = god('describe', id); return n.at ? n : null; }, 10_000);
+  assert.ok(Math.hypot(there.at[0] - a.shifted.at[0], there.at[2] - a.shifted.at[1]) < 0.02, `${there.at}`);
+  assert.equal((await request(socket, { op: 'space' })).nodes.find((n) => n.id === id)?.parent, room.id, 'in the same room');
+});
+
 // soulsimulation/soulsimulation#11484: a kit's kind takes nothing into itself, so what one put on one's own shelf was refused.
 test('a cup put into a shelf of one\'s own stands on it, at that height, no part of it; a batch does the same', async () => {
   const kit = { name: 'plank_shelf', shapes: [{ kind: 'box', at: [0, 0.98, 0], size: [2, 0.04, 0.5] }, { kind: 'box', at: [-0.95, 0.48, 0], size: [0.1, 0.96, 0.5] }, { kind: 'box', at: [0.95, 0.48, 0], size: [0.1, 0.96, 0.5] }] };
