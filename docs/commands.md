@@ -174,7 +174,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things`, `note` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
-| `customs` | `customs ['<words>' \| --clear]` | `customs`, `was`, `say` | skills/creator.md | 0.6.42 |
+| `customs` | `customs ['<words>' \| --clear]` | `customs`, `was`, `say` | skills/creator.md | 0.6.41 |
 | `define` | `define <record.json> [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>]]` | `names`, `defines`, `build`, `step`, `kind`, `already`, `placed` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>] [--place (--at <x,z>\|--near <id>) [--facing <n\|e\|s\|w\|id>]]` | `names`, `defines`, `not_carried`, `kind`, `already`, `placed` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
@@ -199,7 +199,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `look` | `look <file.glb\|gltf\|obj\|kit.json\|record.json> [--out <f.png>]` (answer: `look`, `of`, `size_m`, `triangles`, `then`) \| `look <place\|thing\|soul\|id\|x,z> [--eyes] [--now \| --hour <HH:MM>] \| --message <message id>, [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `about`, `in_picture`, `spot`, `at_m`, `light`, `use` (`can`, `stops`, `say`, `more`), `still_here` (`say`, `things`, `remove`, `where`), `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note`, `look`, `of`, `size_m`, `triangles`, `then` | skills/creator.md | 0.1.0 |
 | `make` | `make --name <namespace:name> --like <kind\|id> [--width <m>] [--height <m>] [--depth <m>] [--seats <n>] [--colour '#rrggbb'\|<part>=#rrggbb]... [--without <part>]... [--with <kind>@<x,y,z[,degrees]>]... [--alias <other name>]... [--card '<what it is>'] [--place (--at <x,z>\|--near <id>)\|--instead <id>]` | `kind`, `like`, `size_m`, `parts`, `seats`, `saved`, `defined`, `placed`, `next` | skills/creator.md | 0.6.40 |
 | `map` | `map` | `frame`, `extent`, `arrives`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
-| `model` | `model <name>` | `script`, `holds`, `kept`, `run`, `then`, `help` | skills/creator.md | 0.6.42 |
+| `model` | `model <name>` | `script`, `holds`, `kept`, `run`, `then`, `help` | skills/creator.md | 0.6.41 |
 | `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --room <id>\|--around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |

@@ -22,13 +22,16 @@ export const HOWTO_MOST = 3;
 /** A text key's words in the entry (`text[key]`), else the key itself. */
 const said = (e, key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
 
+/** A name of the entry as words: letters and digits alone. */
+const words = (name, not = /[^\p{L}\p{M}\p{N}]+/gu) => String(name).replace(not, ' ').trim();
+
 /** Who may send a form, in plain words: anyone, whoever has the thing, the holder of a place, or the world itself. */
 export function whoOf(who, e) {
   if (who === 'anyone') return 'anyone';
   if (who === 'world') return 'the world';
-  if (who === 'holder') return e.vehicle?.drive ? `whoever sits in its ${e.vehicle.drive.replace(/_/g, ' ')}` : 'whoever holds it';
-  if (typeof who?.link === 'string') return `the ${who.link}`;
-  return JSON.stringify(who ?? 'anyone');
+  if (who === 'holder') return e.vehicle?.drive ? `whoever sits in its ${words(e.vehicle.drive)}` : 'whoever holds it';
+  if (typeof who?.link === 'string') return `the ${words(who.link, /[^\p{L}\p{M}\p{N}_]+/gu)}`;
+  return who === undefined || who === null ? 'anyone' : 'whoever its kind says';
 }
 
 /** The act that sends a form at a thing of this kind: `act <form>:<id>`, and each argument the form takes that the
@@ -67,7 +70,7 @@ export function howToOf(e) {
   // soulsimulation#9535: `join` is a command, and a rule or a plan sends acts: what takes each place there, with no turn
   const enters = [...new Set(roles.map((r) => `act ${r.enter}:<id>`))];
   if (enters.length) out.in_a_rule = `a place taken by a rule or a plan's step, with no turn: ${enters.join(' | ')}`;
-  out.find = `find ${local(e.kind).replace(/_/g, ' ')}`;
+  out.find = `find ${words(local(e.kind))}`;
   // A creator's kind may come with no how-to: what it has is shown, and that it has none is said (K12).
   if (!how.length) out.note = 'its entry has no how-to text: its card, places and acts are all it says';
   return out;

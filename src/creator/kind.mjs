@@ -8,7 +8,7 @@
 // a loft and a sweep go up from it, as the page draws them.
 
 import { commandPrefix } from '../cli/help-text.mjs';
-import { cleanName } from '../soul/clean.mjs';
+import { cleanName, plainWord } from '../soul/clean.mjs';
 import { partsOf } from './painted.mjs';
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
@@ -210,7 +210,7 @@ export function kindCard(e) {
     ...(e.card?.synonyms?.length ? { also: e.card.synonyms.map((s) => word(e, s)) } : {}),
     ...(Array.isArray(b) ? { size_m: { width: metres(b[0]), height: metres(b[1]), depth: metres(b[2]) } } : {}),
     ...(e.looks == null && !own ? { drawn: 'as a plain box: it has no shape yet' } : {}),
-    ...(paints.length ? { parts: Object.fromEntries(paints.map((p) => [cleanName(p), colours[Object.keys(colours).find((k) => k.toLowerCase() === p)] ?? 'its own'])) } : {}),
+    ...(paints.length ? { parts: Object.fromEntries(paints.map((p) => [cleanName(plainWord(p)), colours[Object.keys(colours).find((k) => k.toLowerCase() === p)] ?? 'its own'])) } : {}),
     ...(seats.length ? { souls: by } : {}),
     ...(things.length ? { holds: Object.fromEntries(things.map(([n, s]) => [cleanName(n), { ...(s.kinds?.length ? { only: s.kinds.map((k) => cleanName(k)) } : {}), most: s.most ?? 1 }])) } : {}),
     ...(top && top.y <= REACH_MM && !things.length ? { top_m: metres(top.y) } : {}),

@@ -128,6 +128,9 @@ const soulsOf = (home) => Object.keys(JSON.parse(readFileSync(join(home, 'creden
 const commandsOf = (a) => [a.listen, a.help, ...(typeof a.try === 'string' ? [a.try] : []), ...[...String(a.say).matchAll(/`([^`]+)`/g)].map((m) => m[1])].filter(Boolean);
 const fetched = (d) => d.state.paths.filter((p) => /soul\.mjs|\.tar|\.tgz|kit/.test(p));
 
+/** A world's address as a printed command has it here. */
+const typed = (url) => (process.platform === 'win32' ? `"${url}"` : `'${url}'`);
+
 test('A1, A2, A4: one Soul, then the same command refused soul-here; with --another one card makes the second, in the same home, nothing fetched', async () => {
   const d = await directory(), home = homeWithFern(d, 'card');
   const elsewhere = join(dir, 'card-other-chat');
@@ -136,7 +139,7 @@ test('A1, A2, A4: one Soul, then the same command refused soul-here; with --anot
   const refused = await cli(home, ['pair', d.url, '--name', 'Oriel', '--wait'], { cwd: elsewhere });
   assert.deepEqual([refused.status, refused.answer.code], [1, 'soul-here'], refused.out);
   assert.match(refused.answer.detail, /^soul-here: Fern already lives here in w, so Oriel was not asked for; /);
-  assert.equal(refused.answer.try, `node soul.mjs pair '${d.url}' --name "Oriel" --wait --another`);
+  assert.equal(refused.answer.try, `node soul.mjs pair ${typed(d.url)} --name "Oriel" --wait --another`);
   assert.ok(refused.answer.say.includes(`run \`${refused.answer.try}\` and tell them, with no question: "I'll make Oriel too; press Approve on the card."`), refused.answer.say);
   assert.deepEqual([d.state.requests.length, soulsOf(home)], [0, [idOf(1)]]);
 

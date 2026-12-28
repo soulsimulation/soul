@@ -258,7 +258,8 @@ import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from
 import { ADDS, Refused, findHome, namedHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { slugOf } from '../home/world-key.mjs';
 import { TAKEN, takenFrom } from '../home/taken.mjs';
-import { worldOf } from '../pair/address.mjs';
+import { addressOf, worldOf } from '../pair/address.mjs';
+import { commandName, commandWord } from './command-names.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
 import { chooseCommandSoul, chooseSoul, HOME_COMMANDS, homeCommand, listSouls } from '../home/commands.mjs';
@@ -644,7 +645,7 @@ export function homeSoulsNote(souls) {
   const names = souls.map((s) => (s.name && souls.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id));
   const one = names.find((n) => /^[A-Za-z][\w-]*$/.test(n)) ?? names[0];
   return `\n## This computer's Souls\n\n${names.join(', ')}. Your owner's line names the one this chat runs (\`${one}: …\`): `
-    + `put that name first in every command, \`node ~/.souls/soul.mjs ${one} look\`. A line that names none: ask which.\n`;
+    + `put that name first in every command, \`node ~/.souls/soul.mjs ${commandWord(one)} look\`. A line that names none: ask which.\n`;
 }
 function skillFor(home) {
   const tokens = home ? new Set(soulsWithTokens(home)) : new Set(), note = home ? homeSoulsNote(listSouls(home).filter((x) => tokens.has(x.id))) : '';
@@ -770,7 +771,7 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   if (elsewhere && takenFrom(home, elsewhere.id) && readSeat(home, elsewhere.id).slug === address.world) return { soul: elsewhere.id, name: elsewhere.name };
   if (elsewhere) {
     throw new Refused('name-here', `${elsewhere.name} is already a Soul of this computer${elsewhere.world ? ` (in ${elsewhere.world})` : ''}, and ` +
-      `\`--soul ${elsewhere.name}\` must mean one Soul: nothing was asked; pair again with another name`);
+      `\`--soul ${commandWord(elsewhere.name)}\` must mean one Soul: nothing was asked; pair again with another name`);
   }
   if (!souls.length) return null;
   const same = name ? souls.find(named) : another ? null : souls[0];
@@ -813,10 +814,9 @@ function seeOf(home, soul, world) {
   } catch { return null; }
 }
 /** souls#6416: the command `pair --wait` was, as an agent runs it again: its url, name and words, nothing else. */
-function sameCommand(req) {
-  const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
-  return [commandPrefix(), 'pair', ...(req.url ? [word(req.url)] : []), ...(req.name ? ['--name', JSON.stringify(req.name)] : []), '--wait',
-    ...(req.within !== undefined ? ['--within', String(req.within)] : []), ...(req.look !== undefined ? ['--look', word(req.look)] : []), ...(req.another ? ['--another'] : [])].join(' ');
+export function sameCommand(req) {
+  return [commandPrefix(), 'pair', ...(req.url ? [commandWord(addressOf(req.url))] : []), ...(req.name ? ['--name', commandName(req.name)] : []), '--wait',
+    ...(req.within !== undefined ? ['--within', commandWord(req.within)] : []), ...(req.look !== undefined ? ['--look', commandWord(req.look)] : []), ...(req.another ? ['--another'] : [])].join(' ');
 }
 
 /** souls#6416: at most this many bytes in `pair --wait`'s answer, which replaces look, listening and the skill's read. */
@@ -847,7 +847,7 @@ export function severalOf(home, soul) {
   const tokens = new Set(soulsWithTokens(home)), rows = listSouls(home).filter((r) => tokens.has(r.id) || r.id === soul);
   if (rows.length < 2) return null;
   const me = rows.find((r) => r.id === soul), shared = (n) => rows.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length > 1;
-  const word = me?.name && !shared(me.name) ? (/\s/.test(me.name) ? JSON.stringify(me.name) : me.name) : soul;
+  const word = me?.name && !shared(me.name) ? commandWord(me.name) : soul;
   const first = rows.find((r) => r.default);
   return { names: rows.map((r) => r.name ?? r.id), word, login: hasAccount(home), ...(first ? { first: first.name ?? first.id } : {}) };
 }
@@ -1402,7 +1402,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const listener = (await ask({ op: 'status', peek: true }, ms).catch(() => null))?.listener;
         if (unheard(listener)) {
           const { several, name } = lineName(home, soul), listen = pairListening(process.env).command;
-          Object.assign(answer, offerOnce(home, 'awake', { awake: awakeText({ listen: `${commandPrefix()} ${several ? `${name} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' }) }));
+          Object.assign(answer, offerOnce(home, 'awake', { awake: awakeText({ listen: `${commandPrefix()} ${several ? `${commandWord(name)} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' }) }));
         }
       }
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
