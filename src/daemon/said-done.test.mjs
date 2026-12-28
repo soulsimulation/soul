@@ -204,6 +204,11 @@ test('soulsimulation/soulsimulation#11699: a list that moves a deck finds what r
   await both((ops) => assert.deepEqual(of(ops, 43).filter((_, k) => k !== 1), [20, -1]), deckTo, `move ${text(43)} --beside ${S} --dir w --dist 1`);
   // a chair the list itself makes, by its title
   assert.deepEqual((await go(deckTo, "place eden:chair --at 21,-2 --title 'the new one'", "place eden:lamp --beside 'the new one' --dir w --dist 1")).filter((o) => o.op === 'place').map((o) => o.at[0] / 1e6), [21, 20]);
+  // the deck only turned where it is: the chair goes round with it, and the lamp is put beside it there
+  await both((ops) => assert.deepEqual([put(ops), of(ops, 41)], [[2, 0.15, 0], [2, 0.15, -1]]), `move ${text(100)} --facing e`, `place eden:lamp --beside ${C} --dir s --dist 1`);
+  // the deck put beside what stands on it: once, from where that stands now
+  assert.deepEqual(of(await go(`move ${text(100)} --beside ${C} --dir e --dist 6`), 100), [7, 0, 2], 'alone');
+  await both((ops) => assert.deepEqual([of(ops, 100)[0], of(ops, 41), put(ops)], [7, [8, 0.15, 4], [7, 0.15, 4]]), `move ${text(100)} --beside ${C} --dir e --dist 6`, `place eden:lamp --beside ${C} --dir w --dist 1`);
   // the deck taken away: what stood on it is set down, and the lamp beside it
   await both((ops) => assert.deepEqual(put(ops), [0, 0, 2]), `remove ${text(100)}`, `place eden:lamp --beside ${C} --dir w --dist 1`);
 });
