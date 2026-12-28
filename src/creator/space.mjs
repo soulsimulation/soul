@@ -22,6 +22,7 @@ import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
+import { pointOf } from './said.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id> [--most <1-8>] [--within <m>]  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -195,6 +196,11 @@ export function copySpace(nodes) {
   };
   return {
     find,
+    /** The room `[x, z]` m lies in, on the lowest storey that has one there; null in the open. */
+    roomAt(p) {
+      const in_ = nodes.filter((n) => plainKind(n.kind) === 'eden:room' && n.outline?.length >= 3 && inside(outlineOf(n), p)).map((n) => String(n.id));
+      return in_.sort((a, b) => frame(a).p[1] - frame(b).p[1])[0] ?? null;
+    },
     /** One more thing on this plan, as `nodes` hold them: what is chosen next keeps clear of it. */
     add(n) { nodes.push(n); byId.set(String(n.id), n); under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]); },
     /**
@@ -386,7 +392,7 @@ export function overlap(p, q) {
   return false;
 }
 /** Whether the polygon `p` lies wholly in the polygon `q`: no corner out of it, and no edge or corner of `q` in it (a U's thin wall). */
-const lies = (p, q) => p.every((c) => inside(q, c)) && !q.some((c) => inside(p, c)) && !p.some((a, i) => q.some((c, j) => segs(a, p[(i + 1) % p.length], c, q[(j + 1) % q.length])));
+export const lies = (p, q) => p.every((c) => inside(q, c)) && !q.some((c) => inside(p, c)) && !p.some((a, i) => q.some((c, j) => segs(a, p[(i + 1) % p.length], c, q[(j + 1) % q.length])));
 const discHits = (poly, c, r) => inside(poly, c) || offLine([...poly, poly[0]], c) < r;
 const r1 = (n) => Math.round(n * 10) / 10;
 const named = (x) => ({ id: String(x.id).replace(/\.(\d+)$/, '-$1'), name: x.name });
@@ -454,7 +460,7 @@ function fillsAt(input, rect, box, { f, r, box: its }) {
  *  outline asked about). */
 export const blocking = (input, p, sz) => blockingPlan(input, rectOf(p, sz));
 /** The same for the plan `rect` (its corners), turned as the thing is. */
-function blockingPlan(input, rect) {
+export function blockingPlan(input, rect) {
   const box = boxOf(rect), out = new Map();
   for (const { f, r } of [...itemsAt(indexOf(input), box)].filter((it) => fillsAt(input, rect, box, it)).sort((a, b) => a.i - b.i)) {
     if (f) out.set(f.stand ? `${f.id}#${f.stand.point}` : f.id, { ...named(f), ...(f.stand ? { stand: f.stand } : {}) });
@@ -607,7 +613,7 @@ const axesOf = (yaw) => ({ x: [Math.cos(yaw), -Math.sin(yaw)], z: [Math.sin(yaw)
 /** How far a box of `half` (m along its own x and z) turned by `yaw` reaches along the unit direction `u`. */
 export const reachAlong = (half, yaw, u) => { const a = axesOf(yaw); return half[0] * Math.abs(u[0] * a.x[0] + u[1] * a.x[1]) + half[1] * Math.abs(u[0] * a.z[0] + u[1] * a.z[1]); };
 /** The corners of a thing of `half` at `p`, turned by `yaw`: what it covers, not the box round it (which, turned, reaches through the wall it stands at). */
-const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
+export const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
 /** The plan size, m, of the box round a thing of `half` turned by `yaw` (`free` takes it). */
 const sizeOf = (half, yaw) => [2 * reachAlong(half, yaw, [1, 0]), 2 * reachAlong(half, yaw, [0, 1])];
 const toward = (d) => Math.atan2(d[0], d[1]);
@@ -680,7 +686,9 @@ export function standsOf(entry) {
 }
 
 function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
-  const known = (id) => { const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
+  // a point in the world stands for a thing without a size, in the room it lies in, else on the open ground (#11607)
+  const spotAt = (p) => { const room = space.roomAt([p.x, p.z]); return { id: `${p.x},${p.z}`, kind: 'point', parent: room ?? ground, spot: true, centre: [p.x, p.z], half: [0, 0], yaw: 0, outline: null }; };
+  const known = (id) => { const p = pointOf(id); if (p) return spotAt(p); const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
   const self = what.node !== undefined ? known(what.node) : null;
   // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
   const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
@@ -758,6 +766,8 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       const o = known(rel.near), dist = rel.dist === undefined ? NEAR_M : Number(rel.dist), input = beside(o), host = seated(input, o);
       const beyond = []; // the first free spot on the far side of a thing (1) or of a wall (2), taken when there is none on this side
       if (!(dist > 0 && dist <= FREE_M)) throw fail('usage', `--dist is metres, more than 0 and at most ${FREE_M}`);
+      // near a point is at it, where it is free
+      if (o.spot) { const yaw = yawAt(input, o.centre, host); if (free(input, o.centre, yaw)) return [{ ...host, at: o.centre, yaw, gap: 0 }]; }
       for (let g = TOUCH_M; g <= dist + 1e-9; g += SEARCH_M) {
         for (let i = 0; i < 16; i++) {
           const u = [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]; // east first, then round by south

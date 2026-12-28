@@ -112,6 +112,23 @@ test('A1: a seat placed near a thing with a top faces it; move takes the relatio
   assert.ok(Math.hypot(k.ops[0].at[0] - 3000, k.ops[0].at[2] + 10000) <= 100 + 100 + 50 + 1, `beside post b, 5 cm off: ${k.ops[0].at}`);
 });
 
+test('soulsimulation/soulsimulation#11607: a point in the world stands for a thing: near it, beside it and facing it', () => {
+  const [at] = of('place', 'eden:lamp_post', '--near', '(10, 5)').ops;
+  assert.deepEqual([at.in, plan(at), at.on_ground], ['g-1', [10, 5], true], 'at the point itself, where it is free');
+  const [by] = of('place', 'eden:lamp_post', '--near', '5', '5').ops, p = plan(by);
+  assert.ok(freeAt(p, [0.3, 0.3]) && Math.hypot(p[0] - 5, p[1] - 5) <= 1.7, `beside the table that stands there: ${p}`);
+  // in a room, for it lies in one: the parlour of the turned house
+  const [in_] = of('place', 'eden:lamp_post', '--near', '30,30').ops;
+  assert.deepEqual([in_.in, Math.hypot(in_.at[0], in_.at[2]) < 10], ['r-8', true]);
+  assert.deepEqual(plan(of('place', 'eden:lamp_post', '--beside', '10,5', '--dir', 'North').ops[0]), [10, 4]);
+  // east of the table: +x, a quarter turn; in the house, whose frame is a quarter round, no turn
+  assert.equal(of('place', 'eden:chair', '--at', '0,0', '--facing', '9,0').ops[0].yaw, 90_000);
+  assert.equal(of('place', 'eden:chair', '--in', 'r-8', '--at', '0,0', '--facing', '39,30').ops[0].yaw, 0);
+  assert.equal(of('place', 'eden:chair', '--near', '10,5', '--facing', '10,50').ops[0].yaw, 0, 'south is +z');
+  assert.equal(of('move', 't-2', '--facing', '5,-20').ops[0].yaw, 180_000);
+  assert.throws(() => of('place', 'eden:chair', '--near', 'nowhere'), (e) => e.code === 'relation-unknown');
+});
+
 test('A3: --along a path --count 10 is one edit of ten places, spaced along it, beside it', () => {
   const r = requestOf(['place', 'eden:lamp_post', '--along', 'p-5', '--count', '10', '--build', 'lamps', '--step', 'posts']);
   assert.deepEqual([r.req.build, r.req.step, r.relation.step], ['lamps', 'posts', undefined], 'a build\'s step is a name');

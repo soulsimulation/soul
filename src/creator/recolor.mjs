@@ -15,7 +15,7 @@ import { painted } from './kind.mjs';
 export const F_TINT = 145, WHOLE = 'tint:whole';
 const PART = /^[a-z][a-z0-9_-]{0,63}$/;
 const usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
-const HOW = "recolor <id> '#rrggbb' [--part <part>]";
+const HOW = "recolor <id> '#rrggbb' [--part <part>], or a plain name for the colour (red, dark green)";
 
 /** `{ node, rgb, part }` from the verb's words; `part` is the row's part text (`tint:whole` or `part:<name>`). */
 export function recolorOf(words) {

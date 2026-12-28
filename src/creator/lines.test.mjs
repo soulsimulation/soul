@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stepAside } from './free-place.mjs';
 import { lineFrom, singles, linesOf, readable, runLines, wordsOf } from './lines.mjs';
+import { asMeant } from './meant.mjs';
+import { flagsApart } from './said.mjs';
 import { requestOf, resolve } from './souls-god.mjs';
 
 const refusal = (f) => { try { f(); } catch (e) { return e; } return null; };
@@ -216,4 +218,35 @@ test('a line whose state is unknown is named and the rest is made; what is made 
   const v = worldOf(), b = await run("place a --at 1,2 --title t\nplace eden:pier --path '[[0,0],[0,9]]' --width 4\nplace c --at 5,6", v, {
     world: async () => { if (n++) throw Object.assign(new Error('the program does not answer'), { code: 'daemon-not-answering' }); return { nodes: v.nodes, space: [], kinds: {}, entries: {}, ground: 'g-1' }; } });
   assert.deepEqual([b.ok, b.code, b.made, Object.keys(b.ids), b.detail], [false, 'daemon-not-answering', 2, ['t'], 'the program does not answer; 1 lines not made']);
+});
+
+// soulsimulation/soulsimulation#11608: another word for a command, a flag left out, a colour said with the place.
+test('a line with another word for a command goes with the others; how a word was read is said once, by line; a colour counts as one more', async () => {
+  const VERBS = ['place', 'move', 'set', 'remove', 'clone'], meant = (w) => asMeant(flagsApart(w), VERBS), w = worldOf();
+  const a = await run("add eden:table 3,4 --label counter\nplace eden:cup --in counter --at 0,1,0\nplace eden:stool --at=8,4 --color red\ndelete g-7\nplace eden:bench --at 1,1", w, { meant });
+  assert.deepEqual([a.ok, a.made, a.edits, a.ids], [true, 5, 1, { counter: 'g-101' }], JSON.stringify(a));
+  const { ops } = w.sent[0];
+  assert.deepEqual([ops[0].at, ops[1].in, ops[2].colour, ops[3]], [[3000, 0, 4000], 1, [[null, '#c0392b']], { op: 'remove', node: 'g-7' }]);
+  assert.match(a.read_as, /^line 1: add as `place .*; line 3: .*red as #c0392b; line 4: delete as `remove g-7`$/);
+  assert.equal(a.read_as.includes('line 5'), false);
+  const plan = [], near = await run('place eden:lamp 1,1 --title lamp\nplace eden:stool --near lamp', worldOf(), { meant, world: async ({ planned }) => { plan.push(planned); return { nodes: [ground, table], space: [ground, table].map((x) => ({ ...x, pos: x.at.map((v) => v * 1000), rot: [2 ** 30, 0, 0, 0] })), kinds: {}, entries: {}, ground: 'g-1' }; } });
+  assert.deepEqual([near.made, plan[0]], [2, true]);
+  const many = worldOf(), red = await run(Array.from({ length: 200 }, (_, k) => `place eden:cup --at ${k},1 --colour red`).join('\n'), many, { meant });
+  assert.deepEqual([red.made, red.edits, many.sent.map((r) => r.ops.length)], [200, 2, [100, 100]], '200 things and 200 colours');
+  const wrong = refusal(() => readable(linesOf('place eden:cup --at 1,1\nfrobnicate g-1'), requestOf));
+  assert.deepEqual(wrong.lines.map((l) => l.line), [2]);
+  const taken = worldOf((o) => (o.at?.[0] === 3000 ? 'free spot: (3.40, 0.00, 4.00) m' : null)), moved = await run('place eden:cup 3,4', taken, { meant });
+  assert.deepEqual([moved.shifted[0].at, moved.free, moved.shifted[0].free], [[3.4, 4], undefined, undefined]);
+});
+
+test('a street whose stalls each need their third spot is still made: those tries do not use up what the list may be refused', async () => {
+  const w = worldOf(), asks = w.asks, spot = (z) => ({ to: [0, 0, z], by_mm: Math.abs(z) });
+  w.asks = async (req) => {
+    const at = req.ops.findIndex((o) => o.at[2] !== 700);
+    if (at < 0) return asks(req);
+    w.sent.push(req);
+    return { ok: false, code: 'edit.overlaps-thing', op: at, detail: 'taken', aside: { op: at, from: req.ops[at].at, ...spot(500), next: [spot(600), spot(700)] } };
+  };
+  const a = await run(Array.from({ length: 25 }, (_, k) => `place eden:stall --at ${k * 3},0`).join('\n'), w);
+  assert.deepEqual([a.ok, a.made, a.refused], [true, 25, undefined], JSON.stringify(a).slice(0, 300));
 });

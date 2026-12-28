@@ -8,7 +8,7 @@
 
 import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn, standsWords } from './in-own-thing.mjs';
 import { into, on } from './off-top.mjs';
-import { blocking, GATHER_M, inside, overlap, reachAlong, STAND_KEEP_M, standsOf, WALK_CLEAR_M } from './space.mjs';
+import { blocking, blockingPlan, GATHER_M, inside, lies, overlap, planAt, reachAlong, STAND_KEEP_M, standsOf, WALK_CLEAR_M } from './space.mjs';
 
 /** The refusals that say a spot is taken. A spot in somebody else's claim or off the ground is another matter. */
 export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 'edit.place-in-passage', 'edit.would-bury', 'edit.would-cut-off']);
@@ -80,30 +80,33 @@ export function offSpot(space, guard, t, { parent, indoors, from }) {
  * The spots round `from` (mm in `parent`) for thing `t`, nearest first: `{ reachable(to), near(most mm, no(to) => word) }`. The world's own
  * free spot is one where nothing stands through another thing; beside a bench it is right before its seats, and the world then
  * refuses it for that. So a spot here is also clear of where Souls stand to use what is there, and one can walk up to its own seats.
- * `lift(x, z)`: how much higher the ground is there than at `from`, mm. `entryOf(kind)`: a kind's record.
+ * In a room its whole plan lies within the room's outline: the world takes a thing that stands half in a wall there (through-wall.mjs).
+ * `lift(x, z)`: how much higher the ground is there than at `from`, mm. `entryOf(kind)`: a kind's record; `record`: the thing's own, when its kind comes in the same edit.
  */
-export function spotsRound(space, t, { parent, indoors, from, entryOf, lift = () => 0 }) {
+export function spotsRound(space, t, { parent, indoors, from, entryOf: read, record, lift = () => 0 }) {
+  const kinds = new Map(), entryOf = (kind) => { if (!kinds.has(kind)) kinds.set(kind, read(kind)); return kinds.get(kind); }; // a town has thousands of things, the home hundreds of kinds
   const mid = space.pointOf(parent, from), floors = new Map(), floorOf = (id) => { if (!floors.has(id)) floors.set(id, space.aboveOf(id, 'eden:floor')); return floors.get(id); };
   const floor = indoors ? (/:floor$/.test(String(space.planOf(parent)?.kind).split('@')[0]) ? String(parent) : floorOf(String(parent))) : null, house = floor ? String(space.planOf(floor)?.parent) : null;
   // a building's storeys stand over each other in plan: only this one's things count
-  const here = (id) => id !== house && (floor === null || [null, floor].includes(floorOf(String(id)))), own = t.id === undefined ? new Set() : new Set([String(t.id), ...space.within(t.id)]);
+  const here = (id) => floor === null || [null, floor].includes(floorOf(String(id))), own = t.id === undefined ? new Set() : new Set([String(t.id), ...space.within(t.id)]);
   const g = space.gather(mid.map((v) => v.toFixed(6)).join(','), GATHER_M), fills = g.fills.filter((f) => !own.has(String(f.id)) && (f.poly || String(f.id) !== house) && here(String(f.id)));
   const near = [...g.things, ...space.outlinedNear(mid, GATHER_M)].filter((x) => !x.soul && !own.has(String(x.id)) && here(String(x.id)));
+  const ring = !indoors ? null : space.planOf(parent)?.outline ?? g.rooms.find((r) => floorOf(String(r.id)) === floor && inside(r.outline, mid))?.outline ?? null;
   const stands = near.flatMap((x) => { const e = entryOf(space.planOf(x.id)?.kind); return standsOf(e).map((st) => { const [a, b] = space.standAt(String(x.id), e, st), k = STAND_KEEP_M; return { id: String(x.id), stand: st, poly: [[a - k, b - k], [a + k, b - k], [a + k, b + k], [a - k, b + k]] }; }); });
-  const solid = { point: mid, named: null, fills, rooms: indoors ? [] : g.rooms }, all = { ...solid, fills: [...fills, ...stands] }, seats = { ...solid, fills: stands.filter((s) => s.stand.slots.length), rooms: [] }, entry = entryOf(t.kind);
+  const solid = { point: mid, named: null, fills, rooms: indoors ? [] : g.rooms }, all = { ...solid, fills: [...fills, ...stands] }, seats = { ...solid, fills: stands.filter((s) => s.stand.slots.length), rooms: [] }, entry = record ?? entryOf(t.kind);
   let n = 0;
-  const at = (to) => { const id = `round-${++n}`; space.add({ ...t, id, parent, pos: to.map((v) => v * 1000) }); const { centre, half, yaw } = space.planOf(id); return { id, centre, size: [[1, 0], [0, 1]].map((u) => 2 * reachAlong(half, yaw, u)) }; };
+  const at = (to) => { const id = `round-${++n}`; space.add({ ...t, id, parent, pos: to.map((v) => v * 1000) }); const { centre, half, yaw } = space.planOf(id); return { id, plan: planAt(centre, half, yaw) }; };
   const usable = (id) => standsOf(entry).filter((st) => st.slots.length).every((st) => !blocking(solid, space.standAt(id, entry, st), [1.5 * WALK_CLEAR_M, 1.5 * WALK_CLEAR_M]).length);
   return {
-    reachable(to) { const { id, centre, size } = at(to); return !blocking(seats, centre, size).length && usable(id); },
+    reachable(to) { const { id, plan } = at(to); return !blockingPlan(seats, plan).length && usable(id); },
     near(most, no = () => null, had = []) {
       const out = [];
       for (let r = 100; r <= most && out.length < SPOTS_MOST - 1; r += r < 1000 ? 100 : 250) {
         for (let k = 0; k < 16 && out.length < SPOTS_MOST - 1; k++) {
           const a = (k * Math.PI) / 8, x = Math.round((from[0] + r * Math.cos(a)) / 10) * 10, z = Math.round((from[2] + r * Math.sin(a)) / 10) * 10, up = lift(x, z);
           if (up === null || Math.abs(up) > SLOPE_MM || [...had, ...out].some((o) => Math.hypot(o.to[0] - x, o.to[2] - z) < APART_MM)) continue;
-          const to = [x, from[1] + Math.round(up), z], { id, centre, size } = at(to), by_mm = Math.round(Math.hypot(x - from[0], z - from[2]));
-          if (by_mm <= most && !blocking(all, centre, size).length && usable(id) && !no(to)) out.push({ to, by_mm });
+          const to = [x, from[1] + Math.round(up), z], { id, plan } = at(to), by_mm = Math.round(Math.hypot(x - from[0], z - from[2]));
+          if (by_mm <= most && (!ring || lies(plan, ring)) && !blockingPlan(all, plan).length && usable(id) && !no(to)) out.push({ to, by_mm });
         }
       }
       return out;
@@ -143,16 +146,18 @@ async function askOnce(ask, req, put, { exact, close, hint, turned }) {
   const { aside, ...a } = await ask({ ...req, ...asideAsked(close ? [put] : []) });
   if (a.ok !== false || !aside || aside.op !== put) return a;
   if (aside.no) return { ...a, detail: heldSaid(a.detail, aside) };
-  let b;
+  let b, tried = 0;
   for (const spot of [aside, ...(aside.next ?? [])]) {
     const to = { ...spot, from: aside.from };
     let ops;
     try { ops = req.ops.map((o, k) => (k === put ? turned(putAside(o, to)) : o)); } catch { return a; }
     b = await ask({ ...req, ops });
+    tried++;
     if (b.ok !== false) return { ok: true, says: asideSaid(to.from, to, { would: notYet(req, b), hint }), ...b, shifted: shiftedSaid(to) };
     if (unsure(b)) return b;
+    if (!String(b.code).startsWith('edit.')) break; // the world is away, or asks for quiet: no fault of the spot
   }
-  return { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused ${aside.next ? `the ${1 + aside.next.length} free spots nearest to it` : 'that'} too: ${b.detail ?? b.code}` }) };
+  return { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused ${tried > 1 ? `the ${tried} free spots nearest to it` : 'that'} too: ${b.detail ?? b.code}` }) };
 }
 /** Only looked at, or held until a Soul has moved (--when-clear): nothing stands there yet. */
 const notYet = (req, a) => req.op === 'check' || a.held !== undefined;
