@@ -222,7 +222,7 @@ test('the record in `help acts`, copied as it stands, is made and placed by the 
   assert.equal(made.ok, true, JSON.stringify(made));
   const loom = placed(made.placed), kind = made.defines[0].split('@')[0];
   // the same words again: the kind is there already, and there is one more of it
-  const again = cli(GOD, godHome, words.map((w) => (w === '9,12' ? '30,12' : w)));
+  const again = cli(GOD, godHome, words.map((w) => (w === '9,12' ? '14,12' : w)));
   assert.deepEqual([again.ok, again.kind], [true, kind], JSON.stringify(again));
   assert.notEqual(placed(again.placed), loom);
   if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
@@ -235,9 +235,10 @@ test('the record in `help acts`, copied as it stands, is made and placed by the 
     return last.ok && so(last.state ?? {}, last) ? last : null;
   }, 30_000).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(last)}`); });
   const offer = async (name, so = () => true, id = loom) => (await when((s, seen) => so(s) && seen.offers?.some((o) => o.name === name), id)).offers.find((o) => o.name === name);
-  // from where it stands the act is refused in the page's words, not done from afar
-  const far = cli(SOULS, soulHome, ['act', `weave:${loom}`, '--wait']);
-  assert.ok(JSON.stringify(far).includes(JSON.parse(withoutNotes(text)).text.sit_first), JSON.stringify(far));
+  // one who stands walks up and does it, at the other one
+  const other = placed(again.placed);
+  done(cli(SOULS, soulHome, ['act', (await offer('weave', () => true, other)).act, '--wait']));
+  await when((s) => s.rows === 1, other);
   done(cli(SOULS, soulHome, ['act', (await offer('sit')).act, '--wait']));
   for (let n = 1; n <= 2; n++) {
     done(cli(SOULS, soulHome, ['act', (await offer('weave', (s) => !s.weaving)).act, '--wait'])); // the world's own answer: a refusal is printed by its name

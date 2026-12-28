@@ -29,7 +29,7 @@ When: things that move, glow, sound, do something.
      "steps": [{"step": "walk_to", "point": {"arg": "seat"}}, {"step": "sit", "slot": {"arg": "seat"}}],
      "effects": [{"change": "reparent", "what": "actor", "into": {"arg": "seat"}, "event": "sat_down"}]},
     "weave": {"who": "anyone", "starts": "act",
-     "needs": [{"need": "within_reach", "point": "beater", "says": "sit_first"}, {"need": "state", "field": "weaving", "is": false, "says": "busy"}],
+     "needs": [{"need": "state", "field": "weaving", "is": false, "says": "busy"}],
      "steps": [{"step": "move", "move": "tug", "at": "beater"}],
      "effects": [{"change": "set", "field": "weaving", "to": true, "event": "began"},
       {"change": "set", "field": "rows", "by": 1, "event": "wove_a_row"},
@@ -62,15 +62,15 @@ When: things that move, glow, sound, do something.
      {"do": "glow", "part": "light", "field": "weaving", "at": {"true": 1000, "false": 200}},
      {"do": "sound", "sound": "creak", "field": "weaving", "at": {"true": 700, "false": 0}, "reach_mm": 12000}]},
   // What it is, and what a refused Soul reads (`says`).
-   "text": {"card": "A loom: sit on its bench and weave, row by row.", "sit_first": "Sit on the bench first.", "busy": "The shuttle is still running.", "art": "art"},
+   "text": {"card": "A loom: sit on its bench and weave, row by row.", "busy": "The shuttle is still running.", "art": "art"},
    "card": {"text": "card", "category": "art"}}
   ```
 - Rough first: a few shapes, placed, then `look <id>`. Then finer: `define ... --place` again, and `remove` the old one.
-- A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`.
+- A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`: from the seat, as it is in reach; one who stands walks up to the point.
 
 ## How it looks
 
-- `shapes`: `help shapes`, here in mm. `pivot`: the same for all shapes of a role (each `wheel`, `gondola`, `lever` its own).
+- `shapes`: `help shapes`, here in mm. `pivot`: the same for all shapes of a role (each `wheel`, `gondola`, `lever`, `hang` its own).
 - Roles: `wheel`, `crank`, `handle`, `lever`, `knob`, `needle`, `slide`, `drawer`, `lid`, `door`, `blade`, `boom`,
   `gondola`, `hang`, `rope`, `flip`, `key`, `blind`, `canopy`, `screen`, `light`, `flame`, `fill`, `fill.2` to `fill.5`.
 - A row follows one `field`: `at` names an amount per value, `range` and `to` run along a number. `over_us`: how long
@@ -89,8 +89,8 @@ When: things that move, glow, sound, do something.
   `place <kind> --state weaving=true`: so you can look at each state. No timer runs then: this one goes on; remove it.
 - `needs`, all of them: `state` (`is`, `not`, `at_least`, `at_most`), `within_reach` (a `point`), `slot_free` (a `slot`),
   `hand` (`free` true). `says`: a key of `text`, what a refused Soul reads.
-- `steps`: `walk_to` (a `point`; with no step at the thing an act is done from anywhere, however far), `wait` (`us`), `sit`,
-  `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump` `at` a point within 600 mm of the body).
+- `steps`: `walk_to` (a `point`), `wait` (`us`), `sit`, `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump`
+  `at` a point the hand reaches, 600 mm; a first `move` walks up to it). With no step at the thing an act is done from anywhere, however far.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
 - There are no dice: nothing is drawn by chance. In an order (three bells): an `int` counts the steps, each form needs its own number.
 - An effect moves only what the Soul holds, or the Soul itself: a bar that lifts is a `slide` row, not a thing put elsewhere.
