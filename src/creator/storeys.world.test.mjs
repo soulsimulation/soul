@@ -264,9 +264,10 @@ for (const [name, building] of asked) test(`rooms inside a storey: the Soul walk
     let say;
     try {
       act('rise');
-      const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]);
-      assert.equal(cup.ok, true, JSON.stringify(cup));
-      const went = act(`walk:${Object.values(cup.names)[0]}`);
+      // where a small room has no floor free for a cup, to a piece that stands there
+      const cup = cli(GOD, godHome, ['place', 'eden:cup', '--inside', room.id]), to = cup.ok ? Object.values(cup.names)[0] : cup.code === 'place.blocks-stand' ? nodes().find((n) => n.parent === room.id && !/:(window|door)(@|$)/.test(n.kind))?.id : null;
+      assert.ok(to, JSON.stringify(cup));
+      const went = act(`walk:${to}`);
       assert.notEqual(went.ok, false, JSON.stringify(went));
       await waitFor(() => isIn(room), 60_000).catch(() => assert.fail(`the Soul stands at ${JSON.stringify(spot())}, the room is ${JSON.stringify(node(room.id)).slice(0, 700)}`));
       const { path } = spot();

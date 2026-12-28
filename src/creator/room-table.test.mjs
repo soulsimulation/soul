@@ -39,8 +39,9 @@ test('each room of twelve houses gets what its name asks, whole in the room and 
       if (/^(studio|office)/.test(r.room.id)) has(r, 'desk', 'office_chair');
       if (/^living/.test(r.room.id)) has(r, 'sofa', 'armchair', 'round_table', 'floor_lamp');
       if (/^(bedroom|guest)/.test(r.room.id)) assert.ok(r.pieces.some((p) => /^(bed|bunk)$/.test(p.kind)), `${name}: no bed in ${r.room.id}`);
+      if (/^exam/.test(r.room.id)) has(r, 'bunk', 'desk', 'office_chair', 'washbasin');
+      if (/^library/.test(r.room.id)) has(r, 'bookcase', 'armchair'); // a table only with a chair at it
       if (/^store/.test(r.room.id)) has(r, 'provision_rack', 'basket');
-      if (/^exam/.test(r.room.id)) continue; // the library's own recipe, not the table
       for (const p of r.pieces) for (const c of cornersOf(p)) assert.ok(inside(r.room.polygon, c), `${name}: ${p.kind} out of ${r.room.id}`);
       const solid = r.pieces.filter((p) => all[`eden:${p.kind}`].geometry.bounds_mm[1] >= 60);
       solid.forEach((p, i) => solid.slice(i + 1).forEach((q) => {
