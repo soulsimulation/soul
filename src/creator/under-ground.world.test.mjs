@@ -409,7 +409,7 @@ test('a cup put into a shelf of one\'s own stands on it, at that height, no part
 
 // soulsimulation/soulsimulation#11484: one taken spot refused a whole row, and a list longer than one edit was refused.
 test('a row with a spot taken is placed but for that one; 300 things go as one build, and one undo takes them back', async () => {
-  const count = (kind) => god('describe').nodes.filter((n) => String(n.kind).startsWith(kind)).length, ground = god('describe').nodes.find((n) => /^eden:ground@/.test(n.kind)).id;
+  const count = (kind) => god('describe').nodes.filter((n) => String(n.kind).startsWith(kind)).length, ground = god('describe').nodes.find((n) => /^eden:ground(@|$)/.test(n.kind)).id;
   const first = placed(god('place', 'eden:bench', '--at', '-20,90'));
   await waitFor(() => god('describe').nodes.some((n) => n.id === first), 10_000);
   const was = count('eden:bench'), row = ['place', 'eden:bench', '--in', ground, '--at', '-20,0,90', '--row', '3', '--gap', '5'];
