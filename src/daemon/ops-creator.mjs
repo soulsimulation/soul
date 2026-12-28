@@ -48,7 +48,7 @@ import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { paintedOps, painting } from '../creator/painted.mjs';
 import { F_TINT } from '../creator/recolor.mjs';
-import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
+import { definedInList, kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { walksServed } from '../pair/pair.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
@@ -681,10 +681,17 @@ function batchOf(ops, claim, meant, stood) {
   const um = (at) => (Array.isArray(at) ? at.map((n) => Math.round(Number(n) * 1000)) : undefined);
   // #3695: a move that must land to the micrometre (a thing lifted with the ground) gives its position as `atUm`.
   // A place may name the kind a define of the same batch makes, by that define's name: `kind: { defined: n }`.
-  const defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [o.name ?? 1, definedKind(o)]));
-  const kindOf = (k) => (k && typeof k === 'object' && 'defined' in k ? defined.get(k.defined) ?? String(k.defined)
-    : typeof k === 'string' && k.includes('@') && !isPiece(k) ? k : Object.keys(kinds()).length ? fullKind(kinds(), k, meant) : k);
-  const list = ops.map(({ atUm, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
+  // soulsimulation/soulsimulation#11484: or by its own name, which means the one of this batch before any the world has;
+  // where the world has one of the name too, `meant` says which it was
+  const defines = ops.flatMap((o, at) => (o?.op === 'define' ? [{ at, name: o.name ?? 1, full: definedKind(o) }] : [])), defined = new Map(defines.map((d) => [d.name, d.full]));
+  const ofThese = (k, at) => {
+    const full = defines.length ? definedInList(defines, k, at) : undefined;
+    if (full && meant) { const names = Object.keys(kinds()), plain = full.split('@')[0]; if (names.some((n) => n !== full && n.split('@')[0] === plain)) meant.set(plain, shortOf(full, [...new Set([...names, full])])); }
+    return full;
+  };
+  const kindOf = (k, at) => (k && typeof k === 'object' && 'defined' in k ? defined.get(k.defined) ?? String(k.defined)
+    : ofThese(k, at) ?? (typeof k === 'string' && k.includes('@') && !isPiece(k) ? k : Object.keys(kinds()).length ? fullKind(kinds(), k, meant) : k));
+  const list = ops.map(({ atUm, ...o }, i) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind, i) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
   return JSON.stringify(claim === undefined && !stood ? list : { ...(claim === undefined ? {} : { claim: String(claim) }), ...(stood ? { stood } : {}), ops: list });
 }
 
