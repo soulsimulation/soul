@@ -58,7 +58,7 @@ Does it go with something there? `free 14x14 --near <its id>`: the nearest free 
 
 **3. Two or three passes**, each one seen: what makes it what it is (the dish's ribs, a mast, a ladder); colour, material,
 detail (`help shapes`, `help model`); what it does (`help acts`). Send the whole kit again, finer, same name, with
-`--instead <id>` for `--place`: it stands where the rough one stood (`now`: its id); `undo` takes it back.
+`--instead <id>` for `--place`: it stands where the rough one stood (`now`: its id).
 What people come close to often looks better as a model with surfaces (`help model`) than in plain shapes.
 
 **4. The ground around it** is part of the wish: as if it had always stood there. What leads to it, lies at its foot,
