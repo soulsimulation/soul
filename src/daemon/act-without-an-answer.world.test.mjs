@@ -1,7 +1,7 @@
 // #851 on a real local world: the world is killed in the middle of a payment and started again from its folder, as a crash
 // and its restart are. Whatever moment it comes at, what the Soul is told of the act is what the purse says: "done" when
 // three coins are gone, "not done" when none are, and "not known, look" is allowed for both. A Soul that pays again only
-// when it is told nothing was done has never paid twice. Then only the line is cut, while a walk goes on. The purse and the stall are those of `help coins`.
+// when it is told nothing was done has never paid twice. Then only the line is cut, while a walk goes on.
 // WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG name a build. Fake minds; its own folder under the OS temp dir.
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
@@ -14,7 +14,6 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
-import { CREATOR_PAGES_DIR } from '../creator/souls-god.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 
@@ -23,6 +22,16 @@ const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n)
 const SOULS = join(here, '../cli/souls.mjs'), GOD = join(here, '../creator/souls-god.mjs');
 /** After the payment is sent, ms: on its way, begun, and about done. */
 const KILLED_AFTER = [0, 60, 150, 300, 600, 1200];
+const COINS = (n) => ({ coins: { n: 28, type: 'int', unit: 'count', default: n, min: 0, audience: { rule: 'everyone' } } });
+const LOOKS = (shape) => ({ looks: { shape: { palette: { wood: '#8a6a48' }, shapes: [{ ...shape, tint: 'wood' }] } } });
+/** A purse carried in the hand, and a stall that takes three coins out of it. */
+const PURSE = { format: 'souls-entry/1', kind: 'town:purse', owner: 'thing', state: COINS(100), geometry: { bounds_mm: [100, 100, 100] }, motion: { how: 'one_hand' }, loose: { ever: true },
+  ...LOOKS({ kind: 'sphere', at: [0, 50, 0], r: 50 }), text: { card: 'A purse of coins.' }, card: { text: 'card' } };
+const STALL = { format: 'souls-entry/1', kind: 'town:stall', owner: 'thing', state: COINS(50), geometry: { bounds_mm: [1200, 900, 600] }, points: { front: { role: 'stand', at_mm: [0, 0, 700] } },
+  forms: { buy: { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }],
+    takes: { purse: { type: 'thing', select: { of: 'things', kind: 'town:purse', in: 'held', anchor: 'me', order: 'nearest', rank: 1 } } }, needs: [{ need: 'enough', says: 'short' }],
+    effects: [{ change: 'transfer', field: 'coins', from: { arg: 'purse' }, into: 'this', amount: 3, event: 'paid' }] } },
+  ...LOOKS({ kind: 'box', at: [0, 450, 0], size: [1200, 900, 600] }), text: { card: 'Pay 3 coins.', short: 'too few coins' }, card: { text: 'card' } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('the world killed in the middle of a payment: the Soul is told what the purse says, and never pays twice; a line cut in the middle of a walk: she is told she arrived', { timeout: 600_000 }, async (t) => {
@@ -90,14 +99,10 @@ test('the world killed in the middle of a payment: the Soul is told what the pur
 
   // the purse holds enough for every payment, one made twice as well
   const ground = (await god('describe')).nodes.find((n) => /:ground$/.test(n.kind)).id;
-  const [purse, stall] = [...readFileSync(join(CREATOR_PAGES_DIR, 'coins.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((x) => x[1]);
-  // no apple: it would fill the hand after the first payment
-  const only = JSON.parse(stall), buy = only.forms.buy;
-  buy.needs = buy.needs.filter((n) => n.need !== 'hand');
-  buy.effects = buy.effects.filter((e) => e.change === 'transfer');
-  for (const [name, text] of [['purse', purse.replace('"default": 10', '"default": 100')], ['stall', JSON.stringify(only)]]) {
-    writeFileSync(join(dir, `${name}.json`), text);
-    good(await god('define', join(dir, `${name}.json`)));
+  for (const entry of [PURSE, STALL]) {
+    const f = join(dir, `${entry.kind.replace(':', '-')}.json`);
+    writeFileSync(f, JSON.stringify(entry));
+    good(await god('define', f));
   }
   const placed = async (kind, at) => Object.values(good(await god('place', kind, '--in', ground, '--at', at)).names)[0];
   good(await soul('act', 'life:join'));
