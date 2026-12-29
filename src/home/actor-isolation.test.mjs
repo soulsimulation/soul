@@ -7,10 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { commandFirst, local, requestOf } from '../cli/souls.mjs';
-import { accountPair, soulRevoke } from '../account/account.mjs';
+import { accountPair, soulProfile, soulRevoke } from '../account/account.mjs';
 import { runFast } from '../mcp/door.mjs';
 import { actingAs, keepAddressed } from './acting.mjs';
-import { chooseSoul, homeCommand, listSouls } from './commands.mjs';
+import { chooseSoul, dashboard, homeCommand, listSouls } from './commands.mjs';
+import { reapReason } from './daemons.mjs';
+import { soulsHere } from './guide.mjs';
+import { idToday, soulRows } from './home.mjs';
+import { takenAnswer } from './taken.mjs';
 
 const A = 's_' + 'ab'.repeat(16) + '-1', B = 's_' + 'ab'.repeat(16) + '-2', C = 's_' + 'ab'.repeat(16) + '-3';
 function fixture(t, other = 'Bea', first = B) {
@@ -241,4 +245,65 @@ test('a retired Soul leaves its name to a living one', (t) => {
   writeFileSync(join(home, 'config.json'), JSON.stringify(config), { mode: 0o600 });
   assert.equal(select('Ada'), B);
   assert.throws(() => select(A), absent);
+});
+
+/** A home brought over from the earlier client: Ada's row is under her earlier id; Bea is a Soul of another world. */
+function upgraded(t, other, ownFirst) {
+  const made = fixture(t, other), file = join(made.home, 'config.json');
+  const early = { s_former: { id: 's_former', name: 'Ada', world: 'room', account: 'river', state: 'active' } }, rest = { [B]: { id: B, name: other, world: 'garden' }, [C]: { id: C, name: 'Cy' } };
+  const put = (souls) => writeFileSync(file, JSON.stringify({ default: C, worlds: { room: { url: 'https://souls.example/w/room/' }, garden: { url: 'https://souls.example/w/garden/' } }, souls }), { mode: 0o600 });
+  put({ ...early, ...rest });
+  made.paired(A, B, C);
+  for (const id of [A, B, C]) mkdirSync(join(made.home, 'souls', id), { recursive: true });
+  const rename = async (name) => {
+    await soulProfile(made.home, A, ['name', name], { send: async () => ({ ok: true, json: async () => ({ profile: { name } }) }) });
+    if (ownFirst) { const { souls } = JSON.parse(readFileSync(file, 'utf8')); put({ [A]: souls[A], ...early, ...rest }); }
+  };
+  return { ...made, rename, row: () => listSouls(made.home).find((s) => s.id === A) };
+}
+
+for (const ownFirst of [false, true]) {
+  const order = ownFirst ? 'its row before the earlier one' : 'its row after the earlier one';
+  test(`a Soul renamed after an upgrade goes by its new name alone, ${order}`, async (t) => {
+    const { home, rename, row, select } = upgraded(t, 'Bea', ownFirst);
+    assert.deepEqual([row().name, select('Ada', [A, B, C])], ['Ada', A], 'the carried name, until it is changed');
+    await rename('Saffron');
+    assert.equal(row().name, 'Saffron');
+    for (const word of ['saffron', A, 's_former']) assert.equal(select(word, [A, B, C]), A, word);
+    assert.throws(() => select('Ada', [A, B, C]), absent);
+    // the same row for whatever else reads it: the new name, and what only the earlier row holds
+    assert.deepEqual([takenAnswer(home, A).name, /w\/room/.test(takenAnswer(home, A).try), soulsHere(home).find((s) => s.id === A).name], ['Saffron', true, 'Saffron']);
+    assert.equal((await dashboard(home)).souls.find((s) => s.id === A).name, 'Saffron');
+  });
+
+  test(`renamed as a Soul of another world is called, it shares that name: a word or a note for it is refused with both ids, ${order}`, async (t) => {
+    const { home, rename, select } = upgraded(t, 'SAFFRON', ownFirst);
+    await rename('Saffron');
+    const kept = () => [A, B, C].map((id) => existsSync(join(home, 'souls', id, 'memory')));
+    for (const words of [['say', 'hello', '--soul', 'saffron'], ['remember', '--self', 'mine alone', '--soul', 'Saffron']]) {
+      const { answer } = await runFast(words, { home, env: {}, slow: () => { throw new Error('not here'); } });
+      assert.deepEqual([answer.ok, answer.code], [false, 'which-soul'], words[0]);
+      assert.ok(answer.detail.includes(A) && answer.detail.includes(B), answer.detail);
+    }
+    assert.deepEqual(kept(), [false, false, false]);
+    assert.deepEqual([select('s_former', [A, B, C]), select(B, [A, B, C])], [A, B]);
+  });
+}
+
+test('a Soul\'s row: today\'s wins field by field, an earlier one fills what is missing, in any order', () => {
+  const ids = { s_former: A }, own = [A, { id: A, name: 'Saffron', world: null }], early = ['s_former', { id: 's_former', name: 'Ada', world: 'room', account: 'river' }];
+  for (const rows of [[own, early], [early, own]]) assert.deepEqual(soulRows({ souls: Object.fromEntries([...rows, [B, { name: 'Bea' }]]) }, ids), { [A]: { name: 'Saffron', world: 'room', account: 'river', id: A }, [B]: { name: 'Bea', id: B } });
+  assert.deepEqual([soulRows({}), soulRows(undefined), soulRows({ souls: { [B]: null } })], [{}, {}, {}]);
+  assert.deepEqual([idToday('s_former', ids), idToday(B, ids), idToday('toString', ids)], [A, B, 'toString']);
+});
+
+test('retired is read from either row: such a Soul leaves its name free, and its client is one to stop', (t) => {
+  for (const at of ['s_former', A]) {
+    const { home, paired, select } = upgraded(t, 'Ada', false), file = join(home, 'config.json'), config = JSON.parse(readFileSync(file, 'utf8'));
+    config.souls[at] = { ...config.souls[at], retiredAt: '2026-12-01T00:00:00.000Z' };
+    writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
+    assert.equal(reapReason({ home, soul: A, client: null }), 'retired');
+    paired(B, C);
+    assert.equal(select('Ada', [B, C]), B, at);
+  }
 });

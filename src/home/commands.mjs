@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
+import { CREDENTIALS, Refused, idToday, runtimeOf, seatIsPrivate, soulRows, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { putPrivate } from './held.mjs';
 import { cleanName, saidWords } from '../soul/clean.mjs';
 import { released, RELEASE_WITHIN, request } from '../daemon/client.mjs';
@@ -63,7 +63,6 @@ function put(file, value) {
 const configOf = (home) => read(join(home, 'config.json'));
 const credsOf = (home) => ({ souls: {}, ...read(join(home, CREDENTIALS)) });
 const aliasesOf = (home) => read(join(home, 'aliases.json')).ids ?? {};
-const canonical = (id, aliases) => (Object.hasOwn(aliases, id) ? aliases[id] : id);
 const folded = (word) => String(word).toLowerCase();
 /** A word of a refusal as a reader may be shown it, and not whole when it is long. */
 const shown = (word) => saidWords(cleanName(String(word).slice(0, 200), 41));
@@ -79,23 +78,22 @@ const alive = (pid) => {
  * own form, or is an id or an earlier id this home knows, whether that Soul is here or not. Such a word never means a name.
  */
 function roster(home) {
-  const config = configOf(home), aliases = aliasesOf(home), creds = credsOf(home), tokens = soulsWithTokens(home);
+  const config = configOf(home), aliases = aliasesOf(home), creds = credsOf(home), tokens = soulsWithTokens(home), kept = soulRows(config, aliases);
   const dirs = existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : [];
   const ids = [...new Set([...tokens, ...dirs])].filter((id) => ID.test(id));
   const known = new Set([...ids, ...Object.keys(config.souls ?? {}), ...Object.entries(aliases).flat()].map(folded));
   const isId = (word) => SOUL_ID.test(word) || known.has(folded(word));
   const all = ids.map((id) => {
-    const former = Object.keys(config.souls ?? {}).find((old) => canonical(old, aliases) === id);
-    const meta = config.souls?.[former] ?? {}, name = typeof meta.name === 'string' ? meta.name : null;
+    const meta = kept[id] ?? {}, name = typeof meta.name === 'string' ? meta.name : null;
     const world = Object.keys(creds.souls[id] ?? {}).find((k) => typeof creds.souls[id][k]?.token === 'string') ?? meta.world ?? null;
-    return { id, world, ...(name !== null && isId(name) ? { name: null, nameReadsAsId: name } : { name }), default: canonical(config.default, aliases) === id };
+    return { id, world, ...(name !== null && isId(name) ? { name: null, nameReadsAsId: name } : { name }), default: idToday(config.default, aliases) === id };
   });
-  const retired = new Set(Object.keys(config.souls ?? {}).filter((k) => config.souls[k]?.retiredAt).map((k) => canonical(k, aliases)).filter((id) => !tokens.includes(id)));
+  const retired = new Set(Object.keys(kept).filter((id) => kept[id].retiredAt && !tokens.includes(id)));
   return { all, config, aliases, tokens, isId, retired };
 }
 
 /**
- * Resident ids come from tokens or actual Soul folders; old config ids only supply their carried names. A name that reads
+ * Resident ids come from tokens or actual Soul folders; an earlier id's row only supplies what today's lacks (`soulRows`). A name that reads
  * as an id is no name a command can use: `name` is null, so the Soul goes by its own id everywhere, and `nameReadsAsId`
  * tells the name.
  */
@@ -103,7 +101,7 @@ export const listSouls = (home) => roster(home).all;
 
 /** The id a word names among all of the home's Souls, those not paired now too, or null. Two of one name is a refusal, also while only one of them is paired. */
 function idOf({ all, aliases, isId, retired }, word) {
-  if (isId(word)) return canonical(word, aliases);
+  if (isId(word)) return idToday(word, aliases);
   const named = all.filter((s) => s.name && folded(s.name) === folded(word)), living = named.filter((s) => !retired.has(s.id));
   const matches = living.length ? living : named; // a retired Soul's folder stays, and its name is free again
   if (matches.length > 1) {
@@ -118,7 +116,7 @@ export const chooseSoul = (home, named, eligible) => chooseFrom(roster(home), na
 function chooseFrom(here, named, eligible) {
   const { all, config, aliases, tokens } = here, rows = all.filter((s) => !eligible || eligible.includes(s.id));
   // the default is an id (`default`, a pairing), and stays one when its Soul is gone
-  const id = named != null ? idOf(here, named) : config.default ? canonical(config.default, aliases) : undefined;
+  const id = named != null ? idOf(here, named) : config.default ? idToday(config.default, aliases) : undefined;
   if (id !== undefined) {
     if (rows.some((s) => s.id === id)) return id;
     const row = all.find((s) => s.id === id), who = shown(row?.name ?? named ?? id);
@@ -291,8 +289,8 @@ export async function exportSoul(home, named, out) {
       delete current.souls[soul];
       put(join(home, CREDENTIALS), current);
       const latest = configOf(home), aliases = aliasesOf(home);
-      if (canonical(latest.default, aliases) === soul) delete latest.default;
-      for (const id of Object.keys(latest.souls ?? {})) if (canonical(id, aliases) === soul) delete latest.souls[id];
+      if (idToday(latest.default, aliases) === soul) delete latest.default;
+      for (const id of Object.keys(latest.souls ?? {})) if (idToday(id, aliases) === soul) delete latest.souls[id];
       put(join(home, 'config.json'), latest);
       rmSync(soulDir(home, soul), { recursive: true, force: true });
       // soulsimulation/soulsimulation#10027: the process has ended, so the Soul moves with what was last saved, and the answer says what was not
@@ -345,7 +343,7 @@ export function importSoul(home, folder) {
 
 export async function adoptSoul(home, given, url, { force = false, onAsk, as, move = false, io = {} } = {}) {
   // a word this home knows as an id stays that id; a name is the account's to read, for the Soul may never have been here
-  const { isId, aliases } = roster(home), byId = given !== undefined && isId(given), named = byId ? canonical(given, aliases) : given;
+  const { isId, aliases } = roster(home), byId = given !== undefined && isId(given), named = byId ? idToday(given, aliases) : given;
   if (as || hasAccount(home)) return accountPair(home, named, url, { as, move: move || force, byId, ...io });
   const grant = named?.startsWith('s_') ? `soul-${named.slice(2)}` : named;
   if (!GRANT.test(grant ?? '')) throw new Refused('adopt-names-a-soul', 'adopt <Soul id or grant> [world url]');
@@ -398,9 +396,9 @@ export async function doctor(home, options = {}) {
  * A daemon that is down is not started.
  */
 export async function dashboard(home) {
-  const config = configOf(home), creds = credsOf(home);
+  const config = configOf(home), creds = credsOf(home), kept = soulRowsOf(home, config);
   const souls = await Promise.all(listSouls(home).map(async (s) => {
-    const meta = config.souls?.[s.id] ?? {}, paired = Object.values(creds.souls[s.id] ?? {}).some((w) => typeof w?.token === 'string');
+    const meta = kept[s.id] ?? {}, paired = Object.values(creds.souls[s.id] ?? {}).some((w) => typeof w?.token === 'string');
     let daemon = { up: false };
     try {
       const st = await request(runtimeOf(home, s.id).socket, { op: 'status', peek: true }, 1500);

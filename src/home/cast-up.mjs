@@ -32,7 +32,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { Refused, soulsWithTokens } from './home.mjs';
+import { Refused, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { askOf } from '../soul/clean.mjs';
 import { allowAsk, askFirst, firstAsk } from '../daemon/allow-ask.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
@@ -197,8 +197,8 @@ export function notesText({ world, story, rows, now }) {
 
 /** The Soul of a name that this home holds already in the world at `address`: its id, or null. */
 function keptIn(home, address) {
-  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address);
-  return (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
+  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address), rows = Object.entries(soulRowsOf(home, config));
+  return (name) => rows.find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
 }
 /** The owner's question for a cast that a sandbox keeps: for the Souls still to be made; where all are here, the home's own. */
 export function castAsk(home, cast) {

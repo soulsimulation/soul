@@ -136,11 +136,11 @@ const KNOWN = {
 const KNOWN_JSON = Object.fromEntries([
   ['this computer\'s own settings, locks, logs and marks, and what the command itself was given',
     'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 8, creator/pair-wait 1, ' +
-    'creator/session 1, creator/trace 1, daemon/client 4, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
+    'creator/session 1, creator/trace 1, daemon/client 3, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
     'daemon/stream-lines 1, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
     'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 2, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
-    'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
+    'mcp/server 2, mcp/sessions 1, memory/memory 3, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/define-place 1, creator/models/shown 1, creator/pack 5, creator/record-read 1, creator/said 1, creator/scenes 4, creator/shapes 1, creator/terrain/land 3, home/cast-up 2, schedule/plan 2, creator/terrain/land-said 1, ' +
@@ -165,7 +165,7 @@ const KNOWN_JSON = Object.fromEntries([
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
     'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 3'],
-  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 17'],
+  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 16'],
   ['marks and refusal codes; the kinds and served files are written here as they came and cleaned where they are read (`shownKindsIn`, `activitiesServed`)', 'pair/pair 6'],
 ].flatMap(([why, files]) => files.split(', ').map((f) => { const [file, n] = f.split(' '); return [`src/${file}.mjs`, [Number(n), why]]; })));
 const HERE = fileURLToPath(new URL('../..', import.meta.url));

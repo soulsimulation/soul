@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { soulRowsOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { siteOf, siteOfHome } from '../upgrade/served.mjs';
@@ -18,8 +18,8 @@ const soft = (f, none) => { try { return f() ?? none; } catch { return none; } }
 
 export function allowAsk(home, soul) {
   const config = soft(() => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')), {});
-  const kept = soft(() => soulsWithTokens(home), []), row = (id) => config.souls?.[id];
-  const ids = [...new Set([soul, ...(kept.length ? kept : Object.keys(config.souls ?? {}))])].filter((id) => !row(id)?.retiredAt);
+  const kept = soft(() => soulsWithTokens(home), []), rows = soft(() => soulRowsOf(home, config), {}), row = (id) => rows[id];
+  const ids = [...new Set([soul, ...(kept.length ? kept : Object.keys(rows))])].filter((id) => !row(id)?.retiredAt);
   const kin = (list) => [...new Set(list.flatMap((id) => [...soft(() => worldsOf(home, id), []), row(id)?.world]))].map((w) => config.worlds?.[w]);
   // written as an address is: no spaces, so no words of another's
   const urls = (list) => [...new Set(kin(list).map((w) => soft(() => siteOf(w.url), null)).filter(Boolean))];

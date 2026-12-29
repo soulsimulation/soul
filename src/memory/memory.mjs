@@ -21,7 +21,7 @@ import { PROJECTION_BUDGETS, openMemoryFolder } from '../soul/memory-folder.mjs'
 import { openSoulMemory } from '../soul/memory.mjs';
 import { digest, readLog, renderDigest, sourceOf } from '../soul/digest.mjs';
 import { answerOf, consolidate, fakeMind, ownerMind, settingsOf } from '../soul/consolidate.mjs';
-import { worldsOf } from '../home/home.mjs';
+import { soulRowsOf, worldsOf } from '../home/home.mjs';
 
 export { openSoulMemory, readLog };
 
@@ -127,7 +127,7 @@ export function worldOfSoul(home, soul) {
 /** The Soul's memory, opened as the shipping line's client opens it. */
 export function memoryOf(home, soul, { now } = {}) {
   let name = null;
-  try { name = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls?.[soul]?.name ?? null; } catch { /* none */ }
+  try { name = soulRowsOf(home)[soul]?.name ?? null; } catch { /* none */ }
   return openSoulMemory(soulDirOf(home, soul), { world: worldOfSoul(home, soul), soul, name, ...(now ? { now } : {}) });
 }
 

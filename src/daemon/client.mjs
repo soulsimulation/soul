@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taggedRequest } from '../away/owner.mjs';
-import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulRowsOf, soulsWithTokens } from '../home/home.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
 import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
@@ -218,7 +218,7 @@ export async function startSlot(home, until) {
 }
 
 function soulName(home, soul) {
-  try { return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls?.[soul]?.name ?? null; } catch { return null; }
+  try { return soulRowsOf(home)[soul]?.name ?? null; } catch { return null; }
 }
 
 const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];

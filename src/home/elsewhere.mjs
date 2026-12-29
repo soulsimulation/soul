@@ -17,7 +17,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { whileGoing } from './held.mjs';
-import { CREDENTIALS, HOME_NAME, Refused, folderOf, isOneFolder, makeHome, soulsWithTokens } from './home.mjs';
+import { CREDENTIALS, HOME_NAME, Refused, folderOf, isOneFolder, makeHome, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { exportSoul, importSoul, listSouls } from './commands.mjs';
 import { processes } from './daemons.mjs';
 import { readState } from '../away/state.mjs';
@@ -108,7 +108,7 @@ export function inTransit(own) {
       const folder = join(root, e.name), meta = readJson(join(folder, 'soul.json')), note = readJson(join(root, `${e.name}.json`));
       const from = typeof note.from === 'string' ? note.from : null;
       // A copy cut short has no soul.json: its name is the one the home it came from gives it.
-      const name = [meta.name, from && readJson(join(from, 'config.json')).souls?.[e.name]?.name].find((n) => typeof n === 'string' && n) ?? null;
+      const name = [meta.name, from && soulRowsOf(from, readJson(join(from, 'config.json')))[e.name]?.name].find((n) => typeof n === 'string' && n) ?? null;
       return { id: e.name, name, folder, from, root, to };
     });
   });

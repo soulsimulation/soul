@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { commandWord } from '../cli/command-names.mjs';
 import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
-import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulsWithTokens } from '../home/home.mjs';
+import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulRowsOf, soulsWithTokens } from '../home/home.mjs';
 import { keyFor, rowFor, slugOf, tokensWith } from '../home/world-key.mjs';
 import { pairAddress, standing, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
@@ -136,7 +136,7 @@ const idForm = (word) => /^(?:s_|soul-)[0-9a-f]{32}-\d+$/i.test(word ?? '');
 const called = (rows, word, id, byId = false) => rows.filter((s) => s.id === id || (!byId && !idForm(word) && s.name?.toLowerCase() === word?.toLowerCase()));
 export async function accountPair(home, named, url, { as, move = false, fresh = false, look, byId = false, send = fetchFresh, get = fetchFresh } = {}) {
   const c = read(home, 'config.json');
-  const tag = called(Object.values(c.souls ?? {}), named, named, byId)[0]?.account;
+  const tag = called(Object.values(soulRowsOf(home, c)), named, named, byId)[0]?.account;
   if (tag && as && tag !== as) fail('account-mismatch', 'this Soul belongs to a different connected account');
   const a = await connection(home, tag ?? as, { get });
   const listed = await post(a.address, '/v1/agent/account', {}, a.token, send);

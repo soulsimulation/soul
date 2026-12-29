@@ -28,7 +28,7 @@ import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownerOnly } from '../away/owner.mjs';
-import { CREDENTIALS, Refused, findHome, folderOf } from '../home/home.mjs';
+import { CREDENTIALS, Refused, findHome, folderOf, soulRowsOf } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { pairAddress } from '../pair/address.mjs';
@@ -317,7 +317,7 @@ const ROLLBACK_NOTE = 'The earlier client is back with its Souls. Its own `upgra
  * are gone, and those whose crossing was refused under a day ago (`refused`, their number) are told apart from them.
  */
 function noneAsked(home, refused = 0) {
-  const { souls = {} } = readJson(join(home, 'config.json')), one = refused === 1;
+  const souls = soulRowsOf(home, readJson(join(home, 'config.json'))), one = refused === 1;
   const here = Object.entries(credentialsOf(home).souls).filter(([id, worlds]) => !souls[id]?.retiredAt && Object.values(worlds ?? {}).some((w) => V2_TOKEN.test(w?.token))).length;
   if (refused) {
     return `${one ? 'One Soul' : `${refused} Souls`} of this home still ${one ? 'belongs' : 'belong'} to the earlier client: bringing ${one ? 'it' : 'them'} over was refused less than a day ago, so ${one ? 'it was' : 'they were'} not asked for again now. `

@@ -8,7 +8,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importsAgents, mergeSoulGuide } from '../soul/home.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
-import { folderOf, soulsWithTokens, worldsOf } from './home.mjs';
+import { folderOf, soulRowsOf, soulsWithTokens, worldsOf } from './home.mjs';
 import { slugOf } from './world-key.mjs';
 import { cleanName } from '../soul/clean.mjs';
 
@@ -29,7 +29,7 @@ export function worldLabel(key, world) {
 
 /** Who lives here: each Soul with a token, its name when the home has one, its world, and one command to look. */
 export function soulsHere(root) {
-  const config = readConfig(root), names = config.souls ?? {};
+  const config = readConfig(root), names = soulRowsOf(root, config);
   return soulsWithTokens(root).map((id) => {
     const name = typeof names[id]?.name === 'string' ? cleanName(names[id].name, 60) || null : null;
     const key = worldsOf(root, id)[0];

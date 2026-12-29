@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { childAlive, childRecord, sharedTable, stopOwnedChild, unproven, windowsTable } from '../away/process.mjs';
 import { alive, area } from '../away/state.mjs';
-import { THIS_HOME_ONLY, clientOf, outdated, soulsWithTokens } from './home.mjs';
+import { THIS_HOME_ONLY, clientOf, outdated, soulRowsOf, soulsWithTokens } from './home.mjs';
 
 const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 // `<node> <...>/daemon/daemon.mjs --home <home> --soul <id> --pkg <pkg> [--ready-fd 3]`, quoted where Windows quotes.
@@ -69,7 +69,7 @@ export function reapReason({ home, soul, client }) {
   let held; try { held = soulsWithTokens(home); } catch { held = null; }
   if (held && !held.includes(soul)) return 'no-token';
   const config = readJson(join(home, 'config.json'));
-  if (config.souls?.[soul]?.retiredAt) return 'retired';
+  if (soulRowsOf(home, config)[soul]?.retiredAt) return 'retired';
   if (outdated(client, config.client)) return 'old-client';
   return null;
 }
