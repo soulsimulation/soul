@@ -59,8 +59,7 @@ const cli = (path, home, args) => {
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
 };
-/** Whether `s`'s own copy holds thing `id` and a chair of its own (`chairs`, placed after it), so a join there takes that
- *  one and not the chair it sits on at another thing. */
+/** Whether `s`'s own copy holds thing `id` and the chairs placed after it (`chairs`), so a join there takes one of them. */
 const knows = async (s, id, chairs, place) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id, place }); return p.ok && chairs.includes(String(p.seat).split('/')[0]); };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
@@ -117,7 +116,7 @@ function gathering(kind, title, x, z) {
 }
 
 test('soulsimulation#9254: a guest who takes a seat at a lecture is told its part at the party ended, and the command that takes it again', async () => {
-  const [party, near] = gathering('eden:party', 'Party table', 8, 5), [lecture, far] = gathering('eden:hall_lecture', 'Evening talk', 8, 16);
+  const [party, near] = gathering('eden:party', 'Party table', 8, 5), [lecture, far] = gathering('eden:hall_lecture', 'Evening talk', 8, 21); // 14 m from the party's chairs: from nearer it would take part from the seat it has (#11308)
   await waitFor(() => knows(a, party, near, 'guest'));
   await waitFor(() => knows(a, lecture, far, 'listener'));
   const first = cli(SOULS, a.home, ['join', party, 'guest']);
