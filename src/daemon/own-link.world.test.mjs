@@ -263,7 +263,8 @@ test('a plan of a Soul in the world goes on in a home that holds nothing else of
   } finally { proxy.release(); }
   const plan = await until('the plan to end', async () => { const p = (await cli(SOULS, s.home, ['plan'])).plan; return p.status !== 'running' && p; }, 60_000);
   assert.deepEqual([plan.status, plan.done.map((d) => d.step)], ['done', [1, 2]], JSON.stringify(plan));
-  assert.ok(!(await ended(s, 2)).some((x) => x.answer === 'refused'));
+  const { sequence } = (await ask(s, { op: 'receipt' })).receipt; // the newest act: the plan's walk
+  assert.ok(!(await ended(s, sequence)).some((x) => x.answer === 'refused'));
   await ask(s, { op: 'stop' });
 });
 

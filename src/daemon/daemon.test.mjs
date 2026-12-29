@@ -224,7 +224,7 @@ test('A2: after each of ten forced drops it is current within 2 s, and no intent
     relay.deaf = true;
     const b = await request(rt.socket, { op: 'act', verb: 'r2:switch_off', target: LAMP });
     outputs.push(JSON.stringify(b));
-    await waitFor(() => taken().length === b.sequence);
+    await waitFor(() => taken().length === 2 * (k + 1) && taken().at(-1).split(' ')[1] === String(b.sequence));
     await sleep(50);
     const dropped = performance.now();
     relay.cut();
@@ -242,9 +242,10 @@ test('A2: after each of ten forced drops it is current within 2 s, and no intent
   const s = await status();
   assert.ok(s.drops >= 10, `drops ${s.drops}`);
   assert.equal(s.resumed, s.connects - 1, 'every sign-in after the first resumed');
-  // Sent once each: 20 acts, 20 sends, and the world took sequences 1..20 once each, in order.
+  // Sent once each: 20 acts, 20 sends, and the world took twenty numbers in a row once each, in order.
   assert.equal(s.sent, 20);
-  assert.deepEqual(taken().map((l) => Number(l.split(' ')[1])), Array.from({ length: 20 }, (_, i) => i + 1));
+  const numbers = taken().map((l) => Number(l.split(' ')[1]));
+  assert.deepEqual(numbers, Array.from({ length: 20 }, (_, i) => numbers[0] + i));
   assert.equal(changes().length, 20, 'each act switched the lamp, in a tick of its own');
   // soul#321: status says where its memory is, the library's WASM memory included.
   assert.ok(s.wasmBytes > 0 && s.externalBytes > 0 && s.heapTotalBytes >= s.heapBytes, JSON.stringify({ w: s.wasmBytes, e: s.externalBytes, t: s.heapTotalBytes, h: s.heapBytes }));

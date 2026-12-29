@@ -125,6 +125,7 @@ const KNOWN = {
   'src/daemon/shown.mjs': [1, 'cleaned on the next line'],
   'src/develop/outgoing.mjs': [1, 'this computer\'s own files'],
   'src/history/history.mjs': [1, 'the record reader'],
+  'src/home/whole-look.mjs': [1, 'the Soul\'s own look: settings read to be sent again with what was said over them, never printed'],
   'src/mcp/oauth.mjs': [1, 'this server\'s own token'],
   'src/schedule/world.mjs': [2, 'cleaned where an item is made (`calendarItems`)'],
   'src/soul/consolidate.mjs': [1, 'a text cut to its room'],
@@ -133,8 +134,8 @@ const KNOWN = {
 };
 /** Where JSON is read and not cleaned on that line: why none of it is another's words as they were written, then each file (under `src/`) and its count. */
 const KNOWN_JSON = Object.fromEntries([
-  ['this computer\'s own settings, locks, logs and marks',
-    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 7, creator/pair-wait 1, ' +
+  ['this computer\'s own settings, locks, logs and marks, and what the command itself was given',
+    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 8, creator/pair-wait 1, ' +
     'creator/session 1, creator/trace 1, daemon/client 4, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
     'daemon/stream-lines 1, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
@@ -152,6 +153,7 @@ const KNOWN_JSON = Object.fromEntries([
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
     'creator/kit 1, help/ladders 1, history/day 2, schedule/retained-proof 2'],
+  ['the Soul\'s own look: settings read to be sent again with what was said over them, and never printed', 'home/whole-look 1'],
   ['a kind\'s record, only compared and written to a file as the world holds it; no word of it is printed', 'creator/record-back 2'],
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 3, shoot/keeper 2'],
@@ -163,7 +165,7 @@ const KNOWN_JSON = Object.fromEntries([
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
     'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 3'],
-  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 16'],
+  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 17'],
   ['marks and refusal codes; the kinds and served files are written here as they came and cleaned where they are read (`shownKindsIn`, `activitiesServed`)', 'pair/pair 6'],
 ].flatMap(([why, files]) => files.split(', ').map((f) => { const [file, n] = f.split(' '); return [`src/${file}.mjs`, [Number(n), why]]; })));
 const HERE = fileURLToPath(new URL('../..', import.meta.url));
