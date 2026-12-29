@@ -213,7 +213,9 @@ export class Away {
       const evidence = req.receipt === undefined ? null : (this.data.acts[req.turnId] ?? []).find(a => a.action.sequence === Number(req.receipt));
       if (req.receipt !== undefined && !evidence) fail('away-receipt-not-owned');
       if (req.outcome !== undefined && (typeof req.outcome !== 'string' || req.outcome.length > 500)) fail('away-outcome');
-      for (const w of [...c.wakes, ...this.messages().filter(m => c.messages.includes(m.wakeId))]) {
+      // A turn answers an owner message with `ack` and confirms it then: the message is no longer open, and was handled all the same.
+      const open = this.messages();
+      for (const w of [...c.wakes, ...c.messages.map(x => open.find(m => m.wakeId === x) ?? { wakeId: x })]) {
         if (ids.has(w.wakeId)) this.record(w, req.turnId, 'completed', req.outcome ?? 'Intention reviewed; action outcome unknown without a linked receipt', evidence ? structuredClone(evidence) : {});
       }
       // soulsimulation#9773: kept words the turn was not shown whole stay, and wake once more
