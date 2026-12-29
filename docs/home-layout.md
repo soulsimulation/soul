@@ -48,7 +48,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `startup/launch-error.json` | why the start launcher could not start the client | `away/install.mjs` | client | no | none |
 | `startup/<job>.service` | the Linux systemd user service of the start entry | `away/install.mjs` | client | no | systemd |
 | `startup/<job>.xml` | the Windows scheduled task of the start entry | `away/install.mjs` | client | no | Task Scheduler |
-| `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, or by `make` from a kind there is, to edit and define again | `creator/adopt.mjs`, `creator/make.mjs` | owner | no | the world's |
+| `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, by `make` from a kind there is, or read back from the world by `describe <kind> --record`, to edit and define again | `creator/adopt.mjs`, `creator/make.mjs`, `creator/record-back.mjs` | owner | no | the world's |
 | `models-own/<name>.mjs` | a model a world creator's agent writes by code (`model <name>`); its script writes `<name>.glb`, `<name>-look.png` beside it | `creator/models/workshop.mjs` | owner | no | none |
 | `models-own/shapes.mjs` | what those scripts import: the way to this client's shapes; written again by each `model` | `creator/models/workshop.mjs` | client | no | none |
 | `models-made/<namespace>.<name>/` | the light file `adopt` made from a model of the owner's that was too heavy, `rich.glb`, and `report.json`; made again by the next `adopt` | `creator/models/index.mjs` | owner | no | the world's |
@@ -118,6 +118,9 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `helpers/<claim>/kinds/<world>.kinds` | the creator's kinds, copied for the helper | `creator/souls-god.mjs` | client | no | the world's |
 | `tmp/photo-<pid>.jpg` | a profile photo while it is resized; removed after | `account/photo.mjs` | client | no | JPEG |
 | `cache/shoot-browser/**` | the headless browser profile `shoot` draws with | `shoot/shoot.mjs` | client | no | the browser's |
+| `cache/shoot-browser.sock` | the page `god look` keeps open answers here; it stays for 2.5 minutes after the last look (ten without a graphics card), with 3 GB at most, or a quarter of the computer's memory if that is less | `shoot/keeper.mjs` | client | no | none |
+| `cache/shoot-browser.log` | what that page's process did, since it began | `shoot/keeper.mjs` | client | no | text |
+| `cache/shoot-browser-looks/**` | its pictures, until the command that asked takes them | `shoot/keeper.mjs` | client | no | PNG or JPEG |
 | `away/state.json` | away's settings (the owner's) and its state | `away/state.mjs` | owner | no | none |
 | `away/log.jsonl` | one row per wake and turn, the last 1000 | `away/log.mjs` | owner | no | rows carry `version: 1` |
 | `away/log.jsonl.tmp` | the log while old rows are dropped, renamed over it | `away/log.mjs` | client | no | as `away/log.jsonl` |
@@ -125,7 +128,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `away/log-dropped` | how many rows rotation has dropped | `away/log.mjs` | client | no | a number |
 | `away/<lock>.lock/owner.json` | the holder of an away lock (`turn`, `control`) | `away/state.mjs` | client | no | none |
 | `away/<lock>.reap` | an empty folder held while a dead holder's lock is cleared | `away/state.mjs` | client | no | folder |
-| `away/child.json` | the running turn's harness process | `away/runner.mjs`, `away/process.mjs` | client | no | none |
+| `away/child.json` | the running turn's harness process | `away/runner.mjs` | client | no | none |
 | `away/launch.mjs` | what the scheduled job runs: finds the current client, runs one dispatch | `away/install.mjs` | client | no | script |
 | `away/launch.sh` | the job's launcher (macOS, Linux) | `away/install.mjs` | client | no | script |
 | `away/launch.cmd` | the job's launcher (Windows) | `away/install.mjs` | client | no | script |
@@ -184,8 +187,8 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/daemon.1.log` | the log's older part, copied there at the cap | `daemon/log.mjs` (through `daemon/appender.mjs`) | client | no | text |
 | `souls/<id>/runtime/daemon.json` | the daemon's cursor and intent sequences, on disk before each intent is sent; written beside, flushed and renamed by the thread beside the daemon's loop, which appends its log too | `daemon/daemon.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs` | client | no (a handed-over daemon keeps it) | none |
 | `souls/<id>/runtime/daemon.damaged-<when>.json` | a `daemon.json` that did not read, set aside; the daemon starts from an empty state | `daemon/daemon.mjs` | client | no | as `daemon.json` |
-| `souls/<id>/runtime/copy.records` | the saved copy of the world (K07): every record it held, appended by hash | `daemon/saved-copy.mjs` | client | no | `souls-copy/1` (in `copy.json`) |
-| `souls/<id>/runtime/copy.json` | the saved copy's head: its identity, length and last record | `daemon/saved-copy.mjs` | client | no | `souls-copy/1` |
+| `souls/<id>/runtime/copy.records` | the saved copy of the world (K07): every record it held, appended by hash | `daemon/saved-copy.mjs` | client | no | `souls-copy/2` (in `copy.json`) |
+| `souls/<id>/runtime/copy.json` | the saved copy's head: its identity, length and last record | `daemon/saved-copy.mjs` | client | no | `souls-copy/2` |
 | `souls/<id>/runtime/<file>.set-aside` | a saved copy that did not match its world, set aside (`copy.json.set-aside`, `copy.records.set-aside`) | `daemon/saved-copy.mjs` | client | no | as the file |
 | `souls/<id>/runtime/cast.json` | what `cast` last saw of this Soul while its client ran, shown when it does not | `home/cast.mjs` | client | no | none |
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
@@ -253,9 +256,9 @@ needs it and is never written to an argument, an environment variable, a log lin
 Every module of the client that writes to disk, and where. The test checks this list against the code: a module
 that writes and is not here fails it.
 
-- `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
+- `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`,
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/models/making.mjs`,
-  `creator/models/workshop.mjs`, `creator/pack.mjs`,
+  `creator/models/workshop.mjs`, `creator/pack.mjs`, `creator/record-back.mjs`,
   `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
@@ -264,7 +267,7 @@ that writes and is not here fails it.
   `home/news.mjs`,
   `home/output.mjs`, `home/scene.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
   `schedule/schedule.mjs`; `shoot/clip.mjs`, `shoot/recall.mjs`, `shoot/recordings.mjs`, `shoot/setup.mjs`,
-  `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
+  `shoot/keeper.mjs`, `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
   `upgrade/auto.mjs`, `upgrade/replace.mjs`, `upgrade/served.mjs`, `upgrade/upgrade.mjs`; `wake/hooks.mjs`,
   `wake/turn.mjs`, `wake/turns.mjs`; `served/loader.mjs` (paths under `src/`, the loader under `served/`).
 

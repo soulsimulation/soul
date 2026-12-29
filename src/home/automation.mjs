@@ -25,7 +25,9 @@ import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
 import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
-import { chooseSoul } from './commands.mjs';
+import { habitDoes, habitSaid } from '../reflex/habit.mjs';
+import { missedSaid, runsByItself } from '../schedule/paused.mjs';
+import { chooseSoul, listSouls } from './commands.mjs';
 import { setStartup, startupRun, startupView } from './startup.mjs';
 import { call } from '../daemon/client.mjs';
 import { fileURLToPath } from 'node:url';
@@ -52,10 +54,13 @@ export function spending(rows, now, awayLog = []) {
   };
 }
 
+/** Whether a repeating entry of the schedule's comes again, whatever became of its last time. */
+const goesOn = (e, now) => Boolean(e.every) && !(e.until && Date.parse(e.until) <= now);
+
 /** One Soul's automation, from its running client when it answers, else from what it saved. */
-async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
+async function soulView(home, soul, { askSoul, now, away, turnsToday, pausedAt }) {
   let status = null, snap = null;
-  try { status = await askSoul(soul, { op: 'status' }); } catch { /* not running */ }
+  try { status = await askSoul(soul, { op: 'status', peek: true }); } catch { /* not running */ }
   if (status?.ok) try { snap = await askSoul(soul, { op: 'away', do: 'snapshot' }); } catch { /* answered once, not twice */ }
   const saved = savedState(home, soul), running = status?.ok === true;
   const answer = listeningOf(join(home, 'souls', soul))?.answer ?? null;
@@ -70,14 +75,15 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
   const reflexes = (saved.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
     .map((r) => ({ id: r.id, when: r.when, send: r.send, fired: r.fired, max: r.max, expiresAt: iso(r.expiresAt),
       lastFired: iso(r.lastFired), recent: (r.firings ?? []).map((f) => ({ ...f, at: iso(f.at) })) })); // K30: its firings
+  const habits = (saved.habits?.rules ?? []).map((r) => ({ id: r.id, says: habitSaid(r, now), does: habitDoes(r) }));
   const schedule = listed(readSchedule(join(home, 'souls', soul, 'memory', 'schedule.md')), saved.schedule?.marks ?? {}, now);
   const open = (snap?.pending ?? []).filter((p) => p.kind === 'message').map((m) => ({ id: m.id, since: iso(m.happenedAt) }));
   return {
     soul, client: running ? 'running' : 'not running',
     listening: { answer, attached: streams > 0, how, ...(answer === 'yes' && !streams ? { warning: 'your owner said yes to listening, but no listener is attached' } : {}) },
     wakeRules: rules, waiting: snap?.pending ? snap.pending.filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
-    schedule: schedule.entries.filter((e) => e.status === 'waiting'), plan: stateOf(readPlan(planFile(home, soul))),
-    reflexes, away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
+    schedule: schedule.entries.filter((e) => e.status === 'waiting' || goesOn(e, now)), plan: stateOf(readPlan(planFile(home, soul))),
+    reflexes, habits, ...(pausedAt !== null && saved.schedule?.inPause?.since === pausedAt ? { missedInPause: missedSaid(saved.schedule.inPause.missed) } : {}), away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
     // Only a running client knows them; without its answer an empty list is no "none" (soulsimulation/soulsimulation#9920).
     openMessages: open, ...(snap?.pending ? {} : { openUnknown: running ? 'its client did not answer' : 'its client is not running' }), turnsToday,
   };
@@ -100,7 +106,7 @@ export async function automationView({ home, souls = soulsWithTokens(home), askS
   const each = [];
   for (const soul of souls) {
     const turnsToday = { charged: used.get(soul) ?? 0, share: shares.get(soul).n, set: shares.get(soul).set };
-    each.push(await soulView(home, soul, { askSoul, now, away: awayState, turnsToday }));
+    each.push(await soulView(home, soul, { askSoul, now, away: awayState, turnsToday, pausedAt: settings.pausedAt }));
   }
   const spent = spending(rows, now, awayLog);
   const budget = { hour: b.hour, day: b.day, ...(settings.budget.default ? { default: true } : {}), hourLeft: b.hourLeft, dayLeft: b.dayLeft,
@@ -123,7 +129,7 @@ export function linesOf({ paused, unread, budget, spent, away, startup, souls })
   ];
   for (const s of souls) {
     lines.push(`${s.soul}: client ${s.client}; listening ${s.listening.attached ? s.listening.how : s.listening.how ?? 'none'}${s.listening.warning ? ` (${s.listening.warning})` : ''}; ` +
-      `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}${s.wakeRules.length ? ` (${s.wakeRules.map((r) => `${r.id}: fired ${r.today.fired} today, ${r.today.turns} turn${r.today.turns === 1 ? '' : 's'}, ${r.today.held} held, every ${r.every}`).join('; ')})` : ''}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}` +
+      `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}${s.wakeRules.length ? ` (${s.wakeRules.map((r) => `${r.id}: fired ${r.today.fired} today, ${r.today.turns} turn${r.today.turns === 1 ? '' : 's'}, ${r.today.held} held, every ${r.every}`).join('; ')})` : ''}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}${s.habits.length ? `; ${s.habits.map((x) => `${x.id}: ${x.says}`).join(' ')}` : ''}` +
       `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : s.openUnknown ? `; your open messages are not known: ${s.openUnknown}` : ''}` +
       `; turns today ${s.turnsToday.charged} of its share of ${s.turnsToday.share}${s.turnsToday.set ? '' : ' (an even split)'}.`);
   }
@@ -147,10 +153,16 @@ export async function automationCommand(args, { home, env = process.env, ...rest
   if (sub === undefined) return automationView({ home, ...rest });
   const unattended = Boolean(env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION);
   if ((sub === 'pause' || sub === 'resume') && !more.length) {
+    const was = sub === 'resume' ? await automationView({ home, ...rest }) : null; // what the pause that ends now missed
     setAutomation(home, { paused: sub === 'pause' }, { unattended });
-    return { ...await automationView({ home, ...rest }), say: sub === 'pause'
-      ? 'Paused. No wake is handed, no scheduled act or reflex is sent, and Away starts no turn until automation resume. Your messages still reach your Souls.'
-      : 'Running again. What waited is handed within the budget.' };
+    const view = await automationView({ home, ...rest });
+    const bySoul = (of, souls) => souls.map((s) => ({ soul: s.soul, ...(names[s.soul] ? { name: names[s.soul] } : {}), what: of(s) })).filter((s) => s.what.length);
+    const names = Object.fromEntries(listSouls(home).map((s) => [s.id, s.name]));
+    const rules = bySoul(runsByItself, view.souls);
+    if (sub === 'pause') return { ...view, held: rules, say: `Paused. ${rules.length ? 'None of what `held` lists' : 'Nothing'} runs by itself, and Away starts no turn, until automation resume; the rules stay. ` +
+      'What a Soul has already begun or joined goes on to its ordinary end; a plan waits at its step. A timed act whose moment passes meanwhile is not done late: automation resume lists it. An offer that comes meanwhile is not answered by itself. Your messages still reach your Souls.' };
+    const missed = bySoul((s) => s.missedInPause ?? [], was.souls);
+    return { ...view, runs: rules, ...(missed.length ? { missed } : {}), say: `Running again${rules.length ? ': what `runs` lists' : ''}. ${missed.length ? '`missed` lists the timed acts whose moment passed in the pause: they were not done and are not sent now; a repeating one goes on at its next time. ' : was.paused ? 'No timed act was missed. ' : ''}Wakes that waited are handed within the budget.` };
   }
   if (sub === 'budget') {
     const req = {};
@@ -173,7 +185,7 @@ export async function automationCommand(args, { home, env = process.env, ...rest
   }
   // souls#7216: the owner's answer to starting with the computer; `run` is what the start entry runs (no model, no turn).
   if (sub === 'startup' && more.length === 1 && ['yes', 'no', 'run'].includes(more[0])) {
-    if (more[0] === 'run') return startupRun(home, { call: rest.call ?? ((h, soul, req) => call(h, soul, req)) });
+    if (more[0] === 'run') return startupRun(home, { call: rest.call ?? ((h, soul, req) => call(h, soul, req, { wakeRest: null })) });
     if (unattended) return { ok: false, code: 'automation-owner-only', detail: 'only your owner says whether Souls start with the computer' };
     try { return await setStartup(home, more[0], { script: CLIENT, env, ...(rest.startup ?? {}) }); }
     catch (e) { return { ok: false, code: e.code ?? 'startup-failed', detail: String(e.message ?? e).slice(0, 200) }; }

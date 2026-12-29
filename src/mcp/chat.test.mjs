@@ -6,6 +6,7 @@
 // approval page. Run from v2/ after cargo build -p directoryd -p gatewayd -p worldd --locked, and replica's
 // wasm-bindgen package in target/wasm-load/pkg. K31_REPORT=1 prints the stand-in's transcript, for the PR.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';

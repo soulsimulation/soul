@@ -44,21 +44,56 @@ export function followArgs(rest) {
  * What an entry's events say about follows that touch `mine` (this Soul's ids): another body began to follow mine
  * (`{ what: 'follows', who }`), stopped (`{ what: 'stopped', who, why }`), or mine stopped following (`{ what:
  * 'ended', whom, why }`). `node` is the entry's body; `follows` the open follows seen, by the order's intent, which this
- * keeps (`{ who, whom }`).
+ * keeps (`{ who, whom, until }`, `until` the world time, µs, at which it runs out at the latest).
+ *
+ * The world tells the followed Soul of both (soulsimulation/soulsimulation#11754), and names on the end whom it was
+ * (field 8), so an end is told also to a client that did not see the follow begin.
  */
 export function followNotes(node, events, mine, follows) {
   const out = [];
   for (const ev of events) {
     if (ev.name === ORDER && ev.fields?.[2] === FOLLOW) {
-      const order = { who: node, whom: ev.fields[3] };
+      const order = { who: node, whom: ev.fields[3], until: Number(ev.fields[5] ?? NaN) };
       follows.set(String(ev.fields[1]), order);
       if (follows.size > 64) follows.delete(follows.keys().next().value);
       if (mine.includes(order.whom) && !mine.includes(node)) out.push({ what: 'follows', who: node });
-    } else if (ev.name === ORDER_ENDED && follows.has(String(ev.fields?.[1]))) {
-      const order = follows.get(String(ev.fields[1])), why = ev.fields[2] ?? null;
-      follows.delete(String(ev.fields[1]));
+    } else if (ev.name === ORDER_ENDED) {
+      const intent = String(ev.fields?.[1]), whom = ev.fields?.[8], why = ev.fields?.[2] ?? null;
+      const order = follows.get(intent) ?? (typeof whom === 'string' ? { who: node, whom } : null);
+      follows.delete(intent);
+      if (!order || order.away) continue; // (one gone from sight was told to have ended then)
       if (mine.includes(order.whom) && !mine.includes(order.who)) out.push({ what: 'stopped', who: order.who, why });
       else if (mine.includes(order.who)) out.push({ what: 'ended', whom: order.whom, why });
+    }
+  }
+  return out;
+}
+
+/** How long after its last moment a follow still open here is taken as run out, µs: its end may be on its way. */
+const LATE_US = 5_000_000;
+/** How long one who follows is out of sight before that is said, µs: a pillar passed is no end. */
+const GONE_US = 10_000_000;
+/** The client's own word for one who follows and is no longer in this Soul's sight. */
+export const OUT_OF_SIGHT = 'client:out-of-sight';
+
+/**
+ * The follows of `mine` by others that are over with no end told: the follower is out of the copy (`has(id)` false), or
+ * the follow's time is over (`now`, world µs). The world tells no end from inside a closed container, since that would
+ * tell where the follower is, so a client takes these as ended. One in sight again whose follow still runs is said to follow again.
+ */
+export function followsOver(follows, mine, has, now) {
+  const out = [];
+  for (const o of follows.values()) {
+    if (!mine.includes(o.whom) || mine.includes(o.who)) continue;
+    if (now > o.until + LATE_US) {
+      if (!o.away) out.push({ what: 'stopped', who: o.who, why: 'souls:order-expired' });
+      o.away = true; // (kept, so an end that comes later still is not told again)
+    } else if (has(o.who)) {
+      if (o.away) out.push({ what: 'follows', who: o.who });
+      Object.assign(o, { seen: now, away: false });
+    } else if (o.seen !== undefined && !o.away && now > o.seen + GONE_US) { // (one never in sight was told as it began)
+      o.away = true;
+      out.push({ what: 'stopped', who: o.who, why: OUT_OF_SIGHT });
     }
   }
   return out;
@@ -68,7 +103,7 @@ export function followNotes(node, events, mine, follows) {
 const ENDS = {
   'souls:order-cancelled': 'it was stopped', 'souls:order-replaced': 'another act took its place', 'souls:order-displaced': 'something else took the body it moved',
   'souls:order-expired': 'its time was over (an hour at most)', 'souls:order-target-gone': 'the one followed is gone', 'souls:no-way': 'there is no way to walk there',
-  'souls:follow-arrival-restart': 'the world started again',
+  'souls:follow-arrival-restart': 'the world started again', [OUT_OF_SIGHT]: 'you no longer see them',
 };
 /** Such a note with the other Soul's `name` and what happened as a `note`; its ids and the world's code (`why`) stay. `nameOf(id)`: null for one unknown. */
 export function followSaid(n, nameOf) {

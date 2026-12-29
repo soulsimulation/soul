@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../.
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, KINDS = join(root, 'kit/share/content/kinds');
 const SOULS = join(here, 'souls.mjs'), GOD = join(here, '../creator/souls-god.mjs');
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['lights-candle.json', 'lights/candle.json'], ['seating-chair.json', 'seating/chair.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['lights-candle.json', 'lights/candle.json'], ['seating-chair.json', 'seating/chair.json'], ['furniture-long_table.json', 'furniture/long_table.json']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
 
@@ -145,4 +145,39 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   const risen = soul('set-down', candle, 'next_to', chair, '--wait');
   assert.deepEqual([risen.ok, risen.phase, held()], [true, 'done', false], JSON.stringify(risen));
   assert.deepEqual([Boolean(risen.rose), reach ? risen.walked?.to === chair || stood(risen.walked) : risen.walked], reach ? [true, true] : [false, undefined], JSON.stringify(risen));
+
+  // On a long table: a word it does not take is refused and the candle stays in the hand; the way that refusal gives ends at the end walked
+  // to; and each answer says where on the top the candle stands, as the world has it.
+  const table = made(god('place', 'eden:long_table', '--in', ground, '--at', '35,0,-34'));
+  await waitFor(() => soul('object', table).ok === true);
+  takeFar();
+  for (const more of [['x=1', 'z=0'], ['east', 'end']]) {
+    const no = soul('set-down', candle, 'on', table, ...more, '--wait');
+    assert.deepEqual([no.ok, no.code, held()], [false, 'unknown-word', true], JSON.stringify(no));
+    assert.match(no.detail, /nothing was sent.*first walk to that end, as in walk 1 m E of <thing id>/);
+  }
+  const RESTS = /^on .+ \((\S+)\), (?:in its middle|(\d\.\d\d) m (\w+) of its middle), (\d\.\d\d) m from its (\w+) end$/;
+  for (const side of ['E', 'W']) {
+    if (!held()) { soul('act', `walk:${candle}`, '--wait'); assert.equal(soul('act', 'pick_up', candle, '--wait').phase, 'done'); }
+    assert.equal(soul('walk', '1', 'm', side, 'of', table, '--wait').phase, 'done');
+    const put = soul('set-down', candle, 'on', table, '--wait'), [, on, off, way, left, end] = RESTS.exec(put.rests ?? '') ?? [];
+    assert.deepEqual([put.ok, held(), on, way, end], [true, false, table, side, side], JSON.stringify(put));
+    assert.ok(Number(off) > 0.69 && Number(left) < 0.69, `in the last quarter of the top: ${put.rests}`);
+    // the creator's own view of the world has it there too, metres in the table's frame (the table's middle is its origin, to a centimetre)
+    const seen = god('describe', candle);
+    assert.equal(seen.in[0].id, table);
+    assert.ok(Math.sign(seen.at[0]) === (side === 'E' ? 1 : -1) && Math.abs(Math.hypot(seen.at[0], seen.at[2]) - Number(off)) < 0.02, `${put.rests}: ${seen.at}`);
+    assert.equal(soul('receipt', String(put.sequence)).receipt.rests, put.rests);
+  }
+  // From its long side the middle is in reach, and the answer says that it is there.
+  soul('act', `walk:${candle}`, '--wait');
+  assert.equal(soul('act', 'pick_up', candle, '--wait').phase, 'done');
+  assert.equal(soul('walk', '1', 'm', 'N', 'of', table, '--wait').phase, 'done');
+  const mid = soul('set-down', candle, 'on', table, '--wait');
+  assert.match(mid.rests ?? '', RESTS, JSON.stringify(mid));
+  assert.ok(Number(RESTS.exec(mid.rests)[4]) > 1, mid.rests);
+  // On the ground it is on no top: nothing is said of one.
+  soul('act', 'pick_up', candle, '--wait');
+  const down = soul('set-down', candle, 'here', '--wait');
+  assert.deepEqual([down.ok, down.rests], [true, undefined], JSON.stringify(down));
 });

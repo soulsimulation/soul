@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
 import { takeHomeLock } from '../home/lock.mjs';
+import { readSchedule } from '../schedule/schedule.mjs';
 import { COSTS, MOVED, ruleLocal, ruleOf, whenOf } from './rule.mjs';
 import { requestOf } from './request.mjs';
 
@@ -35,8 +36,9 @@ test('each <do> goes to the store that runs it: acts and steps to the schedule, 
   assert.deepEqual([steps.local, steps.steps, steps.name, steps.tellEnd], ['rule', ['act wave', 'wait 5m'], 'morning', true]);
   // Words heard are the one event whose acts the schedule keeps (as its JSON pattern); any other event wakes.
   assert.equal(requestOf(['rule', 'add', '{"event":"souls:said"}', 'act', 'wave']).when, '{"event":"souls:said"}');
+  // One act on any other event is a habit, on the owner's yes (../reflex/habit.test.mjs); steps wait for a time.
   for (const ev of ['act-ended', 'idle 30', 'soul-arrives', '{"event":"souls:move-ended"}']) {
-    assert.equal(requestOf(['rule', 'add', ev, 'act', 'wave']).refused, 'rule-when-do', ev);
+    assert.equal(requestOf(['rule', 'add', ev, 'act', 'wave']).refused, ev === 'act-ended' ? 'habit-after-an-act' : 'habit-needs-owner-yes', ev);
     assert.equal(requestOf(['rule', 'add', ev, 'act wave', 'wait 5m']).refused, 'rule-when-do', ev);
   }
   // A wake: at a time, the schedule's; on an event or a thing's state, a wake rule with its cooldown.
@@ -97,6 +99,9 @@ test('rule lists every rule of the Soul with what it costs; add and remove keep 
   const { rules } = ruleLocal({ do: 'list' }, { soulDir, stateFile, now });
   assert.deepEqual(rules.map((r) => [r.id, r.do, r.costs]), [
     [a.added.id, 'acts', COSTS.acts], [b.added.id, 'steps', COSTS.plan], [c.added.id, 'wake', COSTS.wake], ['w1', 'wake', COSTS.wake], ['r1', 'accept', COSTS.accept]]);
+  // each says in one line what it does, for the owner
+  assert.deepEqual(rules.map((r) => r.says), ['By itself, every day 07:30: sit:bench.', 'By itself, at 08:00 in the world: act wave, then wait 5m.',
+    'Its agent is woken at 2026-12-09T08:00:00.000Z: the market opens.', rules[3].says, `By itself, it accepts any offers, 0 of 10 times so far, until ${rules[4].expiresAt}.`]);
   assert.match(readFileSync(join(soulDir, 'memory', 'schedule.md'), 'utf8'), /name morning/);
   assert.equal(ruleLocal({ do: 'remove', id: 'morning' }, { soulDir, stateFile, now }).removed.name, 'morning');
   assert.equal(ruleLocal({ do: 'remove', id: a.added.id }, { soulDir, stateFile, now }).removed.id, a.added.id);
@@ -119,6 +124,10 @@ test('souls#7216: a steps rule\'s skipped runs are counted by its name, or by it
     const listed = ruleLocal({ do: 'list' }, { soulDir, stateFile });
     assert.deepEqual(listed.rules.map((r) => [r.name ?? r.id, r.skipped]), [[a.added.id, 2], ['walk', 1]]);
     assert.equal(listed.skipped.length, 1);
+    // once a run began, `plan` is that run's id: the steps are still said
+    const marks = Object.fromEntries(readSchedule(join(soulDir, 'memory', 'schedule.md')).entries.map((e) => [`${e.key}#1`, { at: Date.now(), plan: 'p1', over: 'refused' }]));
+    writeFileSync(stateFile, JSON.stringify({ schedule: { marks } }));
+    assert.deepEqual(ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => [r.plan, r.steps, r.says]), Array(2).fill(['p1', ['act wave'], 'By itself, every 5m: act wave.']));
   } finally { rmSync(soulDir, { recursive: true, force: true }); }
 });
 

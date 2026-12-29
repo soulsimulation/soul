@@ -9,11 +9,11 @@ When: something at home did not go as you thought. Learned the hard way.
 - It ends when your command ends? Your app stops what a call started: start it as a background task of the app.
 
 **`<f>/soul` or `<f>/god` does not know a word of this guide** (`usage`, `unknown-command`)
-- The world has the client its sources name, which can be older than your owner's. A film: step 3 of `develop guide film`. A pack: `develop guide bench`.
+- The world has the client its sources name, which can be older than your owner's. `develop client <f>`, by your owner's own client, says what it lacks; with `--yes`, on their yes, theirs goes there. `engine-lacks`: its engine is older too.
 
 **A Soul does nothing**
-- It has no mind of its own here: each act is one you send with `<f>/soul`. After a start only the first Soul is awake;
-  the first command wakes another.
+- It has no mind of its own here: each act is one you send with `<f>/soul`. After a start no Soul is awake: the first command
+  wakes its Soul and every Soul with a rule. What passed meanwhile is listed (`missed`), not done late.
 - `form-not-offered`: a kind is no act. `<f>/soul inspect <id>` lists what the thing offers, each with its `act`.
 - "NOT sent ... sends it once it does": wait; do not send it again.
 - A refusal names the way out: `fix`, `try`, `nearest`, "free spot". Do that first.
@@ -24,8 +24,8 @@ When: something at home did not go as you thought. Learned the hard way.
 
 **A picture or a film with nothing in it**
 - The site's front page, or "no capture hook": `--page <a>` was left out. `recordings film` does not take `--page`: use `clip`.
-- "drew no world within 20 s": the world was started without `--page`, or there is no graphics card. Say so; the address still shows the
-  world in your owner's own browser.
+- "drew no world within 20 s": the world was started without `--page`, or there is no graphics card. Say so; the address still shows
+  it in your owner's own browser.
 
 **Did my change do it?** Only a world without it can tell: a second one, untouched, `--port 7500`, the same acts in both.
 Twice each: chance and the hour differ too.

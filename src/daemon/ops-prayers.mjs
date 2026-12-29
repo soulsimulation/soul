@@ -61,7 +61,8 @@ export function onPrayerText(f) {
   if (f.reply) {
     const { n, refused, ...rest } = f.reply;
     answeredPrayer(n);
-    replies.get(n)?.(refused ? { ok: false, code: refused } : rest);
+    const answer = replies.get(n);
+    if (typeof answer === 'function') answer(refused ? { ok: false, code: refused } : rest);
     return true;
   }
   const a = f.answered;

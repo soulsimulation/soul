@@ -10,6 +10,7 @@
 
 import { quotedWords } from '../cli/command-names.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { plainWords } from './things.mjs';
 
 /** The most things an answer lists. */
 export const CHOICES_MOST = 5;
@@ -87,14 +88,26 @@ export function theOne(plan, asked, { sure = false } = {}) {
   if (!list.length) return null;
   const rows = got.some ?? some(plan, list.map((n) => ({ n }))), where = said ? ` ${said.how} "${said.place}"` : '';
   throw fail('name-ambiguous', list.length === 1 ? `nothing is called "${said?.name ?? asked}"${where}; one name holds the words: ${NOTHING}`
-    : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, ...told(rows) });
+    : `${list.length} things are called "${said?.name ?? asked}"${where}${sure ? `: ${NOTHING}` : ''}`, { asked, exact, ...told(rows) });
 }
 
+/** The one node of `space` (space.mjs) called exactly `asked`, null for none: for a word that is first of all something else (a
+ *  kind). Several called exactly so: `name-ambiguous`, as `theOne` says it; names that only hold the word are none. */
+export function theOneCalled(space, asked) {
+  try { return space.find(asked, { sure: true }); } catch (e) {
+    if (e.code !== 'name-ambiguous') throw e;
+    return e.exact ? space.find(asked) : null;
+  }
+}
+
+/** What of a request the daemon makes its operations of may be a name (`land flatten --in Market`), by its verb. */
+const IN_WORLD = { land: ['in', 'near', 'ref'], place: ['in', 'near'], clone: ['ref'], move: ['refs'] };
 /** The words of an edit that may be names: its operations' nodes and parents, and what its relation is to. */
-function namesIn(ops, relation) {
+function namesIn(ops, relation, world) {
   const made = new Set((ops ?? []).map((o) => o?.name).filter((n) => typeof n === 'string')), out = [];
   const add = (holder, key) => { const v = holder?.[key]; if (typeof v === 'string' && v && !FULL_ID.test(v) && !XZ.test(v) && !made.has(v)) out.push({ holder, key, asked: v }); };
   for (const o of ops ?? []) for (const k of ['node', 'in']) add(o, k);
+  for (const k of IN_WORLD[world?.verb] ?? []) if (Array.isArray(world[k])) world[k].forEach((_, i) => add(world[k], i)); else add(world, k);
   if (relation) {
     for (const k of ['beside', 'on', 'near', 'inside', 'against', 'along', 'fill']) add(relation, k);
     if (!/^(n|ne|e|se|s|sw|w|nw)$/.test(relation.facing ?? 'n')) add(relation, 'facing');
@@ -103,18 +116,24 @@ function namesIn(ops, relation) {
   return out;
 }
 
+/** Whether `n` is drawn as an area of the open ground: it has an outline and is no room or floor. */
+const isArea = (space, n) => Boolean(space.planOf(n.id)?.outline) && !/:(room|floor)$/.test(String(n.kind).split('@')[0]);
+const same = (a, b) => plainWords(a) === plainWords(b);
+
 /**
  * The names in an edit turned into ids where they stand, before anything is worked out on them. `find(asked)` is the
  * plan's (`theOne`, sure), `plan()` reads it once and only when there is a name. What nothing is called stays as it is
  * and is refused as before. → `[{ asked, id }]`, what was taken for what.
  */
-export async function meantIds({ ops, relation }, plan) {
-  const words = namesIn(ops, relation), meant = [];
+export async function meantIds({ ops, relation, world }, plan) {
+  const words = namesIn(ops, relation, world), meant = [];
   if (!words.length) return meant;
   const space = await plan();
   for (const { holder, key, asked } of words) {
     const n = space.find(asked, { sure: true });
     if (!n || String(n.id) === asked) continue;
+    // a named area stays a name: by its name `--in` means what stands inside it, by its id only what is under it (things.mjs, selectIn)
+    if (holder === world && world.verb === 'place' && key === 'in' && isArea(space, n) && same(n.name, asked)) continue;
     holder[key] = String(n.id);
     if (!meant.some((m) => m.asked === asked)) meant.push({ asked, id: String(n.id) });
   }

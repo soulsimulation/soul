@@ -6,6 +6,7 @@
 // second run keeps everything and pairs nothing. WORLDD, GATEWAYD, DIRECTORYD, TESTWORLD and SOULS_REPLICA_PKG name a
 // build (a souls checkout's engine build); the catalogue's hashes stand for models no page draws here.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';

@@ -196,16 +196,17 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(opsOf('place', ['lamp', '--in', 'aa-0', '--at', '0,0,0', '--row', '2', '--gap', '1', '--along', 'z']).map((o) => o.at), [[0, 0, -500], [0, 0, 500]]);
   assert.deepEqual(opsOf('place', ['lamp', '--in', 'aa-0', '--at', '0,0,0', '--grid', '2x2', '--gap', '1,3']).map((o) => o.at),
     [[-500, 0, -1500], [500, 0, -1500], [-500, 0, 1500], [500, 0, 1500]]);
-  for (const bad of [['--row', '3'], ['--row', '3', '--gap', '0', '--at', '0,0,0'], ['--grid', '9x9', '--gap', '1', '--at', '0,0,0'], ['--row', '3', '--grid', '2x2', '--gap', '0.001', '--at', '0,0,0'], ['--grid', '2x2', '--gap', '1', '--along', 'z', '--at', '0,0,0']])
+  for (const bad of [['--row', '3'], ['--row', '3', '--gap', '0', '--at', '0,0,0'], ['--grid', '17x17', '--gap', '1', '--at', '0,0,0'], ['--row', '3', '--grid', '2x2', '--gap', '0.001', '--at', '0,0,0'], ['--grid', '2x2', '--gap', '1', '--along', 'z', '--at', '0,0,0']])
     assert.throws(() => opsOf('place', ['lamp', '--in', 'aa-0', ...bad]), (e) => e.code === 'usage', bad.join(' '));
-  assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }] });
+  assert.deepEqual(requestOf(['check', 'remove', 'aa-3']).req, { op: 'check', ops: [{ op: 'remove', node: 'aa-3' }], taking: { owned: false, waits: false } });
   assert.throws(() => opsOf('move', ['aa-3']), /move <id> --at/);
   assert.deepEqual(opsOf('hours', ['aa-3', '--open', '09:00-13:00@sat,sun']), [{ op: 'set', node: 'aa-3', field: 81, value: [[2, 96, 9 * 3_600_000_000, 13 * 3_600_000_000]] }]);
   assert.deepEqual(opsOf('hours', ['aa-3', '--closed']), [{ op: 'set', node: 'aa-3', field: 81, value: [] }]);
   assert.throws(() => opsOf('hours', ['aa-3']), /hours <id> --open/);
   // A creator's look is G10's shot of a place, thing or Soul by name or id; its usage is checked before anything runs.
   assert.deepEqual(requestOf(['look', 'market', '--out', 'm.jpg', '--size', '640x360']), { look: ['market', '--out', 'm.jpg', '--size', '640x360'], creator: undefined });
-  assert.throws(() => requestOf(['look']), (e) => e.code === 'usage');
+  assert.deepEqual(requestOf(['look']).look, [], 'with no name: what was just made (soulsimulation/soulsimulation#11473)');
+  assert.throws(() => requestOf(['look', 'market', '--from', 'up']), (e) => e.code === 'usage');
   assert.throws(() => requestOf(['look', 'market', '--out', 'm.gif']), /png or .jpg/);
   assert.throws(() => requestOf(['look', 'picture', 'f.png']), /look <place/);
   assert.deepEqual(requestOf(['free', '10x8', '--near', 'plaza']), { space: 'free', args: ['10x8', '--near', 'plaza'], creator: undefined });
@@ -219,7 +220,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(eventOps({ into: 'aa-3', words: 'party', start: 5, minutes: 2, place: 'aa-9' }),
     [{ op: 'place', name: 1, kind: 'eden:calendar_entry', in: 'aa-3', fields: { 28: 5, 29: 120_000_005, 30: { words: 'party' } } },
       { op: 'link', name: 2, type: 'eden:place', ends: [1, 'aa-9'], owner: 0, bare: true }]);
-  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '9am'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
+  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '25:00'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
     assert.throws(() => requestOf(['event', ...bad]), (e) => e.code === 'usage', bad.join(' '));
   }
   // #3695: the world's verbs go to the daemon as words; it makes their sets on the world node from its copy.
@@ -261,15 +262,17 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   assert.match(softer.did, /storm: clouds 100%, rain 40%/, 'the kind in force is kept');
   const now = await god('weather'); // soulsimulation/soulsimulation#11526: alone it says what the weather is
   assert.deepEqual([now.ok, now.sent, /^storm \(rain 40%\)( until at least \d\d:\d\d|$)/.test(now.weather)], [true, false, true], JSON.stringify(now));
-  for (const [args, code] of [[['weather', '--clouds', '2'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
+  for (const [args, code] of [[['weather', '--clouds', '200'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
   }
   assert.equal((await god('check', 'sky', '--palette', 'eden-summer')).ok, true);
-  const dusk = await god('sky', '--palette', 'dusk'); // soulsimulation/soulsimulation#11318: an hour, no colour
-  assert.equal(dusk.code, 'sky.palette-hour', JSON.stringify(dusk));
-  assert.match(dusk.detail, /time 18:45/); assert.match(dusk.fix, /time <HH:MM>/);
+  // soulsimulation/soulsimulation#11318: dusk is an hour, no colour. Refused with `time 18:45` until #11607; now that is what it does, and says
+  const dusk = await god('sky', '--palette', 'dusk');
+  assert.equal(dusk.ok, true, JSON.stringify(dusk));
+  assert.match(dusk.did, /^dusk is an hour: the sky is shown at 18:45, and stays there until time live/);
+  assert.equal((await god('time', 'live')).ok, true);
   const sky = await god('sky', '--palette', 'mars-desert');
   assert.equal(sky.ok, true, JSON.stringify(sky));
   assert.equal((await god('sky', '--palette', 'purple')).code, 'sky.palette-unknown');
@@ -355,7 +358,9 @@ test('time stages the hour the page shows; the page source reads it; the world c
   assert.equal(staged.ok, true, JSON.stringify(staged));
   const shown = await settled((r) => r?.skyHour === 18.5 * 3_600_000_000);
   assert.equal(clockOf(shown.fields), clockOf(before.fields), 'the calendar and the world clock\'s mapping are unchanged');
-  for (const [args, code] of [[['time', '25:00'], 'time.form'], [['time'], 'time.form'], [['time', '--speed', '2'], 'time.never-stops'], [['time', '--pause'], 'time.never-stops']]) {
+  const alone = await god('time'); // soulsimulation/soulsimulation#11607: with nothing after it, the hour as it is
+  assert.deepEqual([alone.ok, alone.sent, alone.shown], [true, false, '18:30'], JSON.stringify(alone));
+  for (const [args, code] of [[['time', '25:00'], 'time.form'], [['time', '--speed', '2'], 'time.never-stops'], [['time', '--pause'], 'time.never-stops']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix, 'a refusal says what to do');
@@ -369,7 +374,7 @@ test('time stages the hour the page shows; the page source reads it; the world c
   assert.equal(t.ok, true, JSON.stringify(t));
   assert.deepEqual(t.rows.map((r) => [r.verb, r.ok, r.code ?? null]), [
     ['time', true, null], ['time', false, 'time.never-stops'], ['time', false, 'time.never-stops'], ['time', false, 'time.form'],
-    ['time', false, 'time.form'], ['time', true, null], ['check time', true, null],
+    ['time', true, null], ['time', true, null], ['check time', true, null],
   ]);
   assert.ok(t.rows.every((r) => !Number.isNaN(Date.parse(r.at))), 'each row has its time');
   assert.match(t.rows[3].detail, /time <HH:MM \| live>/, 'a refusal keeps its reason');
@@ -1150,18 +1155,41 @@ test('#3697: a creator defines a kind and a kit of its own, places one and is re
   const bell = await god('define', record);
   assert.equal(bell.ok, true, JSON.stringify(bell));
   assert.match(bell.defines[0], /^garden:bell@/);
-  // Each refusal by name: the copy refuses what it can see, before anything is sent.
+  // soulsimulation/soulsimulation#11577: the boat of `help kinds` is taken as it is written there: a loft, a hole, planks, a name
+  const boat = join(dir, 'boat.kit.json');
+  writeFileSync(boat, /```json\n([\s\S]*?)```/.exec(readFileSync(new URL('../../skills/creator/kinds.md', import.meta.url), 'utf8'))[1]);
+  const hull = await god('define-kit', boat, '--ns', 'garden');
+  assert.equal(hull.ok, true, JSON.stringify(hull));
+  assert.match(hull.defines[0], /^garden:boat@/);
+  // The very same record again is there already: no refusal, and nothing sent; as a batch of it alone too.
   const again = await god('define-kit', kit, '--ns', 'garden');
-  assert.equal(again.code, 'kind.collision');
-  assert.equal(again.sent, false);
-  assert.match(again.fix, /defined already/);
+  assert.deepEqual([again.ok, again.sent, again.defines, again.code], [true, false, [full], undefined], JSON.stringify(again));
+  assert.ok((await god('describe')).kinds[full], 'and it is the one the world has');
+  const inBatch = await god('batch', JSON.stringify([{ op: 'define', name: 1, entry: readFileSync(record, 'utf8') }]));
+  assert.deepEqual([inBatch.ok, inBatch.code, inBatch.sent], [true, undefined, false], JSON.stringify(inBatch));
+  // beside other operations it is left out, and what is made of it is made of the one there
+  const withMore = await god('batch', JSON.stringify([{ op: 'define', name: 1, entry: readFileSync(record, 'utf8') }, { op: 'place', name: 2, kind: { defined: 1 }, in: roomId, at: [1, 0, 2] }]));
+  assert.deepEqual([withMore.ok, withMore.left_out], [true, [{ op: 0, kind: bell.defines[0] }]], JSON.stringify(withMore));
+  assert.equal((await god('describe')).nodes.find((n) => n.id === withMore.names['2'])?.kind, 'garden:bell');
+  assert.equal((await god('remove', withMore.names['2'])).ok, true);
+  // Each refusal by name: the copy refuses what it can see, before anything is sent.
   const theirs = await god('define-kit', kit, '--ns', 'eden');
   assert.equal(theirs.code, 'kind.namespace');
   const inUse = await god('remove', kindNode.id);
   assert.equal(inUse.code, 'kind.in-use');
   const program = join(dir, 'row.kit.json');
-  writeFileSync(program, JSON.stringify({ name: 'row', shapes: [{ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], repeat: { n: 3, step: [2, 0, 0] } }] }));
-  assert.equal((await god('define-kit', program)).code, 'kit.program');
+  const row = (more) => writeFileSync(program, JSON.stringify({ name: 'row', shapes: [{ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], ...more }] }));
+  row({ radial: { n: 3 } });
+  const other = await god('define-kit', program, '--ns', 'garden');
+  assert.deepEqual([other.code, /help repeat/.test(other.fix)], ['kit.program', true], JSON.stringify(other));
+  // soulsimulation/soulsimulation#11652: `repeat` is one such program that is taken: the world holds each box by itself, and no repeat
+  row({ repeat: { n: 3, step: [2, 0, 0] } });
+  const three = await god('define-kit', program, '--ns', 'garden'), held = join(dir, 'row.souls.json');
+  assert.equal(three.ok, true, JSON.stringify(three));
+  assert.match(three.shapes, /^1 written, 3 sent/);
+  assert.equal((await god('export', held)).ok, true);
+  const kept = JSON.parse(readFileSync(held, 'utf8')).nodes.find((n) => n.fields?.[1] === three.defines[0]);
+  assert.deepEqual(JSON.parse(Buffer.from(kept.fields[2].hex, 'hex').toString('utf8')).geometry.parts.map((p) => [p.at, p.repeat]), [[[0, 500, 0], undefined], [[2000, 500, 0], undefined], [[4000, 500, 0], undefined]]);
   // Removing the thing and its kind together is fine.
   const both = await god('batch', JSON.stringify([{ op: 'remove', node: bathId }, { op: 'remove', node: kindNode.id }]));
   assert.equal(both.ok, true, JSON.stringify(both));
@@ -1323,7 +1351,7 @@ test('R8a: a row and a grid are one edit each, all or none, centred on --at; a g
   assert.deepEqual(lamps.map((x) => x.at).sort((a, b) => a[0] - b[0]), [[2.4, 0, 3], [3, 0, 3], [3.6, 0, 3]], 'the row, centred on --at');
   assert.equal(items.length, 4, 'four items in the copy');
   // too many for one edit: refused by the command, nothing sent
-  const most = await god('place', 'lamp', '--in', roomId, '--at', '0,0,0', '--grid', '9x9', '--gap', '0.5');
+  const most = await god('place', 'lamp', '--in', roomId, '--at', '0,0,0', '--grid', '17x17', '--gap', '0.5');
   assert.equal(most.code, 'usage', JSON.stringify(most));
 });
 
@@ -1423,6 +1451,27 @@ test('souls#6471: uploads lists the world\'s files and its quota; a used one is 
   assert.equal((await god('uploads', 'remove', b.hash)).code, 'upload.unknown');
   assert.equal((await god('uploads', 'remove', 'abc')).code, 'usage');
   assert.equal((await god('uploads', 'extra')).code, 'usage');
+});
+
+test('soulsimulation/soulsimulation#11484: a thing is placed by the name of a kind the same list defines, and another of the name is told', async () => {
+  await connected();
+  const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
+  const made = await god('place', 'room', '--in', place.id, '--at', '151,0,151');
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const roomId = made.names['1'];
+  const record = (high) => ({ format: 'souls-entry/1', kind: 'q:lantern', owner: 'thing', geometry: { bounds_mm: [300, high, 300] }, text: { card: `A lantern ${high} mm high.` } });
+  const list = (high, kind, x) => JSON.stringify([{ op: 'define', name: 1, entry: record(high) }, { op: 'place', name: 2, kind, in: roomId, at: [x, 0, 2] }]);
+  const checked = await god('check', 'batch', list(400, 'q:lantern', 1));
+  assert.deepEqual([checked.ok, checked.revisions], [true, undefined], JSON.stringify(checked));
+  const first = await god('batch', list(400, 'q:lantern', 1));
+  assert.deepEqual([first.ok, first.revisions], [true, undefined], JSON.stringify(first));
+  const second = await god('batch', list(500, 'lantern', 2)); // the world has a lantern now: this list's is meant, and it is said
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.ok(second.defines[0].split('@1220')[1].startsWith(second.revisions['q:lantern'].split('@')[1]) && second.defines[0] !== first.defines[0], JSON.stringify(second));
+  const nodes = await god('describe'), kinds = [first, second].map((a) => nodes.nodes.find((n) => n.id === a.names['2'])?.kind);
+  assert.ok(kinds.every((k) => /lantern/.test(k)), JSON.stringify(kinds));
+  assert.equal((await god('describe', second.names['2'])).revision, second.revisions['q:lantern'], 'and it is the second one that stands there');
+  for (const a of [first, second]) assert.equal((await god('remove', a.names['2'])).ok, true);
 });
 
 test('#4022: in a world that holds uploads for review, souls-god reports a held upload as held, and it is not served', async () => {

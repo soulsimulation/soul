@@ -1,6 +1,6 @@
 // What test/guard.mjs lets a test see: its own homes and clients, and no others, here and in a program it starts.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
@@ -156,6 +156,33 @@ test('a test file that ends red says how: its code, and who called process.exit;
   assert.match(words('leaves', `function leave() { process.exit(3); } leave();`), /leaves\.test\.mjs ended with code 3 after \d+ ms; .*process\.exit was called[^]*at leave /);
   assert.match(words('fails', `import test from 'node:test'; test('a', () => { throw new Error('no'); });`), /fails\.test\.mjs ended with code 1 .*nobody called process\.exit/);
   assert.equal(words('passes', `import test from 'node:test'; test('a', () => {});`), '');
+});
+
+test('a file that could only wait is ended and says why: a port refused, a program not there; and one whose runner is gone, with what it started', { skip: process.platform === 'win32' && 'no process there is told that its runner is gone' }, async () => {
+  const { NODE_TEST_CONTEXT: _c, ...alone } = env, node = [`--import=${pathToFileURL(GUARD).href}`];
+  const at = (name, code) => { const f = join(mine, `${name}.test.mjs`); writeFileSync(f, code); return f; };
+  const waiting = (name, before) => spawnSync(process.execPath, [...node, at(name, `import { before, test } from 'node:test'; import { createServer } from 'node:net'; import { spawn } from 'node:child_process';
+    setInterval(() => {}, 1000); before(async () => { ${before} }); test('a', () => {});`)], { env: alone, encoding: 'utf8', timeout: 20_000 });
+  const port = waiting('port', `const s = createServer(); s.listen = () => setImmediate(() => s.emit('error', Object.assign(new Error('listen EPERM: 127.0.0.1'), { code: 'EPERM', syscall: 'listen' }))); await new Promise((ok) => s.listen(0, '127.0.0.1', ok));`);
+  assert.equal(port.status, 1); assert.match(port.stderr, /port\.test\.mjs: listen EPERM: 127\.0\.0\.1, so the file is ended/);
+  const none = waiting('none', `const p = spawn(${JSON.stringify(join(mine, 'worldd'))}); await new Promise((ok) => p.stdout.once('data', ok));`);
+  assert.equal(none.status, 1); assert.match(none.stderr, /none\.test\.mjs: spawn .*worldd ENOENT, so the file is ended/);
+  // The rows that need no port are told all the same, and a file that can end by itself is not kept.
+  const told = spawnSync(process.execPath, [...node, '--test-reporter=spec', at('told', `import { test } from 'node:test'; import { createServer } from 'node:net';
+    test('needs a port', async () => { const s = createServer(); setImmediate(() => s.emit('error', Object.assign(new Error('listen EPERM: 127.0.0.1'), { code: 'EPERM', syscall: 'listen' }))); await new Promise((ok) => setTimeout(ok, 50)); });
+    test('needs none', () => {});`)], { env: alone, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(told.status, 1); assert.match(told.stdout, /✖ needs a port/); assert.match(told.stdout, /✔ needs none/); assert.doesNotMatch(told.stderr, /is ended/);
+  // The runner is ended the hard way; the file it ran and that file's own program write their numbers first.
+  const ids = join(mine, 'ids'), f = at('orphan', `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { test } from 'node:test';
+    test('a', async () => { const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(ids)}, process.pid + ' ' + p.pid); await new Promise(() => setInterval(() => {}, 1000)); });`);
+  const runner = spawn(process.execPath, ['--test', f], { env: { ...alone, NODE_OPTIONS: node[0] }, stdio: 'ignore' }), until = Date.now() + 20_000, wait = () => new Promise((ok) => setTimeout(ok, 50));
+  const read = () => { try { return readFileSync(ids, 'utf8').split(' ').map(Number); } catch { return []; } }, goes = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  while (read().length < 2 && Date.now() < until) await wait();
+  runner.kill('SIGKILL');
+  const both = read();
+  while (both.some(goes) && Date.now() < until) await wait();
+  const still = both.filter(goes); for (const pid of still) process.kill(pid, 'SIGKILL');
+  assert.deepEqual([both.length, still], [2, []]);
 });
 
 // A home of another name, as SOULS_HOME may give it: nothing in its path says it is one.

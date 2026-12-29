@@ -11,6 +11,7 @@
 // its own test and a few outlines (the places are kept in a grid of GRID_MM cells by their boxes), not the world's.
 
 import { middleOn, placeIn } from './laid.mjs';
+import { goes } from './roams.mjs';
 import { dirOf } from '../view/where.mjs';
 
 const ONE = 2 ** 30;
@@ -46,10 +47,10 @@ export function inRing(pts, x, z) {
 /** How far (x, z) is from the ring `pts`, the same units: 0 inside it. */
 export const fromRing = (pts, x, z) => toRing(pts, x, z).d;
 /** That distance `d`, and the step there (`dx`, `dz`), in the outline's own unit; nothing inside. */
-export function toRing(pts, x, z) {
-  let best = { d: 0, dx: 0, dz: 0 };
-  if (inRing(pts, x, z)) return best;
-  best = { d: Infinity, dx: 0, dz: 0 };
+export const toRing = (pts, x, z) => (inRing(pts, x, z) ? { d: 0, dx: 0, dz: 0 } : toEdge(pts, x, z));
+/** How far (x, z) is from the line of the ring itself, inside it or out, and the step there. */
+export function toEdge(pts, x, z) {
+  let best = { d: Infinity, dx: 0, dz: 0 };
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [xi, zi] = pts[i], [xj, zj] = pts[j], dx = xj - xi, dz = zj - zi, l = dx * dx + dz * dz;
     const t = l ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / l)) : 0;
@@ -77,13 +78,13 @@ export function insideOf(rows) {
   if (done) return done;
   const was = kept, frames = new Map();
   /** A row's frame in the world's (µm, a unit quaternion), the same object while its pose and its parents' are. A thing
-   *  the world itself moves is in the places its home is in. */
+   *  the world itself moves is in the places its home is in; a Soul aboard it is where it is (`aboard`). */
   const frameOf = (id, depth = 0) => {
     const has = frames.get(id);
     if (has) return has.f;
     const r = rows.get(id);
     if (!r || depth > 64) return null;
-    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = r.roam ? r.pos : placeIn(rows, r), rot = r.rot, level = r.level;
+    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = goes(r) ? r.pos : placeIn(rows, r), rot = r.rot, level = r.level;
     const old = was.frames.get(id);
     if (old && old.up === up && old.level === level && same(old.pos, pos) && same(old.rot, rot)) { frames.set(id, old); return old.f; }
     const p = pos ?? [0, 0, 0], q = rot ?? [ONE, 0, 0, 0];
@@ -113,10 +114,12 @@ export function insideOf(rows) {
     if ((cx1 - cx0 + 1) * (cz1 - cz0 + 1) > WIDE_CELLS) { wide.push(g); continue; }
     for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) { const k = `${cx},${cz}`; (grid.get(k) ?? grid.set(k, []).get(k)).push(g); }
   }
-  /** Where a row is, [x, z] mm in the world's frame: a thing laid on an outline (a court) at its outline's middle. */
-  const spots = new Map();
+  /** Where a row is, [x, z] mm in the world's frame: a thing laid on an outline (a court) at its outline's middle, and one that is nowhere
+   *  but by its outline (a wood, a flower garden: it stands at the world's origin) at a point in it. Such a one is in no place smaller than
+   *  itself (`sizes`, m²). */
+  const spots = new Map(), sizes = new Map();
   const spotOf = (r, f) => {
-    if (!spots.has(r.id)) { const m = middleOn(r), p = m ? turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]) : f.pos; spots.set(r.id, [p[0] / 1000, p[2] / 1000]); }
+    if (!spots.has(r.id)) { const on = middleOn(r), own = on || f.pos[0] !== 0 || f.pos[2] !== 0 ? null : onShape(r), m = on ?? own?.at, p = m ? turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]) : f.pos; spots.set(r.id, [p[0] / 1000, p[2] / 1000]); if (own) sizes.set(r.id, own.area); }
     return spots.get(r.id);
   };
   /** The storey a row stands on (its nearest floor's level) and whether `building` is above it. */
@@ -146,23 +149,41 @@ export function insideOf(rows) {
     // A place's own point is its box's middle (it stands at the ground's origin); it is held only by larger places.
     const [x, z] = self ? [(self.box[0] + self.box[2]) / 2, (self.box[1] + self.box[3]) / 2] : spotOf(r, f);
     const old = was.held.get(r.id);
-    if (old && old.f === f && old.self === self && old.x === x && old.z === z && !inChanged(x, z)) { held.set(r.id, old); continue; }
+    if (old && old.f === f && old.self === self && old.x === x && old.z === z && old.size === sizes.get(r.id) && !inChanged(x, z)) { held.set(r.id, old); continue; }
     const near = grid.get(`${Math.floor(x / GRID_MM)},${Math.floor(z / GRID_MM)}`) ?? NONE;
-    const list = [...near, ...wide].filter((g) => holdsRow(g, r, x, z) && (!self || g.area > self.area)).sort(nearer);
-    held.set(r.id, { f, self, x, z, list: list.length ? list : NONE });
+    const list = [...near, ...wide].filter((g) => holdsRow(g, r, x, z) && (self ? g.area > self.area : !(g.area < sizes.get(r.id)))).sort(nearer);
+    held.set(r.id, { f, self, x, z, size: sizes.get(r.id), list: list.length ? list : NONE });
   }
   kept = { frames, held, geo, all };
+  /** soulsimulation/soulsimulation#11169: where a Soul is that is aboard a thing the world moves, [x, z] mm, worked out at each
+   *  ask, since nothing in the copy changes as it goes; null for any other row. */
+  const above = (r) => { const up = [r]; for (let at = rows.get(r.parent); at && up.length < 64; at = rows.get(at.parent)) up.push(at); return up; };
+  const riders = new Set([...rows.values()].filter((r) => r.soul !== undefined && above(r).some(goes)).map((r) => r.id));
+  const aboard = (id) => {
+    if (!riders.has(id)) return null;
+    const up = above(rows.get(id));
+    let f = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
+    for (const one of up.reverse()) f = { pos: turn(f.rot, placeIn(rows, one) ?? [0, 0, 0]).map((c, k) => c + f.pos[k]), rot: times(f.rot, one.rot ?? [ONE, 0, 0, 0]) };
+    return [f.pos[0] / 1000, f.pos[2] / 1000];
+  };
   let holds = null;
   const out = {
     places,
-    of: (id) => held.get(id)?.list ?? NONE,
-    /** The ids of the rows a place holds, worked out when first asked. */
+    of: (id) => {
+      const at = aboard(id);
+      return at ? [...places.values()].filter((g) => holdsRow(g, rows.get(id), ...at)).sort(nearer) : held.get(id)?.list ?? NONE;
+    },
+    /** The ids of the rows a place holds, worked out when first asked; whoever is aboard a thing under way, at each ask. */
     holds: (id) => {
-      if (!holds) { holds = new Map(); for (const [row, h] of held) for (const g of h.list) (holds.get(g.id) ?? holds.set(g.id, []).get(g.id)).push(row); }
-      return holds.get(id) ?? NONE;
+      if (!holds) { holds = new Map(); for (const [row, h] of held) if (!riders.has(row)) for (const g of h.list) (holds.get(g.id) ?? holds.set(g.id, []).get(g.id)).push(row); }
+      const g = riders.size ? places.get(id) : null, still = holds.get(id) ?? NONE;
+      const now = g ? [...riders].filter((one) => held.has(one) && holdsRow(g, rows.get(one), ...aboard(one))) : NONE;
+      return now.length ? [...still, ...now] : still;
     },
     /** The row's point in the world's frame, `[x, z]` mm (a place's: its box's middle), or null. */
     point: (id) => {
+      const on = aboard(id);
+      if (on) return on;
       const g = places.get(id), r = rows.get(id), f = frames.get(id)?.f;
       return g ? [(g.box[0] + g.box[2]) / 2, (g.box[1] + g.box[3]) / 2] : f && r ? spotOf(r, f) : null;
     },
@@ -171,20 +192,39 @@ export function insideOf(rows) {
   return out;
 }
 
+/** Of a row's outline (field 11), its area, m² (a little less, so that its own place still holds it), and a point in it, `at`, [x, z] µm in its own frame: its middle, or, where that lies outside
+ *  it (a bent wood), the middle of the widest stretch beside it; null for a row with none. */
+function onShape(r) {
+  const own = r.fields?.get?.(11) ?? r.fields?.get?.(11n);
+  if (!Array.isArray(own) || own.length < 3) return null;
+  const ring = own.map((p) => p.map(Number)), [xs, zs] = [0, 1].map((k) => ring.map((p) => p[k])), x = (Math.min(...xs) + Math.max(...xs)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const area = ringArea(ring) - 0.1;
+  if (inRing(ring, x, z)) return { at: [x * 1000, z * 1000], area };
+  const cuts = ring.flatMap(([a, b], i) => { const [c, d] = ring[(i + 1) % ring.length]; return (b > z) !== (d > z) ? [a + ((z - b) * (c - a)) / (d - b)] : []; }).sort((a, b) => a - b);
+  let best = null;
+  for (let i = 0; i + 1 < cuts.length; i += 2) if (!best || cuts[i + 1] - cuts[i] > best[1] - best[0]) best = [cuts[i], cuts[i + 1]];
+  return best && { at: [((best[0] + best[1]) / 2) * 1000, z * 1000], area };
+}
+
 /** Nearest first: a place in a building before one with none, a deeper building first, then the smaller area. */
 const nearer = (a, b) => (b.depth - a.depth) || (a.area - b.area) || (a.id < b.id ? -1 : 1);
+
+/** The area of a ring in mm, m². */
+function ringArea(ring) {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
+  return Math.abs(a) / 2 / 1e6;
+}
 
 /** A place's ring in the world's frame (mm), its box and area (m²), its building and storey, and its building's depth. */
 function placeGeo(r, f, rows) {
   const ring = r.outline.map(([x, z]) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [(p[0] + f.pos[0]) / 1000, (p[2] + f.pos[2]) / 1000]; });
   const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-  let a = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
   const w = r.within, building = w?.in !== undefined ? rows.get(w.in) : null;
   let depth = -1;
   if (building) { depth = 0; for (let at = building; at?.parent && depth < 64; at = rows.get(at.parent)) depth++; }
   return {
-    n: ++serial, id: r.id, row: r, ring, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], area: Math.abs(a) / 2 / 1e6, depth,
+    n: ++serial, id: r.id, row: r, ring, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], area: ringArea(ring), depth,
     ...(w?.in !== undefined ? { in: w.in } : {}), ...(w?.level !== undefined ? { level: w.level } : {}),
   };
 }

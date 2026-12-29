@@ -17,8 +17,7 @@ const GUIDE = [CORE, ...Object.values(PAGES)].join('\n');
 const SHAPE = 'node ~/.souls/soul.mjs god';
 /** Back-ticked spans that start with `node ` but are not commands to run as written. */
 // souls#6931: the Start's one setup step for pictures, the client's own `recordings setup`, is the one command not `god`'s.
-// soulsimulation/soulsimulation#11550: a script of the agent's own, which it runs itself: it is code, so its app asks for it by its own name.
-const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/.souls/soul.mjs', 'node ~/.souls/soul.mjs recordings setup --yes', 'node ~/.souls/models-own/dragon_statue.mjs']);
+const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/.souls/soul.mjs', 'node ~/.souls/soul.mjs recordings setup --yes']);
 /** What a command never has: each is a second program, a new approval or a home of its own. */
 const FORBIDDEN = [' | ', ' > ', '&&', 'cd ', 'SOULS_HOME=', '--home'];
 /** Where a command starts: the client, or a shell habit the guide must not teach. */
@@ -40,7 +39,7 @@ test('every position in an example is metres, not millimetres', () => {
   // A kind's record (`souls-entry/1`, help acts) is the one thing in millimetres: a block that is one is passed over.
   const isRecord = (text) => { try { return JSON.parse(withoutNotes(text)).format === 'souls-entry/1'; } catch { return false; } };
   const far = [], guide = GUIDE.replace(/```json\n([\s\S]*?)```/g, (block, text) => (isRecord(text) ? '' : block));
-  assert.ok(guide.length < GUIDE.length && guide.includes('"birdbath"'), 'the record is passed over, the kit is read');
+  assert.ok(guide.length < GUIDE.length && guide.includes('"boat"'), 'the record is passed over, the kit is read');
   for (const c of code(guide)) {
     const at = [...c.matchAll(/--at\s+(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+)/g),
       ...c.matchAll(/"at"\s*:\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]/g)];
@@ -71,9 +70,10 @@ test('souls#6455: the guide never tells an agent to dump the world, redirect, pi
 
 // `acts` alone is longer: it stands in for a 200 KB description that six of eight agents fetched before they made their
 // first thing that moves, and it holds one whole thing to copy, its seat with it (soulsimulation/soulsimulation#11484).
-test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 9,000', () => {
+// `own-things` is three small records more, of what sent creators to read our source: each whole, so it can be run as it stands.
+test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 9,000, `own-things` under 5,000', () => {
   assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
-  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= (p === 'acts' ? 9000 : 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
+  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= ({ acts: 9000, 'own-things': 5000 }[p] ?? 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
   assert.deepEqual(over, [], 'pages longer than that');
 });
 
@@ -103,5 +103,5 @@ test('the first command of a wish is a kit as it stands, a few shapes, true in s
   assert.deepEqual([kind, not_carried, parts.length], ['mine:radio_dish', undefined, 2]);
   assert.ok(w <= fw * 1000 && d <= fd * 1000 && h > 10_000, `${w} x ${h} x ${d} mm on ${fw} x ${fd} m`);
   assert.ok(CORE.indexOf('## A wish') < CORE.indexOf("## The world's shape"), 'it comes before anything else about the work');
-  assert.ok(CORE.includes(`--replace ${kind}`), 'and the finer one takes the place of this one');
+  assert.ok(CORE.includes('`--instead <id>` for `--place`'), 'and the finer one takes the place of this one');
 });

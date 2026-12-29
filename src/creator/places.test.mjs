@@ -9,6 +9,7 @@ import { rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { find } from '../find/find.mjs';
 import { F, placeOps, placeVerbOf, pointed, withRiders } from './places.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { inside } from './plan-geometry.mjs';
 import { put } from './things.mjs';
 import { aboutOps, requestOf } from './souls-god.mjs';
 
@@ -118,6 +119,60 @@ test('reshape redraws the outline and building; rename and redescribe are about\
   ]);
   assert.deepEqual(aboutOps([id(30), '--what', '']), [{ op: 'set', node: id(30), field: 106, value: false }]);
   assert.throws(() => aboutOps([id(30), '--what', 'z'.repeat(2001)]), (e) => e.code === 'usage');
+});
+
+test('reshape redraws a wood on the open ground too; what has no outline there is told so', () => {
+  const wood = (n, parent, pose, more = {}) => node(n, parent, 'eden:woodland@x', { 11: m([[40, 40], [90, 40], [90, 60], [40, 60]]), 19: { hex: '7b7d' }, ...more }, pose);
+  const nodes = [...world(), wood(31, 1, on(1, [0, 0, 0])), wood(32, 1, on(1, [10e6, 0, 0], turned(Math.PI / 2))), wood(33, 3, on(3, [0, 0, 0])), wood(34, 1, on(1, [0, 0, 0]), { 18: 500 }), wood(35, 1, on(1, [0, 0, 0]), { 16: m([[0, 0], [9, 0]]) })];
+  const to = (n, ...where) => placeOps('eden:place', placeVerbOf('reshape', [id(n), ...where]), { ...W, nodes });
+  const r = to(31, '--area', '[[46,40],[90,40],[90,60],[46,60]]');
+  assert.deepEqual(r.ops, [{ op: 'set', node: id(31), field: 11, value: m([[46, 40], [90, 40], [90, 60], [46, 60]]) }], 'its outline alone: its trees are of the same kinds, as dense');
+  assert.match(r.says, /^reshaped eden:woodland ab.*-31: 44 x 20 m round 68, 50/);
+  assert.equal(r.place.holds.things.some((t) => t.id === id(31)), false, 'it does not hold itself');
+  // one that stands moved and turned: the same ground, in its own frame
+  const f = { x: 10, z: 0, yaw: Math.PI / 2 }, back = to(32, '--rect', '20,30,4,6').ops[0].value.map(([x, z]) => { const p = put(f, x / 1000, z / 1000); return [Math.round(p.x), Math.round(p.z)]; });
+  assert.deepEqual(back, [[18, 27], [22, 27], [22, 33], [18, 33]]);
+  // in a building, a water, a road, a chair: refused by what it is, and what reshape does take
+  for (const n of [33, 34, 35, 6]) {
+    const no = to(n, '--rect', '1,1,2,2');
+    assert.equal(no.code, 'place.where');
+    assert.match(no.detail, /, of kind eden:\w+, is no area reshape draws again: .* a wood, a lawn/);
+  }
+  assert.match(to(99, '--rect', '1,1,2,2').detail, /is nothing in the world/);
+  assert.equal(to(31, '--around', id(5)).code, 'place.where', 'a wood stays on the open ground');
+});
+
+test('reshape <wood> --without <id> cuts the ground of things out of its outline, as far round as a crown reaches', () => {
+  const wood = (n, pose) => node(n, 1, 'eden:woodland@x', { 11: m([[40, 40], [90, 40], [90, 60], [40, 60]]), 19: { hex: Buffer.from('{"density":0.05,"minSpacing":3.6}').toString('hex') } }, pose);
+  const nodes = [...world(), wood(31, on(1, [0, 0, 0])), wood(32, on(1, [10e6, 0, 0], turned(Math.PI / 2))), node(44, 1, 'eden:lawn@x', { 11: m([[40, 40], [90, 40], [90, 60], [40, 60]]) }, on(1, [0, 0, 0])), node(40, 1, 'mine:hut@x', {}, on(1, [60e6, 0, 50e6], turned(Math.PI / 2))),
+    node(41, 1, 'mine:hut@x', { 23: 2e6 }, on(1, [90e6, 0, 50e6])), node(42, 1, 'mine:barn@x', {}, on(1, [65e6, 0, 50e6])), node(43, 1, 'mine:hut@x', {}, on(1, [-20e6, 0, 50e6]))];
+  const entries = { 'mine:hut@x': { geometry: { bounds_mm: [4000, 3000, 6000] } }, 'mine:barn@x': { geometry: { bounds_mm: [60_000, 9000, 40_000] } } };
+  const to = (n, ...where) => placeOps('eden:place', placeVerbOf('reshape', [id(n), ...where]), { ...W, nodes, entryOf: (k) => entries[k] });
+  const ring = (r) => r.ops[0].value.map((p) => p.map((v) => v / 1000)), holds = (r, x, z) => inside(ring(r), [x, z]);
+  // a hut 4 x 6 m turned a quarter, wholly in the wood: 6 x 4 m there, and 2.5 m round it
+  const r = to(31, '--without', id(40));
+  assert.deepEqual([r.ops.length, r.ops[0].op, r.ops[0].node, r.ops[0].field], [1, 'set', id(31), 11], 'its outline alone');
+  for (const [x, z, in_] of [[60, 50, false], [65.4, 50, false], [65.6, 50, true], [60, 54.4, false], [60, 54.6, true], [54.4, 50, true], [41, 41, true], [89, 59, true], [39, 50, false]]) assert.equal(holds(r, x, z), in_, `${x}, ${z}`);
+  assert.match(r.says, /less the ground of ab.*-40 and 2\.5 m round it; its other plants are laid anew/);
+  // one at its edge, twice its kind's size, and another way round it; several in one command
+  const two = to(31, '--without', id(40), id(41), '--pad', '1');
+  for (const [x, z, in_] of [[60, 50, false], [64.1, 50, true], [85.1, 50, false], [84.9, 50, true], [89, 42.9, true], [89, 43.1, false]]) assert.equal(holds(two, x, z), in_, `${x}, ${z}`);
+  // cut again: what was cut stays so
+  const again = placeOps('eden:place', placeVerbOf('reshape', [id(31), '--without', id(41)]), { ...W, nodes: nodes.map((n) => (n.id === id(31) ? { ...n, fields: { ...n.fields, 11: r.ops[0].value } } : n)), entryOf: (k) => entries[k] });
+  assert.deepEqual([holds(again, 60, 50), holds(again, 88, 50), holds(again, 75, 50)], [false, false, true]);
+  // a wood that stands moved and turned: cut where the thing stands, in the wood's own frame
+  const f = { x: 10, z: 0, yaw: Math.PI / 2 }, there = put(f, 60, 50), away = placeOps('eden:place', placeVerbOf('reshape', [id(32), '--without', id(40)]), { ...W, nodes: nodes.map((n) => (n.id === id(40) ? { ...n, pose: on(1, [there.x * 1e6, 0, there.z * 1e6]) } : n)), entryOf: (k) => entries[k] });
+  assert.deepEqual([holds(away, 60, 50), holds(away, 45, 50)], [false, true]);
+  // nothing is sent where there is nothing to cut, nothing left, or nothing to cut from
+  for (const [args, code, words] of [[[31, '--without', id(43)], 'place.where', /doesn't reach within 2\.5 m of ab.*-43/], [[31, '--without', id(42)], 'place.where', /nothing of ab.*-31 is left .*`remove ab.*-31` takes it away/],
+    [[31, '--without', id(77)], 'place.where', /no ab.*-77 here/], [[6, '--without', id(40)], 'place.where', /of kind eden:chair, has no plants --without could cut/], [[44, '--without', id(40)], 'place.where', /eden:lawn, has no plants .* give the new outline, with --area/], [[31, '--without', id(2)], 'place.where', /has no size of its own/],
+    [[31, '--without', id(40), '--rect', '1,1,2,2'], 'place.point', /leave out --rect/], [[31, '--without', id(40), '--pad', 'x'], 'place.point', /--pad is 0 to 50 m/]]) {
+    const no = to(...args);
+    assert.deepEqual([no.ok, no.code], [false, code], args.join(' '));
+    assert.match(no.detail, words);
+  }
+  assert.throws(() => placeVerbOf('reshape', [id(31), '--without']), (e) => e.code === 'usage' && /--without <id> \.\.\./.test(e.message));
+  assert.throws(() => placeVerbOf('name-place', ['x', '--without', id(40)]), (e) => e.code === 'usage');
 });
 
 test('a place goes and moves with the building its field 107 names, in the same batch', () => {

@@ -14,8 +14,10 @@
 import { usage, takeOpt } from './flags.mjs';
 import { blocking, inside, NEAR_M, overlap, reachAlong, relationSpots, standsOf, STAND_KEEP_M, THING_M } from './space.mjs';
 
-/** The most things one sentence places. */
-export const MANY_MOST = 64;
+/** The most things one sentence places: as many as one edit holds. */
+export const MANY_MOST = 256;
+/** How many spots are tried at least for one sentence, in things' worth. */
+const TRIED_FOR = 64;
 /** Room kept between a scattered thing and anything else, m: a Soul's body and its margin on either side, and a little. */
 export const GAP_M = 0.8;
 /** Kept clear before a door, m; round a Soul, m; the steepest ground a thing is scattered on (rise over run). */
@@ -118,7 +120,7 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
     return null;
   };
 }
-const WHY = { water: 'water', road: 'a road', court: 'a court or a bed', door: 'a door', soul: 'a Soul', claim: 'another helper\'s area', edge: 'the edge of the ground', steep: 'a steep bank', thing: 'other things', over: 'the edge of the place asked for' };
+export const WHY = { water: 'water', road: 'a road', court: 'a court or a bed', door: 'a door', soul: 'a Soul', claim: 'another helper\'s area', edge: 'the edge of the ground', steep: 'a steep bank', thing: 'other things', over: 'the edge of the place asked for' };
 
 /** How many of `kinds` stand in `rings` already. */
 export const standingIn = (rings, kinds, rows, space) => rows.filter((r) => kinds.some((k) => plain(k) === plain(r.kind)) && ((c) => c && rings.some((g) => inside(g, c)))(space.planOf(r.id)?.centre)).length;
@@ -136,15 +138,15 @@ const turned = ([a, b], yaw) => { const c = Math.abs(Math.cos(yaw)), s = Math.ab
 /**
  * `n` spots over `rings` for `kinds`, `[{ kind, at: [x, z] m, yaw }]`, each clear by `guard` and `gap` m from every thing and
  * from each other. `avoid`: spots (`[x, z]`) not to give again, the world having refused them. Too little room is `place.no-room`,
- * with how many do fit and what took the rest.
+ * with how many do fit and what took the rest; with `fewer(why)`, called with that, those that fit are the answer.
  */
-export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = '' }, { space, entryOf, guard }) {
+export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = '', fewer }, { space, entryOf, guard }) {
   const all = rings.flat(), lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
   const mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], halves = new Map(kinds.map((k) => [k, halfOf(k, entryOf(k), space)]));
   const reach = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) / 2 + 12, g = space.gather(`${mid[0]},${mid[1]}`, reach);
   const stands = g.things.filter((t) => !t.soul).flatMap((t) => { const e = entryOf(space.planOf(t.id)?.kind); return standsOf(e).map((st) => space.standAt(t.id, e, st)); });
   const input = { ...g, named: null }, rand = seeded(seed), out = [], why = new Map(), said = (k) => why.set(k, (why.get(k) ?? 0) + 1);
-  for (let k = 0; k < MANY_MOST * TRIES && out.length < n; k++) {
+  for (let k = 0; k < Math.max(n, TRIED_FOR) * TRIES && out.length < n; k++) {
     const p = [0, 1].map((i) => Math.round((lo[i] + rand() * (hi[i] - lo[i])) * 100) / 100), yaw = rand() * 2 * Math.PI, kind = kinds[Math.floor(rand() * kinds.length)];
     if (!rings.some((r) => inside(r, p)) || avoid.some((a) => Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.3)) continue;
     const size = turned(halves.get(kind), yaw), wide = size.map((s) => s + 2 * gap), plan = rect(p, size), no = rings.some((r) => plan.every((c) => inside(r, c))) ? guard(p, size) : 'over';
@@ -155,6 +157,7 @@ export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = 
   }
   if (out.length < n) {
     const most = [...why].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => WHY[k]);
+    if (out.length && fewer) { fewer(most); return out; }
     throw fail('scatter.no-room', `${out.length ? `only ${out.length} of ${n} fit` : 'none fits'} there with ${gap} m to walk between them${most.length ? ` (in the way: ${most.join(', ')})` : ''}: ${out.length ? `ask for ${out.length}, or give` : 'give'} a wider place`, { fits: out.length });
   }
   return out;
@@ -164,9 +167,10 @@ export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = 
  * One of `kind` beside each of `ids`, `[{ of, in, at: [x, z] m, yaw }]`: the nearest free spot by it, east first, clear of
  * what stands there, of where Souls stand to use it and of the ones placed before it. One with no room refuses all: each
  * such thing is named at once, and `without` holds their ids. `kept`: the spots found before, by id, of an edit the world
- * refused for another one: they stay, and only the others are looked for.
+ * refused for another one: they stay, and only the others are looked for. With `fewer(none)` the ones that have room are the
+ * answer, and it is called with those that have none, `[{ id, name, why }]`.
  */
-export function eachSpots(ids, kind, { space, entries, ground, dist, guard, called = String, kept = {} }) {
+export function eachSpots(ids, kind, { space, entries, ground, dist, guard, called = String, kept = {}, fewer }) {
   const out = new Map(), none = [], half = halfOf(kind, entries[plain(kind)], space);
   const take = (id, s, i) => {
     out.set(id, { ...s, of: id });
@@ -187,7 +191,7 @@ export function eachSpots(ids, kind, { space, entries, ground, dist, guard, call
     }
     take(id, s, i);
   }
-  if (!none.length) return ids.map((id) => out.get(id));
+  if (!none.length || (out.size && fewer)) { if (none.length) fewer(none.map((n) => ({ id: n.id, name: called(n.id), why: n.message }))); return ids.flatMap((id) => out.get(id) ?? []); }
   const [first] = none, more = { without: none.map((n) => n.id), named: none.map((n) => called(n.id)) };
   if (none.length === 1) throw fail(first.code, `${called(first.id)}: ${first.message}. Nothing placed: leave it out with --not ${first.id}, or give --dist <m>`, more);
   throw fail(first.code, `no room beside ${none.length} of the ${ids.length}: ${none.slice(0, 3).map((n) => called(n.id)).join('; ')}${none.length > 3 ? `; and ${none.length - 3} more` : ''}. Nothing placed: for the other ${ids.length - none.length} send the same words with --not and the ids in \`not\`; or give --dist <m>`, more);

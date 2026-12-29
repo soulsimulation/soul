@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { commandName, commandWord } from '../cli/command-names.mjs';
 import { putPrivate } from './held.mjs';
-import { readJson, readSeat, runtimeOf, worldsOf } from './home.mjs';
+import { readJson, readSeat, runtimeOf, soulRowsOf, worldsOf } from './home.mjs';
 import { slugOf } from './world-key.mjs';
 
 export const TAKEN = 'token-refused';
@@ -44,8 +44,8 @@ export const clearTaken = (home, soul) => rmSync(fileOf(home, soul), { force: tr
 export function takenAnswer(home, soul) {
   let config = {};
   try { config = readJson(join(home, 'config.json')); } catch { /* its name and address are left out */ }
-  const name = config.souls?.[soul]?.name ?? null, who = name ?? 'this Soul';
-  let world = config.souls?.[soul]?.world ?? null;
+  const kept = soulRowsOf(home, config)[soul], name = kept?.name ?? null, who = name ?? 'this Soul';
+  let world = kept?.world ?? null;
   try { world ??= worldsOf(home, soul)[0] ?? null; } catch { /* as above */ }
   const url = config.worlds?.[world]?.url, at = url ? `${String(url).replace(/\/$/, '')}/${slugOf(world, config.worlds[world])}` : null;
   const again = `${commandPrefix()} pair ${at ? commandWord(at) : '<world url>'}${name ? ` --name ${commandName(name)}` : ''} --wait`;

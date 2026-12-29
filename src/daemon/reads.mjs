@@ -18,9 +18,9 @@
 
 import { byName } from '../brief/brief.mjs';
 import { askable, chainOf, find, inOf, isKindRow, upOf } from '../find/find.mjs';
-import { insideOf } from '../brief/inside.mjs';
+import { insideOf, toRing } from '../brief/inside.mjs';
 import { middleOn, placeIn } from '../brief/laid.mjs';
-import { dirOf } from '../view/where.mjs';
+import { dirOf, THERE } from '../view/where.mjs';
 
 export const QUERY_MOST = 12, LIMIT_MOST = 50, DEPTH_MOST = 3, PAGE = 100;
 /** Bytes a query's answers may take, by default and at most (today's `--budget` was in tokens, about four bytes each). */
@@ -115,15 +115,66 @@ const measuredAt = (r, f) => {
   const m = f && middleOn(r);
   return m ? { ...f, pos: turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]), posed: true } : f;
 };
+/** The point (x, z) mm of a frame `f` (`placeOf`), [x, z] mm in the zone's. */
+export const turned = (f, x, z) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [(p[0] + f.pos[0]) / 1000, (p[2] + f.pos[2]) / 1000]; };
+/** Rows whose outline is no ground to stand on from anywhere: a room or a floor is in its building, on its storey. */
+const IN_A_BUILDING = /:(room|floor|storey|level)$/, F_BUILDING = 107;
+/** The outline of row `r`, a thing with an area (a lawn, a pond, a deck, a wood), [x, z] µm in the zone's frame by `f`, `placeOf` of it; null for any other. */
+const areaOf = (r, f) => {
+  const own = r.outline ?? r.fields?.get?.(11) ?? r.fields?.get?.(11n);
+  if (!f || !Array.isArray(own) || own.length < 3 || IN_A_BUILDING.test(String(r.kind)) || (r.fields?.get?.(F_BUILDING) ?? r.fields?.get?.(BigInt(F_BUILDING))) != null) return null;
+  return own.map(([x, z]) => { const p = turn(f.rot, [Number(x) * 1000, 0, Number(z) * 1000]); return [p[0] + f.pos[0], p[2] + f.pos[2]]; });
+};
+/** Whether row `r` is measured to its edge: it has an area of its own, on open ground. */
+export const hasArea = (rows, r) => Boolean(areaOf(r, placeOf(rows, r.id)));
+/** A floor this high over its thing is raised (a deck at 2 m), and a body this near a height is at it, metres. */
+const RAISED_M = 0.3, AT_HEIGHT_M = 0.5, REGION = /:(place|zone|area)$/;
 /** How far each row is from node `id`, metres (`row => metres`), or null when the copy lacks it. `placed`: `find`'s
  *  distances, none for a row nothing above it places (a zone at the ground's origin is not `1 m` from a Soul there).
- *  `dir(row)`: which way it is, a compass word (`../view/where.mjs`), or undefined where there is none to speak of. */
-export function metresFrom(rows, id, { placed = false } = {}, memo = new Map()) {
+ *  A thing with an area is as far as its nearest edge, and 0 for one who is over it. `dir(row)`: which way it is, a
+ *  compass word (`../view/where.mjs`), `up` or `down` over or under a raised area, `THERE` for an area `id` stands
+ *  on, or undefined where there is none to speak of.
+ *  `areas` false: a thing with nothing but its area to say where it is (a wood, a district, a pond) has no distance, as an act's words need it.
+ *  `at(row, [x, y, z])`: `{ m, dir }` of a point of the row's, µm in its own frame (a seat of it), null for a row that has no place. */
+export function metresFrom(rows, id, { placed = false, areas = true } = {}, memo = new Map()) {
   const at = id ? measuredAt(rows.get(id), placeOf(rows, id, memo))?.pos : null;
   if (!at) return null;
+  /** What `id` is in by the tree, and whether that is a thing's floor (a house on a lawn). */
+  const over = new Set();
+  let floored = false, tops = null;
+  for (let p = rows.get(rows.get(id)?.parent), n = 0; p && n < 64 && !over.has(p.id); p = rows.get(p.parent), n++) { over.add(p.id); floored ||= /:floor$/.test(String(p.kind)); }
+  /** The height of thing `of`'s raised floor over it, metres; 0 for none. The floors are read once. */
+  const topOf = (of) => {
+    if (!tops) {
+      tops = new Map();
+      for (const c of rows.values()) if (/:floor$/.test(String(c.kind))) {
+        const ys = (c.surfaces ?? []).map((v) => Number(v?.[0]) / 1000).filter(Number.isFinite), h = ys.length ? Math.max(...ys) : Number(c.level) || 0;
+        if (h >= RAISED_M) tops.set(c.parent, Math.max(h, tops.get(c.parent) ?? 0));
+      }
+    }
+    return tops.get(of) ?? 0;
+  };
+  /** A thing with an area: `{ m, dir }` of its nearest edge, kept; null for any other. Its height counts where it has one of its own (a roof
+   *  garden, a deck): a lawn drawn at height 0 lies on the ground, however high the hill. */
+  const edges = new Map(), edge = (r) => {
+    if (edges.has(r.id)) return edges.get(r.id);
+    const own = rows.get(r.id), f = own && r.id !== id ? placeOf(rows, r.id, memo) : null, ring = f && areaOf(own, f);
+    let out = null;
+    if (ring) {
+      const to = toRing(ring, at[0], at[2]), d = to.d / 1e6, base = f.pos[1] / 1e6, top = topOf(r.id), high = base !== 0 || top ? base + top : null, up = high === null ? 0 : high - at[1] / 1e6;
+      const rise = Math.abs(up) <= AT_HEIGHT_M || (base === 0 && up < 0) ? 0 : up; // a deck on low ground says nothing to one higher on a hill
+      if (over.has(r.id)) out = { m: 0, dir: THERE };
+      else out = { m: Math.hypot(d, rise), dir: d > 0 ? dirOf(to.dx / 1e6, to.dz / 1e6) : rise ? (rise > 0 ? 'up' : 'down') : (floored && !REGION.test(String(own.kind))) || (top && Math.abs(up) > AT_HEIGHT_M) ? undefined : THERE }; // in a house on the lawn, not on the lawn; in the park all the same
+    }
+    edges.set(r.id, out);
+    return out;
+  };
+  const nowhere = (r) => !areas && !spot(r);
   const spot = (r) => { const o = measuredAt(rows.get(r.id), placeOf(rows, r.id, memo)); return o && (o.posed || !placed) ? o.pos : null; };
-  return Object.assign((r) => { const p = spot(r); return p ? Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6 : undefined; },
-    { dir: (r) => { const p = spot(r); return p ? dirOf((p[0] - at[0]) / 1e6, (p[2] - at[2]) / 1e6) : undefined; } });
+  const by = (p) => ({ m: Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6, dir: dirOf((p[0] - at[0]) / 1e6, (p[2] - at[2]) / 1e6) });
+  return Object.assign((r) => { const e = nowhere(r) ? null : edge(r), p = e ? null : spot(r); return e ? e.m : p ? by(p).m : undefined; },
+    { dir: (r) => { const e = nowhere(r) ? null : edge(r), p = e ? null : spot(r); return e ? e.dir : p ? by(p).dir : undefined; },
+    at: (r, local) => { const f = placeOf(rows, r.id, memo); return f && (measuredAt(rows.get(r.id), f).posed || !placed) ? by(turn(f.rot, local).map((c, k) => c + f.pos[k])) : null; } });
 }
 /** The ids within `metres` of the anchor, by distance; `{error}` when the anchor is not in the copy. */
 function around(rows, q, me) {

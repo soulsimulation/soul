@@ -101,13 +101,15 @@ const CLEANS = /\b(?:clean(?:Name|Text|Entry|All|About)|unticked|shownKindWords|
 /** The same for words that come in as JSON: from the world's services, a file kept earlier or a command. */
 const PARSES = /\.json\(\)|\bJSON\.parse\(/;
 const KNOWN = {
-  'src/brief/copy.mjs': [10, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed'],
+  'src/brief/copy.mjs': [11, 'the reader itself: names and words are kept as written and cleaned where a row is made (`nodeOf`); a wait\'s rule and an import\'s old id are matched, not printed; of a wood\'s plants two numbers are kept'],
   'src/brief/customs.mjs': [1, 'a row\'s words, cleaned as the row was made, cut to their room'],
   'src/check/state.mjs': [2, 'parsed here, cleaned as an entry two lines on (`cleanEntry`); the entries as they are, for a creator\'s own edit (`kindsNamed`)'],
   'src/creator/area-cover.mjs': [1, 'cleaned where it is a name (`named`)'],
   'src/creator/catalog.mjs': [1, 'each word is cleaned as it is said (`said`)'],
   'src/creator/first-build.mjs': [1, 'kinds\' forms and sizes, no words'],
   'src/creator/furnish.mjs': [1, 'matched against the furniture lists, not printed'],
+  'src/creator/part-again.mjs': [1, 'the records of a building\'s plans, read for the kinds their places take and sent again letter for letter; a kind\'s name is cleaned where it is said'],
+  'src/creator/define-instead.mjs': [1, 'a kind\'s own record, read for its size and state; its name is cleaned where it is said (`kindSaid`)'],
   'src/creator/genesis.mjs': [2, 'an export: the words as they were written; a kind\'s model and name, cleaned where they are said (`ops-creator.mjs`)'],
   'src/creator/known-kinds.mjs': [1, 'a look and its name, matched by their hash and never printed here; what is said is of the world\'s own list'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
@@ -118,11 +120,12 @@ const KNOWN = {
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
   'src/daemon/next-step.mjs': [1, 'a refusal in its parts: cleaned where they are put together (`refusal.mjs`, `partsSaid`)'],
   'src/daemon/ops-calendar.mjs': [1, 'which kinds are boards, no words'],
-  'src/daemon/ops-creator.mjs': [11, 'kinds\' forms, sizes and states, no words; a file\'s definition, read for its check'],
+  'src/daemon/ops-creator.mjs': [10, 'kinds\' forms, sizes and states, no words; a file\'s definition, read for its check'],
   'src/daemon/saved-copy.mjs': [2, 'the copy as it is saved: cleaned when its rows are made'],
   'src/daemon/shown.mjs': [1, 'cleaned on the next line'],
   'src/develop/outgoing.mjs': [1, 'this computer\'s own files'],
   'src/history/history.mjs': [1, 'the record reader'],
+  'src/home/whole-look.mjs': [1, 'the Soul\'s own look: settings read to be sent again with what was said over them, never printed'],
   'src/mcp/oauth.mjs': [1, 'this server\'s own token'],
   'src/schedule/world.mjs': [2, 'cleaned where an item is made (`calendarItems`)'],
   'src/soul/consolidate.mjs': [1, 'a text cut to its room'],
@@ -131,30 +134,33 @@ const KNOWN = {
 };
 /** Where JSON is read and not cleaned on that line: why none of it is another's words as they were written, then each file (under `src/`) and its count. */
 const KNOWN_JSON = Object.fromEntries([
-  ['this computer\'s own settings, locks, logs and marks',
-    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 7, creator/pair-wait 1, ' +
-    'creator/session 1, creator/trace 1, daemon/client 4, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
+  ['this computer\'s own settings, locks, logs and marks, and what the command itself was given',
+    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 8, creator/pair-wait 1, ' +
+    'creator/session 1, creator/trace 1, daemon/client 3, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
     'daemon/stream-lines 1, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
-    'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 1, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
-    'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
+    'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 2, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
+    'mcp/server 2, mcp/sessions 1, memory/memory 3, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
-    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/models/shown 1, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 4, home/cast-up 2, schedule/plan 2, ' +
+    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/define-place 1, creator/models/shown 1, creator/pack 5, creator/record-read 1, creator/said 1, creator/scenes 4, creator/shapes 1, creator/terrain/land 3, home/cast-up 2, schedule/plan 2, creator/terrain/land-said 1, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, clock/weather 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 4, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, clock/weather 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/furnish 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 19, daemon/ops-creator 16'],
+    'creator/catalog 1, creator/from-anywhere 1, creator/furnish 1, creator/named 4, creator/names 2, creator/make 1, creator/moves-said 1, creator/own-names 1, creator/souls-god 19, creator/whole-kit 1, daemon/ops-creator 23, creator/lead-on 1, creator/define-instead 2, creator/part-again 1'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
     'creator/kit 1, help/ladders 1, history/day 2, schedule/retained-proof 2'],
+  ['the Soul\'s own look: settings read to be sent again with what was said over them, and never printed', 'home/whole-look 1'],
+  ['a kind\'s record, only compared and written to a file as the world holds it; no word of it is printed', 'creator/record-back 2'],
   ['codes, addresses and sizes alone',
-    'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
+    'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 3, shoot/keeper 2'],
   ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],
+  ['only held against this client\'s own names, and never printed', 'develop/client 1'],
   ['cleaned on a line after it',
-    'check/state 5, find/page-names 1, home/news 2'],
+    'check/state 5, daemon/allow-ask 1, find/page-names 1, home/news 2'],
   ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',

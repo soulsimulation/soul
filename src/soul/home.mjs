@@ -150,7 +150,7 @@ function readJson(file, fallback) {
 }
 /** What a person can do about a home file that no longer parses. Nothing here rewrites it: it may still be mendable by hand. */
 const UNREADABLE = {
-  "credentials.json": " It holds every token, so restore it from a backup if you have one. If not, move it aside: memory is safe, list still shows your Souls, and adopt <id> --for <CODE> gets each one back.",
+  "credentials.json": " It holds every token, so restore it from a backup if you have one. If not, move it aside: memory is safe, list still shows your Souls, and adopt <id> gets each one back.",
   "config.json": " Restore it from a backup if you have one. If not, move it aside: the next command finds your Souls in souls/ again.",
 };
 
@@ -508,7 +508,7 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
     cpSync(folder, at("souls", me.id), { recursive: true, filter: (p) => basename(p) !== "runtime" && basename(p) !== CREDENTIALS });
     updateConfig((c) => { c.souls[me.id] = { name: plainName(me.name) || me.id, world: key, state: "unpaired" }; c.currentWorld ??= key; });
     if (me.world) writeJson(join(soul(me.id).dir, STATE_FILE), { world: me.world, soul: me.id });
-    return { imported: true, soul: me.id, world: key, paired: false, next: `\`adopt ${me.id} --for <CODE>\` takes control again; memory and status work now` };
+    return { imported: true, soul: me.id, world: key, paired: false, next: `\`adopt ${me.id}\` takes control again; memory and status work now` };
   }
 
   /** A Soul on disk that config.json lost (a config rebuilt by hand): back on the list, paired only if its token is still here. */
@@ -569,7 +569,7 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
       out.worlds.push({ world: key, checked: reachable ? "souls" : "unreachable", ...(reachable && !held ? { note: got?.note ?? (asked ? "That window code is unknown here or has expired. Ask your person for the one on this world's open page." : `This world shows a Soul token its own Soul only, so account Souls that are not here need your person's window code to list: @${key} doctor --for <CODE>.`) } : {}) });
     }
     const after = config();
-    for (const [id, e] of Object.entries(after.souls)) if (e.state === "unpaired") out.unpaired.push({ id, name: e.name, world: e.world, next: `adopt ${id} --for <CODE>` });
+    for (const [id, e] of Object.entries(after.souls)) if (e.state === "unpaired") out.unpaired.push({ id, name: e.name, world: e.world, next: `adopt ${id}` });
     for (const [id, worlds] of Object.entries(creds.souls)) if (!after.souls[id]) for (const world of Object.keys(worlds)) out.orphanCredentials.push({ principal: id, world });
     for (const world of Object.keys(creds.worlds)) if (!after.worlds[world]) out.orphanCredentials.push({ principal: "account", world });
     for (const world of Object.keys(creds.gods)) if (!after.gods[world]) out.orphanCredentials.push({ principal: "god", world });

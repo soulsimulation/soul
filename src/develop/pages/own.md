@@ -17,15 +17,13 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
     "listener": {"need": "optional", "most": 3, "places": {"in": "here", "posture": "sit", "within_mm": 4000}}}}
   ```
   `<f>/god define-activity <file> --ns mine`, `<f>/god place mine:story_mat --in <g> --at -10,12`; then
-  `<f>/soul Noor join <its id> teller`, and `leave <its id>`. A two-word synonym: `story_time`.
-  A listener needs a free seat near it (a Soul on it: `act rise` first): `<f>/god place eden:chair --in <g> --at -8,13 --facing <its id>`.
+  `<f>/soul join <its id> teller`, and `leave <its id>` (a second Soul to listen: `develop guide bench`). A two-word synonym: `story_time`.
+  A listener needs a seat near it, a free one or its own (refused there: `act rise` first): `<f>/god place eden:chair --in <g> --at -8,13 --facing <its id>`.
   Without a model: a plain block of its `bounds_mm`; places lie at most 10 cm outside.
   Turns, a count: `docs/soul-actions/new-activity.md` and `entry-format.md` in the sources, and `content/activities/`.
-- **How fast Souls walk** (this world only, metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
+- **How fast all Souls here walk** (one alone: `develop guide yours`; metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
   `<bin>/worldd pace --dir <f>/world --walk 2.8 --jog 3.2 --run 4`, then `kill -USR1 <pid of run.sh>`: it counts from then on.
-  `<bin>` is what `node v2/tools/dev/engine-build.mjs --env` prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
-- **To another world of theirs, or a friend's:** a pack, `develop guide bench`.
+  `<bin>` is what `node v2/tools/dev/engine-build.mjs --env`, in the sources, prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
+- **To another world at home, or a friend's:** `develop guide bench`. To soul.game: `develop guide yours`.
 
 **With code:** weather by a rule, `develop guide addon`; another gravity: `develop guide engine`.
-On soul.game that world's creator does all but the pace, same words after `god`. Others see it at once:
-only if your owner asks for that world.

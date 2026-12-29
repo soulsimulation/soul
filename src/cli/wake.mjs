@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { taggedRequest } from '../away/owner.mjs';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, soulsWithTokens } from '../home/home.mjs';
+import { askOf } from '../soul/clean.mjs';
 
 /** The daemon request for `wake` arguments (without --soul). Throws what is wrong. */
 export function wakeRequest(args) {
@@ -51,7 +52,7 @@ if (isMain(import.meta.url)) {
     if (!soul) throw Object.assign(new Error(`name a Soul with --soul: ${souls.join(', ') || 'none has a token'}`), { code: 'which-soul' });
     console.log(JSON.stringify(await call(home, soul, taggedRequest(wakeRequest(args)), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG })));
   } catch (e) {
-    console.log(JSON.stringify({ ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 300) }));
+    console.log(JSON.stringify({ ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 300), ...askOf(e) }));
     process.exitCode = 1;
   }
 }

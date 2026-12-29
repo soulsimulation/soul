@@ -19,8 +19,10 @@ import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { nameSaid } from '../soul/clean.mjs';
-import { nearFor } from '../drive/drive.mjs';
-import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
+import { drivenAt, nearFor } from '../drive/drive.mjs';
+import { actOnId, idsJoined } from '../check/id-word.mjs';
+import { calledSo } from '../find/said-id.mjs';
+import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, notWalkedByName, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
@@ -28,10 +30,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
@@ -190,7 +192,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
+const wrongCtx = () => { const rows = rowsOf(copy); let from; return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, metres(r) { from ??= (this.me && metresFrom(rows, this.me.id, { placed: true, areas: false })) ?? (() => undefined); return from(r); }, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
 
 /** The refusal that names the command itself. A `set-down` is named with `--wait`: only then does the body walk to the
  *  table it is still too far from. */
@@ -203,7 +205,7 @@ function aCommand(name, words) {
  *  ways, and one search of a world of 10,000 things takes a tenth of a second. */
 function searchedOnce() {
   let ctx = null;
-  const seen = new Map(), findIt = (words, verb) => { const k = JSON.stringify([words, verb]); if (!seen.has(k)) seen.set(k, findOne(words, verb)); return seen.get(k); };
+  const seen = new Map(), findIt = (words, verb, how) => { const k = JSON.stringify([words, verb, how]); if (!seen.has(k)) seen.set(k, findOne(words, verb, how)); return seen.get(k); };
   return () => (ctx ??= { ...wrongCtx(), find: (words, verb) => findIt(words, verb)?.found ?? [], findOne: findIt });
 }
 
@@ -244,7 +246,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
   };
   // a thing's forms, or null when its kind is not in the copy (then nothing is read as the body's in its place)
   const formsOf = (id) => { kinds ??= heldKinds(); rows ??= rowsOf(copy); const k = kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]; return k ? k.forms ?? {} : null; };
-  const list = words.map(String), kindSits = new Map();
+  const list = idsJoined(words.map(String), (w) => isActWord(w, wrong()), (id, name) => calledSo((rows ??= rowsOf(copy)).get(id), name)), kindSits = new Map();
   const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS, shown: (name) => Boolean(findOne?.(name, null)?.exact?.length) }))).get(w);
   // soulsimulation#10850: an act of several words with its thing, not quoted (`act put out the fire`): one phrase, not acts by turns
   if (list.length > 1 && list.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID.test(w) && !w.startsWith('-'))) {
@@ -303,6 +305,12 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     // (`toward=<id>`, `the inn`) it is the drive there, and so is `carrier:steer:<car>` with anything but a point
     // The form goes by the name the car's entry gives it, with or without the world's own prefix (`dev:steer:<car>`).
     const wheel = /^([a-z][a-z0-9_-]*:)?([a-z][a-z0-9_-]*):([^:]+)$/i.exec(w), steered = wheel && ID.test(wheel[3]) ? (rows ??= rowsOf(copy)).get(wheel[3]) : null;
+    // What it steers it sits in, so its own copy shows that: for an id it does not show once it is current
+    // (`resolvable`: one just made may not have come yet), nothing goes out.
+    if (wheel?.[2] === 'steer' && ID.test(wheel[3]) && !steered && own().row) {
+      const on = rows.get(own().row.parent), sits = on && drivenOf((kinds ??= heldKinds())[on.entry ?? on.kind]) ? `; you sit in ${nameSaid(on.name)} (${on.id})${drivenAt(rows, own().row.id, driveCtx())?.wheel ? ', and `act drive:<place>` drives that one' : ''}` : '';
+      throw resolvable(Object.assign(new Error(`nothing here has the id ${wheel[3]}, so nothing was sent: the one you named to steer is gone, or its id is another${sits}`), { code: 'steer-not-here', try: { command: 'look' } }));
+    }
     const byCourse = wheel?.[1] === 'carrier:', driven = steered ? drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind]) : null;
     if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
       const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
@@ -322,7 +330,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
-      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal });
+      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal, ...(car ? { steered: car } : {}) });
       continue;
     }
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
@@ -331,7 +339,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (out.length && (ID.test(w) || arg)) {
       const c = out.at(-1), args = (c.args ??= {});
       // soulsimulation/soulsimulation#11422: a drive's place is its point; an x or z beside it would send the car elsewhere.
-      if (arg && c.drive && /^[xz]$/.test(arg[1])) throw Object.assign(new Error(`a drive goes to one place: ${nameSaid(c.drive.name)} or a point, not both, so nothing was sent; for a point: act drive:<x>,<z>`), { code: 'drive-place-and-point', try: { act: `drive:${c.drive.id ?? c.drive.at.join(',')}` } });
+      if (arg && c.drive && /^[xz]$/.test(arg[1])) throw Object.assign(new Error(`a drive goes to one place: ${nameSaid(c.drive.name)} or a point, not both, so nothing was sent; for a point: act drive:<x>,<z>`), { code: 'drive-place-and-point', try: { act: `${c.steered ? `steer:${c.steered} toward=` : 'drive:'}${c.drive.id ?? c.drive.at.join(',')}` } });
       // #3603: a carrier verb's point is in metres, a decimal allowed.
       if (arg && c.carrier) { c.args[arg[1]] = /^-?\d{1,7}(\.\d{1,6})?$/.test(arg[2]) ? Number(arg[2]) : arg[2]; continue; }
       // #3686: a value that is not an id is a name (`pattern=along`) or a whole number (`grams=50`, or a world time in
@@ -398,7 +406,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       // souls#7175, souls#7288: the things meant, ready, each with its act (`meant`'s shape), when the copy names any;
       // the refusal names each as the act on its id, in one line
       const ready = said ? bodyChoices(verb, said, wrong()) ?? readyChoices?.(verb, said) ?? [] : [];
-      const e = needsAnId(verb, said, wrong(), ready);
+      const e = (verb === 'walk' && notWalkedByName(said, wrong())) || needsAnId(verb, said, wrong(), ready);
       if (ready.length && !e.named) e.choices = ready;
       throw said ? resolvable(e) : e;
     } else if (/^[a-z][a-z_-]*:[^:]+$/i.test(w) && !ID.test(tail) && !isNamespace(w.slice(0, k))) {
@@ -464,6 +472,8 @@ export function actsOf(words, { resolve = false, bound } = {}) {
         const ctx = wrong(), phrase = phraseAct(w, ctx, { together: COMMANDS.has(w.trim().split(/\s/)[0]) ? 'command' : null });
         if (phrase) { list.splice(i, 1, phrase); i--; continue; }
         notACommand(w);
+        const onId = actOnId(w, (v) => v !== 'walk' && v !== 'go' && isActWord(v, ctx));
+        if (onId) { list.splice(i, 1, onId); i--; continue; }
         const unmet = unmetAct(w, ctx);
         if (unmet) throw resolvable(unmet);
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
@@ -588,10 +598,11 @@ export function wheelOnly(ranked, target, rows, kinds) {
  * Builds the next intent, `ranked` verbs on `target` with `words`, and sends it once (now, or at the next sign-in).
  * `reflex` marks an R9 reflex's intent (#3764); an agent's never is.
  */
-export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic = false }) {
+export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic: unasked = false, begun = false }) {
   const still = target && wheelOnly(ranked, target, rowsOf(copy), heldKinds());
   if (still) throw Object.assign(new Error(`that only turns the wheel of ${still}: it would stand where it is. Say where to: act drive:<place>`), { code: 'drive-where', try: { command: 'help drive' } });
-  const authority = automatic ? null : requestAuthority.getStore();
+  // `begun`: the rest of what is already under way (a drive's steering and brake), which a pause lets end
+  const authority = unasked ? null : requestAuthority.getStore(), automatic = unasked && !begun;
   awayControl.authorize(authority, automatic);
   daemon.namedFirst?.(); // every intent goes by here, and the first one bears the Soul: thrown, nothing is sent
   // Encoded first: an intent that does not encode throws by name and takes no sequence. Held, it may go under a later
@@ -599,8 +610,8 @@ export function sendIntent(ranked, { target, words, args, params, basis, expiry,
   const build = (sequence) => wire.wireIntent(scope, seat.grant.counter, ranked.join(' '), BigInt(sequence),
     basis ? unhex(basis) : new Uint8Array(), BigInt(expiry ?? Number.MAX_SAFE_INTEGER), String(target ?? ''), words, args,
     params ? JSON.stringify(params) : undefined, reflex, replaces === undefined ? undefined : BigInt(replaces));
-  const bytes = build(state.sequence + 1);
-  state.sequence++;
+  const number = nextNumber(), bytes = build(number);
+  state.sequence = number;
   receiptSent(state.sequence, ranked, { target, replaces, words });
   if (!daemon.signedIn) save(); // signed in, send() writes it down once, before it goes
   const sequence = state.sequence, sent = daemon.signedIn;

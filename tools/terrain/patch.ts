@@ -39,3 +39,26 @@ export function patch(tiles: Tile[], tileMm: number, landform: unknown): Tile[] 
   }
   return out;
 }
+
+/** `patch` for several level grounds (`pad`) at once, folded together so that no bank cuts another's flat; a sample that
+ *  `keep(x, z)` (m) holds stays as it is. */
+export function patchPads(tiles: Tile[], tileMm: number, landforms: unknown[], keep: (x: number, z: number) => boolean = () => false): Tile[] {
+  const all = landforms.map((l) => landformSchema.parse(l) as Landform), side = tileMm / 1000;
+  const out: Tile[] = [];
+  for (const t of tiles) {
+    const ox = t.tx * side, oz = t.tz * side;
+    const near = all.filter((l) => { const [x0, z0, x1, z1] = influenceBounds(l); return ox <= x1 && ox + side >= x0 && oz <= z1 && oz + side >= z0; });
+    if (!near.length) continue;
+    const n = samplesOf(t), w = n + 1, step = side / n, heights = new Int32Array(t.heights);
+    let changed = false;
+    for (let k = 0; k < w * w; k++) {
+      const x = ox + (k % w) * step, z = oz + Math.floor(k / w) * step;
+      if (keep(x, z)) continue;
+      const g: Ground = { schema: GROUND_SCHEMA, base: t.heights[k]! / 1000, extent: [-1e9, -1e9, 1e9, 1e9], landforms: near, waters: [] };
+      const h = Math.round(heightAt(g, x, z) * 1000);
+      if (h !== heights[k]) { heights[k] = h; changed = true; }
+    }
+    if (changed) out.push({ tx: t.tx, tz: t.tz, heights, classes: t.classes });
+  }
+  return out;
+}

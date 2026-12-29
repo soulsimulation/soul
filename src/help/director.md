@@ -1,5 +1,5 @@
 # help director
-When: several Souls looked after from one chat for days.
+When: several Souls from one chat, for days.
 
 The loop is the one for a single Soul (the first page below): `next`, a turn for each Soul it names, `next` again. A cast needs only this beside it. You are its director; your notes are `.souls/director/NOTES.md`.
 

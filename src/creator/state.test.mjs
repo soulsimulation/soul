@@ -2,8 +2,11 @@
 // the words as souls-god reads them, and the batch each makes on the copy with the home's kinds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIX, requestOf } from './souls-god.mjs';
-import { placeGiven, plainMove, reparentOps, stateOps, withoutEntry } from './state.mjs';
+import { FIX, requestOf, withFix } from './souls-god.mjs';
+import { rowsOf } from '../brief/copy.mjs';
+import { encode, hashOf } from '../sync/apply.mjs';
+import { ownEntries } from './scenes.mjs';
+import { movesOne, placeGiven, plainMove, reparentOps, stateOps, withOwn, withoutEntry } from './state.mjs';
 
 const entries = {
   'eden:candle': { format: 'souls-entry/1', kind: 'eden:candle', state: { lit: { n: 28, type: 'bool', default: false } } },
@@ -120,13 +123,33 @@ test('A3: move --in is one batch: the thing removed and placed again in the new 
   assert.deepEqual(ops, [
     { op: 'remove', node: 'aa-3' },
     { op: 'place', name: 1, kind: 'eden:table@1220ab', in: 'aa-2', at: [1000, 0, 2000], yaw: 90000, fields: {
-      4: { words: 'oak table' }, 101: { words: 'the big table' }, 106: { words: 'Scratched, and a little wobbly.' }, 28: false, 143: 'owner:god',
+      2: { hex: '00' }, 4: { words: 'oak table' }, 101: { words: 'the big table' }, 106: { words: 'Scratched, and a little wobbly.' }, 28: false, 143: 'owner:god',
     } },
-  ], 'its kind, title, aliases, description, its state (a bool as one) and its owner; not field 2');
+  ], 'its kind, title, aliases, description, its state (a bool as one), its owner and where it came from');
   assert.deepEqual(not_carried, []);
   assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no other relation/);
+  // into a place of the new parent, by its number: a table with places takes a thing nowhere else (soulsimulation/soulsimulation#11484)
+  const [into] = opsOf(['move', 'aa-5', '--in', 'aa-3', '--slot', '2']), [, put] = reparentOps({ ...into, into: into.in }, world, entries).ops;
+  assert.deepEqual([into.slot, put.in, put.slot, 'at' in put], [2, 'aa-3', 2, false]);
+  for (const bad of [['--slot', 'x'], ['--slot', '2', '--at', '1,0,2']]) assert.throws(() => opsOf(['move', 'aa-5', '--in', 'aa-3', ...bad]), /--at x,y,z \| --slot n/);
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'aa-1' }, world, entries)).code, 'usage', 'its own parent: move --at');
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
+});
+
+test('#11684: placed again, a thing keeps its colours, its size, its own boxes and where it came from; what cannot come along is named', () => {
+  const own = { 1: { hex: 'aa' }, 3: { hex: 'bb' }, 12: [[0, 0, 500, 500, 0, 0, 700]], 13: [[1, 0, 700, 0, 0]], 23: 500_000, 145: [['tint:whole', 0xff0000]] }, row = (fields) => ({ ...world, nodes: [...world.nodes.filter((n) => n.id !== 'aa-3'), { ...world.nodes[3], fields }] });
+  const again = (w, more = {}) => reparentOps({ node: 'aa-3', into: 'aa-2', at: [0, 0, 0], ...more }, w, entries);
+  assert.deepEqual(again(row(own)).ops[1].fields, own);
+  assert.deepEqual([again(row(own)).not_carried, again(row(own)).tied], [[], false]);
+  assert.deepEqual(again(row({ ...own, 113: [1], 161: [2] })).not_carried, [113], 'the walk the world leads it on stays behind; where a crew once found it is not missed');
+  assert.equal(again(row(own), { as: 'eden:chair' }).ops[1].fields, undefined, 'another kind in its place has its own');
+  const joint = { ...row(own), nodes: [...row(own).nodes, { id: 'aa-9', kind: 'eden:frame', parent: 'aa-1', fields: {}, links: [{ id: 'l-1', type: 'eden:joint@1', ends: ['aa-9', 'aa-3'], owner: 0 }] }] };
+  assert.equal(again(joint).tied, true);
+  const beside = (more) => ({ ...row(own), nodes: [...row(own).nodes, { id: 'aa-9', kind: 'eden:cup', parent: 'aa-1', fields: {}, ...more }] }), on = (node) => ({ pose: { at: [0, 0, 0], support: { which: 1, node } } });
+  assert.deepEqual([{ fields: { 82: { id: 'aa-3' } } }, on('aa-3'), { fields: { 6: [[1, { map: [[2, { id: 'aa-3' }]] }]] } }, { fields: { 82: { id: 'aa-4' } } }, on('aa-1')].map((x) => again(beside(x)).tied), [true, true, true, false, false],
+    'a notice held at it, and what rests on it, name it by its id');
+  const to = opsOf(['move', 'aa-3', '--at', '1,2']);
+  assert.deepEqual([{ op: 'edit', ops: to }, { op: 'check', world: { verb: 'move', refs: ['aa-3'] } }, { op: 'edit', ops: opsOf(['move', 'aa-3', '--in', 'aa-2', '--at', '1,2']) }, { op: 'edit', world: { verb: 'move', refs: ['aa-3', 'aa-4'] } }, { op: 'edit', ops: [...to, ...to] }, { op: 'undo' }].map(movesOne), [true, true, false, false, false, false]);
 });
 
 test('a lone move in a batch goes where it says: in its own parent it stays the same thing, in another it is placed at the µm, slot, turn and support given', () => {
@@ -187,4 +210,33 @@ test('soulsimulation/soulsimulation#11484: a state named of a kind the home\'s f
   assert.equal(withoutEntry([{ op: 'set', node: 'a-1', field: 'wound', value: true }], entries, () => 'mine:watch@1220'), true);
   assert.equal(withoutEntry([...place('mine:watch', {}), { op: 'set', node: 1, field: 'wound', value: true }], entries), true);
   assert.equal(withoutEntry(place('mine:watch', { wound: true }), {}), false, 'no files at all is no-library');
+});
+
+test('a kind of one\'s own defined again: its states are those of the newest record, by its plain name, and of the revision asked for by its hash', async () => {
+  // three revisions as a copy holds them, and the rows `describe` is made of
+  const held = new Map(), scope = Uint8Array.from(Buffer.alloc(16, 0x2b)), hex = (b) => Buffer.from(b).toString('hex'), full = { 5: `mine:watch@1220${'a1'.repeat(32)}`, 9: `mine:watch@1220${'b2'.repeat(32)}`, 12: `mine:watch@1220${'c3'.repeat(32)}` };
+  const states = { 5: { clock: { n: 28, type: 'bool' } }, 9: { train: { n: 28, type: 'bool' } }, 12: { clock: { n: 29, type: 'bool' }, beats: { n: 30, type: 'int', min: 0, max: 9 } } };
+  const put = (m) => { const b = encode(m), h = hashOf(m, b); held.set(hex(h), b); return h; };
+  const kids = Object.keys(full).map((n) => put(new Map([[1, [scope, Number(n)]], [2, 'souls:kind'], [3, [scope, 1]], [10, []]])));
+  const root = hex(put(new Map([[1, [scope, 1]], [2, 'eden:place'], [10, kids]]))), copy = { roots: () => JSON.stringify({ 0: root }), record: (h) => held.get(h) };
+  const ask = async (r) => (r.op === 'describe' ? { ok: true, nodes: [...rowsOf(copy).values()].map((n) => ({ id: n.id, kind: n.kind })) }
+    : { ok: true, fields: { 1: full[r.node.split('-')[1]], 2: Buffer.from(JSON.stringify({ kind: 'mine:watch', state: states[r.node.split('-')[1]] })).toString('hex') } });
+  const own = await ownEntries(ask);
+  assert.deepEqual(own.map(([k]) => k), [full[12], full[9], full[5]], 'the newest first');
+  const turned = async (r) => { const d = await ask(r); return d.nodes ? { ...d, nodes: d.nodes.reverse() } : d; };
+  assert.deepEqual((await ownEntries(turned)).map(([k]) => k), own.map(([k]) => k), 'whichever way round the copy lists them');
+  const home = { 'mine:watch': { kind: 'mine:watch', state: states[5] } }, place = (kind, fields) => [{ op: 'place', name: 1, kind, fields }];
+  const sent = (ops, kindOf) => stateOps(ops, withOwn(home, new Map(own), ops, kindOf), kindOf);
+  assert.equal(withoutEntry(place('mine:watch', { beats: 7 }), home), true, 'the home holds an older record');
+  assert.deepEqual(sent(place('mine:watch', { beats: 7 }))[0].fields, { 30: 7 });
+  assert.deepEqual(sent(place(full[9], { train: true }))[0].fields, { 28: true });
+  assert.deepEqual(sent(place('mine:watch@b2b2b2b2', { train: true }))[0].fields, { 28: true });
+  assert.equal(sent([{ op: 'set', node: 'a-1', field: 'train', value: true }], () => 'mine:watch@b2b2b2b2')[0].field, 28);
+  assert.throws(() => sent(place('mine:watch', { train: true })), /its state: clock, beats/);
+});
+
+test('state.unknown says what does it, by what was named', () => {
+  const entries = { 'eden:lamp': { kind: 'eden:lamp', state: { lit: { n: 28, type: 'bool' } } }, 'eden:rock': { kind: 'eden:rock' } };
+  const fix = (kind, field) => { try { return stateOps([{ op: 'set', node: 'a-1', field, value: 'x' }], entries, () => kind); } catch (e) { return withFix({ ok: false, code: e.code, detail: e.message }).fix; } };
+  for (const [kind, field, way] of [['eden:lamp', 'title', /about <id> --title/], ['eden:lamp', 'yaw', /move <id> --yaw/], ['eden:lamp', 'colour', /recolor <id>/], ['eden:rock', 'open', /no state to set/], ['1f212e34', 'beats', /find <words>/], ['eden:lamp', 'open', /name a state field/]]) assert.match(fix(kind, field), way, `${kind} ${field}`);
 });

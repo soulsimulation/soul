@@ -22,8 +22,8 @@ const CHATS = 'chats.json', CHATS_KEPT = 50;
 
 /** The home's Souls that can act: each `{id, name, default, word}`, `word` being what a command calls it by. */
 function soulsHere(home) {
-  const tokens = new Set(soulsWithTokens(home)), rows = listSouls(home).filter((s) => tokens.has(s.id));
-  const alone = (n) => rows.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length === 1;
+  const tokens = new Set(soulsWithTokens(home)), all = listSouls(home), rows = all.filter((s) => tokens.has(s.id));
+  const alone = (n) => all.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length === 1;
   return rows.map((s) => ({ ...s, word: s.name && alone(s.name) ? s.name : s.id }));
 }
 
@@ -37,12 +37,12 @@ export function addressed(text, souls) {
   return souls.find((s) => s.name && s.word === s.name && [':', ','].some((c) => line.startsWith(s.name.toLowerCase() + c)))?.id ?? null;
 }
 
-/** The prompt hook's input: the Soul its line is addressed to is kept for that chat. Nothing in a home of one Soul. */
+/** The prompt hook's input: the Soul its line is addressed to is kept for that chat. In a home of one, only update a previous binding. */
 export function keepAddressed(home, input) {
   const chat = input?.session_id;
   if (typeof chat !== 'string' || !chat || chat.length > 200) return;
-  const souls = soulsHere(home), soul = souls.length > 1 ? addressed(input.prompt, souls) : null;
-  const chats = readChats(home);
+  const souls = soulsHere(home), chats = readChats(home);
+  const soul = souls.length > 1 || chats[chat] ? addressed(input.prompt, souls) : null;
   if (!soul || chats[chat] === soul) return;
   delete chats[chat]; // last written, last dropped
   const kept = Object.fromEntries([...Object.entries(chats), [chat, soul]].slice(-CHATS_KEPT));
@@ -54,12 +54,13 @@ export function keepAddressed(home, input) {
 /** Requests that change nothing in the world for a Soul, by their `do`; every other request of CHANGES does. */
 const READS = new Set(['list', 'current']);
 const CHANGES = new Set(['act', 'halt', 'stop', 'join', 'say', 'shout', 'whisper', 'converse', 'carry', 'give', 'follow', 'plan', 'calendar',
-  'object', 'set-down', 'lie', 'wear', 'leave', 'pray', 'look-set', 'presence', 'now', 'first']);
+  'object', 'set-down', 'lie', 'wear', 'leave', 'pray', 'look-set', 'presence', 'now', 'first',
+  'remember', 'consolidate', 'rule', 'schedule', 'routine', 'listening', 'wake', 'reflex', 'habit']);
 /** The home's commands that are one Soul's; the rest are the whole home's and name no Soul. */
 const OWN = new Set(['profile', 'recordings']);
 
 /**
- * What a command, as `requestOf` read it, does in this home: null when the home has one Soul or the command is the whole
+ * What a command, as `requestOf` read it, does in this home: null for an unbound chat in a home of one Soul or for the whole
  * home's; else `{soul, who, named, refused}`, `named` the name alone and `refused` the refusal of an unnamed command whose chat's owner last named
  * another Soul. `words` are the command's words as given.
  */
@@ -69,21 +70,28 @@ export function actingAs(home, asked, words, env) {
   const at = asked.home ? asked.args.indexOf('--soul') : -1;
   const named = asked.home ? (at < 0 ? undefined : asked.args[at + 1]) : asked.soul ?? asked.named;
   const souls = soulsHere(home);
-  if (souls.length < 2) return null;
+  const chat = chatOf(env), kept = named === undefined && chat !== null ? readChats(home)[chat] : undefined, meant = souls.find((s) => s.id === kept);
+  // The Soul this chat was for is not paired here any more: the words were meant for it, so no other Soul gets them unnamed.
+  if (kept && !meant) {
+    const gone = listSouls(home).find((s) => s.id === kept)?.name;
+    return { refused: Object.assign(new Error(`${gone ? `${gone}, the Soul this chat was for,` : 'the Soul this chat was for'} is not paired on this computer now: nothing was done, for it or for another Soul. If your owner means another, put its name first`), { code: 'no-such-soul', souls: [] }) };
+  }
+  if (souls.length < 2 && !meant) return null;
   let soul;
-  try { soul = chooseSoul(home, named); } catch { return null; } // refused by the command itself, with the names
+  try { soul = chooseSoul(home, named); } catch { /* refused by the command itself, with the names */ }
+  const changes = CHANGES.has(op) && !READS.has(asked.req?.do ?? asked.sub ?? asked.do) && asked.why !== true && (op !== 'listening' || asked.args.length > 0);
+  if (meant && changes && meant.id !== soul) {
+    return { refused: Object.assign(new Error(`say which Soul: --soul ${quoted(meant.word)}`), { code: 'which-soul', souls: [meant.word] }) };
+  }
+  if (souls.length < 2) return null;
   const me = souls.find((s) => s.id === soul);
   if (!me) return null;
   const name = me.name ?? me.id;
   // named: its name (a Soul with none is named by `soul` alone)
   if (named !== undefined) return { soul, ...(me.name ? { who: me.name } : {}) };
-  const meant = chatOf(env) === null ? undefined : souls.find((s) => s.id === readChats(home)[chatOf(env)]);
   const other = meant && meant.id !== soul ? meant : souls.find((s) => s.id !== soul);
   const who = `${name}, the default of ${souls.length} Souls here. For another, name it first: \`${quoted(other.word)} ${words[0]}\`.`;
-  const changes = CHANGES.has(op) && !READS.has(asked.req?.do) && asked.why !== true;
-  const refused = meant && meant.id !== soul && changes
-    ? Object.assign(new Error(`say which Soul: --soul ${quoted(meant.word)}`), { code: 'which-soul', souls: [meant.word] }) : null;
-  return { soul, who, named: name, refused };
+  return { soul, who, named: name, refused: null };
 }
 
 /** `answer` with the Soul that acted in front, in a home of several (an answer's own `soul` is kept). */

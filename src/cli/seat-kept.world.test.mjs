@@ -110,7 +110,9 @@ test('a refused change of seat leaves both where they sit, and the free place be
   assert.match(JSON.stringify(on(homes[1], own)), /Ada/, 'Ada still sits on her own bench');
   assert.match(JSON.stringify(on(homes[0], other)), /Bo/, 'and Bo on his');
 
-  const yes = sit(homes[0], other, 'right');
+  // the step offered is the free place by its name: sent as it is, it needs no second look
+  assert.equal(no.try?.act, `sit:${other} seat=right`, JSON.stringify(no.try));
+  const yes = cli(SOULS, homes[0], ['act', ...no.try.act.split(' '), '--wait']);
   assert.equal(yes.phase, 'done', JSON.stringify(yes).slice(0, 600));
   await waitFor(() => /Ada/.test(JSON.stringify(on(homes[1], other))), 20_000);
 });

@@ -36,7 +36,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `mirror`, `snapshot`, `query`, `follow`, `stream` | the background process keeps a live copy; `describe`, `select` and `where` read it | retired: the copy is local |
 | `defs <words>`, `catalog`, `find`, `recommend`, `taxonomy` | `catalog`, `find <words>`, `recommend <what>`, `taxonomy`, from the kinds kept in the home | has |
 | `where`, `reach`, `clear`, `free`, `verify-use` | `where`, `clear` and `free`, read from the copy with no browser; `check` runs any edit on the copy and names the refusal | partial: no `reach` read |
-| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message; `look <file.glb\|kit.json>`: from four sides before it is in a world | partial: no `thumbnail` |
+| `look`, `thumbnail`, `kit look` | `look`: pictures drawn here from the public stream of all just made, or of a thing, a place or a spot, from all sides and near, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message; `look <file.glb\|kit.json>`: from four sides before it is in a world. `use`: what a Soul can do with the thing and whom it stops, by its record; `still_here`: what else this client placed that stands apart from it | partial: no `thumbnail` |
 | `examples`, `gallery`, `parts` | the creator guide teaches by example | retired: docs |
 
 ## Building
@@ -46,8 +46,8 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `place <def> --at x,z` | `place <kind> --at x,z` (on the room, deck or ground there), `--in <id> --at x,y,z` (metres in the parent), `--title '<name>'` | has |
 | `place --near/--inside/--on/--along/--against/--between/--facing/--count/--row/--grid` | `place --beside/--on/--facing/--near/--inside/--against/--between`, `--along <path or id> --count n [--step m]`, each chosen on the copy and sent as one edit; `--row n --gap m [--along x\|z]` and `--grid CxR --gap m`, each one all-or-none batch | has (souls#6463) |
 | `place <path-def> --from --to`, `place <area-def> --rect/--circle/--area` | `place <kind> --path '[[x,z],...]' [--width m]`, `--area`, `--rect`, `--circle` | has |
-| `move <ref> --by / relations / --in` | `move <id> --at x,y,z` (`x,z` stands on the ground there; in a room or on a table, at the height it has), `move <id> [<id> ...] --by dx,dz [--yaw r]`, `move ... --beside/--facing/--near/--inside/--against/--between`, `move <id> --in <parent> [--at x,y,z]` (one batch of remove and place: a new id, its words, state and marks kept; refused `move.has-contents` with things in it) | has (souls#6464) |
-| (new) one at each, many spread | `place <kind> --each <kind or ids>`: one beside each thing picked, by `select`'s filters; `place <kind>[,<kind>...] --scatter <n> --in <area>` (or `--near --radius`, `--circle`, `--rect`, `--area`): that many over open ground, never in water, on a road, before a door or in another helper's area, with room to walk between; at most 64, one edit; over 20 ask first, with `expect` | has |
+| `move <ref> --by / relations / --in` | `move <id> --at x,y,z` (`x,z` stands on the ground there; in a room or on a table, at the height it has; in another room, on a deck or outdoors it belongs to that from there on: `moved`, a new id), `move <id> [<id> ...] --by dx,dz [--yaw r]`, `move ... --beside/--facing/--near/--inside/--against/--between`, `move <id> --in <parent> [--at x,y,z]` (one batch of remove and place: a new id, its words, state and marks kept; refused `move.has-contents` with things in it) | has (souls#6464) |
+| (new) one at each, many spread | `place <kind> --each <kind or ids>`: one beside each thing picked, by `select`'s filters; `place <kind>[,<kind>...] --scatter <n> --in <area>` (or `--near --radius`, `--circle`, `--rect`, `--area`): that many over open ground, never in water, on a road, before a door or in another helper's area, with room to walk between; at most 256, one edit, those with no room named; over 20 ask first, with `expect` | has |
 | `set --param --state` | `set <id> <name or number> <value>`, `place ... --state name=v`, `place ... --stocked [n]`, `stock <id> [n]`: a state field by its kind's name for it (`state.unknown` lists them); a value it does not take is refused `state.value` with what it takes | has (souls#6464) |
 | new here | `make --like <kind\|id>`: a kind of one's own from one that exists, in another size, with more seats, other colours, parts added or left out | has |
 | new here | `model <name>`: a shape of one's own as a short script (`models-own/`), its model file and a picture from four sides | has |
@@ -62,7 +62,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `build claim/release`, `--helper` | `build claim <part> --area ... \| --district <id> [--helper [--ttl m]]`, `build claims`, `build release <claim>`; edits `--claim <claim>` | has |
 | `build rewind` | `build rewind <build> --to <step> [--dry]` | has |
 | `about` | `about <id> [--title] [--alias ...] [--what] \| --set '{..}' \| --clear` | has |
-| none | `name-place '<name>' <where>` and `reshape <place id> <where>`: a named place every Soul's `find` reaches | has (new) |
+| none | `name-place '<name>' <where>` and `reshape <id> <where>` (a wood or a lawn too; a wood `--without <id>` of what stands in it): a named place every Soul's `find` reaches | has (new) |
 | none | `label '<name>' <where> [--box] [--as <kind>]`: a part of a building's model as a thing Souls find and walk to | has (new) |
 | none | `arrival <place> \| --clear`: where new Souls arrive | has (new) |
 
@@ -102,7 +102,7 @@ nothing: it checks each edit on the creator's copy as the world would. Each op's
 | `ground --palette` | `ground --palette <grass\|desert\|dust\|sand\|snow\|rock\|garden\|playa\|meadow>`: what the whole open ground is made of (field 103 on the open ground, soulsimulation/soulsimulation#8148); a named area's own ground cover keeps drawing over it | has |
 | `time [--speed/--pause]` | `time <HH:MM \| live>`: the hour the page shows the sky at (field 91 on the world node, display only); world time never stops or changes speed | has (speed and pause retired: parity row 97) |
 | `expand`, `furnish`, `export`, `import` | `expand <m>`, `furnish <id> [--style s]`, `export [file]`, `import <file>` | has |
-| `define`, `define-kit`, `define-activity`, `upload` | `define <record.json> [--place --at x,z\|--near <id>]`, `define-kit <kit.json> [--ns] [--place ...]`, `define-activity <activity.json> [--ns]` (souls#7307), `upload <file.glb\|png\|jpg>` | has |
+| `define`, `define-kit`, `define-activity`, `upload` | `define <record.json> [--place --at x,z\|--near <id> \| --instead <id>]`, `define-kit <kit.json> [--ns] [--place ... \| --instead <id>]`, `define-activity <activity.json> [--ns]` (souls#7307), `upload <file.glb\|png\|jpg>` | has |
 | hide an upload; hide a world | the world's upload store hides and shows an upload, and the directory keeps a world `unlisted` (#3698) | partial: no verb of the command |
 | welcome message, visitor list | `welcome '<words>'`, `visitors` | has |
 | `hours`, `event` | `hours <id> --open ... \| --closed`, `event <room or ground id> '<words>' --when ...` | has |

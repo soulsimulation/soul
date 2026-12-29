@@ -183,7 +183,7 @@ test('two leaves wait for a third Soul in the way of their part: each is told wh
   const [hers, his] = [ada, bo].map((s) => { const got = s('leave', crew); assert.equal(got.ok, true, JSON.stringify(got)); return got.sequence; });
   const both = async () => { await ada.lines(); await bo.lines(); }, waits = (s) => s.heard.filter((l) => l.what === 'leave-waits').map((l) => [l.activity, l.note, l.next]);
   const wait = [crew, `your leave waits: body ${bodies[2].split('-')[1]} (${bodies[2]}) stands in the way`,
-    `ask them to step aside: \`say --to ${bodies[2]} "<words>"\`; your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`leave ${crew}\``];
+    `ask them to step aside: \`say --to ${bodies[2]} "<words>"\`; your leave waits and goes through once that clears`];
   await waitFor(async () => { await both(); return waits(ada).length && waits(bo).length; }, 40_000);
   // Cy stays: in these seconds the world gives the part up and stops it where it leans, for the same Soul in the way
   for (const until = Date.now() + 20_000; Date.now() < until;) await both();

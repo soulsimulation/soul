@@ -6,14 +6,15 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
+import { CREDENTIALS, Refused, idToday, runtimeOf, seatIsPrivate, soulRows, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { putPrivate } from './held.mjs';
+import { cleanName, saidWords } from '../soul/clean.mjs';
 import { released, RELEASE_WITHIN, request } from '../daemon/client.mjs';
 import { localId, pair } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { accountCommand, accountList, accountPair, connectedAccounts, hasAccount, soulProfile, soulRetire, soulRetireWait, soulRevoke } from '../account/account.mjs';
 import { readAwayReview, cancelIntention } from './away-review.mjs';
-import { daemons, reap, reapable } from './daemons.mjs';
+import { daemons, reap, reapable, reaps } from './daemons.mjs';
 import { proxySettings } from './fetch.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
@@ -46,6 +47,8 @@ export const HOME_COMMANDS = [
 ];
 const ID = /^s_[A-Za-z0-9_-]+$/;
 const GRANT = /^soul-[0-9a-f]{32}-\d+$/;
+/** The form every Soul's own id has, here (`s_`) and in the account's list (`soul-`). */
+const SOUL_ID = /^(?:s_|soul-)[0-9a-f]{32}-\d+$/i;
 const VOLATILE = new Set(['runtime/daemon.lock', 'runtime/daemon.sock', 'runtime/daemon.log', 'runtime/daemon.1.log']);
 const read = (file) => {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
@@ -60,7 +63,9 @@ function put(file, value) {
 const configOf = (home) => read(join(home, 'config.json'));
 const credsOf = (home) => ({ souls: {}, ...read(join(home, CREDENTIALS)) });
 const aliasesOf = (home) => read(join(home, 'aliases.json')).ids ?? {};
-const canonical = (id, aliases) => aliases[id] ?? id;
+const folded = (word) => String(word).toLowerCase();
+/** A word of a refusal as a reader may be shown it, and not whole when it is long. */
+const shown = (word) => saidWords(cleanName(String(word).slice(0, 200), 41));
 const soulDir = (home, id) => join(home, 'souls', id);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const alive = (pid) => {
@@ -68,45 +73,74 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
 
-/** Resident ids come from tokens or actual Soul folders; old config ids only supply their carried names. */
-export function listSouls(home) {
-  const config = configOf(home), aliases = aliasesOf(home), creds = credsOf(home);
+/**
+ * The home's Souls (`all`, listSouls's rows) and how a word is read here. A word is an id (`isId`) when it has a Soul id's
+ * own form, or is an id or an earlier id this home knows, whether that Soul is here or not. Such a word never means a name.
+ */
+function roster(home) {
+  const config = configOf(home), aliases = aliasesOf(home), creds = credsOf(home), tokens = soulsWithTokens(home), kept = soulRows(config, aliases);
   const dirs = existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : [];
-  return [...new Set([...soulsWithTokens(home), ...dirs])].filter((id) => ID.test(id)).map((id) => {
-    const former = Object.keys(config.souls ?? {}).find((old) => canonical(old, aliases) === id);
-    const meta = config.souls?.[former] ?? {};
+  const ids = [...new Set([...tokens, ...dirs])].filter((id) => ID.test(id));
+  const known = new Set([...ids, ...Object.keys(config.souls ?? {}), ...Object.entries(aliases).flat()].map(folded));
+  const isId = (word) => SOUL_ID.test(word) || known.has(folded(word));
+  const all = ids.map((id) => {
+    const meta = kept[id] ?? {}, name = typeof meta.name === 'string' ? meta.name : null;
     const world = Object.keys(creds.souls[id] ?? {}).find((k) => typeof creds.souls[id][k]?.token === 'string') ?? meta.world ?? null;
-    return { id, world, name: typeof meta.name === 'string' ? meta.name : null, default: canonical(config.default, aliases) === id };
+    return { id, world, ...(name !== null && isId(name) ? { name: null, nameReadsAsId: name } : { name }), default: idToday(config.default, aliases) === id };
   });
+  const retired = new Set(Object.keys(kept).filter((id) => kept[id].retiredAt && !tokens.includes(id)));
+  return { all, config, aliases, tokens, isId, retired };
 }
 
-/** An explicit id/name, then the home's default, then its sole eligible Soul. Ambiguity is always a refusal. */
-export function chooseSoul(home, named, eligible) {
-  const aliases = aliasesOf(home), rows = listSouls(home).filter((s) => !eligible || eligible.includes(s.id));
-  const selected = named ?? configOf(home).default;
-  if (selected) {
-    const id = canonical(selected, aliases);
-    const matches = rows.filter((s) => s.id === id || s.name?.toLowerCase() === String(selected).toLowerCase());
-    if (matches.length === 1) return matches[0].id;
-    if (!matches.length) throw new Refused('no-such-soul', 'choose a Soul from list');
-  } else if (rows.length === 1) return rows[0].id;
+/**
+ * Resident ids come from tokens or actual Soul folders; an earlier id's row only supplies what today's lacks (`soulRows`). A name that reads
+ * as an id is no name a command can use: `name` is null, so the Soul goes by its own id everywhere, and `nameReadsAsId`
+ * tells the name.
+ */
+export const listSouls = (home) => roster(home).all;
+
+/** The id a word names among all of the home's Souls, those not paired now too, or null. Two of one name is a refusal, also while only one of them is paired. */
+function idOf({ all, aliases, isId, retired }, word) {
+  if (isId(word)) return idToday(word, aliases);
+  const named = all.filter((s) => s.name && folded(s.name) === folded(word)), living = named.filter((s) => !retired.has(s.id));
+  const matches = living.length ? living : named; // a retired Soul's folder stays, and its name is free again
+  if (matches.length > 1) {
+    throw Object.assign(new Refused('which-soul', `several Souls of this computer are called ${shown(word)}: name yours by its id, ${matches.map((s) => s.id).join(' or ')}`), { souls: matches.map((s) => s.id) });
+  }
+  return matches[0]?.id ?? null;
+}
+
+/** An explicit id/name, then the home's default, then its sole eligible Soul. Ambiguity is always a refusal, and a Soul that cannot be used now is never replaced by another. */
+export const chooseSoul = (home, named, eligible) => chooseFrom(roster(home), named, eligible);
+
+function chooseFrom(here, named, eligible) {
+  const { all, config, aliases, tokens } = here, rows = all.filter((s) => !eligible || eligible.includes(s.id));
+  // the default is an id (`default`, a pairing), and stays one when its Soul is gone
+  const id = named != null ? idOf(here, named) : config.default ? idToday(config.default, aliases) : undefined;
+  if (id !== undefined) {
+    if (rows.some((s) => s.id === id)) return id;
+    const row = all.find((s) => s.id === id), who = shown(row?.name ?? named ?? id);
+    throw new Refused('no-such-soul', `${named == null ? `this computer's default Soul, ${who},` : who} ${!row ? 'is no Soul of this computer'
+      : tokens.includes(id) ? 'has nothing here yet that this command could use' : 'is not paired on this computer now'}: nothing was done, for it or for another Soul. Choose a Soul from \`list\``);
+  }
+  if (rows.length === 1) return rows[0].id;
   // souls#6438: the refusal carries the Souls' names for its `try`. souls#6418: never a guess. soulsimulation#8102: a
   // pairing that makes a second Soul makes the first the default, so this is a home of several that has none.
   throw Object.assign(new Refused('which-soul', rows.length ? `this computer has several Souls: add \`--soul <name>\` for the one this chat runs: ${rows.map((s) => s.name ?? s.id).join(', ')}` : 'none lives here'),
-    { souls: rows.map((s) => (s.name && rows.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id)) });
+    { souls: rows.map((s) => (s.name && all.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id)) });
 }
 
 /** A command can use a token-backed Soul or an answering resident daemon whose token has been removed. */
 export async function chooseCommandSoul(home, named) {
-  const tokens = new Set(soulsWithTokens(home));
-  const eligible = await Promise.all(listSouls(home).map(async ({ id }) => {
+  const here = roster(home), tokens = new Set(here.tokens);
+  const eligible = await Promise.all(here.all.map(async ({ id }) => {
     if (tokens.has(id)) return id;
     try {
-      const status = await request(runtimeOf(home, id).socket, { op: 'status' });
+      const status = await request(runtimeOf(home, id).socket, { op: 'status', peek: true });
       return status.ok && status.soul === id ? id : null;
     } catch { return null; }
   }));
-  const soul = chooseSoul(home, named, eligible.filter(Boolean));
+  const soul = chooseFrom(here, named, eligible.filter(Boolean));
   // Direct reuse prevents a disappearing tokenless daemon from starting a replacement without credentials.
   return { soul, resident: !tokens.has(soul) };
 }
@@ -244,7 +278,7 @@ export async function exportSoul(home, named, out) {
       copyFiles(files, soulDir(to, soul));
       const transit = { souls: { [soul]: entry } };
       put(join(to, CREDENTIALS), transit);
-      const meta = { id: soul, world, url, gateway, ...(typeof history === 'string' ? { history } : {}), ...(typeof slug === 'string' ? { slug } : {}), name: row.name };
+      const meta = { id: soul, world, url, gateway, ...(typeof history === 'string' ? { history } : {}), ...(typeof slug === 'string' ? { slug } : {}), name: row.name ?? row.nameReadsAsId ?? null };
       put(join(to, 'soul.json'), meta);
       verifyFiles(files, soulDir(to, soul));
       verifyFiles(files, soulDir(home, soul));
@@ -255,8 +289,8 @@ export async function exportSoul(home, named, out) {
       delete current.souls[soul];
       put(join(home, CREDENTIALS), current);
       const latest = configOf(home), aliases = aliasesOf(home);
-      if (canonical(latest.default, aliases) === soul) delete latest.default;
-      for (const id of Object.keys(latest.souls ?? {})) if (canonical(id, aliases) === soul) delete latest.souls[id];
+      if (idToday(latest.default, aliases) === soul) delete latest.default;
+      for (const id of Object.keys(latest.souls ?? {})) if (idToday(id, aliases) === soul) delete latest.souls[id];
       put(join(home, 'config.json'), latest);
       rmSync(soulDir(home, soul), { recursive: true, force: true });
       // soulsimulation/soulsimulation#10027: the process has ended, so the Soul moves with what was last saved, and the answer says what was not
@@ -307,8 +341,10 @@ export function importSoul(home, folder) {
   } finally { releaseSource(); }
 }
 
-export async function adoptSoul(home, named, url, { force = false, onAsk, as, move = false } = {}) {
-  if (as || hasAccount(home)) return accountPair(home, named, url, { as, move: move || force });
+export async function adoptSoul(home, given, url, { force = false, onAsk, as, move = false, io = {} } = {}) {
+  // a word this home knows as an id stays that id; a name is the account's to read, for the Soul may never have been here
+  const { isId, aliases } = roster(home), byId = given !== undefined && isId(given), named = byId ? idToday(given, aliases) : given;
+  if (as || hasAccount(home)) return accountPair(home, named, url, { as, move: move || force, byId, ...io });
   const grant = named?.startsWith('s_') ? `soul-${named.slice(2)}` : named;
   if (!GRANT.test(grant ?? '')) throw new Refused('adopt-names-a-soul', 'adopt <Soul id or grant> [world url]');
   if (soulsWithTokens(home).includes(localId(grant))) throw new Refused('already-here', 'the Soul is already paired in this home');
@@ -350,7 +386,7 @@ export async function doctor(home, options = {}) {
   const unreachable = worlds.filter((w) => w.checked === 'unreachable').map((w) => w.world);
   // #5893: daemons in any home and away turns that `reap` would stop; reported here, never stopped.
   let reaping; try { reaping = reapable({ home, ...options }); } catch (e) { reaping = { unavailable: e.code ?? 'process-table-unreadable' }; }
-  const toReap = reaping.daemons?.length || reaping.children?.length ? { then: 'reap' } : {};
+  const toReap = reaps(reaping) ? { then: 'reap' } : {};
   return { ok: true, healthy: !noToken.length && !orphanCredentials.length && !unreachable.length, locksCleared, noToken, orphanCredentials, worlds, unreachable, reap: { ...reaping, ...toReap } };
 }
 
@@ -360,12 +396,12 @@ export async function doctor(home, options = {}) {
  * A daemon that is down is not started.
  */
 export async function dashboard(home) {
-  const config = configOf(home), creds = credsOf(home);
+  const config = configOf(home), creds = credsOf(home), kept = soulRowsOf(home, config);
   const souls = await Promise.all(listSouls(home).map(async (s) => {
-    const meta = config.souls?.[s.id] ?? {}, paired = Object.values(creds.souls[s.id] ?? {}).some((w) => typeof w?.token === 'string');
+    const meta = kept[s.id] ?? {}, paired = Object.values(creds.souls[s.id] ?? {}).some((w) => typeof w?.token === 'string');
     let daemon = { up: false };
     try {
-      const st = await request(runtimeOf(home, s.id).socket, { op: 'status' }, 1500);
+      const st = await request(runtimeOf(home, s.id).socket, { op: 'status', peek: true }, 1500);
       if (st?.ok && st.soul === s.id) daemon = { up: true, connected: !!st.connected, cursor: st.cursor ?? null, unanswered: st.unanswered?.length ?? 0, now: st.now ?? null, upMs: st.upMs ?? null };
     } catch { /* not running */ }
     const state = meta.retiredAt ? 'retired' : !paired ? 'unpaired' : daemon.up && daemon.connected ? 'connected' : 'paired';
@@ -402,6 +438,14 @@ async function openDashboard(home, { within = 15_000, trace = null } = {}) {
   if (!said?.ok || typeof said.url !== 'string') return { ok: false, code: 'dashboard-not-started', detail: 'the local page did not start: try `dashboard` again; `dashboard --json` gives the same facts as text' };
   if (trace && said.trace?.ok === false) return { ok: false, code: said.trace.code, detail: 'the session file named with --trace could not be read: name a readable file by its path', url: said.url, log: said.log ?? null, pid: child.pid };
   return { ok: true, url: said.url, ...(said.log ? { log: said.log } : {}), pid: child.pid, note: 'Give your owner this address to open in their browser; `log` is its Log page, every command, answer, word and wake, live. The page runs on this computer only and reads only this home; it closes after an hour unused, and `dashboard` again gives a new address.' };
+}
+
+/** The Soul named with a command that is the home's and no one Soul's (`Mira moments` comes as `--soul <id>`), and the words
+ *  without it: `{ id, rest }`. A command that needs none answers as it does without the name. A name nobody here has is refused. */
+function soulNamed(home, args) {
+  const k = args.indexOf('--soul'), named = args[k + 1];
+  if (k < 0 || !named || named.startsWith('--')) return { rest: args };
+  return { id: chooseSoul(home, named), rest: args.filter((_, i) => i !== k && i !== k + 1) };
 }
 
 export async function homeCommand(home, command, args = [], options = {}) {
@@ -457,22 +501,26 @@ export async function homeCommand(home, command, args = [], options = {}) {
     if (rest.length) throw new Refused('dashboard-usage', 'dashboard [--json] [--trace <session file>]');
     return openDashboard(home, { ...options, trace });
   }
-  if (command === 'news') return newsCommand(home, args);
+  if (command === 'news') return newsCommand(home, soulNamed(home, args).rest);
   // K51 (#6203): every Soul of the home in one line each; a read that starts no client.
   if (command === 'cast') return (await import('./cast.mjs')).castCommand(home, args, { souls: listSouls(home) });
   // #6086 (K35): the owner's yes to recordings, and pictures of remembered moments made from the world's history.
   // K56 (#6208): the cast's shot list, every Soul of the home's notable moments in one list; a read of the home's records.
-  if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home), env: process.env });
+  // With a Soul named, those it was in.
+  if (command === 'moments') {
+    const { id, rest } = soulNamed(home, args);
+    return (await import('../shoot/moments.mjs')).momentsCommand(home, rest, { souls: listSouls(home), of: id, env: process.env });
+  }
   if (command === 'recordings') {
     // souls#6569: what pictures need on this computer, the home's and no one Soul's; with the owner's yes, the missing piece.
-    if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, args.slice(1), { env: process.env });
+    if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, soulNamed(home, args.slice(1)).rest, { env: process.env });
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { playwrightFor, recordingsCommand } = await import('../shoot/recall.mjs');
     // soulsimulation/soulsimulation#10889: any past moment from any place is the world's, not a Soul's: none is chosen,
     // and `--soul` only says whose world.
     if (args[0] === 'clip') {
       const { FLAGS, filmAgain } = await import('../shoot/again.mjs');
-      if (args.some((a) => FLAGS.includes(a))) return filmAgain({ home, args: args.slice(1), world: named === undefined ? null : listSouls(home).find((s) => s.id === named)?.world ?? null, env: process.env, pw: options.pw !== undefined ? options.pw : playwrightFor(home, process.env) });
+      if (args.some((a) => FLAGS.includes(a.split('=')[0]))) return filmAgain({ home, args: args.slice(1), world: named === undefined ? null : listSouls(home).find((s) => s.id === named)?.world ?? null, env: process.env, pw: options.pw !== undefined ? options.pw : playwrightFor(home, process.env) });
     }
     // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
     // K57: and `recordings clip <row id>`.
@@ -498,10 +546,10 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'retire' || command === 'revoke') {
     const named = args.find((a, k) => !a.startsWith('--') && args[k - 1] !== '--as');
     if (!named) throw new Refused(`${command}-usage`, HOME_USAGES[command]);
-    if (command === 'revoke') return soulRevoke(home, named, { as });
-    const held = soulsWithTokens(home), rows = listSouls(home).filter((s) => held.includes(s.id) && (s.id === named || s.name?.toLowerCase() === named.toLowerCase()));
-    if (rows.length > 1) throw new Refused('which-soul', 'name it by its id');
-    return soulRetire(home, rows[0]?.id, named, { as });
+    // The Soul the word names here first, paired or not: the account is then asked for that one alone, by its id.
+    const id = idOf(roster(home), named), word = id ?? named, byId = id !== null;
+    if (command === 'revoke') return soulRevoke(home, word, { as, byId, ...options.io });
+    return soulRetire(home, byId && soulsWithTokens(home).includes(id) ? id : undefined, word, { as, byId, ...options.io });
   }
   if (command === 'default') return setDefault(home, args[0]);
   // `options.list`: a test's own process table; without one, every client of this computer's user is found.

@@ -536,7 +536,7 @@ test('A1, A2: can answers from the local check; a walk to a named thing and a si
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual([r.receipt.sequence, r.receipt.going, r.receipt.answers.at(-1).answer, r.receipt.answers.at(-1).reason], [far.sequence, false, 'refused', 'act.stopped']);
   assert.equal(souls(home, ['receipt']).receipt.sequence, stop.sequence, 'the newest sent, by default');
-  assert.equal(souls(home, ['receipt', '999999']).code, 'receipt-not-found');
+  assert.equal(souls(home, ['receipt', String(stop.sequence + 999)]).code, 'receipt-not-found');
   const again = souls(home, ['stop']);
   assert.equal(again.code, 'nothing-to-stop', JSON.stringify(again));
   assert.match(again.detail, /quit/, 'a pointer to the daemon\'s new name');

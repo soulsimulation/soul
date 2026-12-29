@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#7183: `follow`'s intent, its words, and the stream lines a follow makes. No world, no daemon.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNotes, followSaid } from './follow.mjs';
+import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNotes, followSaid, followsOver, OUT_OF_SIGHT } from './follow.mjs';
 import { requestOf } from '../cli/souls.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 
@@ -49,4 +49,42 @@ test('soulsimulation#10059: a follow says in words who and why it ended, its ids
   const unknown = line({ what: 'ended', whom: 'b_cy', why: 'souls:new-reason' });
   assert.deepEqual([unknown.note, unknown.name], ['you follow somebody no more: the world ended it (souls:new-reason)', undefined]);
   assert.equal(line({ what: 'ended', whom: 'b_bo', why: null }).note, 'you follow Bo no more: the world does not say why');
+});
+
+const ME_ALONE = ['s-me', 'b-me'];
+const began = (until) => [{ name: 'souls:order', fields: { 1: 'i-1', 2: 'souls:follow', 3: 'b-me', 5: until, 8: 'b-me' } }];
+const over = (fields = {}) => [{ name: 'souls:order-ended', fields: { 1: 'i-1', 2: 'souls:order-cancelled', ...fields } }];
+
+test('soulsimulation#11754: an end that names whom it was is told without its beginning; one that names nobody is not', () => {
+  assert.deepEqual(followNotes('b-ada', over({ 8: 'b-me' }), ME_ALONE, new Map()), [{ what: 'stopped', who: 'b-ada', why: 'souls:order-cancelled' }]);
+  assert.deepEqual(followNotes('b-me', over({ 8: 'b-ada' }), ME_ALONE, new Map()), [{ what: 'ended', whom: 'b-ada', why: 'souls:order-cancelled' }]);
+  assert.deepEqual(followNotes('b-ada', over({ 8: 'b-bo' }), ME_ALONE, new Map()), []);
+  assert.deepEqual(followNotes('b-ada', over(), ME_ALONE, new Map()), []);
+});
+
+test('soulsimulation#11754: one who follows and is gone from sight follows no more, once; in sight again, again', () => {
+  const follows = new Map(), look = (seen, now = 0) => followsOver(follows, ME_ALONE, () => seen, now);
+  followNotes('b-ada', began(60_000_000), ME_ALONE, follows);
+  const gone = [{ what: 'stopped', who: 'b-ada', why: OUT_OF_SIGHT }], S = 1_000_000;
+  assert.deepEqual([look(false, 0), look(false, 11 * S)], [[], []], 'not in the copy yet as it begins');
+  assert.deepEqual(look(true, 12 * S), []);
+  assert.deepEqual([look(false, 15 * S), look(true, 21 * S)], [[], []], 'out of sight for some seconds: nothing is said');
+  assert.deepEqual([look(false, 30 * S), look(false, 32 * S), look(false, 33 * S)], [[], gone, []]);
+  assert.deepEqual([look(true, 34 * S), look(true, 35 * S)], [[{ what: 'follows', who: 'b-ada' }], []]);
+  assert.deepEqual(look(false, 46 * S), gone);
+  assert.deepEqual(followNotes('b-ada', over({ 8: 'b-me' }), ME_ALONE, follows), [], 'its end was told as it went');
+  assert.equal(follows.size, 0);
+});
+
+test('soulsimulation#11754: a follow whose time is over is over with no end told; an own one is left to the world', () => {
+  const follows = new Map();
+  followNotes('b-ada', began(60_000_000), ME_ALONE, follows);
+  followNotes('b-me', [{ name: 'souls:order', fields: { 1: 'i-2', 2: 'souls:follow', 3: 'b-ada', 5: 60_000_000 } }], ME_ALONE, follows);
+  assert.deepEqual(followsOver(follows, ME_ALONE, () => true, 64_000_000), [], 'its end may be on its way');
+  const [gone] = followsOver(follows, ME_ALONE, () => true, 66_000_000);
+  assert.deepEqual(gone, { what: 'stopped', who: 'b-ada', why: 'souls:order-expired' });
+  assert.equal(followSaid(gone, () => 'Ada').note, 'Ada follows you no more: its time was over (an hour at most)');
+  assert.deepEqual(followsOver(follows, ME_ALONE, () => true, 67_000_000), [], 'once');
+  assert.deepEqual(followNotes('b-ada', over({ 8: 'b-me' }), ME_ALONE, follows), [], 'its end, come late, is not told again');
+  assert.deepEqual([...follows.keys()], ['i-2']);
 });

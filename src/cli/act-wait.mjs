@@ -3,8 +3,10 @@
 
 import { createHash } from 'node:crypto';
 import { clearNext, nextStep, wordsAsSent } from '../carry/carry.mjs';
+import { UNANSWERED } from '../daemon/act-asks.mjs';
 import { STREAM_FATAL } from '../daemon/stream-lines.mjs';
 import { QUIT, QUIT_SAID } from './quit-mark.mjs';
+import { askOf, refusedBy } from '../soul/clean.mjs';
 
 /** How long a command waits for its daemon's answer before it says daemon-not-answering: on a busy machine a daemon
  *  answered after 9 to 25 s (first day, 26 Nov), which had read as every command failing. */
@@ -57,6 +59,14 @@ export const EARLY_OVER_S = 20;
 
 /** An answer that ends an intent: anything but `accepted` (in progress, intents.md rule 8). */
 const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
+
+/** `r`, the last read, with what the act's first answer told of what its client did by itself: that is told only once,
+ *  and one command prints one `changed`. */
+function withTold(sent, r) {
+  const first = sent.changed ?? {}, told = {};
+  for (const k of ['reflexes', 'habits']) if (first[k]?.length) told[k] = [...first[k], ...(r.changed?.[k] ?? [])];
+  return Object.keys(told).length ? { ...r, changed: { ...(r.changed ?? {}), ...told } } : r;
+}
 
 /**
  * D1: the act's answer, once its receipt has its final phase: `done` (a receipt), `refused` with the reason, or a
@@ -167,14 +177,16 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     // Within its window an act is waited for as before; past it, while it makes progress, at most FOLLOW_LONGEST_MS.
     // soulsimulation/soulsimulation#9559: a leave the world keeps is not waited for longer; `receipt <n> --wait` still is
     const kept = !prior && last?.answer === 'accepted' && polled?.receipt?.leave_waits && now() >= started + LEAVE_WAIT_MS;
-    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts || kept;
+    // #851: neither done nor refused, and only the world can say: never waited on in silence, and never sent again on a guess
+    const unknown = !ENDED(last) && polled?.receipt?.not_known;
+    const over = unknown || (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts || kept;
     if (ENDED(last) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const details = polled?.ok === false || polled === null ? null : await read({ part: true });
       if (details?.ok === false && !ENDED(last)) return { ...details, sequence: sent.sequence, receiptUnavailable: true };
       if (details === null && !ENDED(last)) return pending(observed);
       // Only the receipt belongs in the fallback. A quiet poll can also list private mail.
-      const r = details?.ok ? details : { ok: true, receipt: polled?.receipt ?? prior };
+      const r = withTold(sent, details?.ok ? details : { ok: true, receipt: polled?.receipt ?? prior });
       const end = r?.ok ? r.receipt.answers.at(-1) : last;
       // souls#7174: an act this answer leaves running (a message came, it outlasts the wait, the wait ran out) ends as
       // an `act-end` line to the listener, as one sent without --wait; one that ended meanwhile is read again.
@@ -186,22 +198,28 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       }
       if (ENDED(end)) {
         const phase = end.answer === 'receipt' ? 'done' : end.answer;
-        const ok = phase !== 'refused' && phase !== 'unread';
+        const ok = !['refused', 'unread', 'not-known'].includes(phase);
         return { ...(ok ? completed : sent), ...r, ok, phase, ...(end.reason ? { reason: end.reason } : {}),
-          ...(phase === 'refused' || phase === 'unread' ? { code: end.reason ?? phase } : {}),
+          ...(ok ? {} : { code: end.reason ?? phase }),
           // The world's own words for why (`together.too-far`: how far apart, how far its move reaches).
           // K49: none or one bare word, the client's own help for the same act (the daemon's `formHelp`)
-          ...(phase === 'refused' && (r?.receipt?.detail ?? end.detail) ? { detail: r?.receipt?.detail ?? end.detail } : {}),
+          ...(!ok && (r?.receipt?.detail ?? end.detail) ? { detail: r?.receipt?.detail ?? end.detail } : {}),
           // D7: which of the ranked targets holds the body now (a seat a fallback took), when one does.
           ...(r?.receipt?.held ? { held: r.receipt.held } : {}),
           // 0.133: a walk's end, how far from its target it stood, metres
           ...(r?.receipt?.away_m != null ? { away_m: r.receipt.away_m } : {}),
+          // a walk to a thing with an area (a lawn): on it, or beside it and how far from its edge
+          ...(phase === 'done' && r?.receipt?.stands ? { stands: r.receipt.stands } : {}),
           // A2-4: done as near as the crowd allows, the other body nearest its point
           ...(r?.receipt?.held_off_by ? { held_off_by: r.receipt.held_off_by } : {}),
           // #5063: a look or a point at a thing seen beyond its reach, made from afar: the world's words for it
           ...(r?.receipt?.from_afar ? { from_afar: r.receipt.from_afar } : {}),
           // #5152 follow-up: a sit by kind from the open ground: the seat taken, the place that holds it, how far it was
           ...(r?.receipt?.sat_in ? { sat_in: r.receipt.sat_in } : {}),
+          // a thing set down on a top: where on it, from the copy
+          ...(r?.receipt?.rests ? { rests: r.receipt.rests } : {}),
+          // an act that moves an amount: what each of the two things holds now, from the copy
+          ...(r?.receipt?.amounts ? { amounts: r.receipt.amounts } : {}),
           // First-day round 4: aboard a balloon, when it takes off (done) or when this Soul can get off (refused).
           ...(r?.receipt?.aboard ? { aboard: r.receipt.aboard } : {}),
           // soulsimulation/soulsimulation#10182: got off a bus: where it stands now, and that the bus goes on
@@ -218,6 +236,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           // soul#424: refused, where to stand to ask again, as the world's fact (field 9)
           ...(phase === 'refused' && (r?.receipt?.stand ?? end.stand) ? { stand: r?.receipt?.stand ?? end.stand } : {}) };
       }
+      if (unknown) return { ...sent, ...(r?.ok ? r : {}), ok: false, phase: 'not-known', code: UNANSWERED, ...line, detail: unknown, try: { command: `receipt ${sent.sequence}` } };
       if (message) {
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...notIn, ...line, message: { id: message.id, text: String(message.text), at: message.at },
           detail: `${sits ? 'you are not in it yet: ' : ''}a new message from your owner came while this act runs: the act goes on unless your next act replaces it or \`stop ${sent.sequence}\` ends it; serve the message with \`act <act> --for ${message.id}\`` };
@@ -230,7 +249,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       if (kept) {
         const { why, next } = r?.receipt?.leave_waits ?? polled.receipt.leave_waits;
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line,
-          detail: `you are still in it: your leave ${why ? `is kept and waits: ${why}` : 'is under way, not done yet'}. It goes through by itself, so don't ask again${next ? `; to clear the way: ${next}` : ''}. ${line.end ? 'You hear that it is done as an act-end line, or with' : 'To hear that it is done:'} \`receipt ${sent.sequence} --wait\`` };
+          detail: `you are still in it: your leave ${why ? `waits: ${why}` : 'is under way, not done yet'}. It goes through by itself, so don't ask again${next ? `; to clear the way: ${next}` : ''}. ${line.end ? 'You hear that it is done as an act-end line, or with' : 'To hear that it is done:'} \`receipt ${sent.sequence} --wait\`` };
       }
       // souls#7289: an act left running is not done, and the answer says so plainly: an agent read "still running" as done.
       const again = `wait on it again with \`receipt ${sent.sequence} --wait\`, or \`stop ${sent.sequence}\` to end it`;
@@ -407,13 +426,13 @@ export async function listen(ask, print, { follow = false, seconds = 60, pause =
   let since, daemon;
   for (;;) {
     let got;
-    try { got = await ask({ op: 'listen', seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + DAEMON_PATIENCE_MS); } catch (e) { got = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }; }
+    try { got = await ask({ op: 'listen', seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + DAEMON_PATIENCE_MS); } catch (e) { got = refusedBy(e); }
     if (got?.code === QUIT) return print({ ok: true, kind: 'stopped', why: 'quit', say: QUIT_SAID });
     if (got?.ok !== true) {
       if (!follow) return print(got);
       // #5921: a failure is a line, once per code, and a fatal one ends it: a dead Soul never looks like a quiet one.
       const code = String(got?.code ?? 'failed'), fatal = STREAM_FATAL.has(code);
-      if (!failed.has(code)) { failed.add(code); print({ ok: false, kind: 'error', code, detail: got?.detail ?? null, fatal }); }
+      if (!failed.has(code)) { failed.add(code); print({ ok: false, kind: 'error', code, detail: got?.detail ?? null, ...askOf(got), fatal }); }
       if (fatal) return;
       [since, daemon] = [undefined, undefined];
       await pause(1000);

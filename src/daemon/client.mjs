@@ -9,17 +9,20 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taggedRequest } from '../away/owner.mjs';
-import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulRowsOf, soulsWithTokens } from '../home/home.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
 import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
+import { askOf } from '../soul/clean.mjs';
+import { allowAsk } from './allow-ask.mjs';
+import { sayWhy, whyEnded } from './why-ended.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PKG = resolve(here, '../../kit/lib');
@@ -38,9 +41,10 @@ function notAnswering(req, ms) {
 }
 
 /** The refusal when this computer's rules keep a command from the daemon's socket, or the daemon from making it
- *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round. */
-export const blocked = (rule) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). `
-  + 'Nothing was sent, your Soul is as it was. Whether to allow it is your owner\'s to decide: ask, and wait'), { code: 'client-blocked' });
+ *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round; from
+ *  `call` it carries `ask`, the one question for the owner, filled in (allow-ask.mjs). */
+export const blocked = (rule, ask) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). Nothing was sent. `
+  + (ask ? 'Unless your owner said yes to `ask` in this chat, put it to them as it stands, and wait' : 'Whether to allow it is your owner\'s to decide: ask, and wait')), { code: 'client-blocked', rule, ...(ask ? { ask } : {}) });
 
 /** Its process ended with the request unanswered: the system says that as an end, a reset or a broken pipe. */
 const CUT = ['ECONNRESET', 'EPIPE'];
@@ -106,7 +110,7 @@ export async function released(folder, { within = RELEASE_WITHIN, probe = movabl
  */
 export async function stopSoul(home, soul, { within = RELEASE_WITHIN, probe = movable, ask = request, isAlive = alive } = {}) {
   const rt = runtimeOf(home, soul);
-  const pid = (await ask(rt.socket, { op: 'status' }, 1000).catch(() => null))?.pid ?? null;
+  const pid = (await ask(rt.socket, { op: 'status', peek: true }, 1000).catch(() => null))?.pid ?? null;
   const said = await ask(rt.socket, { op: 'stop' });
   if (said?.ok !== true) throw new Refused('daemon-not-stopped', `the Soul has not stopped: ${JSON.stringify(said)}`);
   for (const until = Date.now() + 5000; pid !== null && isAlive(pid);) {
@@ -187,17 +191,6 @@ function startHomes(home, soul, within) {
   });
 }
 
-/** The last line of the daemon's log, from its last 4 KB: why it ended (it never holds the token). */
-export function lastLine(log) {
-  let fd;
-  try {
-    fd = openSync(log, 'r');
-    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.min(size, 4096));
-    readSync(fd, buf, 0, buf.length, size - buf.length);
-    return buf.toString('utf8').trim().split('\n').at(-1).replace(/^\S+ /, '').slice(0, 160);
-  } catch { return 'no log'; } finally { if (fd !== undefined) closeSync(fd); }
-}
-
 /** souls#6437: how many of a home's processes start at once. Ten loading the same world at once starved each other
  *  (K58: 4 of 20 starts unanswered); the gate is in the home, `<home>/locks/start-<k>.lock`, so commands share it. */
 export const START_SLOTS = 3;
@@ -225,7 +218,7 @@ export async function startSlot(home, until) {
 }
 
 function soulName(home, soul) {
-  try { return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls?.[soul]?.name ?? null; } catch { return null; }
+  try { return soulRowsOf(home)[soul]?.name ?? null; } catch { return null; }
 }
 
 const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
@@ -236,9 +229,24 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * souls#6437: a start takes one of the home's START_SLOTS first (the wait counts inside `within`) and gives it back
  * once its process has answered; one that did not answer is tried again, START_TRIES in all, and then the error names
  * the Soul and the log's last line. A request asked again is the same one (`asked`): the process carries it out once.
- * `startReady` is for tests.
+ * A command that started one also wakes the home's other Souls that have rules
+ * (`wakeRest`; null where the caller asks each itself). `startReady` is for tests.
  */
-export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
+export async function call(home, soul, req, how) {
+  try { return await started(home, soul, req, how); } catch (e) {
+    const rule = e.code === 'client-blocked' ? e.rule : homeShut(home, e);
+    throw rule ? blocked(rule, allowAsk(home, soul)) : e;
+  }
+}
+/** The code by which this computer's rules keep a command from writing in the home, though its folders are this user's to
+ *  write: a sandbox that lets a chat write in its own folder only, met before the socket. Null for a folder whose own
+ *  rights are shut, which no yes to a sandbox opens, and on Windows, whose codes mean a file held as well. */
+function homeShut(home, e) {
+  const code = e.lock ?? e.code, locks = join(home, 'locks');
+  if (process.platform === 'win32' || ![...KEPT_FROM, 'EROFS'].includes(code)) return null;
+  try { const s = statSync(existsSync(locks) ? locks : home); return s.isDirectory() && s.uid === process.getuid() && (s.mode & 0o300) === 0o300 ? code : null; } catch { return null; }
+}
+async function started(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady, wakeRest = wakeTheRest } = {}) {
   const rt = runtimeOf(home, soul);
   // soulsimulation/soulsimulation#11063: its owner took this Soul from this computer; asked again of the world now and then
   const taken = req?.op === 'stop' ? null : takenFrom(home, soul);
@@ -265,7 +273,9 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
       if (why?.code === 'daemon-not-answering' && req?.op !== 'status') throw why;
     }
     try {
-      return await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
+      const said = await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
+      await wakeRest?.(home, soul, pkg);
+      return said;
     } catch (e) {
       if (!['start-silent', 'start-ended', 'daemon-not-answering'].includes(e.code)) throw e;
       why = e;
@@ -273,9 +283,25 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
   }
   // One that listens and only answers late runs: said as not answering, never as down.
   if (why.code === 'daemon-not-answering') throw why;
-  const name = soulName(home, soul);
-  throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
-    { code: 'daemon-not-started', soul });
+  const name = soulName(home, soul), ended = whyEnded(rt.log), say = sayWhy(ended, { name: name ?? soul, log: rt.log, silent: why.code === 'start-silent' });
+  throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${ended.line}`),
+    { code: 'daemon-not-started', soul, ...(say ? { say } : {}) });
+}
+
+/** The home's other Souls that have work of their own and no process: `automation startup run` starts them. One its owner
+ *  quit is left alone. */
+export async function restToWake(home, soul) {
+  const { startupSouls } = await import('../home/startup.mjs');
+  return startupSouls(home, soulsWithTokens(home).filter((s) => s !== soul && !lockHeld(runtimeOf(home, s))));
+}
+/** Wakes them in a process of its own, so that the command that started this one answers at once. Never its failure. */
+async function wakeTheRest(home, soul, pkg) {
+  try {
+    if (!(await restToWake(home, soul)).length) return;
+    const child = spawn(process.execPath, [join(here, '../cli/souls.mjs'), 'automation', 'startup', 'run'], { detached: true, cwd: home, stdio: 'ignore', env: daemonEnv({ SOULS_HOME: home, SOULS_REPLICA_PKG: pkg }) });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* the next command that starts one tries again */ }
 }
 
 /** The answer to a quit when this Soul's background process is not running: nothing stopped, nothing started. */
@@ -350,9 +376,10 @@ if (isMain(import.meta.url)) {
     const req = { op: args[0] ?? 'status', ...(opt('--verb') ? { verb: opt('--verb') } : {}),
       ...(opt('--for') ? { for: opt('--for') } : {}), ...(opt('--seconds') ? { seconds: Number(opt('--seconds')) } : {}) };
     const ms = 5000 + (req.op === 'wait' ? 1000 * Math.min(Number(req.seconds ?? 30), 600) : 0);
-    console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms })));
+    // It wakes no other Soul: what that needs imports this file, which waits here for its own end, so it never answered.
+    console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms, wakeRest: null })));
   } catch (e) {
-    console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
+    console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...askOf(e) }));
     process.exitCode = 1;
   }
 }

@@ -3,7 +3,7 @@ When: your owner wants a picture or a film of a world that runs here (`develop g
 
 `<f>` is the world's folder, `<a>` its whole address on the line `world`. The world runs with `--page`, on a computer with a graphics card. Give files by full path.
 
-1. **Once:** `<f>/soul recordings setup` says what is missing; on your owner's yes `<f>/soul recordings setup --yes`.
+1. **Once:** `<f>/soul recordings setup` says what is missing; on your owner's yes (theirs at setup may have covered it) `<f>/soul recordings setup --yes`.
 2. **A picture of now:** `<f>/soul shoot <name> --page <a> --out <file.png>`: a Soul, a thing or a place.
 3. **A film of what just happened, from any side:** let them do it, wait (the last minute is not saved yet), then
    `<f>/soul recordings clip --ago 90s --from <where> --look <what> --page <a> --out <file.webm>`

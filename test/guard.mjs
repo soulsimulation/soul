@@ -15,6 +15,8 @@
 //
 // And a test file that ends red says how, on stderr (`endsRed` below): Node's report of one that died before its first test
 // was told holds its exit code and nothing else.
+//
+// It also ends a test file that could only wait for ever in a run by plain `node --test` (`waits` below).
 import child from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -148,10 +150,12 @@ function carried(args) {
   return args.map((a) => (a && typeof a === 'object' && !Array.isArray(a) && a.env ? { ...a, env: withGuard(a.env) } : a));
 }
 const lists = (file, args) => /^(ps|powershell(\.exe)?)$/i.test(basename(String(file))) && Array.isArray(args) && !args.includes('-p');
+const started = new Set(); // the programs of this test that go on
 for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']) {
   const was = child[name];
   child[name] = function (...args) {
     const got = was.apply(this, carried(args));
+    if (typeof got?.pid === 'number' && got.kill) { started.add(got); got.once('exit', () => started.delete(got)); }
     if (name !== 'execFileSync' || !lists(args[0], args[1])) return got;
     return Buffer.isBuffer(got) ? Buffer.from(ownRows(got)) : got === null ? got : ownRows(got);
   };
@@ -170,6 +174,15 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
     if (code) try { writeSync(2, `${basename(process.argv[1])} ended with code ${code} after ${Math.round(performance.now())} ms; open: ${process.getActiveResourcesInfo().join(', ') || 'nothing'}; ${by}\n`); } catch { /* nobody reads it */ }
   };
   process.on('exit', endsRed);
+  // Run by plain `node --test`, a file waits for ever for a port that was refused or a program that is not there, if nothing in
+  // it listens for the error, and it goes on after its runner is gone. It is ended here in both cases, with what it started:
+  // the first after 5 s, for the rows that need neither. (tools/test.mjs looks for both itself.)
+  const waits = (why) => { for (const p of started) p.kill(); try { writeSync(2, `${basename(process.argv[1])}: ${why}, so the file is ended\n`); } catch { /* nobody reads it */ } exit.call(process, 1); };
+  process.on('uncaughtExceptionMonitor', (e) => { if (/^(listen|spawn)\b/.test(e?.syscall ?? '')) setTimeout(waits, 5000, e.message).unref(); });
+  if (process.env.NODE_TEST_CONTEXT && isMainThread) {
+    const runner = process.ppid;
+    setInterval(() => { if (process.ppid !== runner) waits('its runner is gone'); }, 1000).unref();
+  }
   // Its limit: Node's own `--test-timeout` ends a test and leaves the file waiting for what the test had opened.
   const most = Number(process.env.SOULS_TEST_MINUTES);
   if (LOG && most && isMainThread) {

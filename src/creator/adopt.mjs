@@ -31,7 +31,7 @@
 import { cleanEntry, otherNameWrong } from '../soul/clean.mjs';
 import { commandPath, quotedWords } from '../cli/command-names.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
-import { takeOpt, usage } from './flags.mjs';
+import { noMore, takeOpt, usage } from './flags.mjs';
 import { COMPASS } from './space.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
@@ -66,6 +66,8 @@ export function adoptOf(words) {
   if (about !== undefined && (!ABOUT.test(about) || about.length > ABOUT_MOST)) throw usage(`--about is one plain line of at most ${ABOUT_MOST} characters, without < and >: --about 'a red enamel chair'`);
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
+  if (args.includes('--instead')) throw usage('--instead goes with define: adopt it without --place, then `define kinds-own/<namespace>.<name>.json --instead <id>` (its record, in the home); nothing was sent');
+  noMore(args, 1, HOW);
   if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
@@ -403,6 +405,13 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
       note: 'Nothing was sent. Tell your owner `made.told`, and look at the file if you can; `next` brings it into the world.' };
   }
 
+  if (a.dry) {
+    // `check adopt`: the record as it is defined, but for the model, whose name in the world only its upload gives
+    const { model: _, ...looks } = record.looks, tried = await ask({ op: 'check', ops: [{ op: 'define', name: 1, entry: JSON.stringify({ ...record, looks }) }] });
+    return { ok: tried.ok !== false, sent: false, kind: a.kind, measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, record,
+      ...(tried.ok === false ? { code: tried.code ?? 'adopt.define', detail: tried.detail ?? 'the world refused the record' } : { note: `Nothing was sent. The model is within the limits, and its record is good as this client reads it; not tried: the upload itself${a.place ? ', and the place, which is looked for once the kind is there' : ''}.` }) };
+  }
+
   const up = await ask({ op: 'upload', path: file }, 120_000);
   if (up?.ok === false) return up;
   const kept = keepUpload(home, up);
@@ -434,7 +443,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, ...floors,
     ...(off.length ? { gives_off: `kept from the record before (${off.length}): see that it still comes from the right spot` } : {}), ...lightsSaid(record.looks.lights, lights),
-    ...(still ? { still } : {}), defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
+    ...(still ? { still } : {}), defined, record, edit: `edit ${ownRecord(home, a.kind)}, then \`define\` it: a new revision`,
     ...advice(a, record) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
   if (a.place) {

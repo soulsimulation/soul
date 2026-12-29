@@ -1,6 +1,7 @@
 // soulsimulation#8100 (A1): the served client on an older Node says so first, in one line with the start page's sentence and
 // the version found, and exits 1: before any network call, with no home made and nothing unpacked. The older Node is this
 // one told it is 20.11.0 (or 18.20.4) by a preload; CI runs the built client on a real Node 20 too (check.yml).
+import '../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

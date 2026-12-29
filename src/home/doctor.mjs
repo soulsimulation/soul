@@ -49,10 +49,10 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { isAbsolute, join } from 'node:path';
-import { CREDENTIALS, KEPT_FROM, atSocket, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
+import { CREDENTIALS, KEPT_FROM, atSocket, folderOf, runtimeOf, seatIsPrivate, soulRowsOf } from './home.mjs';
 import { slugOf } from './world-key.mjs';
 import { loginFaults } from './keeps.mjs';
-import { processes, reachOf, reapable } from './daemons.mjs';
+import { processes, reachOf, reapable, reaps } from './daemons.mjs';
 import { holding } from './holder.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
@@ -286,7 +286,7 @@ async function answers(w, get, within) {
 export async function diagnose(home, options = {}) {
   const { get = fetchFresh, within = 1500, platform } = options;
   const problems = [], notes = unchecked(home, platform);
-  const { config, damage } = readConfig(home);
+  const { config: asKept, damage } = readConfig(home), config = asKept && { ...asKept, souls: soulRowsOf(home, asKept) };
   if (damage) {
     const good = lastGood(home);
     problems.push({ case: 'settings-damaged', subject: CONFIG, repair: good ? 'fix' : 'none',
@@ -336,7 +336,7 @@ export async function diagnose(home, options = {}) {
 
   problems.push(...await clientsKept(home, Object.keys(held).filter((s) => SOUL_ID.test(s) && !config.souls?.[s]?.retiredAt), config));
 
-  const used = usedWorlds(config, held);
+  const used = usedWorlds(asKept, held); // every row counts here: a world that any of them names is no stale one
   const [checked, histories] = await Promise.all([
     Promise.all(Object.entries(worlds).map(async ([world, w]) => ({ world, at: where(w), answers: await answers(w, get, within), used: used.has(world) }))),
     historyProblems(config, used, get),
@@ -627,10 +627,10 @@ export function repair(home, problems, { drop = [], ...options } = {}) {
  * souls#6348: each Soul with a login whose dead lock or damaged state this repair removed is started (asked `status`),
  * so `doctor --fix` never says healthy while its client cannot start. Souls it did not repair are not started.
  */
-async function startProblems(home, fixed, { start = (soul) => call(home, soul, { op: 'status' }) } = {}) {
+async function startProblems(home, fixed, { start = (soul) => call(home, soul, { op: 'status', peek: true }) } = {}) {
   const held = logins(home).held;
   const souls = [...new Set(fixed.filter((f) => f.case === 'dead-lock' || f.case === 'state-damaged').map((f) => f.soul))].filter((s) => held[s]);
-  const out = [], { config } = readConfig(home);
+  const out = [], { config: asKept } = readConfig(home), config = asKept && { ...asKept, souls: soulRowsOf(home, asKept) };
   for (const soul of souls) {
     let why = null;
     try { const s = await start(soul); if (s?.ok === false) why = `${s.code ?? 'refused'}${s.detail ? `: ${s.detail}` : ''}`; } catch (e) { why = String(e.message ?? e.code ?? e).slice(0, 200); }
@@ -693,7 +693,7 @@ export async function doctorCommand(home, args = [], options = {}) {
   const before = await diagnose(home, { ...options, list: near });
   let reap; try { reap = reapable({ home, ...options, list, table }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const { otherHomes, ...toReap } = reap;
-  const reaping = { ...(reap.daemons?.length || reap.children?.length ? { reap: { ...toReap, then: 'reap' } } : {}), ...(otherHomes === undefined ? {} : { otherHomes }) };
+  const reaping = { ...(reap.daemons?.length || reap.children?.length ? { reap: { ...toReap, ...(reaps(reap) ? { then: 'reap' } : {}) } } : {}), ...(otherHomes === undefined ? {} : { otherHomes }) };
   const client = clientSaid(home), copies = copiesSaid(options.env ?? process.env);
   if (!fix) {
     return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), copies, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,

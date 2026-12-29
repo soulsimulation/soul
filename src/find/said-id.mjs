@@ -43,6 +43,8 @@ export const plainName = (s) => String(s ?? '').trim().replace(/^["“'‘](.*)[
 const wordsOf = (s) => plainName(s).normalize('NFKD').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w && !SMALL.has(w));
 /** Every name row `r` is shown by: its own, the page's, its others, and each as this client prints it. */
 const namesOf = (r) => [r.name, r.page, ...(r.aliases ?? []), ...(r.called ?? [])].filter((n) => typeof n === 'string' && n).flatMap((n) => [plainName(n), plainName(cleanName(n))]);
+/** Whether row `r` is called `name`, just so. */
+export const calledSo = (r, name) => Boolean(r) && namesOf(r).includes(plainName(name));
 const kindOf = (r) => String(r.kind ?? '').replace(/^.*:|@.*$/g, '').replace(/_/g, ' ');
 
 /** Whether row `r` goes by `name`: one of its names, or words that are all in them or in its kind ("the bench"), as long as nothing
@@ -74,10 +76,13 @@ export function boundTo(words, rows, { metres = null, self = null, fits = null }
   if (!said) return null;
   let row = rows.get(said.id) ?? null;
   if (!row) for (const r of rows.values()) if (r.soul === said.id) { row = r; break; }
-  if (row && (!said.name || goesBy(row, said.name, rows, fits))) return { row };
+  if (row && (!said.name || goesBy(row, said.name, rows))) return { row };
+  const place = said.name.replace(WHERE, ''), what = said.name.slice(0, said.name.length - place.length).replace(WHERE_LAST, '').trim(), inIt = { row, of: said.name, what };
+  // "the bowl on Table (<id>)" is the bowl: the search finds the table by those words too, so its own name is asked first
+  if (row && what && place && goesBy(row, place, rows)) return inIt;
+  if (row && goesBy(row, said.name, rows, fits)) return { row };
   if (row && AT_WHERE.test(said.name)) return null;
-  const place = said.name.replace(WHERE, '');
-  if (row && place !== said.name && goesBy(row, place, rows, fits)) return { row, of: said.name, what: said.name.slice(0, said.name.length - place.length).replace(WHERE_LAST, '').trim() };
+  if (row && place !== said.name && goesBy(row, place, rows, fits)) return inIt;
   // what goes by the name: the whole name, else the words after the last that say where
   const by = (n) => { const want = plainName(n); return want ? [...rows.values()].filter((r) => r !== row && r.id !== self && r.soul !== self && !/(^|:)kind$/.test(String(r.kind)) && namesOf(r).includes(want)) : []; };
   const tries = [said.name, said.name.trim().replace(BEFORE_NAME, ''), place], name = tries.find((n) => by(n).length) ?? tries[1], named = by(name);

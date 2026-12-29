@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { REPLAYED_WITHIN } from './act-asks.mjs';
 import { DEFAULT_PKG, call, request, start } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -223,7 +224,7 @@ test('A2: after each of ten forced drops it is current within 2 s, and no intent
     relay.deaf = true;
     const b = await request(rt.socket, { op: 'act', verb: 'r2:switch_off', target: LAMP });
     outputs.push(JSON.stringify(b));
-    await waitFor(() => taken().length === b.sequence);
+    await waitFor(() => taken().length === 2 * (k + 1) && taken().at(-1).split(' ')[1] === String(b.sequence));
     await sleep(50);
     const dropped = performance.now();
     relay.cut();
@@ -241,9 +242,10 @@ test('A2: after each of ten forced drops it is current within 2 s, and no intent
   const s = await status();
   assert.ok(s.drops >= 10, `drops ${s.drops}`);
   assert.equal(s.resumed, s.connects - 1, 'every sign-in after the first resumed');
-  // Sent once each: 20 acts, 20 sends, and the world took sequences 1..20 once each, in order.
+  // Sent once each: 20 acts, 20 sends, and the world took twenty numbers in a row once each, in order.
   assert.equal(s.sent, 20);
-  assert.deepEqual(taken().map((l) => Number(l.split(' ')[1])), Array.from({ length: 20 }, (_, i) => i + 1));
+  const numbers = taken().map((l) => Number(l.split(' ')[1]));
+  assert.deepEqual(numbers, Array.from({ length: 20 }, (_, i) => numbers[0] + i));
   assert.equal(changes().length, 20, 'each act switched the lamp, in a tick of its own');
   // soul#321: status says where its memory is, the library's WASM memory included.
   assert.ok(s.wasmBytes > 0 && s.externalBytes > 0 && s.heapTotalBytes >= s.heapBytes, JSON.stringify({ w: s.wasmBytes, e: s.externalBytes, t: s.heapTotalBytes, h: s.heapBytes }));
@@ -341,7 +343,8 @@ test('R10 A1, A2, A3: every answer carries its age; a copy cut off for 30 s says
   assert.ok(firstSaid !== null && firstSaid < 10_000, `said so ${Math.round(firstSaid)} ms after the cut`);
   const last = seen.at(-1);
   // K08: a look no longer asks the world first, so the gap runs from FRESH_MS (8 s) after the copy's last confirmation.
-  assert.ok(last.age > 25_000 && last.gap.ms >= last.age - 8000 - 100, JSON.stringify(last));
+  // The age counts from the state the world answered with: the compare and up to 250 ms before it (#8243).
+  assert.ok(last.age > 25_000 && last.gap.ms >= last.age - 8000 - 600, JSON.stringify(last));
   // Restored: current again, and since this world has written nothing for over 30 s, asleep since then, not stale.
   relay.refuse = false; relay.deaf = false; relay.cut();
   const back = await waitFor(async () => { const a = await ask({ op: 'look' }); return !a.gap && a; }, 30_000);
@@ -466,7 +469,7 @@ test('#4700: a copy confirmed within 1 s answers at once, the world not asked; a
     outputs.push(JSON.stringify(a));
     assert.ok(performance.now() - t < 1000, `answered in ${Math.round(performance.now() - t)} ms`);
     assert.equal(a.stale, undefined, JSON.stringify(a).slice(0, 300));
-    assert.ok(a.age < 1000, `age ${a.age}`);
+    assert.ok(a.age < 1500, `age ${a.age}`); // confirmed within the second, its state up to 250 ms and a compare older (#8243)
   } finally {
     relay.deaf = false;
   }
@@ -634,6 +637,8 @@ test('#4980: a socket given up over a stalled network is let go at once; an act 
 test('#4980: a frame heard just after a sync was asked, then nothing: the socket is let go 10 s after that frame, never found slow by it', async () => {
   await waitFor(async () => { const s = await status(); return s.connected && !s.syncing && s; });
   const said = () => readFileSync(rt.log, 'utf8').split('\n');
+  // #851: what the client asks after a sign-in about acts without an answer has gone, so the next frame it sends is the sync's
+  await sleep(REPLAYED_WITHIN + 500);
   const from = said().length;
   let t0 = null, letGoMs;
   // From the sync's ask on the gateway is heard no more, but for one frame that was on its way: it reaches the daemon

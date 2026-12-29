@@ -36,6 +36,26 @@ export function kindNamed(entries, name) {
 /** Whether `word` asks about a kind and not a thing: a thing's id is a number, or letters of a hash, a dash and one. */
 export const namesKind = (word) => typeof word === 'string' && !/^\d+$/.test(word) && !/^[0-9a-f]{8,}-\d+$/.test(word) && /^[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)?(@[0-9a-z]*)?$/i.test(word);
 
+/** How round the page makes the edges of a kind's shapes, mm, where a shape does not say it itself. */
+export const roundOf = (e) => (Number.isFinite(e?.looks?.shape?.round) ? e.looks.shape.round : ROUND);
+const ROUND = 40;
+/**
+ * How far an extrude and a wedge are drawn past their own numbers, on every side, mm: the page puts the rounded edge round them, so a stage of
+ * one is that much higher than its `h` says. Every other shape keeps its size. The kit's own rule (soulsimulation/soulsimulation,
+ * packages/generators/src/kit.ts, `localBounds`); a wedge's slanted edges go up to 12 mm further.
+ */
+const over = (s, round) => { const r = Number(s.round ?? round); return (s.kind === 'extrude' || s.kind === 'wedge') && r > 5 ? Math.min(r, 30) : 0; };
+
+/** One shape's box by its own numbers, without that edge: how wide a kind's size (`geometry.bounds_mm`) is, so slabs written 2 m wide lie 2 m apart. */
+export const writtenBox = (s) => boxOf({ ...s, round: 0 });
+/** From this height on a thing is a box that bodies walk round, lower ones they walk over (the world's `FLAT`, v2/crates/replica/src/kinds/place.rs), mm. */
+const BLOCKS = 220;
+/** How high a kind's size says these shapes are, mm: as they are drawn, since things stand on that. The edge alone never makes a low slab one that blocks the way. */
+export function heightOf(shapes, round = ROUND) {
+  const most = (box) => Math.max(...shapes.map((s) => box(s).hi[1])), drawn = most((s) => boxOf(s, round));
+  return most(writtenBox) < BLOCKS ? Math.min(drawn, BLOCKS - 1) : drawn;
+}
+
 /** One shape's box in the kind's frame before its own turn, mm, about its `at`: `[[x0, x1], [y0, y1], [z0, z1]]`. */
 function bare(s) {
   const r = s.r ?? 500, h = s.h ?? 1000, wide = Math.max(r, s.r2 ?? 0);
@@ -54,10 +74,10 @@ function bare(s) {
 }
 const at0 = (s) => (Array.isArray(s.at) ? s.at : Array.isArray(s.from) && Array.isArray(s.to) ? s.from.map((v, k) => (v + s.to[k]) / 2) : [0, 0, 0]);
 
-/** One shape's box in the kind's frame, turned as it is (yaw, then pitch, then roll, as the page turns it): `{ lo, hi }` mm. */
-export function boxOf(s) {
-  const at = at0(s), [sx, sy, sz] = (Array.isArray(s.scale) ? s.scale : [1000, 1000, 1000]).map((v) => Number(v) / 1000);
-  let b = bare(s).map(([a, z], k) => { const f = [sx, sy, sz][k]; return span([a * f, z * f]); });
+/** One shape's box in the kind's frame as it is drawn, turned as it is (yaw, then pitch, then roll, as the page turns it): `{ lo, hi }` mm. `round`: the kind's (`roundOf`). */
+export function boxOf(s, round = ROUND) {
+  const at = at0(s), [sx, sy, sz] = (Array.isArray(s.scale) ? s.scale : [1000, 1000, 1000]).map((v) => Number(v) / 1000), o = over(s, round);
+  let b = bare(s).map(([a, z], k) => { const f = [sx, sy, sz][k]; return span([(a - o) * f, (z + o) * f]); });
   if (Array.isArray(s.from) && Array.isArray(s.to)) { const r = s.r ?? 50; return { lo: [0, 1, 2].map((k) => Math.min(s.from[k], s.to[k]) - r), hi: [0, 1, 2].map((k) => Math.max(s.from[k], s.to[k]) + r) }; }
   const [p, y, r] = [s.pitch, s.yaw, s.roll].map((v) => ((Number(v) || 0) * Math.PI) / 180_000);
   if (p || y || r) {
@@ -94,17 +114,17 @@ const LEVEL = 1000, CLEAR_MM = 20, STEP = 40, TOP_LEAST_MM2 = 120_000;
  * roofs, or null. A face is a box's, an extrude's or an upright cylinder's; one tilted over a degree is not level.
  */
 export function topOf(e) {
-  const shapes = shapesOf(e).filter((s) => shownAtFirst(e, s)), found = [];
+  const shapes = shapesOf(e).filter((s) => shownAtFirst(e, s)), found = [], round = roundOf(e);
   for (const s of shapes) {
     if (!['box', 'rbox', 'extrude', 'cyl', 'loft'].includes(s.kind) || Math.abs(s.pitch ?? 0) > LEVEL || Math.abs(s.roll ?? 0) > LEVEL || s.arc || s.holes) continue;
-    const { lo, hi } = boxOf(s), t = { y: Math.round(hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
+    const { lo, hi } = writtenBox(s.kind === 'loft' && s.top ? { ...s, polygon: s.top } : s), t = { y: Math.round(boxOf(s, round).hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
     if ((t.x[1] - t.x[0]) < 80 || (t.z[1] - t.z[0]) < 80) continue;
     // boards of one height side by side are one face
     const same = found.find((f) => Math.abs(f.y - t.y) <= 5 && f.x[0] - 60 <= t.x[1] && t.x[0] <= f.x[1] + 60 && f.z[0] - 60 <= t.z[1] && t.z[0] <= f.z[1] + 60);
     if (same) { same.x = span([...same.x, ...t.x]); same.z = span([...same.z, ...t.z]); delete same.round; same.y = Math.max(same.y, t.y); } else found.push(t);
   }
   const area = (f) => (f.x[1] - f.x[0]) * (f.z[1] - f.z[0]), most = Math.max(0, ...found.map(area));
-  const rises = shapes.map(boxOf);
+  const rises = shapes.map((s) => boxOf(s, round));
   const open = (f) => spotOn({ ...f, rises }, [0, 0], []) !== null;
   return found.filter((f) => area(f) >= Math.max(TOP_LEAST_MM2, most * 0.4) && open(f)).sort((a, b) => b.y - a.y || area(b) - area(a)).map((f) => ({ ...f, rises }))[0] ?? null;
 }
@@ -182,7 +202,7 @@ export function painted(e, hex) {
   const names = Object.keys(colours).filter((k) => HEX.test(colours[k]));
   if (!names.length || !HEX.test(hex) || shapes.some((s) => !names.includes(s.tint) && !s.glow)) return null;
   const big = Object.fromEntries(names.map((k) => [k, 0]));
-  for (const s of shapes) { if (!names.includes(s.tint)) continue; const b = boxOf(s), [x, y, z] = [0, 1, 2].map((k) => b.hi[k] - b.lo[k]); big[s.tint] += x * y + y * z + x * z; }
+  for (const s of shapes) { if (!names.includes(s.tint)) continue; const b = boxOf(s, roundOf(e)), [x, y, z] = [0, 1, 2].map((k) => b.hi[k] - b.lo[k]); big[s.tint] += x * y + y * z + x * z; }
   const main = names.reduce((a, b) => (big[b] > big[a] ? b : a)), want = toHsl(hex), base = toHsl(colours[main])[2];
   return Object.fromEntries(names.map((k) => [k, k === main ? hex.toLowerCase() : fromHsl([want[0], want[1], Math.min(0.95, Math.max(0.05, want[2] + (toHsl(colours[k])[2] - base) * 0.6))])]));
 }
@@ -209,7 +229,7 @@ export function kindCard(e) {
     ok: true, kind, what: e.card?.text ? word(e, e.card.text) : '',
     ...(e.card?.synonyms?.length ? { also: e.card.synonyms.map((s) => word(e, s)) } : {}),
     ...(Array.isArray(b) ? { size_m: { width: metres(b[0]), height: metres(b[1]), depth: metres(b[2]) } } : {}),
-    ...(e.looks == null && !own ? { drawn: 'as a plain box: it has no shape yet' } : {}),
+    ...(e.looks == null && !own ? { drawn: e.roles ? 'nothing: Souls do it together' : e.owner === 'place' ? 'as ground laid over an area; at a point nothing is seen of it' : 'most likely not: its entry has no shape' } : {}),
     ...(paints.length ? { parts: Object.fromEntries(paints.map((p) => [cleanName(plainWord(p)), colours[Object.keys(colours).find((k) => k.toLowerCase() === p)] ?? 'its own'])) } : {}),
     ...(seats.length ? { souls: by } : {}),
     ...(things.length ? { holds: Object.fromEntries(things.map(([n, s]) => [cleanName(n), { ...(s.kinds?.length ? { only: s.kinds.map((k) => cleanName(k)) } : {}), most: s.most ?? 1 }])) } : {}),

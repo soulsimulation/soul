@@ -76,7 +76,7 @@ test('#3695: the land verbs make today\'s landforms from today\'s flags and defa
   const ditch = landformOf('ditch', { path: '[[0,0],[9,0]]' }, flat, 'x').landform;
   assert.ok(ditch.levels.every((l) => l === 1), 'cut a metre below the ground along it');
   assert.equal(landformOf('flatten', { at: '0,0' }, flat, 'x').landform.level, 2);
-  for (const [verb, a, code] of [['smooth', { at: '0,0' }, 'land.smooth'], ['hill', { at: '0,0', height: '900' }, 'land.flag'], ['dig', {}, 'land.verb'], ['plateau', {}, 'land.flag']]) {
+  for (const [verb, a, code] of [['smooth', {}, 'land.flag'], ['hill', { at: '0,0', height: '900' }, 'land.flag'], ['fly', {}, 'land.verb'], ['move', {}, 'land.verb'], ['plateau', {}, 'land.flag']]) {
     assert.throws(() => landformOf(verb, a, flat, 'x'), (e) => e.code === code, `${verb}: ${code}`);
   }
 });

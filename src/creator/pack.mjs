@@ -37,6 +37,7 @@ import { basename, join, resolve } from 'node:path';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { commandWord } from '../cli/command-names.mjs';
+import { unreadWords } from '../cli/unread-file.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { cleanName, cleanText, nameSaid, otherNameWrong } from '../soul/clean.mjs';
 import { glbFacts, overLimit } from './adopt.mjs';
@@ -44,9 +45,10 @@ import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { modelsNamed, OPS_MOST } from './genesis.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
-import { byPiece, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
+import { byPiece, eldestFirst, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
 import { checkScene, leftOf, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
-import { eldestFirst, sameName } from './same-name.mjs';
+import { sameName } from './same-name.mjs';
+import { notYetDrawn } from './whole-kit.mjs';
 import { copySpace } from './space.mjs';
 import { bringModels, uploadHash } from './uploads.mjs';
 
@@ -190,7 +192,7 @@ export function readPack(asked, mine) {
 function readFile(asked, mine) {
   const byName = mine && NAME.test(String(asked ?? '')) ? join(mine, `${asked}.pack.json`) : null;
   const file = byName && existsSync(byName) ? byName : /\.json$/.test(String(asked ?? '')) && existsSync(String(asked)) ? resolve(String(asked)) : null;
-  if (!file) throw refused('pack.unknown', `no pack ${cleanName(asked)} here`);
+  if (!file) throw refused('pack.unknown', /\.json$/.test(String(asked ?? '')) ? unreadWords(cleanName(asked), { code: 'ENOENT' }) : `no pack ${cleanName(asked)} here`);
   if (statSync(file).size > FILE_MOST) throw refused('pack.too-large', `the file is over ${FILE_MOST / 1e6} MB`);
   const bytes = readFileSync(file);
   let p;
@@ -250,7 +252,7 @@ export function ownKind(asked, made, d) {
   const hits = isPiece(s) ? byPiece(names, s) : names.filter((n) => plainOf(n) === s || plainOf(n).split(':')[1] === s);
   if (hits.length === 1) return hits[0];
   if (hits.length > 1) {
-    const newest = new Set(hits.map(plainOf)).size === 1 ? inOrder(hits, new Map(hits.map((h) => [h, madeAt(made.get(h).id)])), null)?.at(-1) : null;
+    const newest = new Set(hits.map(plainOf)).size === 1 ? inOrder(hits, new Map(hits.map((h) => [h, madeAt(made.get(h).id)])), d.lineage)?.at(-1) : null;
     if (newest) return newest;
     throw refused('pack.kind-unknown', `${cleanName(s)} is one of several here`, { choices: hits.slice(0, 8) });
   }
@@ -331,7 +333,7 @@ async function saveOnce(a, ask, { mine, gateway, helper }) {
     ({ say, ...left } = { ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene) });
   }
   // over all that goes in: a record may name another kind of a name that is wanted too
-  const kinds = definitionsOf(made, eldestFirst([...definitionsOf(made, wanted).keys()], made));
+  const kinds = definitionsOf(made, eldestFirst([...definitionsOf(made, wanted).keys()], made, d.lineage));
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
   const list = [...kinds.values()], names = new Set([...kinds.keys()].map(plainOf));
   const sizes = scene?.ops.filter((o) => o.fields?.[F_SCALE] !== undefined).length ?? 0;
@@ -375,15 +377,15 @@ async function listOnce(a, { mine, worlds = [] }) {
     const made = await madeIn(ask, d).catch((e) => ({ unread: e.code ?? 'failed' })), kinds = [], stand = new Map();
     if (made.unread) { here.push({ world, unread: made.unread, ...(made.unread === 'daemon.older' ? { fix: `run \`${commandPrefix()} god quit --world ${commandWord(world)}\`, then this command again: its daemon is older than this command` } : {}) }); continue; }
     for (const n of d.nodes) stand.set(plainOf(n.kind), [...(stand.get(plainOf(n.kind)) ?? []), n.id]);
-    for (const def of definitionsOf(made, [...made.keys()].reverse()).values()) {
-      const r = JSON.parse(recordOf(def)), kind = plainOf(def.fields[1]);
+    for (const full of eldestFirst([...made.keys()], made, d.lineage).reverse()) { // the newest of a name is the one told
+      const r = JSON.parse(made.get(full).record), kind = plainOf(full);
       if (kinds.some((k) => k.kind === kind) || !fits(kind.replace(/[:_]/g, ' '), Object.values(r.text ?? {}).filter((t) => typeof t === 'string'))) continue;
       kinds.push({ kind, ...(r.text?.card ? { card: cleanName(r.text.card, Infinity) } : {}), ...(stand.has(kind) ? { stand: stand.get(kind).length, one: stand.get(kind)[0] } : {}) });
     }
     here.push({ world, kinds });
   }
   return { ok: true, packs, worlds: here,
-    note: 'to bring one over: `pack save <name> --kind <kind>` (or `--around <one>`, with its colours and names) --what \'<words>\' with --world <where it is>, then `pack add <name>` with --world <where it is wanted>' };
+    note: 'to bring one over: `pack save <name> --kind <kind> --what \'<words>\'` (or `--around <one>` for `--kind`, with its colours and names) with --world <where it is>, then `pack add <name>` with --world <where it is wanted>' };
 }
 
 // ---------------------------------------------------------------- add
@@ -434,7 +436,7 @@ async function namedPart(v, e, ask) {
   return { ok: false, code: 'pack.refused', why: v.code, ...(part ? { part } : {}), detail: `${part ? `${part}: ` : ''}the world says ${quoted(why.detail ?? why.code, DETAIL_MOST)}, which may repeat words of the pack. Nothing was changed`, sent: false };
 }
 
-async function addOnce(a, ask, { entries = {}, mine, helper }) {
+async function addOnce(a, ask, { entries = {}, mine, helper, world = async () => ({}) }) {
   const { pack: p, mark: file } = readPack(a.pack, mine), all = inIt(p), up = await askedAsCreator(ask, helper), holds = new Map((up.uploads ?? []).map((u) => [u.hash, u]));
   const d = sure(await ask({ op: 'describe' })), mark = markOf(p);
   // its place put down before, by the mark its things carry
@@ -461,8 +463,8 @@ async function addOnce(a, ask, { entries = {}, mine, helper }) {
   // a kind's full name is its record's own: one changed in the file is another kind, which nothing of the pack names
   const changed = e.kinds.find((k) => !(v.defines ?? []).includes(k.fields[1]));
   if (changed) throw refused('pack.format', `the kind ${said(changed.fields[1])}: its record was changed after the pack was saved. Nothing was changed`, { part: `the kind ${said(changed.fields[1])}` });
-  const sent = new Set(e.kinds.map((k) => k.fields[1])), had = p.kinds.filter((k) => !sent.has(k.fields[1])).length, same = await sameName(ask, d, [...sent]);
-  const comes = { kinds: all.kinds.filter((_, i) => sent.has(p.kinds[i].fields[1])), ...(same.length ? { same_name: same } : {}), ...(had ? { kinds_here: had } : {}), models: lacks.length, models_bytes: bytes, things: e.place?.things.length ?? 0, ...(e.place ? { at: e.place.said.at, in: e.place.said.in } : {}), ...placeSaid };
+  const sent = new Set(e.kinds.map((k) => k.fields[1])), had = p.kinds.filter((k) => !sent.has(k.fields[1])).length, same = await sameName(ask, d, [...sent]), page = await notYetDrawn(e.kinds.map(recordOf), world);
+  const comes = { kinds: all.kinds.filter((_, i) => sent.has(p.kinds[i].fields[1])), ...(same.length ? { same_name: same } : {}), ...(page ? { page } : {}), ...(had ? { kinds_here: had } : {}), models: lacks.length, models_bytes: bytes, things: e.place?.things.length ?? 0, ...(e.place ? { at: e.place.said.at, in: e.place.said.in } : {}), ...placeSaid };
   if (a.yes !== file) {
     // the mark and what to do come first: an answer this long may be cut where it is read
     const texts = textsOf(p).map((t) => ({ of: t.of, text: quoted(t.text), ...(t.unseen ? { unseen: 'it holds characters nobody sees, and they go in with it' } : {}) })), characters = texts.reduce((n, t) => n + t.text.length - 2, 0);

@@ -83,7 +83,7 @@ export function loadWaitNote(rows, w, mine = [], asked = false) {
 }
 
 /** What a leave that stands comes to by itself. */
-export const LEAVE_KEPT = 'your leave is kept and goes through once that clears';
+export const LEAVE_KEPT = 'your leave waits and goes through once that clears';
 
 /** What a refused act's receipt `r` says of `waits` (activity → wait): a leave or a set-down that ran out of time while
  *  its crew's load could not come down, what it still waited for and what to do. Null for any other act or refusal, and

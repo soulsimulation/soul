@@ -7,6 +7,7 @@
 // when a slot comes free, and the installer judges it by its start's own word, not by a fixed time.
 // A home of one Soul on a served client 1.0.0; the site starts serving 1.1.0 and nobody runs a command. Needs the kit.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

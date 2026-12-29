@@ -147,6 +147,30 @@ export function soulsWithTokens(root) {
     .map(([id]) => id);
 }
 
+/** The id a Soul has today: `id`, or what an earlier one became (`aliases`, the `ids` of aliases.json). */
+export const idToday = (id, aliases) => (Object.hasOwn(aliases, id) ? aliases[id] : id);
+/**
+ * What the home keeps of each Soul (`config.souls`: name, world, account, retiredAt), by the id it has today. An upgrade
+ * leaves the row of the earlier id where it is, and later changes go to the row of today's. So today's row wins, field by
+ * field, and an earlier one only fills what is missing there, whatever their order in the file.
+ */
+export function soulRows(config, aliases = {}) {
+  const kept = Object.entries(config?.souls ?? {}).filter(([, row]) => row && typeof row === 'object'), rows = {};
+  const own = kept.filter(([id]) => idToday(id, aliases) === id), earlier = kept.filter(([id]) => idToday(id, aliases) !== id).sort(([a], [b]) => (a < b ? -1 : 1));
+  for (const [id, row] of [...own, ...earlier]) {
+    const now = idToday(id, aliases), to = (rows[now] ??= {});
+    for (const [field, value] of Object.entries(row)) if (field !== 'id') to[field] ??= value;
+    to.id = now;
+  }
+  return rows;
+}
+/** The same, read from the home at `root`. With an alias file that cannot be read, each row stands for itself. */
+export function soulRowsOf(root, config = readJson(join(root, 'config.json'))) {
+  let aliases = {};
+  try { aliases = readJson(join(root, 'aliases.json')).ids ?? {}; } catch { /* `list` and `doctor` say so */ }
+  return soulRows(config, aliases);
+}
+
 /**
  * soulsimulation/soulsimulation#8102: a pairing that takes a home from one Soul to two makes the one already here the
  * home's default in `config` (the caller writes it), unless a default is set, so a chat that ran it with no `--soul`

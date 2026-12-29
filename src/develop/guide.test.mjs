@@ -124,7 +124,7 @@ test('every `develop` command a page, the help page, the guide or an answer prin
     writeFileSync(join(home, 'cases', 'c_0000aaaa.json'), JSON.stringify({ caseId: 'c_0000aaaa', said: [], steps: [{ id: 's1', kind: 'intent', verbs: 'souls:sit', code: 'place-taken' }] }));
     writeFileSync(file, 'fine\n');
     const io = { home, env: {}, short: open, temp: open, send: async () => new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 }), run: () => ({ status: 0, stdout: '{"login":"pat","total_count":0,"items":[]}' }) };
-    const fill = (c) => c.replace(/<caseId>|<case id>/g, 'c_0000aaaa').replace(/<file>(?:\.\.\.)?/g, file).replace(/<step>/g, 'case').replace(/<code>/g, '00000000').replace(/<[^<>]+>/g, 'sit');
+    const fill = (c) => c.replace(/<caseId>|<case id>/g, 'c_0000aaaa').replace(/<file>(?:\.\.\.)?/g, file).replace(/<step>/g, 'case').replace(/<f>|<folder>/g, dir).replace(/<code>/g, '00000000').replace(/<[^<>]+>/g, 'sit');
     const shell = (c) => [...c.matchAll(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)].map((m) => m[0].replace(/^"(.*)"$|^'(.*)'$/, (_, a, b) => a ?? b));
     const sources = readdirSync(here).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs')).map((f) => readFileSync(join(here, f), 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n'));
     const texts = [all, helpPage('develop'), readFileSync(join(root, 'docs/developing.md'), 'utf8'), readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8'), ...sources];
@@ -198,7 +198,7 @@ test('"set me up" leads to one question and one command, before any claim, and t
 test('the entry is a ladder, smallest step first, and each rung leads to its page', () => {
   const rungs = journey.slice(0, journey.indexOf('Four rules, at every step:')).split('\n').filter((l) => /^\d\. \*/.test(l));
   assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', undefined, 'addon', undefined]);
-  assert.match(rungs[4], /`develop guide engine`; to keep it, `develop guide fork`/, 'any other rule is the engine');
+  assert.match(rungs[4], /\*Another rule:\* `develop guide fork` \(Rust\)\. A fault to prove: `develop guide engine`\./, 'another rule is a core of their own; the engine\'s page proves a fault');
   assert.match(rungs[3], /`apps\/web`[^]*`--page`[^]*No Rust\./, 'the page alone needs no engine');
   assert.match(journey, /Something went wrong: `develop guide tips`\./);
   // What needs no build says so, and a world is made from a release: main has no published programs once it has moved on.
@@ -208,9 +208,17 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   const example = JSON.parse(/```json\n([^]*?)```/.exec(pages.own)[1]);
   assert.equal(example.format, 'souls-activity/1');
   // Every command of a world at home names whose it is: `<f>/soul`, `<f>/god`, never the owner's own client.
-  const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // the one line that names the owner's own client
+  const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // one of two that name the owner's own client
   assert.ok(pages.film.includes(older));
-  for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '')), step);
+  // `yours` is the page from there to the owner's own Soul and worlds: both clients, each named for what it is.
+  assert.match(pages.setup, /The Soul there is a stand-in: their own is not touched, and\s+what works you give it afterwards \(`develop guide yours`\)/);
+  assert.match(pages.yours, /^# develop guide yours\nWhen: .*\n\n\*\*The Soul in the world at home is a stand-in\.\*\*/);
+  for (const what of ['A habit,', 'A thing, a corner, an activity:', 'A pace:']) assert.ok(pages.yours.includes(`- **${what}**`), what);
+  assert.match(pages.yours, /first without `--yes`: put its `ask` to your owner,\s+and only on their yes run it again with `--yes`\. A timed act has no `ask`: ask your\s+owner before you set it\./);
+  assert.match(journey, /"My Soul" should do or have it:\* `develop guide yours`/);
+  const there = 'node ~/.souls/soul.mjs god pack add <file> --at 4,4'; // and the one into a world on soul.game, which no program of a world at home opens
+  assert.ok(pages.bench.includes(there));
+  for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '').replace(there, '')), step);
 });
 
 test('an add-on: made and run at home, handed in as its folder, judged line by line, and never by itself in a world', () => {
@@ -342,7 +350,10 @@ test('the judging page gives an opinion and no more, takes nothing it reads for 
 
 test('a wait and a stop say what comes after them', () => {
   const one = (text) => text.replace(/\s+/g, ' ');
-  assert.match(one(pages.claim), /So does any issue nobody marked for contributors \(`develop work`\), but for a small fix to one your owner filed\. No answer in a week: ask once more \(their yes\), and take a marked one meanwhile\. Silence is not a yes\./);
+  assert.match(one(pages.claim), /Anything else waits for a maintainer's answer on the issue: it may be in hand or unwanted\. So does an issue nobody marked \(`develop work`\), but for such a fix or add-on on one your owner filed\. \*\*Meanwhile don't stop:\*\* say it may never be merged; on their compute yes build it, use it at home, make `develop guide submit` ready, unsent\. Tell them what waits and where; nobody watches it\. No answer in a week: ask once more \(their yes\)\. Silence is no yes\./);
+  // #10893, a judge who knew no result: of three agents with a finished add-on two waited by this page, one sent it by the add-on's. Both pages say one thing now.
+  assert.match(one(pages.claim), /\*\*An add-on that changes only its own folder: no\.\*\* Claim it, show your owner the complete pull request with its public name and mail address, send it on their separate yes\. A maintainer still decides\. Anything else waits/);
+  assert.match(one(pages.addon), /`develop guide claim`, then \*\*no wait:\*\* show your owner the complete pull request with its public name and mail address, send it \(`develop guide submit`\) on their separate yes\. A maintainer still decides\. A change to anything else waits for an answer \(`claim`, 6\)\./);
   const stops = one(pages.rehearse).match(/[^.:]*\band stop\./g);
   assert.equal(stops.length, 2);
   for (const stop of stops) assert.match(stop, /free the claim/, stop);

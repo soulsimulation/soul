@@ -112,6 +112,23 @@ test('A1: a seat placed near a thing with a top faces it; move takes the relatio
   assert.ok(Math.hypot(k.ops[0].at[0] - 3000, k.ops[0].at[2] + 10000) <= 100 + 100 + 50 + 1, `beside post b, 5 cm off: ${k.ops[0].at}`);
 });
 
+test('soulsimulation/soulsimulation#11607: a point in the world stands for a thing: near it, beside it and facing it', () => {
+  const [at] = of('place', 'eden:lamp_post', '--near', '(10, 5)').ops;
+  assert.deepEqual([at.in, plan(at), at.on_ground], ['g-1', [10, 5], true], 'at the point itself, where it is free');
+  const [by] = of('place', 'eden:lamp_post', '--near', '5', '5').ops, p = plan(by);
+  assert.ok(freeAt(p, [0.3, 0.3]) && Math.hypot(p[0] - 5, p[1] - 5) <= 1.7, `beside the table that stands there: ${p}`);
+  // in a room, for it lies in one: the parlour of the turned house
+  const [in_] = of('place', 'eden:lamp_post', '--near', '30,30').ops;
+  assert.deepEqual([in_.in, Math.hypot(in_.at[0], in_.at[2]) < 10], ['r-8', true]);
+  assert.deepEqual(plan(of('place', 'eden:lamp_post', '--beside', '10,5', '--dir', 'North').ops[0]), [10, 4]);
+  // east of the table: +x, a quarter turn; in the house, whose frame is a quarter round, no turn
+  assert.equal(of('place', 'eden:chair', '--at', '0,0', '--facing', '9,0').ops[0].yaw, 90_000);
+  assert.equal(of('place', 'eden:chair', '--in', 'r-8', '--at', '0,0', '--facing', '39,30').ops[0].yaw, 0);
+  assert.equal(of('place', 'eden:chair', '--near', '10,5', '--facing', '10,50').ops[0].yaw, 0, 'south is +z');
+  assert.equal(of('move', 't-2', '--facing', '5,-20').ops[0].yaw, 180_000);
+  assert.throws(() => of('place', 'eden:chair', '--near', 'nowhere'), (e) => e.code === 'relation-unknown');
+});
+
 test('A3: --along a path --count 10 is one edit of ten places, spaced along it, beside it', () => {
   const r = requestOf(['place', 'eden:lamp_post', '--along', 'p-5', '--count', '10', '--build', 'lamps', '--step', 'posts']);
   assert.deepEqual([r.req.build, r.req.step, r.relation.step], ['lamps', 'posts', undefined], 'a build\'s step is a name');
@@ -127,8 +144,14 @@ test('A3: --along a path --count 10 is one edit of ten places, spaced along it, 
   // with --step: centred, that far apart
   const t = of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '3', '--step', '2');
   assert.deepEqual(t.ops.map((o) => o.at[0]), [-2000, 0, 2000]);
-  assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '65'), /1 to 64/);
+  assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '257'), /1 to 256/);
   assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '11', '--step', '3.5'), (e) => e.code === 'place.no-room');
+  // soulsimulation/soulsimulation#11484: one of the ten taken on both sides: the nine others are the answer, by their numbers
+  const crate = (z) => ({ id: `c-${z}`, name: 'crate', kind: 'eden:crate@1', parent: 'g-1', pos: [1.5e6, 0, z * 1e6], solids: [[0, 0, 300, 300, 0]] }), taken = { ...WORLD, space: [...WORLD.space, crate(18.8), crate(21.2)] };
+  const row = requestOf(['place', 'eden:lamp_post', '--along', 'p-5', '--count', '10']);
+  let left; const nine = resolve(row.req, row.relation, { ...taken, fewer: (l) => { left = l; } });
+  assert.deepEqual([nine.ops.map((o) => o.name), left.map((l) => l.n)], [[1, 2, 3, 4, 5, 7, 8, 9, 10], [6]]);
+  assert.throws(() => resolve(row.req, row.relation, taken), { code: 'place.no-room' });
   // a row's --along x|z is still the row's
   assert.equal(requestOf(['place', 'lamp', '--in', 'g-1', '--at', '0,0,0', '--row', '3', '--gap', '1', '--along', 'z']).relation, undefined);
 });
@@ -339,7 +362,9 @@ test('soulsimulation/soulsimulation#9634: adopt --place stands the new thing on 
     const a = await placeAdopted('mine:post', record, where, ask, home);
     assert.equal(a.ok, true, JSON.stringify(a));
     const [op] = sent.at(-1).ops;
-    assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', 'g-1', 0, true], JSON.stringify(where));
+    // at a point no parent is named, as with `place`: the daemon puts it on the floor or deck there, else in the ground
+    assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', where.at ? undefined : 'g-1', 0, true], JSON.stringify(where));
+    if (where.at && !where.facing) assert.deepEqual(op, requestOf(['place', 'mine:post', '--at', '3,4']).req.ops[0], 'the same edit as place sends');
     if (where.facing) assert.equal(op.yaw, 90_000, 'turned east (soulsimulation/soulsimulation#11101)');
   }
   rmSync(home, { recursive: true, force: true });
@@ -476,6 +501,10 @@ test('indoors: a thing moved beside something in another room goes into that roo
     assert.deepEqual([home, 'in' in op, op.at[1]], [room, room !== 'i-5', 0], words.join(' '));
     assert.ok(at[0] > x0 && at[0] < x1 && at[1] > z0 && at[1] < z1, `${words.join(' ')}: ${at}`);
   }
+  // with a side given too: the spot is in the other's parent (soulsimulation/soulsimulation#11684)
+  const by = said(nodes, 'move', 'i-40', '--beside', 'i-41', '--dir', 'w', '--dist', '1').op;
+  assert.deepEqual([by.in, by.at], ['i-6', [500, 0, 1500]]);
+  assert.equal('in' in said(nodes, 'move', 'i-43', '--beside', 'i-41').op, false, 'in its own room it stays the same thing');
   const out = said(nodes, 'move', 'i-40', '--near', 'i-15').op;
   assert.deepEqual([out.in, out.on_ground, out.at[1]], ['i-1', true, 0], 'from the hall out to the post: on the ground');
   // a chair faces a table of its own storey, not the one over it in the loft (4 m wide, so that it is nearer)

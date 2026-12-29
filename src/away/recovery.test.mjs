@@ -1,16 +1,16 @@
 import '../../test/guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { turnPath } from './runner.mjs';
 import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
-import { dispatch, setMode } from './dispatcher.mjs';
+import { awayStatus, dispatch, setMode } from './dispatcher.mjs';
 import { awayCommand } from './away.mjs';
-import { area, lock, readState } from './state.mjs';
-import { reapable } from '../home/daemons.mjs';
+import { area, lock, readState, writeState } from './state.mjs';
+import { daemons, reap, reapable } from '../home/daemons.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -99,28 +99,76 @@ test('a recorded pid now held by a newer process is already gone: off and reap k
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
 });
-test('a record from before start times is stopped by its pid as before, and given its leader\'s start time first (souls#6704)', async (t) => {
+test('a turn recorded by its number alone, from before start times were kept, is never ended: off and reap say what it is', async (t) => {
   const { stopOwnedChild, childAlive, childRecord } = await import('./process.mjs'); const h = home(t);
   mkdirSync(area(h), { recursive: true });
-  const leaderStarted = Date.parse('2026-12-07T10:00:00Z'), d = new Date(leaderStarted);
+  const started = Date.parse('2026-12-07T10:00:00Z'), d = new Date(started);
   const lstart = `${d.toDateString().slice(0, 8)}${String(d.getDate()).padStart(2, ' ')} ${d.toTimeString().slice(0, 8)} ${d.getFullYear()}`;
-  const runs = {
-    win32: { live: new Set([400, 401]), exec(file, args) {
-      if (file === 'powershell.exe') return table([400, 4, leaderStarted], [401, 400, leaderStarted + 5]);
-      assert.equal(file, 'taskkill.exe'); this.live.delete(Number(args[1])); return '';
-    } },
-    linux: { live: new Set([400, -400]), exec(file) { assert.equal(file, 'ps'); return `${lstart}\n`; } },
-  };
-  for (const [platform, run] of Object.entries(runs)) {
-    writeFileSync(join(area(h), 'child.json'), JSON.stringify({ pid: 400, turnId: 'legacy' }));
-    const exec = run.exec.bind(run);
-    const kill = (pid, signal) => { if (!run.live.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); if (signal) { run.live.delete(pid); run.live.delete(-pid); } };
-    assert.equal(childAlive(h, { platform, exec, kill }), true, platform);
-    assert.equal(childRecord(h).started, leaderStarted, `${platform}: the leader's own start time is kept for the next stop`);
-    assert.equal(await stopOwnedChild(h, { platform, exec, kill, waitMs: 0 }), true, platform);
-    assert.equal(run.live.size, 0, `${platform}: the legacy turn was stopped`);
+  for (const platform of ['win32', 'linux']) {
+    const record = { pid: 400, turnId: 'legacy' }, ended = [], live = new Set([400, 401, -400]);
+    const file = join(area(h), 'child.json'), written = (ms) => { writeFileSync(file, JSON.stringify(record)); utimesSync(file, ms / 1000, ms / 1000); };
+    written(started + 5000);
+    const exec = (file, args) => {
+      if (file === 'powershell.exe') return table([400, 4, started], [401, 400, started + 5]);
+      if (file === 'ps') return `${lstart}\n`;
+      ended.push(args); return '';
+    };
+    const kill = (pid, signal) => { if (!live.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); if (signal) ended.push([pid, signal]); };
+    const options = { platform, exec, kill, waitMs: 0 };
+    assert.equal(childAlive(h, options), true, `${platform}: while it runs, no other turn starts beside it`);
+    assert.equal(await stopOwnedChild(h, options), false, platform);
+    const off = await awayCommand(['off'], { home: h, souls: [], ...options, remove: async () => ({ removed: true }) });
+    assert.equal(off.ok, false); assert.match(off.say, /process number, 400\. .*started at 2026-12-07T10:00:00.*may be another program.*away\/child\.json/, platform);
+    const reaped = await reap({ home: h, list: () => [], ...options });
+    assert.deepEqual([reaped.ok, reaped.orphanTurnsStopped, reaped.failed.map((f) => [f.pid, f.code])], [false, [], [[400, 'away-turn-unproven']]], platform);
+    assert.match(reaped.say, /may be another program/);
+    const listed = await daemons({ home: h, list: () => [], ...options });
+    assert.deepEqual([listed.orphanTurns.map((c) => c.pid), 'then' in listed], [[400], false], `${platform}: nobody is sent to reap for it`);
+    writeState(h, { ...readState(h), enabled: true, job: { platform } });
+    const status = await awayStatus({ home: h, souls: [], ...options, jobLoaded: async () => true });
+    assert.deepEqual([status.running, status.code], [false, 'away-turn-unproven'], platform); assert.match(status.say, /may be another program/);
+    for (const said of [status.runs.say, status.summary.find((l) => l.startsWith('Next turn: '))]) { assert.match(said, /none until this is settled.*may be another program/); assert.doesNotMatch(said, /not loaded/); }
+    assert.deepEqual(ended, [], `${platform}: nothing was signalled or killed`);
+    assert.deepEqual(childRecord(h), record, `${platform}: its record is not given a start time that may be another program's`);
+    // The record was written as its turn began: a process at its number that started after that is another program.
+    written(started - 5000);
+    assert.equal(childAlive(h, options), false, `${platform}: another program at the number holds up no turn`);
+    assert.equal(await stopOwnedChild(h, options), true, platform);
+    assert.deepEqual([existsSync(file), ended], [false, []], `${platform}: the record goes, and nothing was signalled or killed`);
+    written(started + 5000);
+    live.clear();
+    assert.equal(await stopOwnedChild(h, options), true, `${platform}: once nothing runs under the number, the record goes`);
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
+});
+test('an unreadable record of a turn holds the next one no longer than that turn may run, and status says it', async (t) => {
+  const h = home(t), file = join(area(h), 'child.json'), signals = [], minutes = 60_000;
+  const options = { home: h, souls: ['s_a'], ask: async () => ({ ok: true }), platform: 'linux', exec: () => '', waitMs: 0, jobLoaded: async () => true,
+    kill: (pid, signal) => { signals.push([pid, signal]); }, remove: async () => ({ removed: true }) };
+  await setMode(options, true); writeState(h, { ...readState(h), job: { platform: 'linux' } });
+  const cut = (text, ago) => { writeFileSync(file, text); const at = (Date.now() - ago) / 1000; utimesSync(file, at, at); };
+  const takes = () => { const release = lock(h); release?.(); return release !== null; };
+  for (const text of ['{"pid":40', '', '\0\0\0\0']) {
+    cut(text, 1 * minutes);
+    assert.equal(takes(), false, 'its turn may still run');
+    assert.equal((await dispatch({ ...options, run: () => assert.fail('no second turn beside it') })).reason, 'turn-running');
+    const status = await awayStatus(options);
+    assert.deepEqual([status.ok, status.running, status.code], [true, false, 'away-record-unreadable']);
+    const until = /before (\S+); then Away goes on by itself/.exec(status.say)[1], left = Date.parse(until) - Date.now();
+    assert.ok(left > 19 * minutes && left < 21 * minutes, `the default limit of 20 minutes and one more, from the record's time: ${left}`);
+    for (const said of [status.say, status.runs.say]) assert.match(said, /away\/child\.json in this home, cannot be read .*owner can remove that file/);
+    cut(text, 22 * minutes);
+    assert.equal(takes(), true, 'its turn is over');
+    assert.deepEqual([(await awayStatus(options)).running, (await awayStatus(options)).code], [true, undefined]);
+  }
+  writeState(h, { ...readState(h), turnLimitMin: 45 }); assert.equal(takes(), false, 'the owner lets a turn run 45 minutes');
+  cut('{', -600 * minutes); assert.equal(takes(), true, 'a time the clock has yet to reach holds nothing');
+  cut('{', 1 * minutes);
+  const off = await awayCommand(['off'], options);
+  assert.equal(off.ok, false); assert.match(off.say, /cannot be read/); assert.equal(existsSync(file), true);
+  cut('{', 50 * minutes);
+  assert.equal((await awayCommand(['off'], options)).ok, true); assert.equal(existsSync(file), false, 'the record goes with it');
+  assert.deepEqual(signals, [], 'nothing is signalled or killed');
 });
 test('off cannot report success while a process group remains after cleanup', async (t) => {
   const h = home(t); mkdirSync(area(h), { recursive: true });

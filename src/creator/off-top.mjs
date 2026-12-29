@@ -24,7 +24,7 @@ const STEP_UM = 100_000, STEPS_MOST = 40;
 const Q = 2 ** 30;
 const times = ([a, b, c, d], [w, x, y, z]) => [a * w - b * x - c * y - d * z, a * x + b * w + c * z - d * y, a * y - b * z + c * w + d * x, a * z + b * y - c * x + d * w];
 /** The point `p` of a frame's parent, in the frame `{ at, q }`. */
-const into = ({ at, q: [w, x, y, z] }, p) => turn([w, -x, -y, -z], p.map((v, k) => v - at[k]));
+export const into = ({ at, q: [w, x, y, z] }, p) => turn([w, -x, -y, -z], p.map((v, k) => v - at[k]));
 const slotted = (v) => v !== undefined && v !== null;
 
 const tilted = (q) => Math.abs(q[1]) + Math.abs(q[3]) > 1e-6;
@@ -61,7 +61,7 @@ const meet = (p, q) => inside(p[0], q) || inside(q[0], p) || p.some((a, i) => q.
 const apart = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], l = d[0] ** 2 + d[1] ** 2, t = l ? Math.min(1, Math.max(0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0; return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]); };
 
 /** Whether the point `p` (µm, the boxes' frame) is on a top of `boxes`, or, with `anywhere`, on or in any of them. */
-const on = (boxes, scale, p, anywhere) => boxes.some(([cx, cz, hx, hz, yaw, y0, y1]) => {
+export const on = (boxes, scale, p, anywhere) => boxes.some(([cx, cz, hx, hz, yaw, y0, y1]) => {
   const um = 1000 * scale, [a, , b] = into({ at: [cx * um, 0, cz * um], q: yawQ(yaw) }, [p[0], 0, p[2]]);
   return Math.abs(a) <= hx * um + ON_UM && Math.abs(b) <= hz * um + ON_UM && p[1] <= y1 * um + ON_UM && p[1] >= (anywhere ? y0 : y1) * um - ON_UM;
 });

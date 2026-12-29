@@ -124,6 +124,8 @@ test('sendVaried: what the world refuses falls another way, then leans, then sta
   assert.equal((await sendVaried(async () => (k++ ? { ok: false, code: 'select.nothing' } : { ok: false, code: 'edit.in-use', thing: 'l1' }))).code, 'edit.in-use', 'the only one, and in use: said so');
   let n = 0;
   assert.equal((await sendVaried(async () => { n++; return { ok: false, code: 'edit.in-use', thing: 'l1' }; })).code, 'edit.in-use'); assert.equal(n, 4);
+  n = 0;
+  assert.equal((await sendVaried(async () => { n++; return { ok: false, code: 'edit.in-use', thing: 'l1', edits: 1 }; })).edits, 1); assert.equal(n, 1, 'part of it is made: never sent again whole');
 });
 
 test('what lies flat stays flat: a rug, a lawn and a court are counted, and turned all the same', () => {

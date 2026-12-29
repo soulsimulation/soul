@@ -227,6 +227,19 @@ test('the footprint: free ground takes it; a thing or a building there refuses i
   const room = spotOf(space, nodes, { in: 'hall room' }, [6, 6]);
   assert.deepEqual([room.parent, room.world], ['s-2', [15, 0]]);
   assert.equal(no({ in: 'hall room' }, [12, 4]).code, 'scene.no-room');
+  // soulsimulation/soulsimulation#11656: a point in a room is in the room, at that point, and what does not fit there is refused
+  const there = spotOf(space, nodes, { at: [16, 1] }, [4, 4]);
+  assert.deepEqual([there.parent, there.centre, there.open], ['s-2', [16_000, 1000], false]);
+  assert.match(no({ at: [19, 0] }, [4, 4]).message, /it does not fit inside the room/);
+  // of rooms over each other the one on the ground storey, whichever the copy has first; the others are in nobody's way
+  const tall = [...nodes, ...[['s-10', 3], ['s-11', 0], ['s-12', -3]].flatMap(([id, y]) => [{ id: `${id}0`, name: 'floor', kind: 'eden:floor@x', parent: 's-0', pos: um(0, y, 0) }, { id, name: 'room', kind: 'eden:room@x', parent: `${id}0`, outline: [[60000, 0], [70000, 0], [70000, 10000], [60000, 10000]] }])];
+  assert.equal(spotOf(copySpace(tall), tall, { at: [65, 5] }, [4, 4]).parent, 's-11');
+  assert.equal(spotOf(copySpace(tall), tall, { in: 's-10' }, [4, 4]).parent, 's-10');
+  const byRoom = tall.map((n) => ({ ...n, ...(/^s-1[012]0$/.test(n.id) ? { pos: um(0, 0, 0) } : /^s-1[012]$/.test(n.id) ? { pos: tall.find((f) => f.id === `${n.id}0`).pos } : {}) }));
+  assert.equal(spotOf(copySpace(byRoom), byRoom, { at: [65, 5] }, [4, 4]).parent, 's-11', 'the height may be in the rooms');
+  // a middle that is 0 but for the last bit of a number is a point too
+  const middle = [...nodes, { id: 's-20', name: 'middle', kind: 'eden:place@x', parent: 's-0', outline: [[-100, 12000], [300, 12000], [-200, 12300]] }];
+  assert.equal(spotOf(copySpace(middle), middle, { in: 'middle' }, [1, 1]).parent, 's-0');
   // A named place is not a parent: the ground under its middle
   const plaza = spotOf(space, nodes, { in: 'plaza' }, [6, 6]);
   assert.deepEqual([plaza.parent, plaza.world], ['s-0', [-30, 30]]);
@@ -285,6 +298,8 @@ test('scene place: one edit, all or none; scene.kind-missing and scene.no-room s
   assert.deepEqual(sent.map((r) => r.op), ['space'], 'no edit');
   const unknown = await runScene({ act: 'place', scene: 'bandstand' }, ask, { entries });
   assert.equal(unknown.code, 'scene.unknown');
+  assert.equal(loadScene('Dance hall').name, loadScene('dance-hall').name, 'a name as it is said');
+  assert.throws(() => loadScene('../dance-hall'), (e) => e.code === 'scene.unknown');
   const list = await runScene({ act: 'list' });
   assert.deepEqual(list.scenes.map((s) => s.name), SHIPPED);
 });
@@ -525,6 +540,14 @@ test('a building marked furnish is furnished once it stands, the next edit of th
   assert.deepEqual(furnishes.at(-1).world, { verb: 'furnish', ref: 'id-6' }, 'its own style');
   assert.equal(a.edits, 3);
   assert.match(a.undo, /1 edit of at most 256 operations and 2 furnishings: one undo takes back one edit, 3 undos the whole street/);
+  // furnished, its answer no longer says that its rooms are empty; not furnished, it does
+  const put = async (ok) => runScene({ act: 'place', scene: 'cafe', at: [0, 40] }, async (r) => (r.op === 'space' ? { ok: true, nodes: street() } : r.world?.verb === 'furnish' ? (ok ? { ok: true, says: 'done' } : { ok: false, code: 'furnish.none', detail: 'no room' }) : { ...named(r), furnish: 'its rooms are empty' }), { entries });
+  assert.deepEqual([(await put(true)).furnish, (await put(false)).furnish], [undefined, 'its rooms are empty']);
+  // of two houses only one is marked: the other's rooms are empty still, and it alone is named
+  const two = loadScene('cottage'), house = two.ops.find((o) => o.furnish), { furnish: _, ...bare } = house, mine = mkdtempSync(join(tmpdir(), 'scene-two-'));
+  writeFileSync(join(mine, 'two.json'), JSON.stringify({ ...two, name: 'two', footprint_m: [60, 60], ops: [{ ...house, at: [-14, 0, 0] }, { ...bare, name: 'other', at: [14, 0, 0] }] }));
+  const mixed = await runScene({ act: 'place', scene: 'two', at: [0, 40] }, async (r) => (r.op === 'space' ? { ok: true, nodes: street() } : r.world ? { ok: true, says: 'done' } : { ...named(r), furnish: 'the rooms of 2 buildings are empty' }), { entries, mine });
+  assert.equal(mixed.furnish, `its rooms are empty: \`furnish ${mixed.things.other}\` puts in what belongs there`);
   const one = loadScene('cottage');
   // soulsimulation/soulsimulation#11592: one limit for them all: the houses not come to are left out
   let clock = 0; // the test's own: each house takes 30 ms of it

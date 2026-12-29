@@ -1,0 +1,1 @@
+When the world keeps a leave waiting, `look` says why, for example that you hold up a part. It shows no time limit, because there is none. `stop <n>`, with the leave's number, takes the leave back, and a `join` in the meantime says so.

@@ -326,6 +326,22 @@ test('the nearest spot the world names is said only where it is nearer than the 
   assert.doesNotMatch(d.said[0][2] ?? '', /act drive:60/);
 });
 
+test('a car that has no room at the place, or no way wide enough to it, and stands as near as it can come is told so, never the world\'s own next command', () => {
+  for (const why of ['it has no room at (100.0, 0.0) m; next: carrier:steer to the nearest place that has, if it can come to (91.8, 0.0) m', 'it can come to (91.8, 0.0) m, the nearest place a way was found to']) {
+    const d = drive({}); d.v.at = [92, 0];
+    d.k.answered(1, 2, 'no-way-for-its-size', why);
+    assert.deepEqual(d.said, [[1, 'no-way-for-its-size', 'it can come no nearer to "the inn" than about where it stands, 8 m from it: act rise and walk the rest, or act drive:<another place>']], why);
+  }
+});
+
+test('at a place with an outline the nearest spot is measured from the place, not from the point in it that was asked for', () => {
+  const goal = { name: 'the lake', id: 'l', at: [60, 0], region: true }, gap = (_, p) => Math.max(0, 52 - p[0], p[0] - 148);
+  const put = (at, near) => { const d = drive({ goal, gap }); d.v.at = at; const n = d.sent.length; d.k.answered(1, 2, 'no-way-for-its-size', `it has no room at (60.0, 0.0) m; next: carrier:steer to the nearest place that has, if it can come to (${near}.0, 0.0) m`); return { on: d.sent.length > n, said: d.said.at(-1)?.[2] }; };
+  assert.deepEqual(put([32, 0], 100), { on: true, said: undefined }, 'in the place, farther along it: it drives there');
+  assert.match(put([42, 0], 40).said, /^it can come no nearer to "the lake" than about where it stands, 10 m from it: act rise and walk/);
+  assert.match(put([70, 0], 120).said, /^it stands at "the lake" already and can come no nearer to the spot it was sent to: act rise to get out, or/);
+});
+
 test('a goal farther than one steer reaches is driven to by legs, the next given before one ends', () => {
   const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
   d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m');
@@ -779,12 +795,12 @@ test('soulsimulation#11390: a steer that names a car goes in that car or in none
   assert.equal(other.code, 'drive-wrong-vehicle');
   for (const n of [3, 6]) assert.ok(other.message.includes(`"Open Car" (${id(n)})`), 'both, each by its id: they bear one name');
   assert.ok(other.message.length <= 330, String(other.message.length));
-  assert.equal(other.try.command, `plan 'act rise' 'act ride:${id(6)}' 'act drive:${id(2)}'`);
+  assert.equal(other.try.command, `plan 'act rise' 'act ride:${id(6)}' 'act steer:${id(6)} toward=${id(2)}'`);
   assert.equal(refusal(() => driveAct('', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'with no place too');
   assert.equal(refusal(() => driveAct('12,5', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'and to a point');
   // in nothing: told to take the wheel of the one named, not of the nearest
   const out = refusal(() => driveAct('the inn', { ...two({}), car: id(6) }));
-  assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act drive:the inn'`]);
+  assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act steer:${id(6)} toward=the inn'`]);
   assert.match(out.message, /you sit in nothing you can drive/);
   // a name that would end the command's quotes is left out of it
   for (const said of ["Ada's inn", "x'; echo hi; echo 'y", 'a "b"']) assert.deepEqual(refusal(() => driveAct(said, { ...two({}), car: id(6) })).try, { act: `ride:${id(6)}` }, said);
@@ -795,6 +811,9 @@ test('soulsimulation#11390: a steer that names a car goes in that car or in none
   assert.equal(refusal(() => driveAct(id(6), { ...on, car: id(3) })).code, 'drive-where');
   assert.equal(refusal(() => driveAct(id(3), { ...world({ 11: 2 }), car: id(3) })).code, 'drive-where', 'from another seat of it too');
   on.rows.get(id(6)).moving = false;
+  // whatever is missing, the step offered keeps the car named and the place, the place a car too: from another seat of it
+  assert.equal(refusal(() => driveAct(id(6), { ...two({ 11: 2 }), car: id(3) })).try.command, `plan 'act ride:${id(3)}' 'act steer:${id(3)} toward=${id(6)}'`);
+  assert.match(refusal(() => driveAct('the moon', { ...on, car: id(3) })).message, new RegExp(`then steer:${id(3)} toward=<its id>$`));
   assert.deepEqual(driveAct(id(6), on), { word: `ride:${id(6)}` }, '`drive:<car>`, which names no other, still gets in');
 });
 

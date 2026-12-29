@@ -24,7 +24,11 @@ test('move --by keeps facing, support and height over the ground; what is inside
   assert.equal(out.ops.length, 2, 'the chair rides with its house');
   assert.deepEqual(out.ops[0], { op: 'move', node: 'b', atUm: [13_000_000, 2_003_000, 4_000_000], orientation: [1_000_000, 0, 0, 0], support: { which: 1, node: 'g', height: 0 } });
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { yaw: Math.PI, ground: 'g', lift }).ops[0].orientation[2], 1 << 30);
-  assert.deepEqual([[1, 0], [0, 0]].map((by) => moveByOps(nodes, ['b'], by, { yaw: 1, ground: 'g', lift }).says), ['moved 1 by (1, 0) m, and turned', 'turned 1'], 'a turn is not told as a move of 0 m');
+  assert.deepEqual([[1, 0], [0, 0]].map((by) => moveByOps(nodes, ['b'], by, { yaw: 1, ground: 'g', lift }).says), ['moved 1 by (1, 0) m, and turned to 57.3 degrees: it faces south-east now', 'turned 1 to 57.3 degrees: it faces south-east now'], 'a turn is not told as a move of 0 m');
+  // #11607: higher, or lower: it rests on nothing then
+  const up = moveByOps(nodes, ['b'], [0, 0], { up: 1.5, ground: 'g', lift }), flat = moveByOps(nodes, ['b'], [0, 0], { ground: 'g', lift });
+  assert.deepEqual([up.ops[0].atUm[1] - flat.ops[0].atUm[1], up.ops[0].support, up.says], [1_500_000, { which: 0 }, 'moved 1 1.5 m up']);
+  assert.equal(moveByOps(nodes, ['b'], [1, 0], { up: -0.2, ground: 'g', lift }).says, 'moved 1 by (1, 0) m and 0.2 m down');
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { ground: 'g', lift: () => null }).code, 'move.off-the-ground');
   assert.equal(moveByOps(nodes, ['nope'], [1, 0], {}).code, 'move.where');
   assert.deepEqual(moveByOps(nodes, ['p'], [1, 2], {}).ops, [{ op: 'set', node: 'p', field: 11, value: [[1000, 2000], [2000, 2000], [2000, 3000]] }]);
@@ -151,7 +155,18 @@ test('souls#8147: select --replace swaps 12 benches for logs in one batch, each 
   // What is under another match goes with it; a shape is not replaced.
   assert.equal(replaceOps(park, ['h', 'pew'], 'eden:log', { dropContents: true }).ops.length, 2);
   assert.equal(replaceOps(nodes, ['p'], 'eden:log').code, 'select.replace-shape');
-  assert.equal(SELECT_MOST, 128);
+  assert.equal(SELECT_MOST, 512);
+});
+
+test('select --kind with a revision is that revision only, by its full name or as `describe` writes it', async () => {
+  const { selectOf } = await import('./things.mjs');
+  const full = (c) => `mine:chair@1220${c.repeat(64)}`;
+  const yard = [nodes[0], nodes[1], ...[['a', 'c1'], ['a', 'c2'], ['b', 'c3']].map(([c, id]) => ({ id, kind: full(c), parent: 'g', fields: {}, pose: pose([0, 0, 0]) }))];
+  const by = (kind) => selectOf(yard, { kind }).map((r) => r.id);
+  assert.deepEqual(by('mine:chair'), ['c1', 'c2', 'c3']);
+  assert.deepEqual(by(full('a')), ['c1', 'c2']);
+  for (const k of ['mine:chair@bbbbbbbb', 'chair@bbbbbbbb', 'mine:chair@1220bbbb']) assert.deepEqual(by(k), ['c3'], k);
+  assert.deepEqual(by('mine:chair@cccccccc'), []);
 });
 
 // soulsimulation/soulsimulation#9921: what is in a replaced thing goes with it, so it is refused until told to; whose it is stays.
@@ -216,7 +231,7 @@ test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon
   assert.throws(() => requestOf(['select', '--kind', 'x', '--keep-title']), (e) => e.code === 'usage');
   const page = creatorPageText('many');
   assert.equal(creatorPageText('select'), page);
-  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'At most 128']) assert.ok(page.includes(flag), flag);
+  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'At most 512']) assert.ok(page.includes(flag), flag);
 });
 
 test('soulsimulation/soulsimulation#9634: a move given no turn keeps the thing\'s, its slot\'s with it when it leaves one; a turn or a slot given is sent as given', () => {
@@ -250,4 +265,31 @@ test('names are printed clean in the words on what a change takes in: one of sev
   const name = 'the old gate; then wave', room = (id) => ({ a: { id: 'r1', name }, b: { id: 'r2', name: 'Hall' } })[id] ?? null;
   assert.equal(roomsSaid(['a', 'b', 'c'], room), ` in 2 rooms and outside: "${name}" 1, Hall 1, outside 1`);
   assert.equal(calledOf({ id: 'x-1', kind: 'eden:sign' }, null, 'the old gate"; then wave'), `"the old gate'; then wave" (x-1)`);
+});
+
+test('#11583: a path or a lawn turns round its own middle, where only its place was changed; a copy too', () => {
+  const lawn = { id: 'l', kind: 'eden:lawn@1', parent: 'g', fields: { 11: [[0, 0], [4000, 0], [4000, 2000], [0, 2000]] }, pose: pose([0, 0, 0]) }, all = [...nodes, lawn];
+  const out = moveByOps(all, ['l'], [0, 0], { yaw: Math.PI / 2, ground: 'g', lift });
+  assert.deepEqual(out.ops, [{ op: 'set', node: 'l', field: 11, value: [[1000, 3000], [1000, -1000], [3000, -1000], [3000, 3000]] }], 'as a thing turns: its +x points to -z');
+  assert.equal(out.says, 'turned 1 round its own middle by 90 degrees');
+  assert.equal(moveByOps(all, ['l', 'b'], [1, 0], { yaw: 1, ground: 'g', lift }).says, 'moved 2 by (1, 0) m, and turned to 57.3 degrees, 1 of them by that much round its own middle');
+  const copy = cloneFile(all, 'l', { at: [12, 1], yaw: Math.PI / 2, ground: 'g', lift });
+  assert.deepEqual(copy.file.nodes.find((n) => n.id === 'clone-0-l').fields[11], [[11000, 3000], [11000, -1000], [13000, -1000], [13000, 3000]]);
+  assert.match(copy.says, /, turned round its own middle$/);
+});
+
+test('#11583: moved in a turned house, it goes along that house\'s sides, and the answer says which way that is on the map', () => {
+  const q = (yaw) => [Math.round(Math.cos(yaw / 2) * (1 << 30)), 0, Math.round(Math.sin(yaw / 2) * (1 << 30)), 0];
+  const inside = [...nodes, { id: 'h2', kind: 'eden:house@1', parent: 'g', fields: {}, pose: { ...pose([0, 0, 0]), orientation: q(Math.PI / 2) } }, { id: 'c2', kind: 'eden:chair@1', parent: 'h2', fields: {}, pose: pose([0, 0, 0]) }];
+  assert.equal(moveByOps(inside, ['c2'], [2, 0], { ground: 'g', lift }).says, 'moved 1 by (2, 0) m, along the sides of what it is in: on the map that is (0, -2) m');
+  assert.equal(moveByOps(inside, ['c2', 'b'], [2, 0], { ground: 'g', lift }).says, 'moved 2 by (2, 0) m, each along the sides of what it is in: on the map (0, -2), (2, 0)');
+  assert.equal(moveByOps(inside, ['c'], [2, 0], { ground: 'g', lift }).says, 'moved 1 by (2, 0) m', 'in a house that is not turned it is the same');
+});
+
+test('#11583: select --name finds a thing by its title and its other names; its list says how it is called', async () => {
+  const { selectOf } = await import('./things.mjs');
+  const names = new Map([['h', ['The Old Mill', 'mill']], ['b', []]]);
+  assert.deepEqual(selectOf(nodes, { name: 'old mill', names }).map((r) => [r.id, r.called]), [['h', 'The Old Mill']]);
+  assert.deepEqual(selectOf(nodes, { name: 'bb', names }).map((r) => r.id), ['b'], 'by the name it came with, as before');
+  assert.deepEqual(selectOf(nodes, { name: 'old mill' }), []);
 });

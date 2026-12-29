@@ -393,15 +393,20 @@ const F_MEMBER_ACTIVITY = 158;
 export const F_LOAD = 149;
 /** A joined build's field (sim `activity::F_MEMBER_WAIT`, soulsimulation/soulsimulation#8717): why its work waits now; an empty map once it goes on. */
 export const F_MEMBER_WAIT = 162;
-/** That field as `{name, tested?: 'body' | 'at-rest', body?, thing?, loose?}`, or null: none, emptied, or not read. */
+const placeNo = (v) => (Number(v) > 0 && Number.isSafeInteger(Number(v)) ? Number(v) : null);
+/** That field as `{name, words?: the world's own sentence, place?: the number of the place it is about, tested?: 'body' | 'at-rest', body?, thing?, loose?}`, or null: none, emptied, or not read. */
 export function waitOf(v) {
   const get = (n) => v.get(n) ?? v.get(BigInt(n)), name = v instanceof Map ? get(2) : null;
-  const word = name instanceof Uint8Array ? Buffer.from(name).toString('utf8') : name;
+  const text = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : v), word = text(name);
   if (typeof word !== 'string' || !word) return null;
+  const said = text(get(3)), words = typeof said === 'string' && said ? { words: said } : {};
+  // the place: in a field of its own (8) for a part set down on its way, else as the first words, before any name
+  const place = placeNo(get(8)) ?? placeNo(/^place (\d+) (?:is passed over|waits)\b/.exec(words.words)?.[1]);
+  if (place) words.place = place;
   const is = (n) => get(n) !== undefined && Number(get(n)), id = (n) => (activityId(get(n)) ? idText(get(n)) : null);
-  if (is(4) === 1) return { name: word, tested: 'body', ...(id(5) ? { body: id(5) } : {}) };
-  if (is(4) === 0) return { name: word, tested: 'at-rest', ...(id(6) ? { thing: id(6) } : {}), ...(is(7) === 1 ? { loose: true } : {}) };
-  return { name: word, ...(is(10) > 0 ? { more: is(10) } : {}) }; // soulsimulation/soulsimulation#10180: how many more members its next step takes
+  if (is(4) === 1) return { name: word, ...words, tested: 'body', ...(id(5) ? { body: id(5) } : {}) };
+  if (is(4) === 0) return { name: word, ...words, tested: 'at-rest', ...(id(6) ? { thing: id(6) } : {}), ...(is(7) === 1 ? { loose: true } : {}) };
+  return { name: word, ...words, ...(is(10) > 0 ? { more: is(10) } : {}) }; // soulsimulation/soulsimulation#10180: how many more members its next step takes
 }
 /** An assembly's field (sim `structure::F_BRACED`, E209): its filled places whose standing parts are braced now. */
 export const F_BRACED = 150;
@@ -851,6 +856,7 @@ export function shapesOf(copy) {
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (s.line && get(17) !== undefined) s.width = Number(get(17));
     if (get(18) !== undefined) s.water = true;
+    if (s.outline && get(19) !== undefined) { const p = plantsOf(get(19)); if (p) s.plants = p; }
     // the id it had in the file it came from, by which a page finds it too
     if (get(1) instanceof Uint8Array || typeof get(1) === 'string') s.origin = typeof get(1) === 'string' ? get(1) : Buffer.from(get(1)).toString();
     // In the building's frame, mm (sim `ground/scene.rs`): a room's doorways (22), [x, z, turn mdeg, width]; a floor's stairs
@@ -866,6 +872,14 @@ export function shapesOf(copy) {
   }
   walk.done();
   return out;
+}
+
+/** How a page scatters plants over an outline, `{ density a m², apart m }`, from the node's field 19 (JSON, as its bytes, their `{ hex }` or its text); null for none. */
+export function plantsOf(v) {
+  try {
+    const { density, minSpacing } = JSON.parse(typeof v === 'string' ? v : (v?.hex === undefined ? Buffer.from(v) : Buffer.from(v.hex, 'hex')).toString());
+    return Number.isFinite(density) && Number.isFinite(minSpacing) ? { density, apart: minSpacing } : null;
+  } catch { return null; }
 }
 
 /** What changed between two sets of rows: the names added, removed or changed in their own record, in name order. */

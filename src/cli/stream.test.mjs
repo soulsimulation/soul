@@ -2,6 +2,7 @@
 // a failure is one line per code and a fatal one ends it; --next ends after its first lines; a stop ends it.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { listen } from './act-wait.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { nextArgs, streamRequest } from './souls.mjs';
 
@@ -68,13 +69,21 @@ test('a failure is one error line per code, never a silent retry; the stream goe
 });
 
 test('a stream and a next kept from the client by this computer\'s rules say so in one line and end, 1', async () => {
-  const kept = () => Object.assign(new Error('this computer\'s rules keep this command from the Souls client'), { code: 'client-blocked' });
+  const kept = () => Object.assign(new Error('this computer\'s rules keep this command from the Souls client'), { code: 'client-blocked', ask: 'May I?' });
   const printed = [], ask = async () => { throw kept(); }, waits = async () => { throw Error('it waited to ask again'); };
   assert.equal(await stream(ask, (l) => printed.push(l), { soul: 's_x', now: () => AT, pause: waits }), 1);
-  assert.deepEqual(printed.map((l) => [l.kind, l.code, l.fatal, l.detail]), [['error', 'client-blocked', true, kept().message]]);
+  assert.deepEqual(printed.map((l) => [l.kind, l.code, l.fatal, l.detail, l.ask]), [['error', 'client-blocked', true, kept().message, 'May I?']]);
   const said = [];
   assert.equal(await next([{ soul: 's_x', name: 'Ada', ask }], (l) => said.push(l), { clock: () => AT, pause: waits }), NEXT_EXIT.cannot);
-  assert.deepEqual(said.map((l) => [l.kind, l.code, l.fatal, l.detail]), [['error', 'client-blocked', true, kept().message]]);
+  assert.deepEqual(said.map((l) => [l.kind, l.code, l.fatal, l.detail, l.ask]), [['error', 'client-blocked', true, kept().message, 'May I?']]);
+  const both = [];
+  assert.equal(await next(['s_x', 's_y'].map((soul) => ({ soul, name: soul, ask })), (l) => both.push(l), { clock: () => AT, pause: waits }), NEXT_EXIT.cannot);
+  assert.deepEqual(both.filter((l) => l.kind === 'error').map((l) => [l.code, l.ask]), [['client-blocked', 'May I?']], 'one line and one question for several Souls');
+  for (const follow of [false, true]) {
+    const heard = [];
+    await listen(ask, (l) => heard.push(l), { follow, pause: waits });
+    assert.deepEqual(heard.map((l) => [l.code, l.ask]), [['client-blocked', 'May I?']], `listen, follow ${follow}`);
+  }
 });
 
 test('a daemon restarted under the stream is said, and its open messages read again from the start', async () => {

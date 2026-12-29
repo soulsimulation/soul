@@ -16,8 +16,11 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
+import { createConnection } from 'node:net';
+import { atSocket } from '../home/home.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
+import { untilWhole } from './whole.mjs';
 import { PIN, browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
@@ -26,8 +29,9 @@ export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings
 export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",
   aimed: 'a camera put on the named Soul, place or thing from outside it',
+  person: 'the eyes of a person who stands there, 1.6 m over the floor, facing it',
   message: "where your owner's camera stood as they wrote the message, drawn as the world is now",
-  spot: 'a camera put over the spot of x,z you gave, 24 m of ground round it, from the corner with the least in between',
+  spot: 'a camera put over the spot of x,z you gave, as wide as asked (else 24 m), from the side with the least in between',
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",
 };
 export const USAGE = 'shoot <place|soul|thing> [--eyes | --face] [--page <url>] [--out file.png|.jpg] [--size WxH]  |  shoot picture <file> --world <name> --directory <url> --as <test name>';
@@ -70,12 +74,19 @@ const READY_MS = 20_000;
 const LOADING_MS = 90_000;
 /** After this long a shot says, once, why it is still waiting, ms. */
 const SAY_MS = 10_000;
+/** A picture that takes longer than this is given up and its browser closed, ms; and how long the closing is waited for. */
+const MOST_MS = 240_000, CLOSE_MS = 10_000;
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 
+/** The size of a picture nobody named one for, px. */
+export const LOOK_SIZE = [1280, 720];
+/** The size a look is drawn at: half as wide and high where every frame is dear, unless another was asked for. */
+export const sizeFor = (size, noCard) => (noCard && size.join() === LOOK_SIZE.join() ? size.map((n) => n / 2) : size);
+
 /** The arguments as a shot, or `picture`'s upload. Throws the usage on anything it does not know. */
 export function parseShoot(args) {
-  const o = { name: null, eyes: false, face: false, page: null, out: null, size: [1280, 720], picture: null, world: null, directory: null, as: null };
+  const o = { name: null, eyes: false, face: false, page: null, out: null, size: LOOK_SIZE, picture: null, world: null, directory: null, as: null };
   const need = (i) => { const v = args[i + 1]; if (v === undefined || v.startsWith('--')) throw fail('usage', `${args[i]} needs a value. ${USAGE}`); return v; };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -105,12 +116,14 @@ export function parseShoot(args) {
   return o;
 }
 
-/** The page's address for an anonymous shot: any sign-in parameter removed, `shot` added (the page hides its status). */
-export function anonymous(page) {
+/** The page's address for an anonymous shot: any sign-in parameter removed, `shot` added (the page hides its status);
+ *  `light`: drawn as a phone draws it, for a computer with no graphics card. */
+export function anonymous(page, light = false) {
   let u;
   try { u = new URL(page); } catch { throw fail('page-not-a-url', 'give the world page as --page <url>'); }
   for (const p of SIGN_IN_PARAMS) u.searchParams.delete(p);
   u.searchParams.set('shot', '1');
+  if (light) u.searchParams.set('quality', 'phone');
   u.username = u.password = '';
   return u.href;
 }
@@ -230,7 +243,7 @@ export function spotView([x, z, wide]) {
   const layer = globalThis.__soulsEntity?.layer;
   if (typeof layer?.groundAt !== 'function') return null;
   const to = [x, (layer.groundAt(x, z) ?? 0) + 1, z], up = 0.62, far = 1.25 * wide * Math.max(1, 1.45 / (innerWidth / innerHeight)), stands = [];
-  for (const d of layer.drawn?.values?.() ?? []) if (d.world !== false && d.obj?.matrixWorld) { const m = d.obj.matrixWorld.elements; stands.push([m[12], m[13], m[14], Math.min(d.inst ? layer.instancer?.radius?.(d.inst) ?? 1 : 2, 8)]); }
+  for (const d of layer.drawn?.values?.() ?? []) if (!d.world && d.obj?.matrixWorld) { const m = d.obj.matrixWorld.elements; stands.push([m[12], m[13], m[14], Math.min(d.inst ? layer.instancer?.radius?.(d.inst) ?? 1 : 2, 8)]); }
   let best = null;
   for (const turn of [45, 135, 225, 315]) {
     const a = (turn * Math.PI) / 180, dir = [Math.cos(a) * Math.cos(up), Math.sin(up), Math.sin(a) * Math.cos(up)];
@@ -295,49 +308,57 @@ export function inPicture(id) {
  * `o.around` (`[x, z, wide]`, metres; `look x,z`) shows that ground.
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
-  const started = Date.now();
-  return withWorld({ address: o.hour ? atHour(address, o.hour) : address, profile, size: o.size, pw, fallback: true, nearly: !o.view && !o.around, waits }, async (page, drawn) => {
-    // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
-    if (!drawn.capture) {
-      if (o.view) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put where your owner\'s stood');
-      if (o.around) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put over a spot');
-      if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
-      if (o.eyes) throw fail('eyes-need-capture', `this page has no capture hook, so it cannot show ${o.name}'s own eyes; shoot without --eyes draws it with the page's own camera`);
-      await settle(page);
-      const at = await picture(page, out);
-      return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
-    }
-    if (o.view || o.around) {
-      const view = o.view ?? await page.evaluate(spotView, o.around), put = () => page.evaluate(lookFrom, [view.from, view.to, o.things ?? []]);
-      if (!view || !await put()) throw fail('page-not-drawing', `this page has no camera that can be put ${o.view ? 'where your owner\'s stood' : 'over a spot'}`);
-      await settle(page);
-      const { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
-      const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
-      const mode = o.view ? 'message' : 'spot';
-      return { ok: true, picture: out, ...(o.view ? {} : { at_m: o.around.slice(0, 2) }), camera: { mode, is: CAMERAS[mode], eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), at, browser: drawn.browser, ms: Date.now() - started };
-    }
-    const frame = o.face ? 'face' : undefined;
-    const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
-    if (!aimed) {
-      const why = await page.evaluate((n) => globalThis.v2.capture.why?.(n) ?? null, o.name);
-      if (why) throw fail('not-placed', `${nameSaid(o.name)} is in the world, and ${/not drawn now$/.test(why) ? 'is not drawn now' : 'the page cannot tell where'}: no picture of somewhere else is taken for it. \`look x,z\` shows a spot you know`);
-      const known = await page.evaluate(() => globalThis.v2.capture.where().filter((s) => !/^souls:kind\b/.test(globalThis.v2.world?.nodes?.get?.(s.id)?.kind ?? '')).slice(0, 12).map((s) => s.name));
-      throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.map((n) => nameSaid(n)).join(', ')}`);
-    }
-    if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --eyes takes a Soul`);
-    if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --face takes a Soul`);
-    // A few frames for the camera's move to draw, then the camera again (a body moves) and the picture.
-    await settle(page);
-    const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
-    const there = drawn.ready === 'loading' ? await page.evaluate(inPicture, aimed.spot.id) : true;
-    if (there !== true && there !== null) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
-    const aim = (again ?? aimed).aim, framed = (again ?? aimed).frame === 'face', clip = o.face && !framed ? faceClip(aim, o.size) : null;
-    const at = await picture(page, out, clip);
-    const mode = o.eyes ? 'eyes' : 'aimed';
-    const face = o.face ? { face: framed ? { framed: 'page' } : clip ? { framed: 'cut', clip } : { framed: 'whole', why: 'the face was not in the picture: the whole picture is kept' } } : {};
-    return { ok: true, picture: out, ...(drawn.note ? { note: there === null ? `${drawn.note}; whether ${nameSaid(aimed.spot.name)} is drawn yet the page does not say` : drawn.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
-  });
+  const started = Date.now(), made = !!(o.made || o.around || o.whole);
+  return withWorld({ address: o.hour ? atHour(address, o.hour) : address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits, most: MOST_MS, light: made }, async (page, drawn) => (made ? (await import('./made.mjs')).takeMade : takeShot)({ ...o, size: drawn.size }, { page, drawn, out, started }));
 }
+
+/** The shot itself, on a page that has drawn its world (`drawn`, as `drawnOf` says): `shoot`'s own, and that of the page
+ *  kept open between looks (`./keeper.mjs`). */
+export async function takeShot(o, { page, drawn, out, started = Date.now() }) {
+  // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
+  if (!drawn.capture) {
+    if (o.view) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put where your owner\'s stood');
+    if (o.around) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put over a spot');
+    if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
+    if (o.eyes) throw fail('eyes-need-capture', `this page has no capture hook, so it cannot show ${o.name}'s own eyes; shoot without --eyes draws it with the page's own camera`);
+    await settle(page);
+    const at = await picture(page, out);
+    return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
+  }
+  if (o.view || o.around) {
+    const view = o.view ?? await page.evaluate(spotView, o.around), put = () => page.evaluate(lookFrom, [view.from, view.to, o.things ?? []]);
+    if (!view || !await put()) throw fail('page-not-drawing', `this page has no camera that can be put ${o.view ? 'where your owner\'s stood' : 'over a spot'}`);
+    await settle(page);
+    const whole = await wholeOf(page, drawn), { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
+    const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
+    const mode = o.view ? 'message' : 'spot';
+    return { ok: true, picture: out, ...(o.view ? {} : { at_m: o.around.slice(0, 2) }), camera: { mode, is: CAMERAS[mode], eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), ...(whole.note ? { note: whole.note } : {}), at, browser: drawn.browser, ms: Date.now() - started };
+  }
+  const frame = o.face ? 'face' : undefined;
+  const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
+  if (!aimed) {
+    const why = await page.evaluate((n) => globalThis.v2.capture.why?.(n) ?? null, o.name);
+    if (why) throw fail('not-placed', `${nameSaid(o.name)} is in the world, and ${/not drawn now$/.test(why) ? 'is not drawn now' : 'the page cannot tell where'}: no picture of somewhere else is taken for it. \`look x,z\` shows a spot you know`);
+    const known = await page.evaluate(() => globalThis.v2.capture.where().filter((s) => !/^souls:kind\b/.test(globalThis.v2.world?.nodes?.get?.(s.id)?.kind ?? '')).slice(0, 12).map((s) => s.name));
+    throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.map((n) => nameSaid(n)).join(', ')}`);
+  }
+  if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --eyes takes a Soul`);
+  if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --face takes a Soul`);
+  // A few frames for the camera's move to draw, what is still being drawn there, then the camera again (a body moves) and the picture.
+  await settle(page);
+  const whole = await wholeOf(page, drawn, aimed.spot.id);
+  const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
+  const there = drawn.ready === 'loading' ? await page.evaluate(inPicture, aimed.spot.id) : true;
+  if (there !== true && there !== null) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
+  const aim = (again ?? aimed).aim, framed = (again ?? aimed).frame === 'face', clip = o.face && !framed ? faceClip(aim, o.size) : null;
+  const at = await picture(page, out, clip);
+  const mode = o.eyes ? 'eyes' : 'aimed';
+  const face = o.face ? { face: framed ? { framed: 'page' } : clip ? { framed: 'cut', clip } : { framed: 'whole', why: 'the face was not in the picture: the whole picture is kept' } } : {};
+  return { ok: true, picture: out, ...(drawn.note ? { note: there === null ? `${drawn.note}; whether ${nameSaid(aimed.spot.name)} is drawn yet the page does not say` : drawn.note } : whole.note ? { note: whole.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
+}
+
+/** Everything in the picture drawn (`./whole.mjs`), and what of it did not come. A page given up as still loading has had its time. */
+export const wholeOf = async (page, drawn, asked = null) => (drawn.ready === 'loading' ? { note: null } : untilWhole(page, asked, { noCard: drawn.noCard, ...drawn.whole }));
 
 /** A few frames and a moment, for a camera's move to draw. */
 export const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 400)))));
@@ -364,7 +385,9 @@ const DRAWN = () => {
   return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
 };
 /** What to do after a refusal: every one of them ends with a next step. */
-const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Give the same command once more: what the page fetched is kept. ${ONCE}`, SOON = `Give the same command again in a minute. ${ONCE}`;
+const ONCE = 'If it is refused again, go on without the picture and tell your owner so.';
+export const AGAIN = `Give the same command once more: what the page fetched is kept. ${ONCE}`;
+const SOON = `Give the same command again in a minute. ${ONCE}`;
 /** In the page: does it say it is loading, has its world come (its snapshot: a page whose server is gone marks the
  *  steps after it all the same), and how long ago did anything new come (a step of its arrival, or a file
  *  not fetched before: one asked for again and again is nothing new), ms; `seen`: its opening card is gone and it can
@@ -426,14 +449,34 @@ const worldIn = (address) => /^\/w\/([^/]+)/.exec(new URL(address).pathname)?.[1
  * `nearly`: as `drawnOf`'s. `prepare(page)` runs before the page loads (K57's clip: its routes and init script).
  * `waits`: other limits than `drawnOf`'s own, for a test.
  */
-export async function withWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {} }, f) {
+export async function withWorld({ most = null, ...world }, f) {
+  let close = null, late = null, over = false;
+  const tooLong = new Promise((_, no) => { if (most) late = setTimeout(() => { over = true; no(fail('page-not-drawing', `the page did not answer for ${Math.round(most / 1000)} s. ${AGAIN}`)); void close?.(); }, most); });
+  const work = async () => { const w = await openWorld({ ...world, began: (c) => { close = c; if (over) void c(); } }); return f(w.page, { ...w.drawn, size: w.size }); };
+  try {
+    const done = work();
+    done.catch(() => {}); // what is cut off by the time has nobody to tell
+    return await Promise.race([done, tooLong]);
+  } finally { clearTimeout(late); await close?.(); }
+}
+
+/** `withWorld`'s page, open and drawn: `{ page, size, drawn, close }`. Whoever opens it closes it; `began(close)` is told as soon as
+ *  there is a browser, so that it can be ended while its page still loads. */
+export async function openWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {}, keeper = false, light = false, began = null }) {
   if (!pw) throw fail('no-browser', NO_BROWSER);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
+  // one browser at a time on the profile: a page kept open between looks (which is `keeper` itself) lets go of it first
+  if (!keeper && (existsSync(keeperAt(profile)) || process.platform === 'win32')) await atKeeper(keeperAt(profile), { op: 'quit' }, 8_000).catch(() => {});
   const t0 = Date.now(), { ctx, page, browser, noCard } = await launch(pw, profile, size);
   if (timings) timings.launchMs = Date.now() - t0;   // #6086: what a picture costs, step by step
+  // the browser is gone whatever happened; one that will not close is not waited for: it ends with this process
+  let closes = null;
+  const close = () => (closes ??= new Promise((ok) => { const t = setTimeout(ok, CLOSE_MS); ctx.close().catch(() => {}).then(() => { clearTimeout(t); ok(); }); }));
+  began?.(close);
   try {
     if (prepare) await prepare(page);
-    await page.goto(anonymous(address), { waitUntil: 'domcontentloaded', timeout: READY_MS })
+    if (light && sizeFor(size, noCard) !== size) { const [width, height] = (size = sizeFor(size, noCard)); await page.setViewportSize({ width, height }); }
+    await page.goto(anonymous(address, light && noCard), { waitUntil: 'domcontentloaded', timeout: READY_MS })
       .catch((e) => { throw fail('page-not-reachable', `the page did not load: ${String(e.message ?? e).split('\n')[0].slice(0, 120)}. ${SOON}`); });
     if (timings) timings.loadMs = Date.now() - t0 - timings.launchMs;
     // the site may answer a world it does not have with another page of its own: never a picture of that
@@ -442,10 +485,23 @@ export async function withWorld({ address, profile, size, pw, fallback = false, 
     const drawn = await drawnOf(page, { fallback, nearly, noCard, ...waits });
     itsOwn();
     if (timings) timings.drawnMs = Date.now() - t0 - timings.launchMs - timings.loadMs;
-    return await f(page, { ...drawn, browser });
-  } finally {
-    await ctx.close().catch(() => {});
-  }
+    return { page, size, drawn: { ...drawn, browser, noCard }, close };
+  } catch (e) { await close(); throw e; }
+}
+
+/** Where the page kept open on a profile listens (`./keeper.mjs`). */
+export const keeperAt = (profile) => `${profile}.sock`;
+/** One question to the page kept open between looks, listening at `socket`; its answer. */
+export function atKeeper(socket, req, ms) {
+  return new Promise((ok, no) => {
+    const c = atSocket(socket, (path) => createConnection(path)), t = setTimeout(() => { c.destroy(); no(fail('keeper-silent', 'no answer')); }, ms);
+    let said = '';
+    const over = (f, v) => { clearTimeout(t); c.destroy(); f(v); };
+    c.on('connect', () => c.write(`${JSON.stringify(req)}\n`));
+    c.on('data', (d) => { said += d; if (said.includes('\n')) { try { over(ok, JSON.parse(said.slice(0, said.indexOf('\n')))); } catch (e) { over(no, e); } } });
+    c.on('error', (e) => over(no, e));
+    c.on('close', () => over(no, fail('keeper-gone', 'it ended')));
+  });
 }
 
 /**

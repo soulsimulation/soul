@@ -8,6 +8,7 @@ import { clientVersions } from '../upgrade/served.mjs';
 import { openTrace } from '../stats/trace.mjs';
 import { runtimeOf } from './home.mjs';
 import { ruleMaker } from '../wake/wake.mjs';
+import { habitSaid } from '../reflex/habit.mjs';
 import { castView } from './cast.mjs';
 
 const JOURNAL_LINES = 30;
@@ -96,6 +97,7 @@ export function automationOf(dir, state, now) {
     budget: wake.budget ? { hour: typeof wake.budget.hour === 'number' || typeof wake.budget.hour === 'string' ? wake.budget.hour : null, day: Number.isSafeInteger(wake.budget.day) ? wake.budget.day : null } : null,
     queued: Array.isArray(wake.queue) ? wake.queue.length : 0,
     deliveredLastDay: Array.isArray(wake.delivered) ? wake.delivered.filter((t) => Number.isFinite(t) && now - t < 86_400_000).length : 0,
+    habits: (Array.isArray(state?.habits?.rules) ? state.habits.rules : []).map((r) => { try { return text(habitSaid(r, now), 600); } catch { return null; } }).filter(Boolean),
     reflexes: (Array.isArray(reflex.rules) ? reflex.rules : []).map((r) => ({ id: text(r.id, 40), when: when(r.when), send: text(r.send?.verb, 80), fired: Number(r.fired) || 0 })),
     schedule: read.entries.map((e) => ({ id: text(e.id, 40), line: text(planOf(e.line).text, 300), by: planOf(e.line).by, status: marks[e.key]?.missed ? 'missed' : marks[e.key] ? 'due or sent' : 'waiting' })),
     scheduleUnread: read.bad.length,

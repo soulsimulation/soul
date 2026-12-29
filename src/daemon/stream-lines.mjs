@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
+import { NOT_KNOWN } from './act-asks.mjs';
 import { buildLine } from './build-waits.mjs';
 import { isMemberWait } from '../carry/leave-waits.mjs';
 import { isHoldWord } from '../together/members.mjs';
@@ -106,7 +107,7 @@ export function lineOf(e, ctx = {}) {
       if (e.answer === 3 || e.sequence == null) return null;
       const id = ctx.forOf?.(e.sequence);
       if (id === undefined) return null;
-      const phase = PHASES[e.answer] ?? String(e.answer);
+      const phase = e.reason === NOT_KNOWN ? 'not-known' : PHASES[e.answer] ?? String(e.answer);
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
       const plan = ctx.planAt?.(e.sequence) ?? null; // soulsimulation#10194: the paused plan it leaves to decide on
@@ -192,6 +193,8 @@ export function lineOf(e, ctx = {}) {
     case 'creator': return creatorLine(e);
     // soulsimulation#8470: a world's restart held this Soul in a place it cannot rise from, or let it out of one
     case 'restarted': return { kind: 'restarted', what: e.what, note: e.note, ...TRY(e.next) };
+    // soulsimulation#11528: the world walked this Soul aside in its sleep: news, with no `try`, so it wakes no agent
+    case 'moved-asleep': return { kind: 'moved-asleep', note: e.note };
     default:
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.does ? { does: e.does } : {}), ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),

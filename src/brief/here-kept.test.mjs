@@ -49,7 +49,8 @@ test('beside the courts look names the nearest five things, both courts to join,
     const { toJoin, look } = looked(world(), most);
     assert.equal(toJoin.length, 2);
     assert.ok(look.here.length >= HERE_KEPT, `${look.here.length} here of ${most} bytes`);
-    assert.deepEqual(look.here.slice(0, 2).map((l) => l.split(' ')[0]), ['lamp-district-45', 'sports-tennis-1'], 'nearest first');
+    assert.deepEqual(look.here.slice(0, 2).map((l) => l.split(' ')[0]), ['sports-tennis-1', 'lamp-district-45'], 'nearest first: the court it stands on');
+    assert.equal(look.here[0], `sports-tennis-1 (${COURT}, you are there)`);
     assert.ok(bytes(look) <= most, `${bytes(look)} of ${most} bytes`);
     // each court still by its name, how far it is and its whole command
     [COURT, COURT_2].forEach((court, i) => assert.ok(look.to_join[i].includes(`(${court}, `) && look.to_join[i].endsWith(`\`join ${court}\``), look.to_join[i]));

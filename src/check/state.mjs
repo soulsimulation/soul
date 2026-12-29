@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { arePlain, shownEntries, shownEntry } from '../soul/clean.mjs';
+import { arePlain, byCreator, shownEntries, shownEntry } from '../soul/clean.mjs';
 import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
@@ -86,7 +86,7 @@ export function definedIn(copy, bindings = {}) {
       try {
         const e = JSON.parse(Buffer.from(b).toString('utf8'));
         if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || plainKind(full) !== e.kind) continue;
-        const shown = shownEntry(e); // its creator's words, as they are printed
+        const shown = byCreator(shownEntry(e)); // its creator's words, as they are printed, and known as theirs (`entrySaid`)
         kinds[full] = shown;
         (plains[e.kind] ??= []).push(shown);
       } catch { /* not a record */ }

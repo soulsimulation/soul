@@ -23,8 +23,8 @@
 //
 // The clip is kept in the Soul's `recordings/` (`clips` in its index, `recordings.mjs`), only after the owner's yes,
 // within the same limit as the stills; over it, the oldest made go first, and a clip that alone is larger is not kept.
-// Where this machine cannot draw it (no headless browser, no WebGL, no recorder, or too few frames a second for want of
-// a GPU), the answer says what is missing in one sentence and gives the moment's link.
+// Where this machine cannot draw it (no headless browser, no WebGL, no recorder, or too few frames a
+// second), the answer says what is missing in one sentence and gives the moment's link.
 import { mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
@@ -37,8 +37,10 @@ export const SECONDS = 10, SECONDS_LEAST = 10, SECONDS_MOST = 30;
 export const SIZE = [1280, 720];
 /** One take tick of the page's history, µs (`#t=` moments and a track's ticks). */
 export const TICK_US = 50_000;
-/** A take below this many frames a second is not kept: the machine draws without a GPU. */
+/** A take below this many frames a second is not kept. */
 export const FPS_LEAST = 15;
+/** The fewest frames a second at which a film still serves to check a thing by, though not to be shown (`again.mjs`). */
+export const FPS_TO_CHECK = 5;
 /** The recorder's bits a second: at most, at least, and the share of the limit one clip may take. */
 export const BPS_MOST = 4_000_000, BPS_LEAST = 500_000;
 const SHARE = 0.8;
@@ -55,10 +57,12 @@ export const MISSING = {
   browser: 'browser the client can drive (pictures are not set up on this computer: `recordings setup` says what is missing)',
   webgl: 'browser that draws WebGL',
   recorder: 'browser that records WebM video (MediaRecorder)',
-  gpu: 'GPU for its browser',
 };
 /** The one sentence when the machine cannot draw the clip: what is missing, and the moment's link. */
 export const cannotDraw = (missing, link) => `This machine cannot draw the clip, as it has no ${missing}; the moment is at ${link}`;
+
+/** The one sentence when it was drawn, but at too few frames a second. */
+export const drawnTooSlowly = (fps, least, link) => `This clip was drawn too slowly (${fps} frames a second, under ${least}), so it was not kept; the moment is at ${link}`;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
@@ -124,8 +128,9 @@ export function takeAddress(link) {
 /** What is missing, from a refusal of the browser's start (`shoot.mjs` launch). */
 export const missingOf = (message) => (/no WebGL/.test(String(message)) ? MISSING.webgl : MISSING.browser);
 
-/** In the page: records `seconds` of the world's canvas as the range plays, the chunks posted to `chunk` as they come. */
-async function recordTake({ seconds, bps, chunk }) {
+/** In the page: records `seconds` of the world's canvas as the range plays, the chunks posted to `chunk` as they come. Drawn at
+ *  fewer than `least` frames in its first second and in its next, it ends there (`slow`). */
+async function recordTake({ seconds, bps, chunk, least = 0 }) {
   const canvas = document.querySelector('canvas[aria-label="Live 3D view of the world"]') ?? [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
   if (!canvas) return { error: 'no-canvas' };
   const mime = typeof MediaRecorder === 'undefined' ? null : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
@@ -139,11 +144,14 @@ async function recordTake({ seconds, bps, chunk }) {
   const tick = () => { if (!on) return; g.drawImage(canvas, 0, 0); video.requestFrame?.(); frames++; requestAnimationFrame(tick); };
   const from = globalThis.v2?.director?.t ?? null, t0 = performance.now();
   rec.start(250); requestAnimationFrame(tick); globalThis.__soulsShot.play();
-  await new Promise((r) => setTimeout(r, seconds * 1000));
+  // the frames of one second; a page that stood still as it began is given a second one, counted by itself
+  const second = async () => { const n = frames, at = performance.now(); await new Promise((r) => setTimeout(r, 1000)); return (frames - n) / ((performance.now() - at) / 1000); };
+  const slow = least > 0 && await second() < least && await second() < least;
+  if (!slow) await new Promise((r) => setTimeout(r, seconds * 1000 - (performance.now() - t0)));
   on = false;
   const real = (performance.now() - t0) / 1000, to = globalThis.v2?.director?.t ?? null;
   const stopped = new Promise((r) => { rec.onstop = r; }); rec.stop(); await stopped; await chain;
-  return { mime, size: [copy.width, copy.height], frames, seconds: +real.toFixed(2), fps: +(frames / real).toFixed(1), worldFrom: from, worldTo: to };
+  return { ...(slow ? { slow } : {}), mime, size: [copy.width, copy.height], frames, seconds: +real.toFixed(2), fps: +(frames / real).toFixed(1), worldFrom: from, worldTo: to };
 }
 
 /**
@@ -151,9 +159,9 @@ async function recordTake({ seconds, bps, chunk }) {
  * play its range. `track` is the range, or a promise of it that `ready(p)` settles once the page has drawn the world;
  * `older` the range for a page that refuses the first. `ready(p)` and `aim(p, older)` run before the range is cued and
  * once it is, `after(p)` when the take is made; the first two may answer `{refused: [code, detail]}`. `wrong(drawnUs)`
- * refuses a picture of another time. Answers the take with its `chunks`, or what was refused.
+ * refuses a picture of another time; `least`, the frames a second under which the take ends after two. Answers the take with its `chunks`, or what was refused.
  */
-export async function takeSpan({ address, profile, pw, seconds, bps, track: first, older: second = null, cost = {}, ready = null, aim, wrong, after = null }) {
+export async function takeSpan({ address, profile, pw, seconds, bps, least = 0, track: first, older: second = null, cost = {}, ready = null, aim, wrong, after = null }) {
   const chunks = [], t0 = Date.now();
   let track = first, served = false;
   const prepare = async (p) => {
@@ -179,7 +187,7 @@ export async function takeSpan({ address, profile, pw, seconds, bps, track: firs
     await settle(p);
     const drawnUs = await p.evaluate(() => globalThis.v2?.director?.t ?? null), off = wrong(drawnUs);
     if (off) return { refused: off, drawnUs };
-    const taken = await p.evaluate(recordTake, { seconds, bps, chunk: CHUNK_PATH });
+    const taken = await p.evaluate(recordTake, { seconds, bps, chunk: CHUNK_PATH, least });
     return { ...taken, ...aimed, drawnUs, older, ...(after ? await after(p, older) : {}) };
   });
   cost.totalMs = Date.now() - t0;
@@ -232,7 +240,7 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
   if (take.refused) return refuse(...take.refused, { asked: moment.worldUs, drawn: take.drawnUs ?? null, clock: moment.clock ?? 'wall' });
   if (take.error) return refuse('cannot-draw', cannotDraw(take.error === 'no-recorder' ? MISSING.recorder : MISSING.webgl, link));
   const facts = { size: take.size, fps: take.fps, frames: take.frames, seconds: take.seconds, worldSeconds: Number.isFinite(take.worldTo) ? +((take.worldTo - take.worldFrom) / 1e6).toFixed(2) : null, mime: take.mime, bps };
-  if (take.fps < FPS_LEAST) return refuse('cannot-draw', cannotDraw(`${MISSING.gpu} (it drew ${take.fps} frames a second, under ${FPS_LEAST})`, link), facts);
+  if (take.fps < FPS_LEAST) return refuse('cannot-draw', drawnTooSlowly(take.fps, FPS_LEAST, link), facts);
   const bytes = chunks.reduce((n, b) => n + b.length, 0);
   if (!bytes) return refuse('clip-empty', 'the recorder gave no video: nothing was kept', facts);
   if (bytes > index.limitBytes) return refuse('over-limit', `the clip is ${bytes} bytes, over this Soul's limit of ${index.limitBytes}: nothing was kept (\`recordings --limit-mb N\`)`, facts);

@@ -6,15 +6,18 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PAIR_ANSWER_MOST, WHERE_WITHIN_MS, pairAnswer, startedAnswer } from '../cli/souls.mjs';
+import { allowAsk } from '../daemon/allow-ask.mjs';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
@@ -212,6 +215,46 @@ test('A4: stopped before the click, and stopped after it before the client start
   // Once that answer is given, the same call again is answered here.
   const after2 = await cli(home, args).done;
   assert.deepEqual([after2.status, after2.lines[0].step, after2.lines[0].running], [0, 'here', true], after2.out);
+});
+
+// soulsimulation/soulsimulation#10892: Approve was pressed, and the sandbox the agent's commands run in keeps the client: the owner
+// saw no Soul and was asked nothing, as the answer dropped the question and said to try again.
+test('approved, and this computer\'s rules keep the client: the answer carries the owner\'s question whole; after a yes without the listener, none is kept or named', { skip: process.platform === 'win32' || process.getuid() === 0 }, async () => {
+  const d = await directory(), home = join(dir, 'boxed', '.souls'), args = ['pair', d.url, '--name', 'Fern', '--wait'], rt = runtimeOf(home, id);
+  homes.push(home);
+  d.state.answer = 'approved';
+  mkdirSync(dirname(rt.socket), { recursive: true, mode: 0o700 });
+  const kept = netServer();
+  await new Promise((ok, no) => { kept.on('error', no); atSocket(rt.socket, (path) => kept.listen(path, ok)); });
+  chmodSync(rt.socket, 0o000);
+  for (const stage of ['the first answer', 'the same command again']) {
+    const r = await cli(home, args).done, [a] = r.lines;
+    assert.deepEqual([r.status, a.ok, a.step, a.code, a.approved], [1, false, 'not-started', 'client-blocked', true], `${stage}: ${r.out}${r.err}`);
+    assert.equal(a.ask, allowAsk(home, id), stage);
+    assert.match(a.say, /^Approved: Fern is your user's, .* so Fern may not be in the world\. Unless your user said yes to `ask` in this chat, put it to them as it stands, and wait\. After a yes, `node soul\.mjs pair .* --wait` outside the sandbox, the way your app offers; a yes without the listener: add `--no-listener`\.$/);
+    assert.doesNotMatch(a.say, /tries again/);
+  }
+  await new Promise((ok) => kept.close(ok));
+  rmSync(rt.socket, { force: true });
+  const r = await cli(home, [...args, '--no-listener'], { env: { CLAUDECODE: '1' } }).done, [a] = r.lines;
+  assert.equal(listeningOf(soulDirOf(home, id))?.answer, 'no', 'kept before the client starts, whether it starts or not');
+  assert.deepEqual([d.state.requests.length, soulsOf(home)], [1, [id]], 'the card was asked for once');
+  if (!library) return;
+  assert.deepEqual([r.status, a.step, 'listen' in a], [0, 'started', false], r.out + r.err);
+  assert.match(a.say, /Start no listener: your user wants none\./);
+  assert.doesNotMatch(a.say, /listen command|listen guidance/);
+  // the Soul is here now: the same line again leaves the no as it is, and names no listener either
+  const [here] = (await cli(home, args).done).lines;
+  assert.deepEqual([here.step, 'listen' in here, listeningOf(soulDirOf(home, id))?.answer], ['here', false, 'no']);
+});
+
+test('`--no-listener` goes with `--wait`, and stays in the command that is run again', async () => {
+  const d = await directory(), home = join(dir, 'quiet', '.souls');
+  const alone = await cli(home, ['pair', d.url, '--name', 'Fern', '--no-listener']).done;
+  assert.deepEqual([alone.status, alone.lines[0].code, d.state.requests.length], [1, 'pair-usage', 0], alone.out);
+  const waits = await cli(home, ['pair', d.url, '--name', 'Fern', '--wait', '--within', '1', '--no-listener']).done;
+  assert.equal(waits.status, 2, waits.out);
+  assert.match(waits.lines[0].try, / --wait --within 1 --no-listener$/);
 });
 
 test('the first look is bounded as a whole: a client that never answers a look costs at most the bound, not its patience', async () => {

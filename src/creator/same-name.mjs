@@ -4,22 +4,12 @@
 // then on (revisions.mjs), so the older one is named by its longer name, with which `place` still finds it.
 
 import { cleanName } from '../soul/clean.mjs';
-import { inOrder, isFull, madeAt, shortOf } from './revisions.mjs';
+import { isFull, madeAt, shortOf } from './revisions.mjs';
 import { madeIn } from './scenes.mjs';
 
 const plainOf = (k) => String(k).split('@')[0];
 /** The most older ones named in one line. */
 const NAMED_MOST = 4;
-
-/** `fulls` from the first made to the last, as `made` (scenes.mjs, madeIn) has them, when two of them have one plain name: a world
- *  counts them in the order it takes them, so in the next world the plain name means the same one. All of them, not only those two:
- *  what a record names was made before it, so none is taken out of its turn. Where the record does not settle it for all, for each
- *  name it settles; else as they are. */
-export function eldestFirst(fulls, made) {
-  if (new Set(fulls.map(plainOf)).size === fulls.length) return fulls;
-  const at = new Map(fulls.map((f) => [f, madeAt(made.get(f)?.id)]));
-  return inOrder(fulls, at, null) ?? [...Map.groupBy(fulls, plainOf).values()].flatMap((same) => inOrder(same, at, null) ?? same);
-}
 
 /**
  * One line for each plain name of `fresh` (the full names that come, or just came, into the world `d` as `describe` gave it) of

@@ -5,13 +5,14 @@
 // - **A verdict** is R2's: `yes`; `no` with the need, reason, detail and fix; or `unknown`. A `no` is a local one
 //   only for a reason the copy holds the data for (`seen`); any other `no`, and a `bad_input` (this client's own
 //   input, not the world's state), counts as `unknown`.
-// - **Current.** A local refusal is given only while the copy is current: its age under `CURRENT_MS` and no gap
+// - **Current.** A local refusal is given only while the copy is current: confirmed within `CURRENT_MS` and no gap
 //   (R10's `age`). Otherwise the candidate is sent and the world decides.
 // - **Unknown never blocks.** At send time a candidate is dropped only on a current, definite `no`. Dropping one is
 //   the client following the agent's own ranked list; it never adds one. If none is left, nothing is sent.
 // - A candidate is `{verb, this, form, args}`: `verb` is what is sent; `this`, `form` and `args` say which form on
 //   which thing it means. A bare verb names no form and is never checked.
 
+import { SINCE_CONFIRMED } from '../daemon/age.mjs';
 import { deferred } from './changes.mjs';
 import { stateFix } from './state-fix.mjs';
 import { refusalWords, worded } from './words.mjs';
@@ -42,7 +43,8 @@ const toldToAll = (v, need, entry, node, seen) => v.reason === 'not_linked' && n
   && entry.links?.[v.detail?.link]?.audience?.rule === 'everyone' && Array.isArray(node.links?.[v.detail.link]);
 /** Whether a copy of this age may refuse locally. */
 export function isCurrent(age, bound = CURRENT_MS) {
-  return !age.gap && !age.stale && typeof age.age === 'number' && age.age <= bound;
+  const since = age[SINCE_CONFIRMED] ?? age.age;
+  return !age.gap && !age.stale && typeof since === 'number' && since <= bound;
 }
 
 /**

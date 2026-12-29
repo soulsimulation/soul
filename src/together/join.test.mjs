@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from 'cborg';
+import { commandOf, shortJoin } from '../brief/brief.mjs';
 import { SEEN_HELD, judge } from '../check/check.mjs';
 import { stateOf } from '../check/state.mjs';
 import { actWords, argDefault, argDefaults, offersOf, useCommand } from '../check/offers.mjs';
@@ -108,6 +109,10 @@ test('T5.2: join plans the place, by its plain name or any, and where to walk; i
   assert.deepEqual({ ...d, walk: d.walk.point.map((v) => Math.round(v / 1e3)) }, { activity: dance, word: 'dance-together', role: 'eden:partner', place: 'partner', crew: false, walk: [29000, 0] });
   assert.equal(joinPlan(rows, { activity: id(77) }, ctx).code, 'activity-missing');
   assert.equal(joinPlan(rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: me }] }]]), { activity: crew }, ctx).code, 'already-member');
+  // soulsimulation/soulsimulation#11742: while its leave of it stands, a join says so, and how to take the leave back
+  for (const [open, said] of [[null, `you are in ${crew} already`], [{ sequence: 7 }, `you are still in ${crew}, and your leave of it is open. To stay in it, take the leave back: \`stop 7\``], [{ sequence: 7, why: 'you hold a beam' }, `you are still in ${crew}, and your leave of it is open: it waits: you hold a beam. To stay in it, take the leave back: \`stop 7\``]]) {
+    assert.deepEqual(joinPlan(rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: me }] }]]), { activity: crew }, { ...ctx, leaveOpen: (x) => (x === crew ? open : null) }), { code: 'already-member', detail: said });
+  }
   // In one activity already (its own crew), it joins no other.
   const busy = rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: ada }] }],
     [mineCrew, { id: mineCrew, kind: 'mars:carry_activity', parent: ground, members: [{ role: 'mars:front', body: me }] }]]);
@@ -363,6 +368,41 @@ test('#5673: join plans the form of the role asked, any takes a role nobody depe
   const mineS = hall({ 'eden:speaker': [me] });
   assert.deepEqual(joinPlan(mineS, { activity: talk, leave: true }, roleCtx(mineS)).act, [`step_down:${talk}`]);
   assert.deepEqual(joinPlan(rows, { activity: talk, leave: true }, ctx), { code: 'not-joined', detail: `you hold no place at the hall lecture (${talk}): \`look\`` });
+});
+
+// soulsimulation#11308: a Soul that sits takes part from the seat it has, when that seat reaches the thing: benchR's left end
+// is asked for though its right end is free; too far or turned away, another free one is taken, and with none the refusal
+// stands. A world that doesn't let it (before 0.203) refuses the seat, and the next free one is asked for.
+test('#11308: a seated Soul joins from its own seat, when it is near enough and not turned away', async () => {
+  const seatOf = (rows, req = {}) => joinPlan(rows, { activity: talk, ...req }, roleCtx(rows));
+  const sits = hall({}, [[me, benchR, 1]]);
+  assert.deepEqual(seatOf(sits).act, [`attend:${talk}`, `seat=${benchR}/left`]);
+  assert.match(toJoinLines(openNear(sits, roleCtx(sits)), [], { nameOf: (k) => k })[0], /listener \(4\)/, 'its own counted');
+  assert.equal(seatOf(sits, { skip: [`${benchR}/left`] }).seat, `${benchR}/right`, 'refused by the world: the next one');
+  const full = hall({}, [[ada, benchL, 1], [bo, benchL, 2], [me, benchR, 1], [cy, benchR, 2]]);
+  assert.equal(seatOf(full).seat, `${benchR}/left`, 'every other seat taken');
+  assert.equal(seatOf(hall({}, [[ada, benchR, 1]])).seat, `${benchR}/right`, "another's stays taken");
+  const away = hall({}, [[me, benchR, 1]]);
+  away.get(benchR).rot = [0, 0, 1, 0];
+  assert.notEqual(seatOf(away).seat, `${benchR}/left`, 'turned away');
+  const far = hall({}, [[me, benchR, 1]]);
+  far.get(benchR).pos = [1.4e6, 0, -9e6];
+  assert.equal(seatOf(far).seat.split('/')[0], benchL, 'farther than its 12 m');
+  // a world from before; and one that measures it a little farther than this Soul's copy does
+  for (const code of ['slot_taken', 'place.not-from-here']) {
+    const sent = [], ask = async (r) => (r.step === 'plan' ? { ok: true, ...seatOf(sits, { skip: r.skip ?? [] }) } : { ok: true });
+    const end = async (r) => { sent.push(r.acts[1]); return sent.length === 1 ? { ok: false, code } : { ok: true }; };
+    assert.equal((await joinSteps(ask, { activity: talk }, end)).joined, talk, code);
+    assert.deepEqual(sent, [`seat=${benchR}/left`, `seat=${benchR}/right`], code);
+  }
+  // no other seat to take: nobody took its own, so it is not told that somebody did
+  const refused = async (rows) => {
+    const ask = async (r) => { const p = seatOf(rows, { skip: r.skip ?? [] }); return { ok: !p.code, ...p }; };
+    return (await joinSteps(ask, { activity: talk }, async () => ({ ok: false, code: 'slot_taken' }))).note;
+  };
+  const start = `you are not a member of the hall lecture (${talk}); this world does not let you take part from the seat you have, and`, then = `\`wait\` until one frees, then \`join ${talk}\``;
+  assert.equal(await refused(full), `${start} no other is free: ${then}`);
+  assert.equal(await refused(hall({}, [[ada, benchL, 1], [bo, benchL, 2], [me, benchR, 1]])), `${start} another was taken on the way and there is no other to try: ${then}`);
 });
 
 // souls#7903: a member of a thing with roles is told the other Souls there can be talked to, and how: on `look` (the
@@ -1678,6 +1718,7 @@ test('#10042: a plan whose entry names a build is offered by its own id while no
     // in it: the plan's id joins no second time, and leaves it
     w.build(30, [{ role: 'mars:back', body: me, soul: id(99) }]);
     assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).code, 'already-member');
+    assert.match(joinPlan(w.rows, { activity: w.site }, { ...w.ctx(), leaveOpen: () => ({ sequence: 7 }) }).detail, /your leave of it is open\. .*`stop 7`$/, 'by the assembly\'s id too');
     assert.equal(joinPlan(w.rows, { activity: w.site, leave: true }, w.ctx()).leave, id(30));
     assert.equal(byAct('join', id(30)).try.command, `join ${id(30)}`, 'the open build, by its own id');
   }
@@ -2002,7 +2043,9 @@ test('souls#6498: the in line says the filled places, the members and wait, or t
   assert.equal(worldRunLine(rows, run, { mine, filled: '2 of 6 places filled' }),
     `you are in "rack bay"'s build (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
   const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
-  assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
+  assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`; to stay in it instead: `stop 14`$/);
+  // soulsimulation/soulsimulation#11742: what keeps it, once the world has said so
+  assert.ok(worldRunLine(rows, run, { mine, leaving: 14, why: 'you hold a beam' }).endsWith('; your leave waits: you hold a beam; it goes through by itself: hold `wait`, or `receipt 14 --wait`; to stay in it instead: `stop 14`'));
   assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
 });
 
@@ -2631,4 +2674,12 @@ test('soulsimulation#9497: each role of the kit\'s entries gets the place it got
   }
   assert.ok(same > 50, `${same} places the same`);
   assert.deepEqual([...wrong], ['eden:band player: at_the_stand'], 'the one place that was wrong: the leader\'s, once both players\' are taken');
+});
+
+test('a build near that waits says where its reason stands; one that goes on says nothing of it', () => {
+  const RACK = `${'3c'.repeat(16)}-1`, RUN = `${'3c'.repeat(16)}-2`;
+  const line = (waits) => toJoinLines([{ id: RUN, word: 'build', members: [], places: [], started: true, m: 3, build: { assembly: { id: RACK, name: 'two-floor rack' }, filled: '17 of 43 places filled', waits } }], [], { nameOf: (k) => k })[0];
+  assert.ok(line(true).includes(`, 17 of 43 places filled, waiting: \`look ${RACK}\` says why) has free places: `), line(true));
+  assert.doesNotMatch(line(false), /waiting/);
+  for (const waits of [true, false]) assert.equal(commandOf(shortJoin(line(waits))), `\`join ${RUN}\``, 'its command stands last, for a `look` that has no room for the line');
 });

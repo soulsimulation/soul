@@ -32,6 +32,11 @@ export function whyShown(text, most = WHY_SHOWN) {
 /** What the thrown `e` says to who asked. The client's refusals bear a code of their own (`drive-no-line`) and are said whole;
  *  what a program or the system threw (no code, or `ENOENT`, `ERR_...`) can be any length and helps nobody past its first words. */
 export const refusalSaid = (e) => whyShown(e?.message ?? e, typeof e?.code === 'string' && /[a-z]/.test(e.code) ? WHY_SHOWN : ERROR_SHOWN);
+/** The one question for the owner that the thrown or answered `e` carries (daemon/allow-ask.mjs), to go beside its words: they
+ *  say "`ask`". Every place that makes an answer of an error keeps it with one of these two. */
+export const askOf = (e) => (typeof e?.ask === 'string' ? { ask: e.ask } : {});
+/** The refusal that the thrown `e` becomes as an answer. */
+export const refusedBy = (e) => ({ ok: false, code: e?.code ?? 'failed', detail: refusalSaid(e), ...askOf(e) });
 
 /** A name as it is printed: one line, at most `most` characters. */
 export function cleanName(v, most = NAME_SHOWN) {
@@ -59,6 +64,16 @@ export function nameSaid(v, or = '', most = NAME_IN_WORDS) {
 }
 /** A kind's own text (its `says`) inside a sentence of this client's own: whole, in quotes. */
 export const saidWords = (v) => `"${cleanName(v, Infinity).replace(/["\u201C-\u201F\u2033\u2036\uFF02]/g, "'")}"`;
+
+/** The mark on the entry of a kind that a creator defined (`check/state.mjs` `definedIn`): on each copy of the entry too, and in no JSON of it. */
+const BY_CREATOR = Symbol('by a creator');
+export const byCreator = (e) => ({ ...e, [BY_CREATOR]: true });
+export const isByCreator = (e) => e?.[BY_CREATOR] === true;
+/** The most characters of a creator's text inside a line of this client's own, and in `help`, the one place that tells a how-to. */
+export const CREATOR_SAID = 200, CREATOR_TOLD = 600;
+/** A text of entry `e` (its card, a how-to) wherever a line or an answer of this client's own holds it: a creator's stands as theirs, in quotes it
+ *  cannot close, on one line, at most `most` characters; the library's stays as it is. */
+export const entrySaid = (e, text, most = CREATOR_SAID) => (isByCreator(e) ? `its creator's words: ${saidWords(cleanName(text, most))}` : text);
 
 /** A name for a place that cleans the rest itself (`quoted.mjs`): only its backticks are taken. */
 export const unticked = (v) => String(v ?? '').replace(/[`\u1FEF\uFF40]/g, ' ');

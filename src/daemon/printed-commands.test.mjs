@@ -9,10 +9,10 @@
 // in prose with no backticks (the listener's lines apart), the world's own words, and whether the world then takes the act.
 
 import { strict as assert } from 'node:assert';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { HOLE, ROOT, stringsOf, under } from '../../test/source-strings.mjs';
 import { loadWaitNote } from '../carry/load-waits.mjs';
 import { holdSaid } from '../carry/hold-words.mjs';
 import { memberWaitNote } from '../carry/leave-waits.mjs';
@@ -24,50 +24,9 @@ import { actsText, asksOf, rolesOf, turnText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { moveNotes } from '../together/members.mjs';
 import { restartNote } from './restarted.mjs';
+import { movedAsleepNote } from '../find/asleep.mjs';
 import { lineOf, mailLine, wakeLine } from './stream-lines.mjs';
 import { askedAsideKeeper, askedNote } from '../together/asked-aside.mjs';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const under = (dir, ext) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(join(dir, e.name), ext) : e.name.endsWith(ext) ? [join(dir, e.name)] : []));
-const HOLE = '\u0000';
-/** The fixed words the source names (`LINE_FLAG`): a line that prints one prints its value. */
-const CONSTS = new Map(under(join(ROOT, 'src'), '.mjs').flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/^(?:export )?const ([A-Z][A-Z_]+) = '([^'\n]*)'/gm)].map((m) => [m[1], m[2]])));
-
-/** Every string of a source file, comments and patterns apart: `{text, line, before}`, a template's `${…}` as HOLE and
- *  its own strings beside it; `before`, the code just ahead of it. */
-function stringsOf(src) {
-  const out = [];
-  let i = 0, line = 1, last = '';
-  const take = (n = 1) => { for (const c of src.slice(i, i + n)) if (c === '\n') line++; i += n; };
-  const code = (inside) => {
-    for (let depth = 0; i < src.length;) {
-      const c = src[i], two = src.slice(i, i + 2);
-      if (/\s/.test(c)) { take(); continue; }
-      if (two === '//') { while (i < src.length && src[i] !== '\n') i++; continue; }
-      if (two === '/*') { take(src.indexOf('*/', i + 2) + 2 - i); continue; }
-      if (c === '/' && (!/[\w)\]$]$/.test(last) || /\b(return|typeof|case|of|in)$/.test(last))) { // a pattern
-        for (let set = false, first = true; first || src[i] !== '/' || set; first = false) { if (src[i] === '\\') i++; else if (src[i] === '[') set = true; else if (src[i] === ']') set = false; i++; }
-        i++; last = ')'; continue;
-      }
-      if (c === '\'' || c === '"' || c === '`') {
-        const at = { text: '', line, before: last };
-        for (take(); src[i] !== c;) {
-          if (src[i] === '\\') { at.text += src[i + 1] === 'n' ? '\n' : src[i + 1]; take(2); }
-          else if (c === '`' && src.startsWith('${', i)) { take(2); last = ''; const from = i; code(true); at.text += CONSTS.get(src.slice(from, i - 1)) ?? HOLE; }
-          else { at.text += src[i]; take(); }
-        }
-        take(); out.push(at); last = ')'; continue;
-      }
-      if (c === '{') depth++;
-      if (c === '}' && depth-- === 0 && inside) { take(); return; }
-      const word = /^[\w$]+/.exec(src.slice(i, i + 80))?.[0] ?? c;
-      last = `${last}${/[\w$]$/.test(last) && /^[\w$]/.test(word) ? ' ' : ''}${word}`.slice(-40);
-      i += word.length;
-    }
-  };
-  code(false);
-  return out;
-}
 
 const inCode = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 const first = (command) => /^[a-z][a-z-]*(?=\s|$)/.exec(command)?.[0];
@@ -76,8 +35,8 @@ const shellWords = (s) => [...s.matchAll(/(?:[^\s"']|"(?:[^"\\]|\\.)*"|'[^']*')+
 /** `command` with each word left to the agent filled: `<a|b>` and `a|b` by the first choice, `<word>` by `value`. */
 const filled = (command, value) => command.split(/<([^<>]+)>/).map((p, i) => (i % 2 === 0 ? p : p.includes('|') ? p.split('|')[0] : value)).join('').replace(/([\w-]+)(?:\|[\w-]+)+/g, '$1');
 
-/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event. */
-const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called'];
+/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event, a world's address. */
+const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called', 'https://a.example'];
 
 /** What is wrong with `command` as printed, or null: each way of it (` | ` or `, or ` between them) is a command the client takes. */
 function wrongWith(command, values = VALUES) {
@@ -107,6 +66,7 @@ const LOOSE = 'stands in a sentence: put it in backticks';
 /** Code that is no command to send, with why. */
 const NAMES = new Map([
   ['look set', 'a command by its name, in a sentence that says what it does'],
+  ['rule add', 'a command by its name: any that somebody else wrote'],
   ['next --now', 'the client reads the words after `next` itself (`souls.mjs`), where `--now` stands alone; the reader used here has another `--now`, with a line'],
   ['wait <n>m', 'a plan\'s step (the tool `soul_plan`), not a command'],
   ['wake "<note>"', 'a plan\'s step (the tool `soul_plan`), not a command'],
@@ -164,6 +124,7 @@ const SAMPLES = {
   build: [{ what: 'over', ...untold, act: true }, { what: 'waits', ...untold, act: true, who: 'you' }, { what: 'waits', ...untold, act: true, who: 'Bo', body: WHO }, { what: 'waits', ...untold, act: true }],
   creator: ['moved', 'removed'].map((how) => ({ things: [{ id: T, name: 'bench 1', how, using: true }] })),
   restarted: ['resume-boxed-in', 'let-out'].map((how) => restartNote({ how, node: T }, new Map())),
+  'moved-asleep': [movedAsleepNote({ walker: WHO }, new Map())],
   'asked-aside': [ASIDE.told(ASKS, { rows: ASIDE_ROWS }), askedNote({ ...ASKS, stepTo: null }, { rows: new Map() })],
   'aside-over': [{ stays: T }, { led: 'a post goes in where you stand' }, { led: 'a post goes in where you stand', down: true }].map((end) => ASIDE.over(end)),
   conversation: [{ what: 'invited', conversation: 'c_2', from: 'Bo' }], carry: [{ what: 'offered', offer: 'k_1', from: 'Bo' }], together: [{ what: 'offered', offer: 'o_4', touch: 'hug', from: 'Ada' }], give: [{ what: 'offered', offer: 'g_1', from: 'Ada' }],

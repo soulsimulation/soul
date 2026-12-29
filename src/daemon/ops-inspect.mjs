@@ -12,14 +12,16 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { takeDownLine } from '../together/join.mjs';
+import { ownSlotsOf, takeDownLine } from '../together/join.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
+import { argWords } from './ranked.mjs';
 import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, stepIn, walkedFor } from './refusal.mjs';
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
+import { eachGround } from '../check/area-named.mjs';
 import { exactlyNamed, oneOfName } from '../find/exact.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { whatSaid } from '../brief/customs.mjs';
@@ -28,9 +30,9 @@ import { arePlain, cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
-let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon;
+let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, asleepNow, daemon;
 export function bind(d) {
-  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon } = d);
+  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, asleepNow, daemon } = d);
 }
 
 /** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row, and
@@ -42,13 +44,16 @@ function areaMiddle(id) {
   return spot?.ring ? [spot[0], spot[2]].map((um) => Math.round(um / 1e4) / 100) : null;
 }
 
+/** The world's answers to an act its own Soul ended (`stop`), also where the act had already sat it down. */
+const OWN_STOP = new Set(['act.stopped', 'act.stopped-still-seated']);
+
 /**
  * R1b: for an act the world refused, one other offer of the thing or place it named first (`thingOf`'s offers, from
  * this machine's kind entries) that would work: the first the form rules pass on the copy (`yes`), else the first they
  * cannot judge here (`unknown`, a move such as a sit); never one they refuse, one needing arguments it has no default
  * or choice for, nor the verb that was refused. Walking there comes last. Null when there is none. A refusal no other
  * offer can answer gives the refused act again, with what to do first: `not_held` (pick it up), `resource-held` (rise),
- * `thing-reserved` (wait until it is free) and `place-taken` (send it with no place named). A refused move on a thing
+ * `thing-reserved` (wait until it is free) and `place-taken` (at a place that is free). A refused move on a thing
  * with roles (souls#7920) gives `join <id>` when this Soul holds none, and never names a role's act it does not hold.
  * soulsimulation#8796: what the thing allows and what this Soul is to it decide: an act only a role's holder sends gives
  * its join, an act of the body's on a thing (a `pick_up`) another of the body's that moves it, or nothing: never a
@@ -56,6 +61,7 @@ function areaMiddle(id) {
  */
 export function suggestionFor(r) {
   if (r.answers.at(-1)?.reason === ARCHIVED) return null; // soulsimulation#9693: nothing can be done in an archived world
+  if (OWN_STOP.has(r.answers.at(-1)?.reason)) return null; // this Soul (or its owner) ended it: nothing is left to mend
   const target = String(r.target ?? '').split(' ')[0];
   const same = againTry(r);
   if (same !== undefined) return same;
@@ -75,11 +81,17 @@ export function suggestionFor(r) {
   if (!ID.test(target)) return null;
   const t = thingOf(target);
   if (!t.ok) return null;
+  const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
+  // the same act with all it was given: a seat it named stays the seat asked for
+  const whole = argWords(r.args), asGiven = `${again}${whole ?? ''}`, all = whole === null ? ' with all you gave it' : '';
+  // held for a moment by another Soul's act: the same act once it is free, at the place it named
+  const freed = r.answers.at(-1)?.reason === 'thing-reserved' ? { act: asGiven, name: verb, checked: 'unknown', why: `held by another Soul's act: wait until it is free, then send it again${all}` } : null;
   // soulsimulation#8451: a refused join of one of the thing's roles: only the refusal's own next step, never another
   // of its offers (a `leave_<role>` of a role the Soul does not hold)
   // (a thing the world says to look for first is its own next step, soulsimulation#10067)
   const joined = r.answers.at(-1)?.step?.find ? undefined : joinTry(r, t.entry);
-  if (joined !== undefined) return joined;
+  // a place in a game (`play`) is held for a moment as a seat is, and one that is taken has free ones beside it too
+  if (joined !== undefined) return (r.answers.at(-1)?.reason === 'place-taken' ? freePlace(r, t, verb) : null) ?? joined ?? freed;
   // soulsimulation#8631: an amount refused (too little, no room): the way the world's words name, never a sibling offer
   // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
   const amount = amountTry(r, t.offers);
@@ -91,7 +103,6 @@ export function suggestionFor(r) {
   const body = t.row.soul === ME, thing = body ? Object.values(r.args ?? {}).find((v) => typeof v === 'string' && ID.test(v)) : undefined;
   const moved = movesTry(r, t.entry, thing);
   if (moved !== undefined) return passing(moved);
-  const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
   // #8532: refused on a state the world named no fix for (a fish not yet cooked, a game not begun): the form that sets
   // it, from the published forms, decided on the copy on the act's state needs alone (its hands are the world's).
   const state = verb === 'walk' || r.answers.at(-1)?.reason !== 'field_differs' ? undefined : stateTry(again);
@@ -108,13 +119,13 @@ export function suggestionFor(r) {
     // soulsimulation/soulsimulation#8122: also an act of the thing it sits in, when the world's words name the rise
     const rise = /\bnext: rise\b/.test(String(r.answers.at(-1)?.detail ?? ''));
     const slots = on && (on.id !== target || rise) ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
-    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${nameSaid(body.name)} is in ${nameSaid(on.name)}`, from: on.name };
+    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: asGiven, why: `${nameSaid(body.name)} is in ${nameSaid(on.name)}${all && `: rise, then send it again${all}`}`, from: on.name };
   }
   // A thing another Soul's act holds is held for every offer of it (a balloon's `board` is refused as its `ride` is):
   // the same act once it is free, never another offer refused the same way. A seat named that is taken: the same act
   // with no seat named, and the world gives the first free one.
-  if (r.answers.at(-1)?.reason === 'thing-reserved') return { act: again, name: verb, checked: 'unknown', why: 'held by another Soul\'s act: wait until it is free, then send it again' };
-  if (r.answers.at(-1)?.reason === 'place-taken') return { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
+  if (freed) return freed;
+  if (r.answers.at(-1)?.reason === 'place-taken') return freePlace(r, t, verb) ?? { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
   // #8185: the thing the form selects (a letter to post) is missing: a take of the nearest of its kind, or a find of it
   const selected = selectedTry(r, t.entry, { nearest: (kinds, passed) => nearestOfKinds(kinds, target, { puts, passed }), walked: (kinds) => walkedOfKinds(r, kinds, rowsNow), inside: (kinds) => [...rowsNow.values()].find((x) => x.parent === target && ofKinds(kinds, x))?.id, inHand: rowsNow.get(rowsNow.get(target)?.parent)?.soul === ME });
   if (selected !== undefined) return selected;
@@ -186,6 +197,40 @@ function stateTry(again) {
   return { act: `${fix.form}:${on}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
 }
 
+/** The step after refused act `r` (`verb`) whose place on thing `t` is taken: the same act at the place nearest it in the
+ *  kind's list that is free on this copy, by its name, so that a Soul sitting elsewhere keeps its seat should that one be
+ *  taken too (with none named it rises first, soulsimulation/soulsimulation#11484). An act that named none lost the place
+ *  the world had picked, which its words number (`slot 1 of ...`). A place its kind gives only by name
+ *  (soulsimulation#10926) is told of, never offered. None is free: no act there, and it says so. Null when this machine
+ *  cannot tell its places. */
+function freePlace(r, t, verb) {
+  const takes = Object.entries(t.entry?.forms?.[verb]?.takes ?? {}).find(([, x]) => x?.type === 'slot' && (!x.select || x.select.in === 'this')), args = r.args ?? {};
+  if (!takes) return null;
+  const [word, { of }] = takes, slots = t.entry.slots ?? {}, detail = String(r.answers.at(-1)?.detail ?? ''), plain = (p) => argWords({ [word]: p.slot }) !== null;
+  // an act that gives its doer a role keeps to that role's places: a full dance floor never sends a dancer to the deck
+  const own = (t.entry.forms[verb].effects ?? []).flatMap((e) => (e.change === 'link' && e.from === 'actor' && ownSlotsOf(t.entry.roles?.[e.link])) || []);
+  const places = thingParts(t.row, t.entry, (id) => [...rowsOf(copy).values()].filter((x) => x.parent === id))
+    .filter((p) => p.slot && slots[p.slot]?.admits === 'body' && (!of || of.includes(p.slot)) && (!own.length || own.includes(p.slot)));
+  if (!places.length) return null;
+  const bare = args[word] === undefined, named = bare ? null : argWords({ [word]: args[word] })?.split('=')[1], number = Number(/^slot (\d+) of /.exec(detail)?.[1]);
+  const lost = places.find((p) => (bare ? p.part.slot === number || p.slot === detail : [p.slot, p.id].includes(named)));
+  if (!bare && !lost) return null;
+  const far = (p) => (lost ? Math.abs(p.part.slot - lost.part.slot) : 0);
+  const free = places.filter((p) => p !== lost && p.state === 'free').sort((a, b) => far(a) - far(b) || (lost ? b.part.slot - a.part.slot : a.part.slot - b.part.slot));
+  const to = free.find((p) => plain(p) && !slots[p.slot].by_name);
+  if (to) {
+    const { [word]: _, ...rest } = args, more = argWords(rest);
+    // a place asked for by name stays the one asked for: the free one is another (`other`), for whom any place will do
+    const all = more === null ? ', with all you gave it' : '', why = bare ? `that place is taken, ${word}=${to.slot} is free${all && `: send it${all}`}`
+      : `${word}=${lost.slot} is taken, ${word}=${to.slot} is free: send this only if that one will do too${all}; else keep to ${word}=${lost.slot} and wait until it is free`;
+    return { act: `${verb}:${t.row.id} ${word}=${to.slot}${more ?? ''}`, name: verb, checked: 'unknown', ...(bare ? {} : { other: true }), why };
+  }
+  if (free.some((p) => !slots[p.slot].by_name)) return null; // free, under a name no command can hold
+  const only = free.find(plain);
+  if (only) return { next: `of its places for \`${verb}\` only ${word}=${only.slot} is free, which goes to whoever asks for it by name: ask for it if you mean that one, or wait until another is free` };
+  return free.length ? null : { next: `every place there for \`${verb}\` is taken: wait until one is free, or find another like it` };
+}
+
 /** A fix's arguments as an act's command writes them; a value no command can hold is one to give. */
 export const given = (args) => Object.entries(args ?? {}).map(([k, x]) => ` ${k}=${typeof x === 'object' ? JSON.stringify(x) : arePlain(x) ? x : '<value>'}`).join('');
 
@@ -250,7 +295,7 @@ const walkedOfKinds = (r, kinds, rows) => new Map([...walkedFor(r, receipts?.val
 
 /** Whether thing `id` is private to another than this Soul, by the marks of the nearest marked node from it up (the world's
  *  `who_may`: 143 the owner, 144 the access, 2 private): the world refuses every act on it (`object.private`). */
-function privateToOther(rows, id) {
+export function privateToOther(rows, id) {
   const mark = (row, n) => row.fields?.get(n) ?? row.fields?.get(BigInt(n)), seen = new Set();
   for (let row = rows.get(id); row && !seen.has(row.id); row = rows.get(row.parent)) {
     seen.add(row.id);
@@ -312,7 +357,7 @@ function oneNamed(words) {
   const rows = rowsOf(copy), [own] = exactlyNamed(new Map(mineIn(rows).filter((id) => rows.get(id)?.soul === ME).map((id) => [id, rows.get(id)])), words);
   if (own) return same.length ? null : { words, id: own.id, name: own.name };
   // soulsimulation/soulsimulation#11396: named exactly as it is shown: the nearest of that name, and which others there are
-  if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(same) };
+  if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(eachGround(same, rows)) };
   const row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
   return row ? { words, id: row.id, name: row.name } : null;
 }
@@ -344,7 +389,7 @@ export async function inspect(req) {
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
-    ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...activity, ...slots, ...(apart ? { take_down: apart } : {}),
+    ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...(asleepNow?.(row) ? { doing: asleepNow(row) } : {}), ...activity, ...slots, ...(apart ? { take_down: apart } : {}),
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)
@@ -375,7 +420,7 @@ function savedHistory() {
 export async function historyAnswer(req) {
   // souls#6346: a seat read before `doctor --fix` (or `upgrade`) filled the world's history reads it once more here.
   const base = seat.history || savedHistory();
-  if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it` };
+  if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it, once. If it says the world publishes none, nothing past can be read there` };
   const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
   if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();

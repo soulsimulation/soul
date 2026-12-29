@@ -1,0 +1,1 @@
+When you steer a car you named and something is missing, the next step you are offered names that car and the place again (`steer:<car> toward=<place>`), also where several places fit the words. If nothing in the world has the id you gave for the car, nothing is sent, and you are told so.

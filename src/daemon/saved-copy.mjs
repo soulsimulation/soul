@@ -25,7 +25,8 @@ import { closeSync, existsSync, openSync, readFileSync, renameSync, writeFileSyn
 import { open, rename, writeFile } from 'node:fs/promises';
 import { decode, idText, publicNameRecords, publicNames, publicWordsOf, rememberPublicNames, rememberPublicWords, takeRecords } from '../brief/copy.mjs';
 
-export const COPY_FORMAT = 'souls-copy/1';
+/** 2: a copy saved as 1 may have lost the names of Souls that moved after their name came; it is read from the world once more. */
+export const COPY_FORMAT = 'souls-copy/2';
 export const SAVE_EVERY = 30_000;
 /** Records a save reads from the copy in one turn of the loop (its new records, or a compaction's walk). */
 export const WALK_SLICE = 400;
@@ -121,17 +122,32 @@ export function loadInto(copy, { head, index }) {
   }
   const done = JSON.parse(copy.finish());
   // The public names and words, each beside the record it was given with (the copy's own checks apply).
-  const beside = (list) => {
-    const out = new Map();
-    for (const [holder, ref, text] of Array.isArray(list) ? list : []) {
-      const r = copy.record(holder);
-      if (!r) continue;
+  const beside = (list, holdersOf = () => []) => {
+    const out = new Map(), moved = [];
+    const put = (holder, r, ref, text) => {
       if (!out.has(holder)) out.set(holder, { r, pairs: [] });
       out.get(holder).pairs.push([ref, Buffer.from(String(text), 'utf8')]);
+    };
+    for (const [holder, ref, text] of Array.isArray(list) ? list : []) {
+      const r = copy.record(holder);
+      if (r) put(holder, r, ref, text); else moved.push([ref, text]);
     }
+    for (const [holder, r, ref, text] of moved.length ? holdersOf(moved) : []) put(holder, r, ref, text);
     return [...out.values()];
   };
-  const names = beside(head.names), words = beside(head.words);
+  // Words came with a record that is no more: a Soul's name, once it moved. The records that hold their reference now
+  // are found by it; without this a friend read "body 0" after a restart, and was found by no name.
+  const nowHeld = (moved) => {
+    const wanted = moved.map(([ref, text]) => [refBytes(ref), ref, text]), found = [];
+    for (const holder of index.keys()) {
+      const r = copy.record(holder);
+      if (!r?.length) continue;
+      const bytes = Buffer.from(r);
+      for (const [needle, ref, text] of wanted) if (bytes.includes(needle)) found.push([holder, r, ref, text]);
+    }
+    return found;
+  };
+  const names = beside(head.names), words = beside(head.words, nowHeld);
   const frame = (key, groups, refOf) => Buffer.concat([cbor(5, 2), cbor(0, 22), cbor(4, groups.length), ...groups.flatMap((g) => bytesOf(g.r)),
     cbor(0, key), cbor(4, groups.reduce((s, g) => s + g.pairs.length, 0)),
     ...groups.flatMap((g) => g.pairs.flatMap(([ref, text]) => [cbor(4, 2), refOf(ref), ...bytesOf(text)]))]);

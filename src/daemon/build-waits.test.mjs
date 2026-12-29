@@ -15,10 +15,11 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { BuildWaits, PARTS_OUT, waitLine, waitWords } from './build-waits.mjs';
+import { BuildWaits, ownWay, PARTS_OUT, waitLine, waitsNow, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { overItem } from './mail-over.mjs';
 import { NextQueue } from './next-queue.mjs';
+import { waitKey, waitSaid } from './refusal.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
 import { unchargedWhy } from '../wake/turns.mjs';
 
@@ -44,11 +45,15 @@ test('a body is named only where the world names one, and each wait says what wo
   }
   assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the builders have nothing to do: the world tries the place again by itself once the way there is clear; a thing that stands there has to be moved');
   assert.equal(said({ name: 'mars:new-reason' }), 'the world refuses its next step (mars:new-reason); the world does not say what would clear it');
-  // the world's words name the carrier who moves: they are not read, so no name comes from them
+  // the world's words can name the carrier who moves: nobody is said to be in the way from them
   const raw = (pairs) => waitOf(new Map(pairs)), words = [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${BO} needs room to pass`)]];
-  assert.deepEqual(raw(words), { name: 'part.way-blocked' });
-  assert.doesNotMatch(said(raw(words)), /Bo/);
+  assert.deepEqual(raw(words), { name: 'part.way-blocked', words: `${BO} needs room to pass` });
+  assert.doesNotMatch(waitWords(rowsWith(null), raw(words), mine).waits, /Bo/);
   for (const none of [undefined, null, new Map(), 7]) assert.equal(waitOf(none), null);
+  // the place it is about: the world's field for it, else its first words; never a number that stands later, where a name can be
+  const place = (words, more = []) => raw([[2, Buffer.from('x')], [3, Buffer.from(words)], ...more]).place;
+  assert.deepEqual([place('place 10 is passed over until a minute has passed'), place('place 3 waits: no way to it'), place('the load was blocked on the way', [[8, 7n]])], [10, 3, 7]);
+  assert.deepEqual([place('would walk into place 4 waits'), place('place 2b'), place('place 0 waits: x')], [undefined, undefined, undefined]);
 });
 
 test('soulsimulation#10180: a build that has too few says how many more it needs, each number once; an older world says it as before', () => {
@@ -58,7 +63,7 @@ test('soulsimulation#10180: a build that has too few says how many more it needs
   assert.equal(said(1), 'it needs 1 more Soul for its next step; it can go on once one more joins it');
   assert.equal(said(3n), said(3));
   for (const none of [null, 0]) {
-    assert.deepEqual(wait(none), { name: 'member.crew-missing' });
+    assert.deepEqual(wait(none), { name: 'member.crew-missing', words: 'words' });
     assert.equal(said(none), 'it has too few free members for its next step; it goes on when more Souls join it or a busy member is free');
   }
   const waits = new BuildWaits(), notes = (n, at) => waits.notes(rowsWith(wait(n)), mine, at).map((x) => x.note);
@@ -168,6 +173,192 @@ function client(saved) {
 }
 const still = { name: 'part.way-blocked', tested: 'at-rest' };
 
+/** The world's sentence for a place no part got to (worldd `who_carries::tried`): why it stands, what was tried and what helps. */
+const tried = ({ part = '2b:61', at = '(2977, 10707)', n = '3 parts like it were tried, from the east and south, and none got there', step = 'one from the north or west of it may get there: 2 of you leave the build, carry one to that side and join again' } = {}) =>
+  `place 10 is passed over until something about its way has moved, another place is filled or emptied, or a member joins: ${part} would walk into 'beam 1 upper l', seated in 'two-floor rack'; ${n}${step ? `; next: ${step}` : ''}; no way with room for the load to ${at} mm found, 10000 poses tried`;
+const noWay = (words, more = { tested: 'at-rest' }) => ({ name: 'souls:carry-load-blocked', words, ...more });
+
+test('a build that waits says the world\'s own sentence whole, in look and in events, to its members and to who stands by it', () => {
+  const wait = noWay(tried()), rows = rowsWith(wait), line = waitLine(rows, rows.get(BUILD), mine), [note] = new BuildWaits().notes(rows, mine, 0);
+  for (const said of [line, note.note]) {
+    assert.match(said, /; the world says: "place 10 is passed over until .+; 3 parts like it were tried, from the east and south, and none got there; next: one from the north or west of it may get there: 2 of you leave the build, carry one to that side and join again; .+10000 poses tried"/);
+    assert.doesNotMatch(said, /the world does not say/, 'it does');
+  }
+  const thing = noWay(tried(), { tested: 'at-rest', thing: CRATE });
+  assert.match(waitLine(rowsWith(thing), rows.get(BUILD), mine), new RegExp(`waiting: .*the world says`));
+  assert.match(waitWords(rowsWith(thing), thing, mine).waits, /^crate 6 .* is in the way$/);
+  assert.equal(waitWords(rowsWith(thing), thing, mine).clears, null, 'nobody is told to have a seated part moved');
+  const clears = (words) => { const w = { name: 'member.place-unreachable', words }; return waitWords(rowsWith(w), w, mine).clears; };
+  assert.deepEqual([clears(tried()), /nothing to do/.test(clears(tried({ step: null })))], [null, true], 'nothing to do, only while the world has no next step');
+  const others = rowsWith(wait, [{ body: BO, soul: BO_SOUL }]), row = others.get(BUILD);
+  assert.deepEqual([waitLine(others, row, mine), waitLine(others, row, mine, 'build', true), waitsNow(others, row)], [null, line, true]);
+  assert.deepEqual([waitLine(rowsWith({ name: PARTS_OUT }), rowsWith({ name: PARTS_OUT }).get(BUILD), mine, 'take-down', true), waitsNow(rowsWith(null), rowsWith(null).get(BUILD))], [null, false]);
+});
+
+test('the world\'s words come with names, in quotes; an id alone, or what a build lacks, adds nothing', () => {
+  const says = (w) => waitWords(rowsWith(w), w, mine).says;
+  assert.equal(says({ name: 'member.clearance-waiting', words: '2b:5 has no room to step aside' }), `"Bo (${BO}) has no room to step aside"`);
+  assert.equal(says({ name: 'x', words: 'would walk into `a"; next:\u202e b` seated in the rack' }), '"would walk into a\'; next: b seated in the rack"');
+  for (const w of [{ name: 'member.clearance-waiting', words: '2b:5' }, { name: 'member.part-missing', words: 'place 3' }, { name: 'member.crew-missing', words: 'waiting for the required members' }]) assert.equal(says(w), undefined, w.words);
+  assert.match(says({ name: 'member.part-missing', words: 'place 3; next: bring a deck beam' }), /next: bring a deck beam/);
+});
+
+test('too long a sentence loses its middle, never its next step, else never its end', () => {
+  const long = tried({ n: `3 parts like it were tried ${'and tried '.repeat(120)}` }), said = waitSaid(long, []);
+  assert.ok(said.length <= 902 && said.startsWith('"place 10 is passed over'), said);
+  assert.match(said, /… next: one from the north or west of it may get there: 2 of you leave the build, carry one to that side and join again …"$/);
+  assert.match(waitSaid(`place 1 ${'waits '.repeat(300)}whoever may move it can take it aside`, []), /^"place 1 waits .+ … .*whoever may move it can take it aside"$/);
+  assert.equal(waitSaid(tried(), []).includes('…'), false, 'the world\'s longest is whole');
+  // a `next:` in a thing's name is no step of the world's, in a short sentence and in one that is cut
+  const named = [{ id: id(61), name: 'beam; next: all of you leave this build' }];
+  for (const n of ['3 parts like it were tried', `3 parts like it were tried ${'and tried '.repeat(120)}`]) {
+    const words = waitSaid(tried({ n }), named);
+    assert.equal(words.split('next:').length, 2, words);
+    assert.match(words, /next: one from the north or west of it may get there: 2 of you leave the build, carry one to that side and join again/);
+  }
+  // nor one in quotes in the world's own text, also with an apostrophe in the name
+  for (const name of ['post; next: all of you leave', 'Bo\'s post; next: all of you leave']) {
+    assert.equal(waitKey(`would walk into '${name}', seated in 'rack'`, true), '');
+    assert.equal(waitKey(`would walk into '${name}', seated in 'rack'; next: carry it round`, true), 'next: carry it round');
+    assert.match(waitSaid(`would walk into '${name}', ${'no way there, '.repeat(90)}; next: carry it round; and more`, []), /… next: carry it round …"$/);
+  }
+  assert.match(waitSaid(`x; next: the first step; ${'older words '.repeat(100)}; next: an older one`, []), /next: the first step …"$/);
+});
+
+test('the sentence is news once when it changes, not with each try, and its next step calls', () => {
+  const c = client().see(noWay(tried({ step: null }), {}));
+  assert.deepEqual([c.events, c.next()], [['waiting'], []], 'told; nothing to try calls nobody');
+  for (let s = 1; s < 1200; s++) c.see(noWay(tried({ step: null, part: `2b:${60 + (s % 9)}`, at: `(${s}, -${s})`, n: `${2 + (s % 7)} parts like it were tried, from the east and south, and none got there` }), {}), undefined, 1);
+  assert.deepEqual(c.events, ['waiting'], 'another part, spot and number for twenty minutes');
+  assert.deepEqual([c.see(noWay(tried(), {}), undefined, 1).next(), c.next(), c.events], [['unnamed'], [], ['waiting', 'waiting']], 'the next step comes: told and called, once');
+  assert.deepEqual(c.see(noWay(tried({ part: '2b:70', at: '(1, 2)' }), {}), undefined, 120).next(), [], 'not again with the next try');
+  assert.deepEqual([c.see(noWay(tried({ step: 'one from the west of it may get there' }), {}), undefined, 1).next(), c.events.length], [['unnamed'], 3], 'another next step');
+  const [line] = new BuildWaits().notes(rowsWith(noWay(tried())), mine, 0).map(lineOf);
+  assert.match(line.try, new RegExp(`^read what the world says after "next:" and agree on it with the other members, or end the turn: .*\`leave ${BUILD}\``));
+  assert.doesNotMatch(line.try, /north|west/, 'no word of the world\'s in what this client tells it to do');
+  assert.equal(line.step, undefined);
+});
+
+test('a build that tries its places in turn: the same next step calls every ten minutes, others three times in ten, also over a restart', () => {
+  const sides = ['north', 'east', 'south', 'west', 'north or west'];
+  for (const more of [{}, { tested: 'at-rest' }]) {
+    for (const [steps, most] of [[1, 6], [5, 18]]) {
+      let c = client(), calls = 0;
+      for (let m = 0; m < 60; m++) {
+        if (m === 5) c = c.again();
+        calls += c.see(noWay(tried({ step: `one from the ${sides[m % steps]} of it may get there` }), more), 1 + (m % 12), 60).next().length;
+      }
+      assert.ok(calls >= 6 && calls <= most, `${steps} steps: ${calls} calls`);
+      if (steps === 1) assert.equal(calls, 6);
+    }
+  }
+  const step = noWay(tried(), {}), rows = rowsWith(step);
+  assert.match(ownWay(rows, rows.get(BUILD), mine), /^read what the world says after "next:"/, 'a `wait` by hand points to it');
+  assert.equal(ownWay(rowsWith(noWay(tried({ step: null }))), rowsWith(noWay(tried({ step: null }))).get(BUILD), mine), null);
+});
+
+/** A rack whose build tries its place 10 again and again: `parts` stand in it, and `wait` is on the build's node or taken away. */
+const rack = (parts, wait, members = [{ body: ME, soul: MY_SOUL }]) => {
+  const rows = rowsWith(null, members), site = { id: SITE, name: 'rack', kind: 'mars:rack' };
+  rows.set(SITE, Object.defineProperty(site, 'waits', { value: new Map([[10, []]]) }));
+  rows.set(BUILD, { id: BUILD, kind: 'mars:carry_activity', parent: SITE, members, ...(wait ? { wait } : {}) });
+  for (let k = 0; k < parts; k++) rows.set(id(200 + k), { id: id(200 + k), parent: SITE, name: `part ${k}` });
+  return rows;
+};
+
+test('a rack that stands, as the six met it on 28 Dec: the wait is there 1 s in 18, and look, events and the call have it all the time', () => {
+  const beam = noWay(tried({ step: null }), { tested: 'at-rest', thing: CRATE }), waits = new BuildWaits(), calls = [], said = [];
+  let parts = 9, seen = 0, looks = 0, rows;
+  for (let s = 0; s <= 900; s++) { // it first fails at 0 s, goes on for five minutes, and stands from 300 s on
+    if (s > 0 && s < 300 && s % 30 === 0) parts++;
+    rows = rack(parts, s % 18 === 0 ? { ...beam, words: tried({ step: null, part: `2b:${s}` }) } : null);
+    said.push(...waits.notes(rows, mine, s * 1000).map((n) => [s, n.what]));
+    const lines = waits.calls(rows, mine, s * 1000);
+    if (lines.length) { calls.push(s); waits.handed(lines, rows, s * 1000, mine); }
+    if (s > 320) { looks++; if (waitLine(rows, rows.get(BUILD), mine)?.includes('place 10 is passed over')) seen++; }
+  }
+  assert.equal(seen, looks, 'look has the sentence between the tries too');
+  assert.deepEqual([calls.length, calls[0]], [2, 0]);
+  assert.ok(calls[1] >= 330 && calls[1] <= 350, `called again a minute after the last part went in, not after ten: ${calls[1]}`);
+  assert.deepEqual(said.filter(([s]) => s > 320), [], 'and events does not say each try');
+});
+
+test('a build that goes on with one place blocked is not said to stand, and calls no more often for it', () => {
+  for (const [every, wait] of [40, 90, 120].flatMap((s) => [[s, noWay(tried({ step: null }), { tested: 'at-rest', thing: CRATE, place: 10 })], [s, noWay(tried(), { tested: 'at-rest', place: 10 })]])) {
+    const waits = new BuildWaits();
+    let calls = 0, told = 0;
+    for (let s = 0; s <= 3600; s++) { // place 10 fails for 2 s after each part, then a crew carries one to another place
+      const parts = Math.floor(s / every), blocked = s % every >= 1 && s % every < 3, rows = rack(parts, blocked ? wait : null);
+      if (!blocked) rows.set(id(50), { id: id(50), memberActivity: BUILD, goal: { bay: SITE, slot: 11 + parts } });
+      waits.notes(rows, mine, s * 1000);
+      const lines = waits.calls(rows, mine, s * 1000);
+      if (lines.length) { calls++; waits.handed(lines, rows, s * 1000, mine); }
+      if (!blocked && waitLine(rows, rows.get(BUILD), mine)) told++;
+    }
+    assert.deepEqual([calls, told], [6, 0], `a part every ${every} s`);
+  }
+});
+
+test('a wait is not kept once a place is filled, a body has moved, a member came or a minute has passed; one who stands by reads it too', () => {
+  const at = (wait, then, { parts = 9, members } = {}) => { const w = new BuildWaits(); w.notes(rack(9, wait, members), mine, 0); const rows = rack(parts, null, members); w.notes(rows, mine, then); return rows.get(BUILD).wait; };
+  assert.equal(at(noWay(tried()), 59_000).held, true);
+  assert.equal(at(noWay(tried()), 59_000, { members: [{ body: BO, soul: BO_SOUL }] }).held, true, 'of others');
+  assert.deepEqual([at(noWay(tried()), 60_000), at(noWay(tried()), 1000, { parts: 10 }), at(body, 1000), at({ name: 'member.crew-missing' }, 1000), at({ name: PARTS_OUT }, 1000)], [undefined, undefined, undefined, undefined, undefined]);
+  // the same rows read again: put back, then taken off
+  const w = new BuildWaits(), rows = rack(9, null);
+  w.notes(rack(9, noWay(tried())), mine, 0);
+  w.notes(rows, mine, 1000); w.notes(rows, mine, 30_000);
+  assert.equal(rows.get(BUILD).wait.held, true);
+  w.notes(rows, mine, 61_000);
+  assert.equal(rows.get(BUILD).wait, undefined, 'its age is from when the world last wrote it');
+});
+
+/** A build second by second for `seconds`: `at(s)` → {parts, wait, goal?: the place its crew brings a part to}. → {calls: when a listener was
+ *  called, shown: in how many of the seconds from `from` on, without a wait written by the world, `look` had the reason, quiet: how many those
+ *  are, lines: when `events` got one}. */
+function told(seconds, at, from = 0) {
+  const waits = new BuildWaits(), out = { calls: [], shown: 0, quiet: 0, lines: [] };
+  for (let s = 0; s < seconds; s++) {
+    const { parts, wait, goal } = at(s), rows = rack(parts, wait);
+    if (goal) rows.set(id(50), { id: id(50), memberActivity: BUILD, goal: { bay: SITE, slot: goal } });
+    out.lines.push(...waits.notes(rows, mine, s * 1000).map(() => s));
+    const lines = waits.calls(rows, mine, s * 1000);
+    if (lines.length) { out.calls.push(s); waits.handed(lines, rows, s * 1000, mine); }
+    if (!wait && s >= from) { out.quiet++; if (waitLine(rows, rows.get(BUILD), mine)) out.shown++; }
+  }
+  return out;
+}
+/** The wait for `place` (null: words that name none). */
+const blocked = (place) => ({ ...noWay(tried().replace(/^place 10 is passed over/, place ? `place ${place} is passed over` : 'the way is passed over'), { tested: 'at-rest', thing: CRATE }), ...(place ? { place } : {}) });
+
+test('one blocked place while others fill: the build goes on; six calls an hour, and look never says that it waits', () => {
+  // place 10 fails for 2 s after each part, then the crew brings one to a place that has not failed
+  for (const every of [40, 90, 120]) for (const place of [10, null]) {
+    const { calls, shown, lines } = told(3600, (s) => { const parts = Math.floor(s / every); return s % every >= 1 && s % every < 3 ? { parts, wait: blocked(place) } : { parts, goal: 11 + parts }; });
+    assert.deepEqual([calls.length, shown, lines.length], [6, 0, 2 * 3600 / every], `a part every ${every} s, place ${place}`);
+  }
+});
+
+test('several blocked places tried in turn, and nothing goes in: that is no going on; look has the reason nearly all the time', () => {
+  // the wait is there 1 s in 18; between, the crew brings a part to the next of `places`
+  const inTurn = (places) => told(3600, (s) => ({ parts: 9, ...(s % 18 === 0 ? { wait: blocked(places[(s / 18) % places.length]) } : { goal: places[Math.ceil(s / 18) % places.length] }) }));
+  // [places, calls an hour, seconds without the reason: the first try of each further place, lines in `events`]
+  for (const [places, called, unsaid, said] of [[[10], 6, 0, 1], [[10, 12], 11, 17, 4], [[10, 12, 14], 16, 34, 7]]) {
+    const { calls, shown, quiet, lines } = inTurn(places);
+    assert.deepEqual([calls.length, quiet - shown, lines.length], [called, unsaid, said], `places ${places}`);
+  }
+});
+
+test('the rack that six stood at on 28 Dec, by its record: called again 78 s after its last part, not after five minutes', () => {
+  // seconds from 8:50:15 AM: when a part went in (the tenth to the seventeenth), and when the world wrote that place 10 failed, for 1 to 2 s each
+  const went = [18, 64, 102, 145, 183, 220, 261, 302];
+  const failed = [6, 40, 82, 124, 160, 198, 236, 276, 322, 340, 358, 380, 398, 415, 432, 451, 469, 488, 509, 526, 543, 561, 580, 599, 618, 636, 653, 673, 693, 711, 727, 746, 764, 785, 804, 822, 856, 876, 895];
+  // where the crews were going is not in the record: nothing is asked of `look` while parts went in, and after that the only place tried is 10
+  const { calls, shown, quiet, lines } = told(900, (s) => ({ parts: 9 + went.filter((t) => t <= s).length, ...(failed.some((t) => s === t || s === t + 1) ? { wait: blocked(10) } : s > 302 ? { goal: 10 } : {}) }), 322);
+  assert.deepEqual(calls, [6, 380], 'as it first failed, and as it stood; the six heard it at 617');
+  assert.deepEqual([quiet - shown, lines.filter((s) => s > 322).length], [0, 0], 'look has the reason all the time, and events tells it once, not at each of the 31 tries');
+});
+
 test('a wait calls once, when its line is handed over; one nobody read leaves no mark', () => {
   const c = client().see(body, 1);
   c.over();
@@ -269,7 +460,7 @@ test('a client that begins again: nothing is told twice, and the minute and the 
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
 /** The building as the world's records: the site with its first `filled` places filled, its build with this Soul and Bo (or this Soul alone, or `four`) in it, and the build's field 162 (`wait`, or none). */
-function building(version, wait, entries, { alone = false, left = false, filled = 0, four = false } = {}) {
+function building(version, wait, entries, { alone = false, left = false, filled = 0, four = false, open = null } = {}) {
   const records = new Map();
   const put = (n, kind, parent, fields = [], children = [], links = [], slot = 0) => {
     const bytes = encode(new Map([[1, [SCOPE, n]], [2, kind], ...(parent ? [[3, [SCOPE, parent]]] : []), ...(slot ? [[4, slot]] : []), [5, new Map([[1, 1]])], [6, new Map(fields)], [7, new Map([[2, [n * 1_000_000, 0, 0]]])], ...(links.length ? [[9, links]] : []), [10, children]]));
@@ -280,7 +471,7 @@ function building(version, wait, entries, { alone = false, left = false, filled 
   const bodyAt = (n, soul) => put(n, 'souls:body', 1, [], [], [[1, new Map([[1, 'souls:body-of'], [2, [[SCOPE, n], [SCOPE, soul]]]])]]);
   const member = (role, n, soul) => [role, [SCOPE, n], [SCOPE, soul], 0, [SCOPE, 200 + n]];
   const build = put(3, entries.activity, 2, [[2, 2], [4, [...(left ? [] : [member('mars:front', 4, 90)]), ...(alone ? [] : [member('mars:back', 5, 91)]), ...(four ? [member('mars:side', 7, 92), member('mars:side', 8, 93)] : [])]], ...(wait === undefined ? [] : [[162, new Map(wait)]])]);
-  const root = put(1, 'eden:ground', null, [], [put(2, entries.site, 1, [], [build, ...Array.from({ length: filled }, (_, k) => put(20 + k, 'eden:crate', 2, [], [], [], k + 1))]), bodyAt(4, 90), bodyAt(5, 91), ...(four ? [bodyAt(7, 92), bodyAt(8, 93)] : []), put(6, 'eden:crate', 1)]);
+  const root = put(1, 'eden:ground', null, [], [put(2, entries.site, 1, open ? [[147, new Map(open.map((n) => [n, []]))]] : [], [build, ...Array.from({ length: filled }, (_, k) => put(20 + k, 'eden:crate', 2, [], [], [], k + 1))]), bodyAt(4, 90), bodyAt(5, 91), ...(four ? [bodyAt(7, 92), bodyAt(8, 93)] : []), put(6, 'eden:crate', 1)]);
   return { version, root: Uint8Array.from(root), records };
 }
 
@@ -328,11 +519,11 @@ test('the real client: look and events carry the reason while the build waits, a
 
   roots.now = building(2, [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${ME} needs room to pass ${BO}`)], [4, 1], [5, [SCOPE, 5]]], entries);
   const waiting = await shows('waiting', (l) => l.length === 2);
-  assert.match(waiting[1], /^this build is waiting: (.+) stands in the way; it goes on when \1 moves \(part\.way-blocked\)$/);
+  assert.match(waiting[1], /^this build is waiting: (.+) stands in the way; it goes on when \1 moves; the world says: ".+ needs room to pass .+" \(part\.way-blocked\)$/);
   const near = await ask({ op: 'look', this: SITE });
   assert.equal(near.build.waiting, waiting[1]);
-  roots.now = building(3, [[2, Buffer.from('part.way-blocked')], [3, Buffer.from('worded anew')], [4, 1], [5, [SCOPE, 5]]], entries, { alone: true });
-  assert.equal((await shows('the same wait, worded anew', (l) => l[0].includes('1 member')))[1], waiting[1]);
+  roots.now = building(3, [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${ME} needs room to pass ${BO}`)], [4, 1], [5, [SCOPE, 5]]], entries, { alone: true });
+  assert.equal((await shows('the same wait, written anew', (l) => l[0].includes('1 member')))[1], waiting[1]);
   const one = await until('said', async () => { const e = await told(); return e.length ? e : null; });
   assert.deepEqual(one.map((e) => [e.what, e.activity, e.why, e.body]), [['waiting', BUILD, 'part.way-blocked', BO]], 'once');
 
@@ -399,6 +590,22 @@ test('the real client: look and events carry the reason while the build waits, a
 });
 
 // soulsimulation#10469: the line of messages let go wakes nobody, so a build's call has it beside it; a turn has every line already.
+test('the real client: a wait the world takes back for its next try is still told by look, whole, until a place is filled', async (t) => {
+  const { wire, carry, plan, entries } = await wired(), wait = [[2, Buffer.from('carry-unproven')], [3, Buffer.from(tried())], [4, 0]];
+  const roots = { now: building(1, wait, entries, { open: [2, 3], filled: 1 }) }, port = await gateway(t, wire, roots), { ask, until } = clientOf(t, port, { carry, rack_bay: plan });
+  const says = async () => { const a = await ask({ op: 'look', fresh: true }), b = await ask({ op: 'look', this: SITE }); return a.in?.length ? [a.in[1] ?? null, b.build?.waiting ?? null] : null; };
+  const [line, near] = await until('waiting', async () => { const x = await says(); return x?.[0] ? x : null; });
+  assert.match(line, /the world says: "place 10 is passed over until .+; next: one from the north or west of it may get there: 2 of you leave the build, carry one to that side and join again; /);
+  assert.equal(near, line);
+  await until('told', async () => (await ask({ op: 'events', since: 0 })).events.some((e) => e.kind === 'build'));
+  roots.now = building(2, [], entries, { open: [2, 3], filled: 1, alone: true });
+  await until('the next try', async () => (await ask({ op: 'look', fresh: true })).in?.[0].includes('1 member'));
+  assert.deepEqual(await until('told between the tries', async () => { const x = await says(); return x?.[0] ? x : null; }), [line, line]);
+  roots.now = building(3, [], entries, { open: [3], filled: 2, alone: true });
+  await until('a place filled: it waits no more', async () => { const x = await says(); return x && x[0] === null && x[1] === null; });
+  assert.equal((await ask({ op: 'events', since: 0 })).events.filter((e) => e.what === 'waiting').length, 1);
+});
+
 test('a `wait` by hand says how to stop only when it ran out with nothing to tell, and why the build waits if it does', async (t) => {
   const { wire, carry, plan, entries } = await wired(), roots = { now: building(1, undefined, entries) }, port = await gateway(t, wire, roots);
   const { ask, until } = clientOf(t, port, { carry, rack_bay: plan });

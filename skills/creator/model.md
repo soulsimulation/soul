@@ -1,5 +1,5 @@
 # god help model
-When: any shape no kind has, written by code.
+When: any shape, written by code.
 
 The library's kind is right? Place it. Nearly? `help make`. Plain blocks in flat colours do? A kit (`help kinds`).
 What people will look at (a statue, a full stall, a boat, a ruin): write a script, 20 to 150 lines, with
@@ -7,7 +7,7 @@ surfaces.
 
 1. `node ~/.souls/soul.mjs god model dragon_statue` writes a script (a well):
    read it, write yours over it.
-2. `node ~/.souls/models-own/dragon_statue.mjs` writes the `.glb` and a `-look.png` beside it, and what to `mend`.
+2. The answer's `run` writes the `.glb` and a `-look.png` beside it, and what to `mend`.
 3. **Open the picture**: front, left, behind, above, beside a person of 1.7 m. Is it what was asked?
    Mend, run again, twice at least. `make(..., { near: [[x,y,z],[x,y,z]] })` is a close view.
 4. Do its `next`: `adopt ... --place`. Souls walk round it as round one closed box. To sit on it or use it:

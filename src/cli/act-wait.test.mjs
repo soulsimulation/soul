@@ -394,7 +394,7 @@ test('soulsimulation#9559: a leave that waits comes back as waiting, with why; i
   const w = world(wait), held = await w.end(sent, { ms: 300_000 });
   assert.equal(w.t, 10_000, 'not the 60 s or 300 s of an act that runs');
   assert.deepEqual([held.ok, held.phase, held.stillRunning, held.sequence, held.end], [true, 'running', true, 9, 'comes as an act-end line']);
-  assert.equal(held.detail, `you are still in it: your leave is kept and waits: ${wait.why}. It goes through by itself, so don't ask again; to clear the way: ${wait.next}. You hear that it is done as an act-end line, or with \`receipt 9 --wait\``);
+  assert.equal(held.detail, `you are still in it: your leave waits: ${wait.why}. It goes through by itself, so don't ask again; to clear the way: ${wait.next}. You hear that it is done as an act-end line, or with \`receipt 9 --wait\``);
   // the world has not said why, and no listener is marked
   const bare = await world({}).end(sent, { line: false });
   assert.equal(bare.detail, 'you are still in it: your leave is under way, not done yet. It goes through by itself, so don\'t ask again. To hear that it is done: `receipt 9 --wait`');
@@ -413,4 +413,17 @@ test('soulsimulation#9559: a leave that waits comes back as waiting, with why; i
   const left = await joinSteps(async () => plan, { activity: 'crew', leave: true }, () => world(wait).end(sent, { ms: 300_000 }));
   assert.deepEqual([left.ok, left.left, left.pending], [true, false, true]);
   assert.match(left.next, /`receipt 9 --wait`/);
+});
+
+test('what a Soul\'s client did by itself, told once with the act, is still in the answer after the wait', async () => {
+  const ask = async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'receipt' }] }, ...(r.quiet ? {} : { changed: { names: ['Bo'], habits: [{ habit: 'h2' }] } }) });
+  const sent = { ok: true, sequence: 7, sent: true, changed: { names: ['Ada'], habits: [{ habit: 'h1' }], reflexes: [{ reflex: 'r1' }] } };
+  assert.deepEqual((await actEnd(ask, sent, { sleep: async () => {} })).changed, { names: ['Bo'], reflexes: [{ reflex: 'r1' }], habits: [{ habit: 'h1' }, { habit: 'h2' }] });
+});
+
+test('an act that moved an amount says it on the waited row too, and one without says nothing of it', async () => {
+  const amounts = { moved: '1,200 g of water from "butt" (b) into "can" (c)', now: [{ id: 'c', name: 'can', field: 'water', amount: 3700, unit: 'g' }] };
+  const row = (receipt) => actEnd(async () => ({ ok: true, receipt: { ...seen({ answer: 'receipt' }).receipt, ...receipt } }), known, { sleep: async () => {} });
+  assert.deepEqual((await row({ amounts })).amounts, amounts);
+  assert.equal('amounts' in (await row({})), false);
 });

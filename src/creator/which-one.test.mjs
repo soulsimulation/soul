@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { copySpace } from './space.mjs';
-import { CHOICES_MOST, meantIds, saidWith, settle, sideOf, withId } from './which-one.mjs';
+import { CHOICES_MOST, meantIds, saidWith, settle, sideOf, theOneCalled, withId } from './which-one.mjs';
 
 const box = (x, z, w, d) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]].map((p) => p.map((v) => v * 1000));
 /** A house 12 m wide at x, its bedroom to the west and its living room to the east, on two floors; a wardrobe in each. */
@@ -25,6 +25,15 @@ const nodes = () => [
 ];
 const plan = copySpace(nodes());
 const refusal = (f) => { try { f(); } catch (e) { return e; } return assert.fail('not refused'); };
+
+test('a word that is no kind names a thing only when that one thing is called exactly so', () => {
+  const plan = copySpace([...nodes(), { id: 'w-5', name: 'land-artists-lane', kind: 'eden:path', parent: 'w-1', pos: [0, 0, 30e6] }]);
+  assert.equal(theOneCalled(plan, 'land-artists-lane').id, 'w-5');
+  for (const word of ['oak', 'artists-lane', 'sofa', 'tree', 'floor']) assert.equal(theOneCalled(plan, word), null, word);
+  // several called exactly so: which one is asked, not told there is none
+  const e = refusal(() => theOneCalled(plan, 'bedroom-wardrobe'));
+  assert.deepEqual([e.code, e.message, e.some.length], ['name-ambiguous', '6 things are called "bedroom-wardrobe"', 6]);
+});
 
 test('a name with its place is taken as it is said', () => {
   const id = (s) => plan.find(s).id;
@@ -61,6 +70,18 @@ test('an edit takes the one that is called so, and never guesses', async () => {
   const batch = [{ op: 'place', name: 'table', in: 'w-1' }, { op: 'place', name: 'cup', in: 'table' }, { op: 'remove', node: 'gone-1' }];
   assert.deepEqual((await of(structuredClone(batch))).ops, batch, 'a batch\'s own names, and what nothing is called, stay');
   await meantIds({ ops: [{ op: 'remove', node: `${'0'.repeat(32)}-7` }], relation: null }, () => assert.fail('an id reads no plan'));
+  // the ground's own commands, and a move of several: soulsimulation/soulsimulation#11608
+  const world = async (w) => { await meantIds({ world: w }, async () => plan); return w; };
+  assert.deepEqual(await world({ verb: 'land', land: 'flatten', in: 'attic in Tom\'s house' }), { verb: 'land', land: 'flatten', in: 'h-212' });
+  assert.deepEqual(await world({ verb: 'move', by: '1,0', refs: ['old oak', 'h-19'] }), { verb: 'move', by: '1,0', refs: ['w-4', 'h-19'] });
+  // `place --each`/`--scatter --in <area>` means what stands inside it: its id would mean what is under it, and there is nothing
+  const hill = copySpace([{ id: 'g-1', name: 'ground 1', kind: 'eden:ground', parent: null, pos: [0, 0, 0] },
+    { id: 'a-7', name: 'Birch Hill', kind: 'eden:place', parent: 'g-1', pos: [0, 0, 0], outline: [[-20000, -20000], [20000, -20000], [20000, 20000], [-20000, 20000]] }]);
+  const into = async (w) => { await meantIds({ world: w }, async () => hill); return w.in; };
+  assert.equal(await into({ verb: 'place', scatter: '16', in: 'birch-hill' }), 'birch-hill');
+  assert.equal(await into({ verb: 'place', scatter: '16', in: 'ground 1' }), 'g-1');
+  await meantIds({ world: { verb: 'land', land: 'raise', near: '10,5' } }, () => assert.fail('a point is no name'));
+  await meantIds({ world: { verb: 'weather', kind: 'rain' } }, () => assert.fail('nor is a weather'));
 });
 
 test('an edit never takes a thing that was not meant: a place said in part, near one of many, two almost as near', async () => {

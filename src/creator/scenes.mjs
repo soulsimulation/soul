@@ -72,7 +72,7 @@ import { leftOut, linesOf, saidFirst, SCENE_MARK, WORDS, wordsOf } from './left-
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { furnishAfter } from './furnish-after.mjs';
-import { byPiece, isFull } from './revisions.mjs';
+import { byPiece, eldestFirst, isFull } from './revisions.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
@@ -100,7 +100,7 @@ const FLAT_BATCH = 400;
 /** What to do about each refusal of a scene (merged into souls-god.mjs FIX). */
 export const SCENE_FIX = {
   'scene.unknown': 'scene list names the scenes here; or give the path of a souls-scene/1 file',
-  'scene.format': 'a souls-scene/1 file: {"schema", "name", "what", "about", "footprint_m": [w, d], "ops": [place ops]} (help creator, Scenes)',
+  'scene.format': 'a souls-scene/1 file: {"schema", "name", "what", "about", "footprint_m": [w, d], "ops": [place ops]} (god help scenes)',
   'scene.where': 'scene place <name> --at x,z (metres on the open ground), --in <a room or a named place describe lists>, or --along <a path\'s id or \'[[x,z],...]\'> --count n',
   'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger; along a path, the refusal names the copy: fewer --count, the other --side, or a longer or freer path',
   'scene.uneven': 'nothing was sent: a plan to build on needs flat ground: place it --at the `nearest` spot (x, z metres in the world), or level the ground there first (land flatten: help grow)',
@@ -144,7 +144,9 @@ export function scenesHere(mine, dir = SCENES_DIR) {
 /** A scene by its name (a file of the first of `dirs` that has it) or by a path to a file: checked, never placed yet. */
 export function loadScene(asked, dirs = SCENES_DIR) {
   const all = [].concat(dirs);
-  const byName = /^[a-z0-9][a-z0-9-]*$/.test(String(asked ?? '')) ? all.map((d) => join(d, `${asked}.json`)).find(existsSync) : null;
+  // a name as it is said, too: "market stall", Market_Stall
+  const named = [String(asked ?? ''), String(asked ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-')].filter((n) => /^[a-z0-9][a-z0-9-]*$/.test(n));
+  const byName = named.flatMap((n) => all.map((d) => join(d, `${n}.json`))).find(existsSync) ?? null;
   const file = byName ?? (existsSync(String(asked ?? '')) && String(asked).endsWith('.json') ? resolve(String(asked)) : null);
   if (!file) throw refused('scene.unknown', `no scene ${asked}: ${[...new Set(all.flatMap((d) => sceneList(d).map((s) => s.name)))].join(', ') || 'none here'}`);
   let s;
@@ -506,7 +508,15 @@ export function sceneArgs(words, dry = false) {
 export function spotOf(space, nodes, asked, footprint) {
   const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind)));
   let parent, world, holder = null, parentYaw = 0, worldYaw = asked.yaw;
-  if (asked.at) {
+  // a building's rooms lie over each other on the plan: the one on its ground storey
+  const floorOf = (id) => space.aboveOf(id, 'eden:floor'), risen = (id) => Number(nodes.find((n) => String(n.id) === String(id))?.pos?.[1] ?? 0);
+  const up = ({ id }) => Math.abs(risen(id) + risen(floorOf(id))); // a storey's height is in its floor's place or in its rooms'
+  const near = ([x, z], reach) => space.gather(`${x.toFixed(6)},${z.toFixed(6)}`, reach); // 1e-16 is no number to it
+  const roomAt = ([x, z]) => near([x, z], 1).rooms.filter((r) => inside(r.outline, [x, z])).sort((a, b) => up(a) - up(b))[0];
+  const roomy = asked.at && roomAt(asked.at);
+  if (roomy) { // soulsimulation/soulsimulation#11656: in the room there, as `--in` it, and not on the ground under its floor
+    world = asked.at, parent = String(roomy.id), holder = roomy.outline, parentYaw = space.planOf(roomy.id)?.yaw ?? 0;
+  } else if (asked.at) {
     if (!ground) throw refused('scene.where', 'this world has no open ground: place the scene --in a room');
     parent = String(ground.id), world = asked.at, parentYaw = space.planOf(parent)?.yaw ?? 0;
   } else {
@@ -518,16 +528,18 @@ export function spotOf(space, nodes, asked, footprint) {
     if (/:room$/.test(p.kind)) { parent = p.id, holder = p.outline, parentYaw = p.yaw; worldYaw ??= p.yaw; }
     else {
       // A named place is not a parent: the floor under its middle, the room holding it, else the open ground
-      const input = space.gather(`${world[0]},${world[1]}`, 1), room = input.rooms.find((r) => inside(r.outline, world));
+      const room = roomAt(world);
       if (room) { parent = String(room.id), holder = room.outline, parentYaw = space.planOf(room.id)?.yaw ?? 0; }
       else if (ground) { parent = String(ground.id), parentYaw = space.planOf(parent)?.yaw ?? 0; }
       else throw refused('scene.where', `no floor or ground under ${asked.in}`);
     }
   }
   worldYaw ??= 0;
-  const size = turnedSize(footprint, worldYaw), input = space.gather(`${world[0]},${world[1]}`, GATHER_M);
-  // In a room, the room itself is the floor: the footprint lies within its outline, clear of what stands in it
-  const dry = { ...input, fills: [...input.fills, ...space.waters()] }, here = holder ? { ...input, rooms: input.rooms.filter((r) => String(r.id) !== parent) } : dry;
+  const size = turnedSize(footprint, worldYaw), input = near(world, GATHER_M);
+  // In a room, the room itself is the floor: the footprint lies within its outline, clear of what stands in it; what is
+  // on another storey is not in its way
+  const floor = holder && floorOf(parent);
+  const dry = { ...input, fills: [...input.fills, ...space.waters()] }, here = holder ? { ...input, rooms: input.rooms.filter((r) => String(r.id) !== parent && floorOf(r.id) === floor), fills: input.fills.filter((f) => [null, floor].includes(floorOf(f.id))) } : dry;
   const half = size.map((v) => v / 2), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [world[0] + a * half[0], world[1] + b * half[1]]);
   const outside = holder && !corners.every((c) => inside(holder, c));
   const blocked = blocking(here, world, size);
@@ -659,9 +671,10 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
     }
     last = { answer, req };
   }
+  const lands = [...new Set(made.map((m) => m.land).filter(Boolean))];
   const furnished = await furnishAfter(placedCopies.flatMap((c) => markedOf(ops, c.things, c.copy)), ask), more = furnished.filter((f) => f.ok).length, all = edits.length + more;
   return {
-    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...(furnished.length ? { furnished } : {}),
+    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...(lands.length ? { land: lands.join('; ') } : {}), ...(furnished.length ? { furnished } : {}),
     undo: all === 1 ? 'one undo takes the whole street back' : `${edits.length} edit${edits.length > 1 ? 's' : ''} of at most ${OPS_MOST} operations${more ? ` and ${more} furnishing${more > 1 ? 's' : ''}` : ''}: one undo takes back one edit, ${all} undos the whole street`,
     req: last.req,
   };
@@ -714,8 +727,8 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   let missing = kindsMissing(ops, entries);
   if (missing.length) { // soulsimulation/soulsimulation#10091: a creator's own kinds are in the world, not in the home's library
     const d = await ask({ op: 'describe' });
-    const own = d?.ok === false ? [] : [...(await madeIn(ask, d ?? {})).values()].map((k) => JSON.parse(k.record));
-    entries = { ...Object.fromEntries(own.map((e) => [e.kind, e])), ...entries };
+    const own = d?.ok === false ? [] : newestFirst(await madeIn(ask, d ?? {}), d).reverse(); // the newest of a name stays
+    entries = { ...Object.fromEntries(own.map(([, e]) => [e.kind, e])), ...entries };
     missing = kindsMissing(ops, entries);
   }
   if (missing.length) throw refused('scene.kind-missing', `this world has no ${missing.join(', ')}`, { kinds: missing });
@@ -729,13 +742,19 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (answer.ok === false) return { ...answer, ...said, req };
   const things = Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[i + 1] ?? null]));
   const furnished = a.dry ? [] : await furnishAfter(markedOf(ops, things), ask);
+  if (answer.furnish && furnished.some((f) => f.ok)) { // the world's answer to the scene itself: all its rooms were empty then
+    const { bareHouses, bareSaid } = await import('./furnish.mjs'), own = () => entries; // (its recipes: only for such a one)
+    delete answer.furnish;
+    Object.assign(answer, bareSaid(bareHouses(made.ops, answer.names, own, own).filter((h) => !furnished.some((f) => f.ok && f.thing === h.thing))));
+  }
   const undo = furnished.some((f) => f.ok) ? `one undo takes back each furnishing (${furnished.filter((f) => f.ok).length}), then one the scene` : 'one undo takes the whole scene back';
   return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo }), ...(furnished.length ? { furnished } : {}), req };
 }
 
 /** The kinds a creator made in the world `d` (the daemon's `describe`): full name → the id and kind of its definition's node and
  *  the bytes of its record, the first when it was defined more than once. A kind a release gave a running world has a definition
- *  with an empty record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. Throws
+ *  with an empty record: it is the library's, and is left out. Read from the copy, with nothing asked of the world, in the
+ *  copy's order, which is not that of time (`eldestFirst`). Throws
  *  `daemon.older` when a record is not in the answer at all: a daemon from before `apart` leaves a large one out. */
 export async function madeIn(ask, d) {
   const out = new Map();
@@ -748,6 +767,14 @@ export async function madeIn(ask, d) {
     if (isFull(f[1]) && record.length && !out.has(f[1])) out.set(f[1], { id: String(n.id), kind: n.kind, record });
   }
   return out;
+}
+
+/** Those of `madeIn` as `[full name, record]`, the newest first, in the order the daemon goes by in the world `d`. */
+const newestFirst = (made, d) => eldestFirst([...made.keys()], made, d?.lineage).reverse().map((full) => [full, JSON.parse(made.get(full).record)]);
+/** The records of the kinds a creator made in this world, `[full name, record]`, the newest first; none when the copy cannot be read. */
+export async function ownEntries(ask) {
+  const d = await ask({ op: 'describe' }, 15_000);
+  return d.ok === false ? [] : newestFirst(await madeIn(ask, d), d);
 }
 
 /** The things of the world `d` that are of one of those kinds (`made`): a thing's id → its kind's full name, by the revision `describe` says it is. */

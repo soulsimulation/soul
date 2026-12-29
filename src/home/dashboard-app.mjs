@@ -56,6 +56,7 @@ function basicsOf(section, b, meta, after) {
   after?.();   // #6085: its day, between where it is now and what runs by itself
   section.append(node('h3', 'What runs by itself'));
   if (!a.saved) section.append(node('p', 'No saved client state: no wake rules or reflexes recorded.', 'muted'));
+  for (const h of a.habits ?? []) section.append(node('p', h));
   const budget = a.budget ? `${a.budget.hour ?? 'default'} an hour${a.budget.day !== null ? `, at most ${a.budget.day} a day` : ''}` : 'not set';
   section.append(node('p', `Wake rules: ${a.wakes.length} · budget ${budget} · ${a.deliveredLastDay} delivered in the last 24 hours${a.queued ? ` · ${a.queued} waiting` : ''}`));
   for (const r of a.wakes) section.append(node('p', `${r.by === 'owner' ? 'Your rule' : r.by === 'me' ? 'Its own rule' : 'Made before rules said whose they are'}: ${r.id} · ${r.why}${r.called ? ' · when its name is said' : ''} · fired ${r.fired}${r.expiresAt ? ` · until ${time(r.expiresAt)}` : ''}`, 'rule'));

@@ -9,7 +9,7 @@ import { placeWords } from '../view/where.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
-import { notAFlag, rowOf, unusedOf } from './command-flags.mjs';
+import { isFlagWord, notAFlag, rowOf, unusedOf, wordsOver } from './command-flags.mjs';
 import { MOVED, ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
 import { ownerOnly } from '../away/owner.mjs';
@@ -200,12 +200,11 @@ function takeFlags(argv) {
     args.splice(at, 2);
     found.push('--now');
   }
-  const asking = args.includes('history');
   // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
   // The command stands after any flags in front of it, each with its value (`--soul s_ada find bench --in park`).
   let first = 0;
   while (args[first]?.startsWith('--')) first += VALUE_FLAGS.includes(args[first]) ? 2 : 1;
-  const op = args[first];
+  const op = args[first], asking = op === 'history';
   const own = ['whatson', 'calendar'].includes(op) ? ['--hours', '--place', '--in'] : op === 'find' ? ['--in', '--verb', '--state'] : op === 'browse' ? ['--kind'] : [];
   // calendar add's two lengths are minutes; elsewhere `--in` is a place and `--for` a message
   const numbers = op === 'calendar' && args[first + 1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
@@ -225,7 +224,7 @@ function takeFlags(argv) {
 /** The commands that read the words behind them themselves, and refuse what they do not know. */
 const OWN_READERS = ['first', 'help', 'listening', 'rule'];
 /** A word of `rest` that is a flag the command of `row` does not use, or one given again. */
-const strayOf = (row, rest) => rest.find((w, k) => /^--[a-z][a-z0-9-]*$/.test(w) && (unusedOf(row, [w]) || VALUE_FLAGS.includes(w) || rest.indexOf(w) < k));
+const strayOf = (row, rest) => rest.find((w, k) => isFlagWord(w) && (unusedOf(row, [w]) || VALUE_FLAGS.includes(w) || rest.indexOf(w) < k));
 /** The command and its words as `requestOf` finally reads them, whatever flags stood before or between them. */
 export function wordsRead(argv) {
   const { args } = takeFlags(argv);
@@ -325,7 +324,8 @@ export function requestOf(argv, env = process.env) {
       || Object.keys(req.params).some(key => !/^(0|[1-9]\d*)$/.test(key))) return invalid();
     return { soul, req, wait: true, exact: true };
   }
-  if (HOME_COMMANDS.includes(argv[0])) return { home: argv[0], args: argv.slice(1) };
+  // `revoke Ivy Bell` with no quotes would end Ivy: a word too many is refused here too
+  if (HOME_COMMANDS.includes(argv[0])) return wordsOver(argv[0], argv.slice(1)) ?? { home: argv[0], args: argv.slice(1) };
   // #5950, #5951: a note or a session report to the Souls developers, by the Soul's own token (`../feedback/`); no daemon
   // needed.
   if (argv[0] === 'feedback' || argv[0] === 'report') {
@@ -363,6 +363,9 @@ export function requestOf(argv, env = process.env) {
   // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
   const row = OWN_READERS.includes(op) ? null : rowOf(args), stray = row === null ? undefined : strayOf(row, rest);
   if (stray !== undefined) return notAFlag(row, stray, USAGES[row]);
+  // and so is a word it does not take: `set-down <held> on <table> x=1` put the thing in the middle and said done
+  const over = wordsOver(op, rest);
+  if (over) return over;
   // souls#7215: `rule`, the one verb for what happens later: the Soul's schedule here, or a wake rule or a reflex its
   // client keeps (./rule.mjs).
   if (op === 'rule') {
@@ -503,6 +506,11 @@ export function requestOf(argv, env = process.env) {
     if (w >= 0 && (!pairWait || !/^\d+$/.test(String(rest[w + 1])))) return { refused: 'pair-usage', detail: 'pair <world url> --name "<Name>" --wait [--within <seconds, 0 to 600>]' };
     if (w >= 0) { req.within = Number(rest[w + 1]); rest.splice(w, 2); }
     for (const flag of ['--another', '--move']) if (rest.includes(flag)) { req[flag.slice(2)] = true; rest.splice(rest.indexOf(flag), 1); }
+    // soulsimulation/soulsimulation#10892: the owner's yes left the listener out: kept as their `no` before the client starts
+    if (rest.includes('--no-listener')) {
+      if (!pairWait) return { refused: 'pair-usage', detail: 'pair <world url> --name "<Name>" --wait --no-listener: it goes with --wait' };
+      req.noListener = true; rest.splice(rest.indexOf('--no-listener'), 1);
+    }
     if (pairWait) req.wait = true;
     if (rest[0] !== undefined) req.url = rest[0];
     if (opts.as !== undefined) req.as = opts.as;

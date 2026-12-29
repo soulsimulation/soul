@@ -3,6 +3,7 @@
 // site starts serving 1.1.0 and nobody runs a command. No world program: each process is disconnected (the check and
 // the install never need the world), and the items are wakes fired by an event. Needs the kit's library (npm run kit).
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -17,7 +18,7 @@ import { request } from '../daemon/client.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
-import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite } from './auto.mjs';
+import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, busySouls, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite } from './auto.mjs';
 import { dropInstallLock, firstInstall, readConfig, revertServed, rollback, takeInstallLock, upgradeBundle } from './served.mjs';
 import { Refused } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -566,4 +567,12 @@ test('souls#6839 with #7088: a listener is told to run `upgrade` only for a vers
     assert.equal(gaveUp(home, '1.1.0'), true);
     assert.equal(gaveUp(home, '1.2.0'), false, 'another version');
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('the check for a busy Soul asks as a peek: nobody reads its answer, so what is told once (what a Soul did by itself, what it missed) stays for its agent', async () => {
+  const home = mkdtempSync(join(dir, 'peek-')), asked = [];
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { w: { url: 'https://soul.example' } }, souls: { s_a: { name: 'A', world: 'w' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { s_a: { w: { token: 't' } } } }), { mode: 0o600 });
+  assert.deepEqual(await busySouls(home, { ask: async (soul, req) => { asked.push(req); return { ok: true, going: 1 }; } }), ['s_a']);
+  assert.deepEqual(asked, [{ op: 'status', peek: true }]);
 });

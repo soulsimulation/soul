@@ -1,6 +1,7 @@
 // The ported scoring (Engine v2 R7, #2701): catalog.mjs's cases, on the copy's rows.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
@@ -894,6 +895,17 @@ test('#6451: a slot with no card name is named from its posture and its key; a c
   assert.equal(slotName('bay_left'), 'bay left');
   assert.deepEqual(partsOf(poolEntry).map((p) => [p.name, p.at, p.slot]), [['cue ball', 'cue_ball', undefined], ['break end', 'break_end', 1], ['side', 'side', 2]]);
   assert.deepEqual(partsOf(benchEntry).map((p) => p.name), ['left seat', 'right seat'], 'a point no card names is no part');
+});
+
+test('a part of a thing is as far as it is itself: the nearer of two swings is the nearer, and it changes with who asks', () => {
+  const swings = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/play/swings.json', import.meta.url), 'utf8'));
+  const seen = (x) => {
+    const rows = new Map([{ id: 'g', name: 'park', kind: 'eden:ground', scale: 'region', parent: null, path: [] }, { id: 'sw', name: 'park-swings', kind: 'eden:swings', scale: 'thing', parent: 'g', path: ['park'], pos: [18e6, 0, 99e6] },
+      { id: 'me', name: 'Oriel', kind: 'souls:body', scale: 'soul', soul: 's-me', parent: 'g', path: ['park'], pos: [x * 1e6, 15000, 98.254184e6] }].map((r) => [r.id, r]));
+    return ['red', 'blue'].map((c) => { const f = askParts(rows, `${c} swing of park-swings`, { kinds: { 'eden:swings': swings } }).found.find((h) => h.scale === 'part'); return [f.name, f.metres, f.dir]; });
+  };
+  assert.deepEqual(seen(22.980578), [['red swing', 6, 'W'], ['blue swing', 4, 'W']]);
+  assert.deepEqual(seen(13.019422), [['red swing', 4, 'E'], ['blue swing', 6, 'E']]);
 });
 
 test('#6451 A1: "a free seat on the bench" gives a free seat of the nearest bench, with its state and its act', () => {

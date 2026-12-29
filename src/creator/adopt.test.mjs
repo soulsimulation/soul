@@ -211,6 +211,20 @@ function standIn(upload) {
   return { asked, ask: async (r) => { asked.push(r); return r.op === 'upload' ? upload : r.op === 'edit' ? { ok: true, names: {} } : { ok: false, code: 'unexpected' }; } };
 }
 
+test('`check adopt` measures the model and has its record checked; nothing is uploaded, defined or kept', async () => {
+  const home = join(dir, 'dry', '.souls'), file = join(dir, 'dry.glb');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(file, boxesGlb(CHAIR));
+  const go = async (answer) => { const asked = [], a = await runAdopt({ file, kind: 'mine:tried', like: 'eden:chair', place: { at: [1, 1] }, dry: true }, { home, ask: async (r) => { asked.push(r); return answer; }, library: [kindOf('seating/chair.json')], keepUpload, withTops }); return { a, asked }; };
+  const { a, asked } = await go({ ok: true, checked: true });
+  assert.deepEqual([a.ok, a.sent, asked.map((r) => r.op)], [true, false, ['check']]);
+  assert.equal(JSON.parse(asked[0].ops[0].entry).looks.model, undefined, 'its name in the world only the upload gives');
+  assert.match(a.note, /Nothing was sent.*not tried: the upload itself, and the place/);
+  assert.equal(existsSync(ownRecord(home, 'mine:tried')), false);
+  const { a: bad } = await go({ ok: false, code: 'kind.invalid', detail: 'no' });
+  assert.deepEqual([bad.ok, bad.code, bad.sent], [false, 'kind.invalid', false]);
+});
+
 test('A4: the record is printed and saved in kinds-own, as defined; a held upload defines nothing', async () => {
   const home = join(dir, 'a4', '.souls'), file = join(dir, 'chair.glb');
   mkdirSync(home, { recursive: true });
@@ -292,4 +306,9 @@ test('A2, A3 at the command: refused before anything is sent or saved', () => {
   assert.deepEqual([s.ok, s.code], [false, 'adopt.no-seat'], JSON.stringify(s));
   assert.equal(existsSync(join(home, 'kinds-own')), false, 'nothing saved');
   assert.equal(existsSync(join(home, 'uploads')), false, 'nothing uploaded');
+});
+
+test('adopt names a word it does not know, and what stands a model where another thing is', () => {
+  assert.throws(() => adoptOf(['a.glb', '--name', 'mine:cart', '--title', 'My cart']), { code: 'usage', message: /^--title: not a word it knows here; nothing was sent\. adopt / });
+  assert.throws(() => adoptOf(['a.glb', '--name', 'mine:cart', '--instead', 'ab-12']), { code: 'usage', message: /^--instead goes with define: .*`define kinds-own\/<namespace>\.<name>\.json --instead <id>`/ });
 });

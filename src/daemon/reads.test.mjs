@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { BUDGET, NEAR_METRES, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { requestOf, runViews } from '../cli/souls.mjs';
+import { placeCheck } from '../view/in-place.mjs';
 
 const row = (id, name, kind, parent, path, children = 0, text) => [id, { id, name, kind, parent, path, children, ...(text ? { text } : {}) }];
 const rows = new Map([
@@ -96,6 +97,19 @@ test('#3851: near keeps what is within its metres of an id, a name or me, from t
   assert.deepEqual(query(posed, [{ kind: 'eden:bench', near: 'me', within: 10 }], { me: 'me' }).answers[0].nearest.id, 'b');
   assert.equal(q.answers[3].code, 'query.unknown-near');
   assert.equal(query(posed, [{ find: 'fountain', near: 'me' }]).answers[0].code, 'query.unknown-near', 'no body: me is not placed');
+});
+
+test('a garden drawn as an area is near the Soul that stands in it: 0 m, "you are there", in place; its place of the same name too', () => {
+  const ring = [[64_000, 42_000], [76_000, 42_000], [76_000, 56_000], [64_000, 56_000]], one = (id, kind, extra = {}) => [id, { id, name: 'the flowers', kind, parent: 'g', path: [], children: 0, pos: [0, 0, 0], outline: ring, ...extra }];
+  const seen = (x, y, z) => new Map([['g', { id: 'g', name: 'Eden', kind: 'eden:ground', parent: null, path: [], children: 0 }], one('bed', 'eden:flower_garden'), one('spot', 'eden:place'),
+    ['fl', { id: 'fl', name: 'floor', kind: 'eden:floor', parent: 'bed', level: 0, surfaces: [[50, ring]], path: [], children: 0 }], ['me', { id: 'me', name: 'Ada', kind: 'souls:body', soul: 's', parent: 'g', path: [], children: 0, pos: [x * 1e6, y * 1e6, z * 1e6] }]]);
+  const near = (rows) => query(rows, [{ find: 'the flowers', near: 'me', within: 5 }], { me: 'me' }).answers[0].found.map((r) => [r.id, r.metres]).sort();
+  const inside = seen(64.499, 0.05, 42.333), m = metresFrom(inside, 'me', { placed: true });
+  assert.deepEqual(near(inside), [['bed', 0], ['spot', 0]]);
+  assert.deepEqual(['bed', 'spot'].map((k) => m.dir(inside.get(k))), ['you are there', 'you are there']);
+  assert.deepEqual(placeCheck(inside, {}, 's', 'bed'), { in_place: true });
+  assert.deepEqual(near(seen(61, 0, 50)), [['bed', 3], ['spot', 3]], 'beside it: to its edge');
+  assert.deepEqual(near(seen(50, 0, 50)), [], 'beyond the 5 m');
 });
 
 test('first-day E5: find\'s metres, from the Soul to anything placed; a zone at the ground\'s origin has none', () => {

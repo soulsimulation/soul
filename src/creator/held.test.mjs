@@ -10,7 +10,7 @@ import { requestOf } from './souls-god.mjs';
 
 test('--when-clear [--within m] on place, move, remove and batch; held, held cancel <n>, held --done', () => {
   assert.deepEqual(requestOf(['place', 'eden:table', '--in', 'g-1', '--at', '5,0,5', '--when-clear']).req.whenClear, {});
-  assert.deepEqual(requestOf(['remove', 'a-1', '--when-clear', '--within', '1']).req, { op: 'edit', ops: [{ op: 'remove', node: 'a-1' }], whenClear: { within: 1 } });
+  assert.deepEqual(requestOf(['remove', 'a-1', '--when-clear', '--within', '1']).req, { op: 'edit', ops: [{ op: 'remove', node: 'a-1' }], taking: { owned: false, waits: true }, whenClear: { within: 1 } });
   assert.deepEqual(requestOf(['move', 'a-1', '--at', '1,0,1', '--when-clear', '--within', '60']).req.whenClear, { within: 60 });
   assert.deepEqual(requestOf(['batch', '--when-clear', '[{"op":"remove","node":"a-1"}]']).req.whenClear, {});
   assert.equal(requestOf(['move', 'a-1', '--by', '2,0', '--when-clear']).req.world.verb, 'move');

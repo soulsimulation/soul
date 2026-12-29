@@ -1,12 +1,14 @@
 {
   "files": {
-    "tools/entry/format.mjs": "3ba6bad472fd3c76a21cbc07e4a8bfb019fa854a871b753118e09e15dab1082c",
-    "tools/entry/own-moves.mjs": "ea5107fb56814ecb8e538b3211b72e1e645d78fb22ce4b2d7b3d271806b7f795",
-    "tools/entry/activity.mjs": "6de85bf335319ecdaa4e4b3c773eb31f6a5df61cf954320c63d22ce0868dd311",
-    "content/own-moves.json": "2ef5a060ebe5317a4eaaa4440b527a628bdbb2ea6c16c0fef2435f71fd2f3cfe",
+    "tools/entry/format.mjs": "be40c761831f02e267cdf51f52528d6e897a3b30f4708b5a0a1e0ee0dc49ace6",
+    "tools/entry/own-moves.mjs": "ae7fba06ef2d86ee6c27c21883d2e4ff67eac3e9a2cb89dcabea9f27abceb3a7",
+    "tools/entry/activity.mjs": "6343b53122d7a69a01a5a0f795e72b8bccbb6805fdcfcde103a90f47c56337c7",
+    "content/own-moves.json": "9ad9289ade3d5d6514639206278f324c43ffb2ea1f0a7f45e636e2d505ea5db1",
+    "content/reactions.json": "e58e49327048ccfb8d04eb78e905008f9e109450541ce748b6e7ab06fc901c57",
     "packages/form-rules/placements.json": "7e1ed69f46a7d8b7ecb6068c50246f77c916eb88662d90305b45cb4321b23c2e",
     "content/ground/palettes.json": "e4acc80b31d2ebdf1b284a01cec01e48b7a00d894c59f328eea15354c5acdf45",
     "content/sky/palettes.json": "738353123e6b12c1f847265d289e3d5252a1eb87339a96277cc975e552c22aef",
-    "packages/form-rules/shapes.json": "1003fcfb8963614e14a4423c96738db864ca72202d89b287500fdaec6bfadc79"
+    "packages/form-rules/shapes.json": "4b8626d8640554132bb3dcfe0d9929a683ba0169de47db93035176e475ab3361",
+    "packages/form-rules/look-seeded.mjs": "9adab25b7c6a1ccf1574e8573db72933f14bd09d118d12f3c9356e15cfb58105"
   }
 }

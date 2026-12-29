@@ -3,6 +3,7 @@
 // 0.4.2 is below 0.155.0). A copy of an old home with two paired Souls, fake minds, a stand-in world serving the soul
 // release; its Souls, their names, their worlds, their tokens and their files come across as they were. A home already on the soul
 // line is left as it is. Needs the kit's library (npm run kit).
+import '../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

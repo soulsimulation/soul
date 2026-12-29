@@ -21,7 +21,7 @@ import { refusalSaid } from '../soul/clean.mjs';
 /** The background process's requests answered here in one call (the daemon's op, after the command's renames). */
 export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch', 'can',
   'receipt', 'say', 'shout', 'whisper', 'now', 'halt', 'plan', 'ack', 'converse', 'whatson', 'calendar', 'history', 'events',
-  'wait', 'wake', 'reflex', 'object', 'set-down', 'lie', 'wear', 'leave', 'stats', 'pray', 'prayers', 'away', 'look-set', 'pending']);
+  'wait', 'wake', 'reflex', 'habit', 'object', 'set-down', 'lie', 'wear', 'leave', 'stats', 'pray', 'prayers', 'away', 'look-set', 'pending']);
 /** The local commands answered here: those `local()` serves (the rest have paths of their own in the command line). */
 export const FAST_LOCAL = new Set(['help', 'memory', 'remember', 'digest', 'consolidate', 'rule', 'schedule', 'routine', 'listening', 'first']);
 
@@ -52,7 +52,7 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
   if (asked.refused) return { fast: true, answer: { ok: false, code: asked.refused, detail: asked.detail, ...(asked.ask ? { ask: asked.ask } : {}) } };
   // soulsimulation/soulsimulation#8283: as the command line: the Soul that acts is named, and never the default in silence
   const fast = (asked.local && FAST_LOCAL.has(asked.local)) || FAST_OPS.has(req?.op), acting = fast ? actingAs(home, asked, argv, env) : null;
-  if (acting?.refused) return { fast: true, answer: { ...refusal(acting.refused), try: tryEach(acting.refused.souls, argv) } };
+  if (acting?.refused) return { fast: true, answer: { ...refusal(acting.refused), ...(acting.refused.souls.length ? { try: tryEach(acting.refused.souls, argv) } : {}) } };
   const helped = (a) => { const page = a && typeof a === 'object' ? helpFor(a, argv) : undefined; if (page) a.help = page; return a; };
   if (asked.local && FAST_LOCAL.has(asked.local)) {
     try { return { fast: true, answer: withWho(helped(await local(asked, home, env)), acting) }; } catch (e) { return { fast: true, answer: withWho(refusal(e), acting) }; }

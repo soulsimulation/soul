@@ -125,6 +125,63 @@ test('A1: a candle placed --state lit=true is lit; set <id> lit false puts it ou
   assert.equal(cli(GOD, godHome, ['stock', candle]).code, 'place.no-stock');
 });
 
+test('a kind of one\'s own defined again with other states: `place --state`, `set`, `make --like` and `describe` go by the newest, and one placed before keeps its own', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const field = (n, type, more = {}) => ({ n, type, default: type === 'bool' ? false : 0, audience: { rule: 'everyone' }, ...more });
+  const watch = (card, state) => JSON.stringify({ format: 'souls-entry/1', kind: 'mine:watch', owner: 'thing', geometry: { bounds_mm: [300, 300, 300] }, state, text: { card },
+    looks: { shape: { shapes: [{ kind: 'box', at: [0, 150, 0], size: [300, 300, 300], round: 0, tint: 'brass', pitch: 0 }], round: 0, palette: { brass: '#b08d57' }, tags: ['watch'] } } });
+  const first = cli(GOD, godHome, ['define', watch('A watch with a train.', { train: field(28, 'bool') })]);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const older = placed(cli(GOD, godHome, ['place', 'mine:watch', '--in', ground.id, '--at', '14,0,6', '--state', 'train=true']));
+  const again = cli(GOD, godHome, ['define', watch('A watch that beats.', { clock: field(29, 'bool'), beats: field(30, 'int', { min: 0, max: 9 }) })]);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  const newer = placed(cli(GOD, godHome, ['place', 'mine:watch', '--in', ground.id, '--at', '15,0,6', '--state', 'beats=7']));
+  await fieldsOf(newer, (f) => f.beats === 7 || f['30'] === 7);
+  const set = cli(GOD, godHome, ['set', newer, 'beats', '3']);
+  assert.equal(set.ok, true, JSON.stringify(set));
+  await fieldsOf(newer, (f) => f.beats === 3 || f['30'] === 3);
+  assert.equal(cli(GOD, godHome, ['set', older, 'train', 'false']).ok, true);
+  const picked = cli(GOD, godHome, ['select', '--ids', newer, '--set', 'beats=4']);
+  assert.equal(picked.ok, true, JSON.stringify(picked));
+  await fieldsOf(newer, (f) => f.beats === 4 || f['30'] === 4);
+  const titled = cli(GOD, godHome, ['about', newer, '--title', 'land-artists-lane']);
+  assert.equal(titled.ok, true, JSON.stringify(titled));
+  const byName = await waitFor(() => { const d = cli(GOD, godHome, ['describe', 'land-artists-lane']); return d.ok ? d : null; });
+  assert.equal(byName.id, newer, JSON.stringify(byName));
+  const told = cli(GOD, godHome, ['describe', 'mine:watch']);
+  assert.deepEqual(Object.keys(told.state ?? {}).sort(), ['beats', 'clock'], JSON.stringify(told));
+  const like = cli(GOD, godHome, ['make', '--name', 'mine:tall_watch', '--like', 'mine:watch', '--height', '0.6']);
+  assert.equal(like.ok, true, JSON.stringify(like));
+  const tall = placed(cli(GOD, godHome, ['place', 'mine:tall_watch', '--in', ground.id, '--at', '16,0,6', '--state', 'beats=5']));
+  await fieldsOf(tall, (f) => f.beats === 5 || f['30'] === 5);
+});
+
+test('a kind of one\'s own defined again larger and with other slots: `--scatter` keeps its new size free, `--on` takes a slot of the thing\'s own revision, `help` tells the newest once', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const slot = (kind, x) => ({ admits: 'thing', kinds: [kind], most: 1, at_mm: [x, 300, 0], fits_mm: [300, 300, 300] });
+  const plinth = (card, mm, slots) => JSON.stringify({ format: 'souls-entry/1', kind: 'mine:plinth', owner: 'thing', geometry: { bounds_mm: [mm, 300, mm] }, slots, card: { text: 'card' }, text: { card } });
+  const define = (...of) => { const d = cli(GOD, godHome, ['define', plinth(...of)]); assert.equal(d.ok, true, JSON.stringify(d)); };
+  define('A small plinth.', 400, { lamp: slot('eden:candle', 0) });
+  const small = placed(cli(GOD, godHome, ['place', 'mine:plinth', '--in', ground.id, '--at', '14,0,9']));
+  define('A wide plinth.', 2400, { post: slot('eden:letter', -600), lamp: slot('eden:candle', 600) });
+  const wide = placed(cli(GOD, godHome, ['place', 'mine:plinth', '--in', ground.id, '--at', '18,0,9']));
+  const slots = {};
+  for (const [name, on] of [['small', small], ['wide', wide]]) {
+    const lit = placed(cli(GOD, godHome, ['place', 'eden:candle', '--on', on])), told = await waitFor(() => { const d = cli(GOD, godHome, ['describe', lit]); return d.ok ? d : null; });
+    assert.equal(told.in[0].id, on);
+    slots[name] = cli(GOD, godHome, ['describe', on]).slots;
+    assert.deepEqual(Object.values(slots[name]).filter((x) => x.holds.length).map((x) => x.holds), [[lit]], JSON.stringify(slots[name]));
+  }
+  assert.deepEqual([Object.keys(slots.small).length, Object.keys(slots.wide).length], [1, 2], 'each has the slots of its own revision');
+  const many = cli(GOD, godHome, ['place', 'mine:plinth', '--scatter', '5', '--area', '22,0,34,12']);
+  assert.equal(many.ok, true, JSON.stringify(many));
+  const stand = await waitFor(() => { const all = cli(GOD, godHome, ['describe']).nodes.filter((n) => n.kind === 'mine:plinth' && ![small, wide].includes(n.id)); return all.length >= 2 ? all : null; });
+  const near = stand.flatMap((x, i) => stand.slice(i + 1).map((y) => Math.hypot(x.at[0] - y.at[0], x.at[2] - y.at[2])));
+  assert.ok(Math.min(...near) >= 2.4, `each clear of the next, in m: ${near}`);
+  const how = await waitFor(() => { const h = cli(SOULS, soulHome, ['help', 'plinth']); return /wide/.test(JSON.stringify(h)) ? h : null; });
+  assert.deepEqual([how.howto.length, /A small plinth/.test(JSON.stringify(how))], [1, false], JSON.stringify(how));
+});
+
 /** The seeded Soul's body: it joins the first time this is asked. */
 let own = null;
 async function joined() {
@@ -180,7 +237,7 @@ const roomsOf = (nodes) => {
   return nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
 };
 
-test('A3: a table moved --in another room is one table there, with its title, aliases, description and state, under a new id', async () => {
+test('A3: a table moved --in another room is one table there, with its title, aliases, description, state, hours and colours, under a new id', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
   const building = nodes.find((n) => /:building/.test(n.kind));
   const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
@@ -194,6 +251,10 @@ test('A3: a table moved --in another room is one table there, with its title, al
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
+  // soulsimulation/soulsimulation#11583: its hours and its colours go with it too
+  const LOOKS = ['81', '145'];
+  for (const words of [['hours', table, '--open', '09:00-17:00'], ['recolor', table, '#cc2211']]) assert.equal(cli(GOD, godHome, words).ok, true, words.join(' '));
+  const had = await fieldsOf(table, (f) => LOOKS.every((k) => f[k] !== undefined));
   const faced = posed(table).q;
 
   // Into another room, at its middle: refused whole (nothing changes) or done whole
@@ -213,6 +274,8 @@ test('A3: a table moved --in another room is one table there, with its title, al
   same(posed(now).q, faced);
   for (const f of ['4', '101', '106']) assert.ok(there.fields[f], `its words field ${f} carried`);
   assert.ok(no(there.fields.clean), 'its state kept');
+  for (const f of LOOKS) assert.deepEqual(there.fields[f], had[f], `field ${f} carried as it was`);
+  assert.equal(moved.not_carried, undefined, JSON.stringify(moved.not_carried));
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');
   assert.equal(cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).length, 1, 'one table');
   // A Soul finds it by its title, its alias and its description, at its new id, named as before
@@ -220,6 +283,29 @@ test('A3: a table moved --in another room is one table there, with its title, al
     const row = await waitFor(() => (cli(SOULS, soulHome, ['find', words]).found ?? []).find((r) => r.id === now), 20_000);
     assert.equal(row.name, 'oak table');
   }
+});
+
+test('soulsimulation/soulsimulation#11583: the size a thing was placed with goes with it into a room', async () => {
+  const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
+  // field 23, millionths: no `set` gives a standing thing another one
+  const candle = placed(cli(GOD, godHome, ['batch', JSON.stringify([{ op: 'place', name: 1, kind: 'eden:candle', in: ground.id, at: [14, 0, 14], fields: { 23: 900_000 } }])]));
+  const had = await fieldsOf(candle, (f) => f['23'] !== undefined);
+  let moved;
+  for (const r of roomsOf(nodes)) { moved = cli(GOD, godHome, ['move', candle, '--in', r.id, '--at', '0,0,0']); if (moved.ok) break; }
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  assert.equal(moved.not_carried, undefined, JSON.stringify(moved.not_carried));
+  assert.deepEqual(cli(GOD, godHome, ['describe', moved.moved.now]).fields['23'], had['23']);
+  assert.equal(cli(GOD, godHome, ['remove', moved.moved.now]).ok, true);
+});
+
+test('soulsimulation/soulsimulation#11608: a count and a colour are one edit, and one undo takes all of it back', async () => {
+  const tables = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).map((n) => n.id), before = tables();
+  const said = cli(GOD, godHome, ['place', 'eden:table', '--at', '30,20', '--count', '3', '--colour', 'red']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  const made = await waitFor(() => { const more = tables().filter((id) => !before.includes(id)); return more.length === 3 ? more : null; }, 10_000);
+  for (const id of made) await fieldsOf(id, (f) => f['145'] !== undefined);
+  assert.equal(cli(GOD, godHome, ['undo']).ok, true);
+  await waitFor(() => tables().length === before.length, 10_000);
 });
 
 test('soulsimulation/soulsimulation#9791: a table moved --in a room with no --at faces as it did', () => {

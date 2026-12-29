@@ -8,7 +8,7 @@ import { metresFrom, placeOf, query } from '../daemon/reads.mjs';
 import { find } from '../find/find.mjs';
 import { encode } from '../history/day.mjs';
 import { decode, rowsOf } from './copy.mjs';
-import { insideOf } from './inside.mjs';
+import { insideOf, placesAround } from './inside.mjs';
 import { F_ROAM, F_ROAM_NOW, roamOf, roamsBy } from './roams.mjs';
 
 const scope = Buffer.from('scope'), id = (n) => `73636f7065-${n}`, M = 1_000_000;
@@ -69,4 +69,41 @@ test('a node with no walk, or an emptied one, is not moved by the world', () => 
   assert.equal(roamOf(new Map([[F_ROAM, new Map()]])), null);
   assert.deepEqual(decode(roamOf(new Map([[BigInt(F_ROAM), WALK]])).walk), WALK);
   assert.equal(roamOf(new Map([[F_ROAM, WALK]])).change.length, 0);
+});
+
+// soulsimulation/soulsimulation#11169: a boat's node stays at its mooring while it is rowed; `look` told a Soul in it how far
+// everything was from there, all the way out.
+const COURSE = new Map([[1, [[[10 * M, 0, 0], 0]]], [2, 1]]);
+const area = (n, name, x0, x1) => ({ id: n, name, kind: 'eden:place', titled: true, parent: 'g', own: n, outline: [[x0, -5_000], [x1, -5_000], [x1, 5_000], [x0, 5_000]] });
+/** A boat 10 m from the ground's middle with a Soul in it, one ashore, a jetty by the boat and an island 40 m on. */
+const lake = () => new Map([
+  { id: 'g', name: 'ground', kind: 'eden:ground', parent: null },
+  Object.defineProperty({ id: 'boat', name: 'boat', kind: 'yard:boat', parent: 'g', pos: [10 * M, 0, 0], moving: true }, 'course', { value: COURSE }),
+  { id: 'me', name: 'Ada', kind: 'souls:body', parent: 'boat', soul: 'ada', pos: [0, 0, M] },
+  { id: 'other', name: 'Bo', kind: 'souls:body', parent: 'g', soul: 'bo', pos: [0, 0, 0] },
+  { id: 'post', name: 'post', kind: 'yard:post', parent: 'g', pos: [50 * M, 0, 0] },
+  area('jetty', 'Jetty', 5_000, 15_000), area('island', 'Island', 45_000, 60_000),
+].map((r) => [r.id, r]));
+
+test('aboard a thing under way one is where that is by now: its place, every distance and the places around', () => {
+  let read = 0;
+  const courseAt = (bytes, at) => { read++; assert.deepEqual(decode(bytes), COURSE); return [10 * M + Number(at), 0, 0, 1, 0, 0]; };
+  roamsBy({ courseAt, now: () => now });
+  now = 0;
+  const r = lake(), far = (from, to) => metresFrom(r, from, { placed: true })(r.get(to)), around = () => placesAround(r, 'me').map((p) => [p.place.id, Math.round(p.m)]);
+  assert.deepEqual([placeOf(r, 'me').pos, Math.round(far('me', 'post')), Math.round(far('other', 'boat'))], [[10 * M, 0, M], 40, 10]);
+  assert.deepEqual([insideOf(r).of('me').map((p) => p.id), around()], [['jetty'], [['jetty', 0], ['island', 35]]]);
+  const inIt = (id) => insideOf(r).holds(id).includes('me'), found = (words) => find(r, words).found.map((x) => x.id);
+  assert.deepEqual([inIt('jetty'), inIt('island'), found('Ada at the Jetty')[0]], [true, false, 'me']);
+  now = 38 * M;
+  assert.deepEqual([placeOf(r, 'me').pos, Math.round(far('me', 'post')), Math.round(far('other', 'boat'))], [[48 * M, 0, M], 2, 48], 'nothing of the copy changed, only the time');
+  assert.deepEqual([insideOf(r).of('me').map((p) => p.id), around()], [['island'], [['island', 0], ['jetty', 33]]]);
+  assert.deepEqual([insideOf(r).of('boat').map((p) => p.id), insideOf(r).of('other'), r.get('boat').pos], [['jetty'], [], [10 * M, 0, 0]], 'the boat is still one of the jetty\'s, as it was put');
+  assert.deepEqual([inIt('jetty'), inIt('island'), found('Ada in Island')[0]], [false, true, 'me'], 'and each place holds who is in it by now');
+  assert.ok(insideOf(r).holds('jetty').includes('boat'));
+  assert.ok(read > 0);
+  for (const by of [null, { now: () => now }, { courseAt: () => { throw new Error('course'); }, now: () => now }]) {
+    roamsBy(by);
+    assert.deepEqual(placeOf(r, 'me').pos, [10 * M, 0, M], 'with no reading, where it was put');
+  }
 });

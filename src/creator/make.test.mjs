@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { boxOf, shapesOf } from './kind.mjs';
+import { boxOf, shapesOf, topOf } from './kind.mjs';
 import { asOwn, insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
 
 const slat = (z) => ({ kind: 'extrude', at: [0, 433, z], polygon: [[-785, -50], [785, -50], [785, 50], [-785, 50]], h: 15, tint: 'wood' });
@@ -26,7 +26,7 @@ test('a longer bench: its slats grow, its legs keep their thickness, four sit ev
   const [left, , plank] = shapesOf(r);
   assert.equal(left.size[0], 40);
   assert.ok(left.at[0] < -1300);
-  assert.equal(Math.round(boxOf(plank).hi[0]), 1472);
+  assert.equal(Math.round(boxOf(plank).hi[0]), 1472 + 30, 'and its rounded edge');
   assert.deepEqual(Object.values(r.slots).map((s) => s.at_mm), [[-1050, 465, 20], [-350, 465, 20], [350, 465, 20], [1050, 465, 20]]);
   for (const s of Object.values(r.slots)) assert.deepEqual([r.points[s.stand].at_mm[0], r.points[s.stand].at_mm[2]], [s.at_mm[0], 575]);
   assert.equal(r.points.front_left, undefined);
@@ -36,11 +36,11 @@ test('a longer bench: its slats grow, its legs keep their thickness, four sit ev
   assert.equal(r.text.card, 'A thing.', 'the old card\'s "room for two" would be untrue');
 });
 
-test('soulsimulation/soulsimulation#11032: a kind from one with a pattern, faces or an arc no page draws is made without them, and one added too', () => {
-  const [first, ...more] = bench.looks.shape.shapes, odd = { ...bench, looks: { ...bench.looks, shape: { ...bench.looks.shape, shapes: [{ ...first, pattern: 'planks', faces: [] }, { kind: 'cyl', at: [0, 200, 0], r: 50, h: 400, arc: 90000 }, { kind: 'torus', at: [0, 200, 0], r: 50, r2: 10, arc: 90000 }, ...more] } } };
+test('soulsimulation/soulsimulation#11032: a kind from one with a pattern, words or an arc keeps them, and one added too; an arc its shape does not read is left out', () => {
+  const [first, ...more] = bench.looks.shape.shapes, odd = { ...bench, looks: { ...bench.looks, shape: { ...bench.looks.shape, shapes: [{ ...first, pattern: 'planks', faces: [{ side: 'top', text: 'IVY', w: 30, h: 100 }], round: 0, arc: 90000 }, { kind: 'cyl', at: [0, 200, 0], r: 50, h: 400, arc: 90000 }, { kind: 'torus', at: [0, 200, 0], r: 50, r2: 10, arc: 90000 }, ...more] } } };
   const { record } = makeRecord(makeOf(['--name', 'mine:thing', '--like', 'bench', '--with', 'bench@0,0.87,0']), odd, { other: () => odd });
-  for (const s of shapesOf(record)) assert.ok(!('pattern' in s) && !('faces' in s) && (s.arc === undefined || s.kind === 'torus'), JSON.stringify(s));
-  assert.deepEqual([shapesOf(record).length, shapesOf(record).filter((s) => s.arc === 90000).length], [14, 2]);
+  const has = (k, kind) => shapesOf(record).filter((s) => s[k] !== undefined && (!kind || s.kind === kind)).length;
+  assert.deepEqual([shapesOf(record).length, has('pattern'), has('faces'), has('arc', 'cyl'), has('arc', 'torus'), has('arc', first.kind)], [14, 2, 2, 2, 2, 0]);
 });
 
 test('seats alone make it longer; too many for a length are refused with the length they need', () => {
@@ -57,12 +57,24 @@ test('colours by part or whole, parts left out, and a part that is not there', (
   refused('make.no-part', '--without', 'arms');
 });
 
+test('soulsimulation/soulsimulation#11731: a copy says which library thing it was made like, for what that does by itself; a copy of the copy says the first', () => {
+  const r = make('--width', '3'), again = makeRecord(makeOf(['--name', 'mine:other', '--like', 'mine:thing']), r, { other }).record;
+  assert.deepEqual([r.looks.like, again.looks.like], ['eden:bench', 'eden:bench']);
+  assert.equal(make('--with', 'lantern@0.5,0.45,0').looks.like, 'eden:bench', 'what is added to it changes nothing of that');
+  const { model: _m, ...looks } = bench.looks, own = { ...bench, kind: 'yours:bench', looks };
+  assert.equal('like' in makeRecord(makeOf(['--name', 'mine:third', '--like', 'yours:bench']), own, { other }).record.looks, false, 'one drawn by its maker is like nothing of the library');
+});
+
 test('another kind\'s look is added as it is at first, its colours under names of their own', () => {
   const r = make('--with', 'lantern@0.5,0.45,0'), added = shapesOf(r).at(-1);
   assert.equal(shapesOf(r).length, 6, 'the light it shows when lit is left out');
   assert.deepEqual([added.at, added.role, added.pivot, added.tint], [[500, 600, 0], undefined, undefined, 'iron_2']);
   assert.deepEqual([r.looks.shape.palette.iron, r.looks.shape.palette.iron_2], ['#2f3633', '#111111']);
   refused('make.unknown-kind', '--with', 'spaceship@0,1,0');
+  // #11583: with no spot it stands on the top, and the answer says where; a kind without a level top asks for one
+  const onTop = makeRecord(makeOf(['--name', 'mine:a', '--like', 'bench', '--with', 'lantern']), bench, { other });
+  assert.deepEqual([onTop.added, shapesOf(onTop.record).at(-1).at], [[{ kind: 'eden:lantern', at: onTop.added[0].at, on_top: true }], shapesOf(make('--with', `lantern@${onTop.added[0].at.join(',')}`)).at(-1).at]);
+  assert.equal(onTop.added[0].at[1], topOf(bench).y / 1000);
   assert.throws(() => makeRecord(makeOf(['--name', 'mine:a', '--like', 'bench', '--with', 'eden:lamp_pole@0,1,0']), bench, { other, near: (w) => [w] }), (e) => e.near[0] === 'lamp pole');
 });
 
@@ -74,7 +86,7 @@ test('a round part that no longer is one is stretched, and an even size keeps ev
 });
 
 test('what cannot be made is refused by name', () => {
-  refused('kind.not-drawn', ...Array.from({ length: 92 }, () => ['--with', 'lantern@0,1,0']).flat());
+  refused('kind.not-drawn', ...Array.from({ length: 512 }, () => ['--with', 'lantern@0,1,0']).flat());
   assert.throws(() => makeOf(['--name', 'eden:bench', '--like', 'bench']), (e) => e.code === 'make.name');
   assert.throws(() => makeOf(['--like', 'bench']), (e) => e.code === 'usage');
   assert.throws(() => makeOf(['--name', 'mine:a', '--like', 'bench', '--instead', '5', '--place', '--at', '0,0']), (e) => e.code === 'usage');
@@ -155,4 +167,48 @@ test('soulsimulation/soulsimulation#10091: `check make` says its size and parts 
   assert.deepEqual([dry.ok, dry.sent, dry.size_m.width, asked.includes('edit'), existsSync(join(home, 'kinds-own'))], [true, false, 2, false, false]);
   assert.deepEqual((await run('--place', '--at', '1,2')).placed, { ok: true, names: { 1: 'aa-9' } });
   assert.equal((await run()).code, 'kind.collision', 'with no place asked, it says so');
+});
+
+// A table with a cup on it, and a loom somebody sat at: the kind was made, then the place refused, with "then move it" for advice.
+test('make --instead of a thing that holds something, or a Soul, is refused before anything is made, with the commands that lead on', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-make-'));
+  const node = (n, kind, parent, at) => ({ id: `aabbccdd-${n}`, kind, parent, ...(at ? { at } : {}) });
+  const nodes = [node(1, 'eden:ground@1', null), node(7, 'eden:bench@1', 'aabbccdd-1', [20000, 0, 20000]), node(8, 'eden:cup@1', 'aabbccdd-7', [100, 400, 0])];
+  const edits = [], run = (list, ...words) => runMake(makeOf(['--name', 'mine:long', '--like', 'bench', '--instead', 'aabbccdd-7', ...words]), { home, library: async () => library, place: null, instead: async () => assert.fail('not placed'),
+    ask: async (q) => { if (q.op === 'edit') edits.push(q); return { ok: true, kinds: {}, nodes: list }; } });
+  const no = await run(nodes, '--width', '3').catch((e) => e);
+  assert.equal(no.code, 'move.has-contents');
+  assert.match(no.message, /holds aabbccdd-8 \(eden:cup\)\. Nothing was made/);
+  assert.match(no.first[0], /god move aabbccdd-8 --in aabbccdd-1 --at 22,20$/);
+  assert.match(no.then_back[0], /god move <its id now> --in <the new id> --at 0\.1,0\.4,0$/);
+  assert.match((await run(nodes, '--dry-run').catch((e) => e)).code, /has-contents/, 'check says so too');
+  // a table made has places on its top, and a thing is put in one of them by its number
+  const table = { kind: 'mine:board', geometry: { bounds_mm: [1200, 740, 800] }, looks: { shape: { shapes: [{ kind: 'box', at: [0, 720, 0], size: [1200, 40, 800] }] } } };
+  const full = await runMake(makeOf(['--name', 'mine:big', '--like', 'mine:board', '--width', '2', '--instead', 'aabbccdd-7']), { home, library: async () => [table], ask: async () => ({ ok: true, kinds: {}, nodes }) }).catch((e) => e);
+  assert.match(full.then_back?.[0] ?? full.message, /--in <the new id> --slot 1$/);
+  const sat = await run([...nodes.slice(0, 2), node(9, 'souls:body@1', 'aabbccdd-7')]).catch((e) => e);
+  assert.deepEqual([sat.code, /once the Soul has left it/.test(sat.fix)], ['edit.in-use', true]);
+  assert.equal((await run([nodes[0]]).catch((e) => e)).code, 'edit.node-missing');
+  assert.deepEqual([edits.length, existsSync(join(home, 'kinds-own'))], [0, false], 'nothing sent, nothing written');
+});
+
+test('make under a name the world has in another size: said as that, with a name that is free, and the file kept as it was', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-make-')), file = join(home, 'kinds-own', 'mine.seat.json');
+  let no = false;
+  const run = (...words) => runMake(makeOf(['--name', 'mine:seat', '--like', 'bench', ...words]), { home, library: async () => library, place: async () => ({ ok: true }), instead: async () => ({ ok: true }),
+    ask: async (q) => (q.op === 'edit' && no ? { ok: false, code: 'kind.invalid', detail: 'operation 0: mine:seat has another physical revision, use a distinct name' } : { ok: true, kinds: { 'mine:seat@1220aa': {}, 'mine:seat_2@1220bb': {} } }) });
+  assert.equal((await run('--width', '2')).ok, true);
+  const was = readFileSync(file, 'utf8');
+  no = true;
+  const said = await run('--width', '2.4');
+  assert.deepEqual([said.ok, said.code, said.fix], [false, 'kind.other-size', 'send the same with --name mine:seat_3']);
+  assert.match(said.detail, /Nothing was made/);
+  assert.equal(readFileSync(file, 'utf8'), was, 'the size that stands');
+});
+
+test('make --instead whose place the world refuses says that the kind is made', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-make-'));
+  const said = await runMake(makeOf(['--name', 'mine:long', '--like', 'bench', '--instead', 'aabbccdd-7']), { home, library: async () => library, place: null, ask: async () => ({ ok: true, kinds: {} }), instead: async () => ({ ok: false, code: 'edit.overlaps-thing', detail: 'a wall' }) });
+  assert.deepEqual([said.ok, said.code, said.detail], [false, 'edit.overlaps-thing', 'a wall']);
+  assert.match(said.fix, /^mine:long is made; only its place was refused/);
 });

@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#6342: a god's helper is asked for at the world's own address, as its edits are. A world on the
 // public address sits under `/w/<slug>`; a home paired against a local world has no prefix. Both keep what they have.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

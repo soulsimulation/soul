@@ -5,6 +5,10 @@
 // (souls#6058): a read answers at once from the copy as the last finished sync left it and starts a compare behind it;
 // a read with `--fresh`, and the answers that must be current (a creator's edit, an act's check), ask first (R7's refresh).
 //
+// - **age** counts from the state the world answered with, never from when the answer came: the compare's own time is in
+//   it, and the FOLLOW_AGAIN_MS the world's seal may be older than the ask (soulsimulation#8243). So a copy just confirmed
+//   says 250 ms and more. Whether a copy is current enough to refuse an act on (`check.mjs` `isCurrent`) goes by the time
+//   since it was confirmed, as before (SINCE_CONFIRMED): on a slow link a compare alone can take longer than that bound.
 // - **gap**: present while the copy is not known current, with how long and why: `loaded` (read from disk at start, K07,
 //   and not yet confirmed by the world; its age runs from its last confirmation before the stop), `not-connected` (no signed-in socket),
 //   `no-answer` (signed in, but the gateway did not confirm in time), `syncing` (a compare under way), `unconfirmed`
@@ -21,17 +25,23 @@ export const FRESH_MS = 8000;
 /** A world that has written nothing for this long, its copy confirmed current, is shown as unchanged for that long. */
 export const ASLEEP_AFTER_MS = 10_000;
 
+/** On an age: the ms since the copy was confirmed, for `isCurrent`. A symbol, so no answer says it. */
+export const SINCE_CONFIRMED = Symbol('ms since the copy was confirmed');
+/** When the state was sealed that the world answers a compare asked at `askedAt` with, at the earliest. */
+export const sealedBy = (askedAt) => askedAt - FOLLOW_AGAIN_MS;
+
 /**
- * The age fields of an answer at steady time `now`. `confirmedAt` is when the copy was last confirmed current,
+ * The age fields of an answer at steady time `now`. `confirmedAt` is when the copy was last confirmed current, `asOf`
+ * the time its state is of at the earliest (`sealedBy`; none: `confirmedAt`),
  * `changedAt` when its version last changed, `cutAt` when the copy stopped being known current (null while it is),
  * `why` the reason, `asked` whether this answer asked the gateway first. Times are steady milliseconds.
  */
-export function ageOf({ now, startedAt, confirmedAt, changedAt, cutAt, why, asked = true }) {
-  const age = Math.round(now - (confirmedAt ?? startedAt));
+export function ageOf({ now, startedAt, confirmedAt, asOf = confirmedAt, changedAt, cutAt, why, asked = true }) {
+  const age = Math.round(now - (asOf ?? confirmedAt ?? startedAt)), since = Math.round(now - (confirmedAt ?? startedAt));
   if (cutAt != null) return { age, stale: true, gap: { ms: Math.round(now - cutAt), why } };
-  if (!asked && age > FRESH_MS) return { age, stale: true, gap: { ms: Math.round(now - confirmedAt - FRESH_MS), why: 'unconfirmed' } };
+  if (!asked && since > FRESH_MS) return { age, stale: true, gap: { ms: Math.round(now - confirmedAt - FRESH_MS), why: 'unconfirmed' } };
   const still = changedAt == null ? 0 : now - changedAt;
-  return { age, ...(still >= ASLEEP_AFTER_MS ? { unchangedMs: Math.round(still) } : {}) };
+  return { age, ...(since !== age ? { [SINCE_CONFIRMED]: since } : {}), ...(still >= ASLEEP_AFTER_MS ? { unchangedMs: Math.round(still) } : {}) };
 }
 
 // #1960: the world's sync copy seals at most every 250 ms (worldd `syncs::SEAL_EVERY`) and answers a hashes request
