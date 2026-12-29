@@ -9,7 +9,7 @@ import { actsOf, bind, intentArgs, sendIntent } from './intents.mjs';
 
 const ground = `${'aa'.repeat(16)}-1`, thing = `${'bb'.repeat(16)}-2`, other = `${'bb'.repeat(16)}-3`;
 const copy = { roots: () => '{}' }, rows = rowsOf(copy), kinds = {}, sent = [];
-bind({ NS: 'dev', copy, groundIn: () => ground, heldKinds: () => kinds, state: { sequence: 0 }, movesOf: new Map(), seat: { grant: { counter: 1 } },
+bind({ NS: 'dev', copy, groundIn: () => ground, heldKinds: () => kinds, state: { sequence: 0 }, movesOf: new Map(), nextNumber: () => 1, seat: { grant: { counter: 1 } },
   daemon: { signedIn: true }, awayControl: { authorize() {}, sent() {} }, receiptSent() {}, send() {}, wire: { wireIntent: (...xs) => { sent.push(xs); } } });
 
 const planned = (...words) => actsOf(JSON.parse(JSON.stringify(parseStep(`act ${words.join(' ')}`))).acts);

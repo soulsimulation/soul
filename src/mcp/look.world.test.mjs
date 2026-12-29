@@ -111,7 +111,7 @@ test('soul#229: approved first arrival, readable look parity, and no rejoin afte
   // Opening waits for sync; arrival can still be pending, and its ordinary status must say so truthfully.
   if (initial.not_in_world) assert.match(initial.not_in_world, /arriving/);
   await waitFor(async () => (await tool(token, 'eden_status')).body);
-  assert.equal((await tool(token, 'eden_status')).sequence, 1, 'concurrent first opens send one ordinary arrival');
+  assert.equal((await tool(token, 'eden_status')).sent, 1, 'concurrent first opens send one ordinary arrival');
   const look = await tool(token, 'eden_look'), local = await direct(tokens[0], 'look');
   assert.equal(look.not_in_world, undefined);
   assert.deepEqual({ room: look.room, here: look.here, place: look.place }, { room: local.room, here: local.here, place: local.place });

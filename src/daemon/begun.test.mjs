@@ -17,7 +17,7 @@ test('paused: nothing new goes without a turn, what is under way ends, and the o
   rowsOf(copy);
   const awayControl = new Away({ state: {}, wakes, save: () => {}, barrier: () => null, mail: () => [] });
   awayControl.sent = () => {};
-  bind({ NS: 'dev', copy, groundIn: () => null, heldKinds: () => ({}), state: { sequence: 0 }, movesOf: new Map(), seat: { grant: { counter: 1 } },
+  bind({ NS: 'dev', copy, groundIn: () => null, heldKinds: () => ({}), state: { sequence: 0 }, movesOf: new Map(), nextNumber: () => 1, seat: { grant: { counter: 1 } },
     daemon: { signedIn: true }, awayControl, receiptSent() {}, send() {}, requestAuthority: { getStore: () => null }, wire: { wireIntent: (...xs) => { sent.push(xs[2]); } } });
   const go = (verb, how) => sendIntent([verb], { target: '', ...how });
   setAutomation(home, { paused: true });

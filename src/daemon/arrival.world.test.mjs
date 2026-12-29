@@ -88,10 +88,10 @@ async function lost(name) {
   proxy.swallow = true;
   called(s, name);
   const said = await cli(s, 'act', 'life:join');
-  assert.deepEqual([said.ok, said.sequence, said.arriving], [true, 1, true], JSON.stringify(said));
+  assert.deepEqual([said.ok, said.sequence > 0, said.arriving], [true, true, true], JSON.stringify(said));
   const { arrived, arrival, sequence, unanswered } = await until('its state on disk', () => (kept(s).sequence ? kept(s) : null));
-  assert.deepEqual({ arrived, arrival, sequence, unanswered }, { arrived: true, arrival: 1, sequence: 1, unanswered: [1] }, 'as it is written down');
-  return s;
+  assert.deepEqual({ arrived, arrival, sequence, unanswered }, { arrived: true, arrival: said.sequence, sequence: said.sequence, unanswered: [said.sequence] }, 'as it is written down');
+  return Object.assign(s, { first: said.sequence });
 }
 
 before(async () => {
@@ -120,12 +120,12 @@ test('the client is stopped before the world took the join: started again, its S
   proxy.swallow = false;
   await cli(s, 'status');
   assert.equal(await seen('Wren'), 1);
-  assert.equal((await ask(s, { op: 'status' })).sequence, 2, 'one join more');
+  assert.equal((await ask(s, { op: 'status' })).sequence, s.first + 1, 'one join more');
   await until('its body here', async () => (await ask(s, { op: 'status' })).body);
   await stop(s);
   await cli(s, 'status');
   await until('signed in again', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing && r.body; });
-  assert.deepEqual([(await ask(s, { op: 'status' })).sequence, kept(s).arrival], [2, undefined], 'and none at the next start');
+  assert.deepEqual([(await ask(s, { op: 'status' })).sequence, kept(s).arrival], [s.first + 1, undefined], 'and none at the next start');
 });
 
 test('the connection is cut before the world took the join: the Soul comes in by itself, with no command', { timeout: 120_000 }, async () => {
@@ -133,7 +133,7 @@ test('the connection is cut before the world took the join: the Soul comes in by
   proxy.cut();
   proxy.swallow = false;
   assert.equal(await seen('Rook'), 1);
-  assert.equal((await ask(s, { op: 'status' })).sequence, 2);
+  assert.equal((await ask(s, { op: 'status' })).sequence, s.first + 1);
 });
 
 test('a home an older client left with a lost join: `act life:join`, or its first words, bring the Soul in with its name', { timeout: 120_000 }, async () => {

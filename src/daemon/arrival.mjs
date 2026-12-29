@@ -22,13 +22,13 @@ export function joinStands({ held, here, answer, ms }) {
   return here && soon ? 'going' : 'lost';
 }
 
-/** Sends the client's own join by `send`, which numbers it (`state.sequence`) and writes the state down before it goes.
+/** Sends the client's own join by `send`, which gives it `number` (`state.sequence`) and writes the state down before it goes.
  *  Which number it has is noted first: the one write then says both that it went and which it was, so a client stopped
  *  right after it still knows its join (`joinStands`). Thrown before it had a number, nothing was sent and nothing is noted. */
-export function sendJoin(state, send) {
+export function sendJoin(state, number, send) {
   const { arrived, arrival, sequence } = state;
   state.arrived = true;
-  state.arrival = sequence + 1;
+  state.arrival = number;
   try { return send(); } catch (e) {
     if (state.sequence === sequence) Object.assign(state, { arrived, arrival });
     throw e;

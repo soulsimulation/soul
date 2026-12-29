@@ -445,6 +445,11 @@ const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op
 /** When the process before this one last wrote its state, ms: its last sign of life where it kept no `heardAt` (a client before 0.6.37). */
 const stateWritten = statSync(rt.state, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
+/** soulsimulation/soulsimulation#11824: the number a Soul's next act takes. With no act in the notes here (another computer, a new
+ *  install) it may still have acted, and the world knows up to which number while the gateway may not: the first is the
+ *  time in seconds, which no count of its acts has reached. */
+const byClock = () => Math.floor(Date.now() / 1000), FIRST_NUMBER = byClock();
+const nextNumber = () => (state.sequence > 0 || seat.grant.actor === 'creator' ? state.sequence + 1 : FIRST_NUMBER);
 // soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
 const garbage = givesBack({ count: busy.count, log, inUse: () => midway() });
 whenIndexGoes(garbage.again); // S1: `find`'s index, let go ten minutes after the last search
@@ -1307,7 +1312,7 @@ function lent(sequence) {
  * one's, the range between is its, and the acts held for this sign-in go under sequences after it. Their agents keep
  * the sequences they were told: the answers come under those.
  */
-function numberAfter(newest) {
+function numberAfter(newest, why = 'another client of this Soul numbered') {
   const own = state.sent ?? state.sequence - queued.length; // the newest this client handed to a socket
   if (!Number.isSafeInteger(newest) || newest <= own) return;
   state.foreign.push([own + 1, newest]);
@@ -1321,9 +1326,20 @@ function numberAfter(newest) {
     state.alias[String(next)] = q.sequence;
   }
   state.sequence = next;
-  log(`another client of this Soul numbered up to ${newest}: this one's acts go on from ${newest + 1}`);
+  log(`${why} up to ${newest}: this one's acts go on from ${newest + 1}`);
   save();
 }
+/** soulsimulation/soulsimulation#11824: an act of this client's, new to the world, that the world calls an old one: another client numbered
+ *  past it, and the gateway did not say so (it had started again since). The next goes under the time in seconds, as the
+ *  first of a client without notes; a clock that is behind that number goes a long step up instead. */
+const OLD_NUMBER = 'intent.stale-seq', STEP_UP = 1e9;
+let agreed = 0; // up to here this client's numbers were too low, and are dealt with
+function numberedTooLow(world) {
+  if (world <= agreed) return;
+  agreed = state.sent ?? state.sequence;
+  numberAfter(Math.max(byClock(), byClock() > agreed ? 0 : agreed + STEP_UP), 'the world has answered this Soul');
+}
+const TOO_LOW_SAID = 'it was not done: another computer has played this Soul since, and this one numbered its acts too low. That is put right now. Send it again.';
 
 /** An own intent that never reached the world (sent or to go under `world`), refused here by name, as the gateway's
  *  refusal of it would be. */
@@ -1895,7 +1911,7 @@ function arrive(synced = false) {
   if (!again && (state.sequence > 0 || hasBody())) { state.arrived = true; save(); return; } // born by its own first intent, or left
   const name = givenName();
   if (!name) return;
-  sendJoin(state, () => sendIntent(['life:join'], { words: name })); // it is written down as it is sent, whole
+  sendJoin(state, nextNumber(), () => sendIntent(['life:join'], { words: name })); // it is written down as it is sent, whole
   joinedAt = performance.now();
   log(`arrived: life:join sent as ${JSON.stringify(name)}${again ? ', again' : ''}: the Soul had no body in the world`);
 }
@@ -2155,6 +2171,8 @@ function dial() {
       if (a !== '-' && askable(state.alias[a] ?? Number(a)) && asks.read(state.alias[a] ?? Number(a), { kind: Number(c), reason: d, version: b === '-' ? null : b })) { save(); return; }
       // Refused by the gateway before the world took it: the other client may number it. One asked about again (soul#849)
       // is this client's own, still under way from a socket it had before: its answer comes under it, and is read.
+      const tooLow = a !== '-' && Number(c) === 2 && d === OLD_NUMBER && seat.grant.actor !== 'creator';
+      if (tooLow) numberedTooLow(Number(a));
       if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use') && !(d === 'intent.seq-in-use' && editsWaiting.get(Number(a))?.asks)) lent(Number(a));
       if (a !== '-' && state.alias[a] !== undefined) {
         const told = state.alias[a];
@@ -2207,7 +2225,7 @@ function dial() {
       // a walk's also how long it is expected to take, ` expected_us=<µs>` (souls#6621).
       const left = progressTimes(c, said);
       const parted = said && !left ? answerParted(c, bytes) : null; // field 13: the same words with the kind's own apart
-      const detail = said && !left ? readableDetail(said, rowsOf(copy).values(), heldKinds(), parted) : '';
+      const detail = said && !left ? readableDetail(said, rowsOf(copy).values(), heldKinds(), parted) : tooLow ? TOO_LOW_SAID : '';
       // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
       const stand = answerStand(c, bytes);
       // soulsimulation/soulsimulation#9480: and its next step (field 10), the same way
@@ -2506,7 +2524,7 @@ function habitsNow(event, current) {
       const why = current ? busyFor(rows, body, walk) : 'its view of the world was not up to date';
       if (why) { habits.left(h, why, now); saveHabits(); continue; }
       const listed = actsOf([act], { resolve: true }), { keep, dropped } = checkOf(null, true, listed);
-      sequence = state.sequence + 1;
+      sequence = nextNumber();
       habits.did(h, { who: whoOf(event), name: them?.name ?? null, sequence, now });
       saveHabits();
       if (!keep.length) throw Object.assign(new Error(stoppedWords(dropped)), { code: dropped[0]?.reason ?? 'stopped-locally' });
@@ -5441,7 +5459,7 @@ plans.resume();
 const dueAct = dueActs({
   now: () => Date.now(),
   marks: () => state.schedule.marks,
-  next: () => state.sequence + 1,
+  next: nextNumber,
   send: (acts, listed) => runs.send(acts, listed, { begun: true }), // `fireEntry` asked for the pause; the act after a rise is the same errand
   seated: (acts) => { const first = isCurrent(ageNow(), CURRENT_MS) ? riseBefore(acts) : null; return first ? [candidateOf(first.act)] : null; },
   rise: (acts) => runs.rise(acts, { refused: true }),
@@ -5564,7 +5582,7 @@ const findOne = (words, verb, { areas = false } = {}) => {
   return { ...findIn(words, verb, ME, areas), exact: exactlyNamed(rowsWithPlaces(namedRows(rows), kinds), words, { can: offers, self: ME,
     metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true, areas }) }) };
 };
-bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, heldAge, itsOwn: (ids) => creatorExplained.add(ids.filter((id) => typeof id === 'string'), Date.now()), answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });

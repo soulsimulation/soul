@@ -97,6 +97,8 @@ const ask = (s, req) => request(s.rt.socket, req, 10_000);
 const act = (s, form) => ask(s, { op: 'act', acts: [`${form}:${table}`] });
 const can = (s, form) => ask(s, { op: 'can', acts: [`${form}:${table}`] });
 /** Every answer act `n` had, once none is to come. */
+/** Whether the act under that number was the client's own join. */
+const joinedAs = async (s, n) => (await ask(s, { op: 'receipt', sequence: n })).receipt?.verbs[0] === 'life:join';
 const ended = (s, n) => until(`act ${n}'s last answer`, async () => { const r = (await ask(s, { op: 'receipt', sequence: n })).receipt; return r && !r.going && r.answers.length && r.answers; });
 async function done(s, form) {
   const sent = await act(s, form);
@@ -164,7 +166,8 @@ test('#9749: a new Soul whose first commands are an act and words is born once, 
   assert.deepEqual([said.ok, said.code], [false, 'not-in-world'], JSON.stringify(said));
   assert.match(said.detail, /^not sent: act wave needs your Soul's body in the world\. Approved: your Soul is arriving\./);
   await until('a body', async () => (await cli(SOULS, fresh.home, ['status'])).body, 20_000);
-  assert.deepEqual([words.ok, words.sequence], [true, 2], `the words went after the join: ${JSON.stringify(words)}`);
+  assert.equal(words.ok, true, JSON.stringify(words));
+  assert.equal(await joinedAs(fresh, words.sequence - 1), true, `the words went after the join: ${JSON.stringify(words)}`);
   assert.equal((await ask(fresh, { op: 'status' })).sent, 2, 'the join and the words, and no act');
   const named = async () => (await ask(b, { op: 'find', words: 'Wren', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Wren') ?? [];
   assert.equal((await until('its name in the world', async () => { const f = await named(); return f.length && f; }, 20_000)).length, 1);
@@ -185,8 +188,9 @@ test('a Soul with no name yet is not born by its first words or act: a name is a
   const file = join(unnamed.home, 'config.json');
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), souls: { [unnamed.id]: { name: 'Rook' } } }));
   const words = await ask(unnamed, { op: 'say', words: first.unsaid });
-  assert.deepEqual([words.ok, words.sequence], [true, 2], `after its own join: ${JSON.stringify(words)}`);
-  assert.ok(!(await ended(unnamed, 2)).some((x) => x.answer === 'refused'));
+  assert.equal(words.ok, true, JSON.stringify(words));
+  assert.equal(await joinedAs(unnamed, words.sequence - 1), true, `after its own join: ${JSON.stringify(words)}`);
+  assert.ok(!(await ended(unnamed, words.sequence)).some((x) => x.answer === 'refused'));
   const rooks = await until('its name in the world', async () => { const f = (await ask(b, { op: 'find', words: 'Rook', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Rook'); return f?.length && f; }, 20_000);
   assert.equal(rooks.length, 1);
 });
@@ -224,7 +228,7 @@ test('a Soul in the world with no name is never asked: an act it set for a momen
     await ask(s, { op: 'stop' });
     await until('the client gone', () => ask(s, { op: 'status' }).then(() => false, () => true));
     const { arrived, ...state } = JSON.parse(readFileSync(s.rt.state, 'utf8'));
-    assert.deepEqual([arrived, state.sequence], [true, 1]);
+    assert.deepEqual([arrived, state.sequence > 0, state.sequence], [true, true, state.sent]);
     if (k > 1) writeFileSync(s.rt.state, JSON.stringify(state));
     if (k > 2) for (const f of [s.rt.copy, s.rt.copyHead]) rmSync(f, { force: true });
     proxy.hold(); // its moment comes before the world has answered the new client

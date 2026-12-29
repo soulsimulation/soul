@@ -30,10 +30,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
@@ -610,8 +610,8 @@ export function sendIntent(ranked, { target, words, args, params, basis, expiry,
   const build = (sequence) => wire.wireIntent(scope, seat.grant.counter, ranked.join(' '), BigInt(sequence),
     basis ? unhex(basis) : new Uint8Array(), BigInt(expiry ?? Number.MAX_SAFE_INTEGER), String(target ?? ''), words, args,
     params ? JSON.stringify(params) : undefined, reflex, replaces === undefined ? undefined : BigInt(replaces));
-  const bytes = build(state.sequence + 1);
-  state.sequence++;
+  const number = nextNumber(), bytes = build(number);
+  state.sequence = number;
   receiptSent(state.sequence, ranked, { target, replaces, words });
   if (!daemon.signedIn) save(); // signed in, send() writes it down once, before it goes
   const sequence = state.sequence, sent = daemon.signedIn;

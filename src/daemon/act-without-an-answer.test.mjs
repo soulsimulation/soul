@@ -40,8 +40,9 @@ function town() {
  * `how(n)` says what becomes of the pay sent under `n`: `done` (done, and the answer lost: the gateway's own bare word),
  * `refused` (as `done`, but the world refused it), `lost` (it never came), `slow` (done `slow.ms` later), `quiet` (the
  * world answers nothing, not the question either). `old`: a gateway that knows no question under a used number.
+ * `past`: the newest number the world has answered of this Soul's before; at or below it, it keeps no answer any more.
  */
-function world(roots, how, { old = false } = {}) {
+function world(roots, how, { old = false, past = 0 } = {}) {
   const w = { paid: 0, asked: [], slow: { ms: 700 } }, answers = new Map(), open = new Map();
   const say = (bytes) => { try { roots.push(bytes); } catch { /* the socket is gone: the answer is lost */ } };
   const frame = (a) => encode(new Map([[1, [new Uint8Array(16), at(1), 1, roots.now.version]], [2, map(a)]]));
@@ -62,6 +63,7 @@ function world(roots, how, { old = false } = {}) {
     }
     if (verb !== 'town:pay') return;
     if (answers.has(n)) return say(answers.get(n));
+    if (n <= past) return say(no(actor, n, 'intent.stale-seq'));
     const what = how(n);
     if (what === 'fine') { answers.set(n, done(actor, n)); return say(answers.get(n)); }
     if (what === 'done' || what === 'quiet') answers.set(n, done(actor, n));
@@ -86,6 +88,7 @@ async function wren(t, how, o) {
   for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  if (o?.notes) writeFileSync(rt.state, JSON.stringify(o.notes));
   const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' };
   const ask = (op, q = {}) => request(rt.socket, { op, ...q }, 30_000), out = openSync(rt.log, 'a', 0o600);
   let child, gone;
@@ -132,6 +135,26 @@ for (const [what, why] of [['done', 'its answer is lost'], ['slow', 'it takes lo
     assert.deepEqual([told.length, told[0].phase, told[0].ok], [1, 'done', true], said(told));
     assert.equal(new Set(c.w.asked).size, 1, 'asked under its own number');
     assert.deepEqual((await c.ask('status')).unanswered, []);
+  });
+}
+
+// soulsimulation/soulsimulation#11824: the gateway tells no newest number here, as after a restart of its own.
+test('a home with no notes of a Soul that has acted before: its first act is done', async (t) => {
+  const c = await wren(t, () => 'fine', { past: 5000 }), told = await c.pays(1);
+  assert.deepEqual(told.map((a) => [a.phase, a.code]), [['done', undefined]], said(told));
+  assert.equal(c.w.paid, 1);
+});
+
+for (const [what, past] of [['by the clock', () => Math.floor(Date.now() / 1000)], ['ahead of this one\'s clock', () => Math.floor(Date.now() / 1000) + 86_400]]) {
+  test(`notes older than what another computer numbered since, ${what}: an act is refused in plain words, and soon one is done`, async (t) => {
+    const c = await wren(t, () => 'fine', { past: past(), notes: { cursor: null, sequence: 500, sent: 500, unanswered: [] } }), told = await c.pays(3);
+    assert.equal(told.at(-1).phase, 'done', said(told));
+    assert.ok(told.slice(0, -1).every((a) => a.code === 'intent.stale-seq' && /was not done.*Send it again/.test(a.detail)), said(told));
+    assert.equal(c.w.paid, 1);
+    const sent = (await c.ask('status')).sequence;
+    await c.again();
+    assert.equal((await c.pays(1))[0].phase, 'done', 'after a restart too');
+    assert.ok((await c.ask('status')).sequence > sent);
   });
 }
 

@@ -22,13 +22,13 @@ test('the join is written down whole: a client stopped right after any write sti
   const state = { sequence: 0, unanswered: [] }, disk = [], save = () => disk.push(JSON.parse(JSON.stringify(state)));
   // as the daemon sends (`sendIntent`, `send`): numbered, written down, then gone
   const send = () => { state.sequence++; state.unanswered.push(state.sequence); save(); return { sequence: state.sequence }; };
-  assert.equal(sendJoin(state, send).sequence, 1);
+  assert.equal(sendJoin(state, 1, send).sequence, 1);
   assert.deepEqual(disk, [{ sequence: 1, unanswered: [1], arrived: true, arrival: 1 }], 'one write, and it says which');
   const again = disk[0]; // started again from there: the join is known as lost, and goes again under its own number
   assert.equal(joinStands({ held: false, here: false, answer: undefined, ms: null }), 'lost');
-  assert.equal(again.sequence === again.arrival && sendJoin(again, () => ({ sequence: ++again.sequence })).sequence, 2);
+  assert.equal(again.sequence === again.arrival && sendJoin(again, 2, () => ({ sequence: ++again.sequence })).sequence, 2);
   assert.equal(again.arrival, 2);
   const fresh = { sequence: 0 };
-  assert.throws(() => sendJoin(fresh, () => { throw new Error('refused before it went'); }), /before it went/);
+  assert.throws(() => sendJoin(fresh, 1, () => { throw new Error('refused before it went'); }), /before it went/);
   assert.deepEqual([fresh.arrived, fresh.arrival], [undefined, undefined], 'nothing went, nothing is noted');
 });
