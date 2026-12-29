@@ -207,3 +207,37 @@ test('a chat whose Soul is gone is told so in plain words, with no other Soul to
   assert.deepEqual([answer.ok, answer.code, 'try' in answer], [false, 'no-such-soul', false]);
   assert.match(answer.detail, /^Ada, the Soul this chat was for, is not paired on this computer now: nothing was done/);
 });
+
+test('adopt, revoke and retire by an earlier id, in any case, or by an id kept in the settings, reach no namesake', async (t) => {
+  for (const word of ['s_former', 'S_FORMER', 's_old']) {
+    const called = word.toLowerCase(), listed = { id: grant(B), name: called, world: 'garden' }, { home, sent, io } = account(t, [listed], called);
+    const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ ...config, souls: { ...config.souls, s_old: { name: 'Cy' } } }), { mode: 0o600 });
+    for (const args of [['adopt', word, url], ['revoke', word], ['retire', word]]) {
+      await assert.rejects(homeCommand(home, args[0], args.slice(1), { io }), { code: 'not-yours' }, args.join(' '));
+    }
+    assert.deepEqual([...new Set(sent.map(([path]) => path))], ['/v1/agent/account'], `${word}: the list was read and nothing else was asked`);
+    // by its own id the same Soul is reached, and the way back names it by an id too
+    const gone = await homeCommand(home, 'revoke', [B], { io });
+    assert.deepEqual([gone.soul.id, gone.next.includes(grant(B))], [grant(B), true]);
+  }
+});
+
+test('an earlier id is adopted, revoked and retired as the Soul it is', async (t) => {
+  const { home, sent, io } = account(t, [{ id: grant(A), name: 'Ada', world: 'garden' }, { id: grant(B), name: 's_former', world: 'garden' }], 's_former');
+  for (const command of ['revoke', 'retire']) await homeCommand(home, command, ['s_former'], { io });
+  await homeCommand(home, 'adopt', ['s_former', url], { io }).catch(() => null); // the made-up account gives no login
+  assert.deepEqual(sent.filter(([path]) => path !== '/v1/agent/account').map(([, body]) => body.soul), [grant(A), grant(A), grant(A)]);
+});
+
+test('a retired Soul leaves its name to a living one', (t) => {
+  const { home, paired, select } = fixture(t, 'Ada');
+  mkdirSync(join(home, 'souls', A), { recursive: true });
+  paired(B);
+  assert.throws(() => select('Ada'), { code: 'which-soul' });
+  const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+  config.souls[A].retiredAt = '2026-12-01T00:00:00.000Z';
+  writeFileSync(join(home, 'config.json'), JSON.stringify(config), { mode: 0o600 });
+  assert.equal(select('Ada'), B);
+  assert.throws(() => select(A), absent);
+});
