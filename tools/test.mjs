@@ -324,9 +324,10 @@ const choose = (none) => inPart(chosen(none));
 const worldWhy = (none, f) => (noSocket && !startsWorld(f) ? (opensSocket(f) ? 'opens a local socket or starts a program' : 'reads the world kit, which is not here') : noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
 let files = choose(noPrograms(current()));
 if (args.includes('--list')) {
-  for (const f of files) console.log(`run   ${f}`);
   const without = noPrograms(current()), would = new Set(chosen(without)); // once: each asks about every file
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (would.has(f) ? 'in another part' : worldWhy(without, f))}`);
+  const lines = [...files.map((f) => `run   ${f}`), ...all.filter((f) => !files.includes(f)).map((f) => `aside ${f}: ${aside(f) ?? (would.has(f) ? 'in another part' : worldWhy(without, f))}`)];
+  // ended once it is all read: a line for each file filled the pipe of a busy reader, and what still waited was lost with the process
+  await new Promise((done) => process.stdout.write(lines.map((l) => `${l}\n`).join(''), done));
   process.exit(0);
 }
 // soulsimulation/soulsimulation#8664: said at once, before anything is fetched or started, where local sockets are refused.
