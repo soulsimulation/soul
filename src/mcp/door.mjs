@@ -52,7 +52,7 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
   if (asked.refused) return { fast: true, answer: { ok: false, code: asked.refused, detail: asked.detail, ...(asked.ask ? { ask: asked.ask } : {}) } };
   // soulsimulation/soulsimulation#8283: as the command line: the Soul that acts is named, and never the default in silence
   const fast = (asked.local && FAST_LOCAL.has(asked.local)) || FAST_OPS.has(req?.op), acting = fast ? actingAs(home, asked, argv, env) : null;
-  if (acting?.refused) return { fast: true, answer: { ...refusal(acting.refused), try: tryEach(acting.refused.souls, argv) } };
+  if (acting?.refused) return { fast: true, answer: { ...refusal(acting.refused), ...(acting.refused.souls.length ? { try: tryEach(acting.refused.souls, argv) } : {}) } };
   const helped = (a) => { const page = a && typeof a === 'object' ? helpFor(a, argv) : undefined; if (page) a.help = page; return a; };
   if (asked.local && FAST_LOCAL.has(asked.local)) {
     try { return { fast: true, answer: withWho(helped(await local(asked, home, env)), acting) }; } catch (e) { return { fast: true, answer: withWho(refusal(e), acting) }; }

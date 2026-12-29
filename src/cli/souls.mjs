@@ -570,9 +570,14 @@ export function pendingOffers(home, soul, { skill = true } = {}) {
  */
 function listening(home, named, args) {
   // soulsimulation/soulsimulation#9535: `Mira,Bo listening yes`, `all listening`: one answer kept for each
-  const several = named === undefined ? null : severalSouls(named, listSouls(home));
-  if (several) return { ok: true, souls: several.ids.map((id) => listening(home, id, args)).map(({ ok: _ok, offer: _offer, ...one }) => one) };
-  const soul = chooseSoul(home, named, soulsWithTokens(home)), dir = soulDirOf(home, soul);
+  const several = named === undefined ? null : severalSouls(named, listSouls(home)), tokens = soulsWithTokens(home);
+  if (!several) return listeningFor(home, chooseSoul(home, named, tokens), args);
+  // every Soul named is checked before the first answer is kept
+  const ids = several.ids.map((id) => chooseSoul(home, id, tokens));
+  return { ok: true, souls: ids.map((id) => listeningFor(home, id, args)).map(({ ok: _ok, offer: _offer, ...one }) => one) };
+}
+function listeningFor(home, soul, args) {
+  const dir = soulDirOf(home, soul);
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);

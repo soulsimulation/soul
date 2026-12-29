@@ -131,9 +131,11 @@ export async function accountList(home, explicit, io = {}) {
   if (b.account?.id !== a.meta.accountId) fail('account-mismatch', 'this account connection no longer matches');
   return { ok: true, alias: a.alias, souls: b.souls };
 }
+/** The rows a word names: by `id`, or by name unless the word has a Soul id's own form, which never means a name. */
+const called = (rows, word, id) => rows.filter((s) => s.id === id || (!/^(s_|soul-)[0-9a-f]{32}-\d+$/i.test(word ?? '') && s.name?.toLowerCase() === word?.toLowerCase()));
 export async function accountPair(home, named, url, { as, move = false, fresh = false, look, send = fetchFresh, get = fetchFresh } = {}) {
   const c = read(home, 'config.json');
-  const tag = Object.values(c.souls ?? {}).find((s) => s.id === named || s.name?.toLowerCase() === named?.toLowerCase())?.account;
+  const tag = called(Object.values(c.souls ?? {}), named, named)[0]?.account;
   if (tag && as && tag !== as) fail('account-mismatch', 'this Soul belongs to a different connected account');
   const a = await connection(home, tag ?? as, { get });
   const listed = await post(a.address, '/v1/agent/account', {}, a.token, send);
@@ -141,7 +143,7 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   let row;
   if (!fresh) {
     const grant = named?.startsWith('s_') ? `soul-${named.slice(2)}` : named;
-    const matches = (listed.souls ?? []).filter((s) => s.id === grant || s.name?.toLowerCase() === named?.toLowerCase());
+    const matches = called(listed.souls ?? [], named, grant);
     if (matches.length !== 1) fail(matches.length ? 'which-soul' : 'not-yours', 'choose exactly one Soul from list --account');
     [row] = matches;
   }
@@ -186,7 +188,7 @@ export function seatOf(home, soul) {
 async function accountSoul(home, named, as, io) {
   const a = await connection(home, as, io), listed = await post(a.address, '/v1/agent/account', {}, a.token, io.send);
   if (listed.account?.id !== a.meta.accountId) fail('account-mismatch', 'this account connection no longer matches');
-  const rows = (listed.souls ?? []).filter((s) => s.id === grantOf(named) || s.name?.toLowerCase() === String(named).toLowerCase());
+  const rows = called(listed.souls ?? [], named, grantOf(named));
   if (rows.length > 1) fail('which-soul', 'choose exactly one Soul from list --account, by its id');
   return { a, row: rows[0] ?? null };
 }

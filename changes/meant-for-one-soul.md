@@ -1,0 +1,1 @@
+A command, a note or an answer for a Soul that is not on this computer now is refused, and the refusal says so: another Soul here never gets it instead. Two Souls of one name are told apart by their ids.
