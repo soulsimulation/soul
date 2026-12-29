@@ -59,8 +59,9 @@ const cli = (path, home, args) => {
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
 };
-/** Whether `s`'s own copy holds thing `id` with its places, so it can join there: `look` names only the nearest it has room for. */
-const knows = async (s, id) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id }); return p.ok || p.code !== 'activity-missing'; };
+/** Whether `s`'s own copy holds thing `id` and a chair of its own (`chairs`, placed after it), so a join there takes that
+ *  one and not the chair it sits on at another thing. */
+const knows = async (s, id, chairs, place) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id, place }); return p.ok && chairs.includes(String(p.seat).split('/')[0]); };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -111,13 +112,14 @@ const inLast = (line) => [...String(line).matchAll(/`([^`]+)`/g)].at(-1)[1];
 function gathering(kind, title, x, z) {
   const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const thing = placed(cli(GOD, god.home, ['place', kind, '--in', ground.id, '--at', `${x},0,${z}`, '--title', title]));
-  for (const dx of [0, 1.2]) placed(cli(GOD, god.home, ['place', 'eden:chair', '--in', ground.id, '--at', `${x + dx},0,${z + 2}`]));
-  return thing;
+  const chairs = [0, 1.2].map((dx) => placed(cli(GOD, god.home, ['place', 'eden:chair', '--in', ground.id, '--at', `${x + dx},0,${z + 2}`])));
+  return [thing, chairs];
 }
 
 test('soulsimulation#9254: a guest who takes a seat at a lecture is told its part at the party ended, and the command that takes it again', async () => {
-  const party = gathering('eden:party', 'Party table', 8, 5), lecture = gathering('eden:hall_lecture', 'Evening talk', 8, 16);
-  for (const id of [party, lecture]) await waitFor(() => knows(a, id));
+  const [party, near] = gathering('eden:party', 'Party table', 8, 5), [lecture, far] = gathering('eden:hall_lecture', 'Evening talk', 8, 16);
+  await waitFor(() => knows(a, party, near, 'guest'));
+  await waitFor(() => knows(a, lecture, far, 'listener'));
   const first = cli(SOULS, a.home, ['join', party, 'guest']);
   assert.equal(first.role, 'guest', JSON.stringify(first).slice(0, 600));
   assert.equal(first.part_ended, undefined, 'it was in nothing before');
