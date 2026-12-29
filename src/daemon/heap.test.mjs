@@ -85,6 +85,25 @@ test('a Soul asked again before the quiet time is up never gives back', async (t
   assert.equal(c.runs, 0);
 });
 
+test('something large let go while nothing was asked goes back too, once, however small the room; not in the middle of something', async (t) => {
+  let inUse = false;
+  const c = clocked(t, { room: () => 1048576, inUse: () => inUse });
+  await c.pass(150);
+  assert.equal(c.runs, 0, 'a small room alone is not worth it');
+  c.again();
+  await c.pass(150);
+  assert.equal(c.runs, 1, 'once');
+  inUse = true; c.again();
+  await c.pass(150);
+  assert.equal(c.runs, 1, 'the Soul is in the middle of something');
+  inUse = false;
+  await c.pass(150);
+  assert.equal(c.runs, 2, 'and once that is over');
+  await c.during('look', async () => {});
+  await c.pass(150);
+  assert.equal(c.runs, 2, 'a later command is judged by the room again');
+});
+
 test('a small room is left as it is, and a Node without the collection says nothing', async (t) => {
   const small = clocked(t, { room: () => 1048576 }), without = clocked(t, { collect: Promise.resolve(null) });
   for (const c of [small, without]) await c.pass(150);

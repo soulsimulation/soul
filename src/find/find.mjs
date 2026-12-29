@@ -285,7 +285,7 @@ const withChain = (w, up) => {
   return { ...w, up: upNames.flat(), upNames };
 };
 
-const WORDS = new WeakMap();
+let WORDS = new WeakMap(); // let go with an index (`keepIndex`): about half of what a find leaves behind
 const wordsOf = (row) => {
   let w = WORDS.get(row);
   if (!w) {
@@ -503,13 +503,32 @@ const INDEXES = new WeakMap(), NO_KINDS = {};
 /** Rows indexed in one turn of the loop while an index is first built: Eden's whole copy at once held it for 0.3 s on
  *  a quiet machine and 1 s on a loaded one, right as its first sync ended. */
 export const INDEX_SLICE = 1000;
+/** How long an index is kept after the last find that read it (soulsimulation/soulsimulation#6444, S1): Eden's, with
+ *  the rows' words, is about 46 MB, held by every Soul that had searched once until its process ended. The next find builds
+ *  it again (0.1 s in place of 0.01). */
+export const INDEX_KEEP_MS = 600_000;
+/** Whether an index is kept for these kind entries (being built counts). */
+export const indexKept = (kinds) => INDEXES.has(kinds ?? NO_KINDS);
+let indexGone = () => {};
+/** `f` is called when an index was let go: its memory goes back only with a whole collection (`heap.mjs`). */
+export const whenIndexGoes = (f) => { indexGone = f; };
+/** Lets the index of `slot`, and the rows' words, go once no find has read it for INDEX_KEEP_MS. The timer holds neither:
+ *  entries that are replaced (field 110 changed) take their index along at once, as before, and the words go then too. */
+function keepIndex(slot, x) {
+  const at = new WeakRef(slot);
+  clearTimeout(x.going);
+  x.going = setTimeout(() => { const kept = at.deref(); if (kept) INDEXES.delete(kept); WORDS = new WeakMap(); indexGone(); }, INDEX_KEEP_MS);
+  x.going.unref?.(); // it never keeps a process alive
+}
 /** The index of `rows`, or null while it is first built, a slice a turn (`find` then reads the rows one by one). */
 function indexOf(rows, kinds) {
   const slot = kinds ?? NO_KINDS;
   let x = INDEXES.get(slot);
+  if (x) keepIndex(slot, x);
   if (x?.rows === rows) return x;
   if (!x) {
-    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), of: new Map(), kindWords: new Map(), souls: new Set(), acts: new Set(), kids: new Map() }));
+    INDEXES.set(slot, (x = { rows: null, going: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), of: new Map(), kindWords: new Map(), souls: new Set(), acts: new Set(), kids: new Map() }));
+    keepIndex(slot, x);
     const list = [...rows.values()];
     let i = 0;
     const slice = () => {

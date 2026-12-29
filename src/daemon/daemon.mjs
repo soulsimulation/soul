@@ -184,7 +184,7 @@ import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/ope
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rememberRooms, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
-import { find, findLimit, fitsBy, keptWorldWords, verbsOf } from '../find/find.mjs';
+import { find, findLimit, fitsBy, keptWorldWords, verbsOf, whenIndexGoes } from '../find/find.mjs';
 import { exactlyNamed } from '../find/exact.mjs';
 import { boundReq, idsIn } from '../find/said-id.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
@@ -419,6 +419,7 @@ const stateWritten = statSync(rt.state, { throwIfNoEntry: false })?.mtimeMs ?? 0
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
 // soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
 const garbage = givesBack({ count: busy.count, log, inUse: () => midway() });
+whenIndexGoes(garbage.again); // S1: `find`'s index, let go ten minutes after the last search
 // #4978: a Soul's acts held when the daemon last stopped were never sent, and the other client may number into them.
 if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence > state.sent) {
   state.foreign.push([state.sent + 1, state.sequence]);
