@@ -12,8 +12,8 @@
 //   rise(keep, {refused})        async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
 //                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null.
 //                                `refused`: the world has just refused them as held (soul#196), so no local check asks
-//   numbers()                    `{sequence, sent, unanswered}`: the newest numbered, the newest handed to a socket, and
-//                                those sent and not yet answered
+//   numbers()                    `{sequence, next, sent, unanswered}`: the newest numbered, the one the next act takes
+//                                (else one more), the newest handed to a socket, and those sent and not yet answered
 //   achieved(answer, reason)     whether a final answer is the act done
 //   worldDeadline('HH:MM')       the real ms of the next such world time on the published calendar, or null
 //   filter(question)             the filter's answer now (`./filter.mjs`), or null while the copy is not current
@@ -45,6 +45,7 @@ export const HELD = ['resource-held', 'place-already-held'];
 export const COPY_WAIT_MS = 30_000;
 
 export function planRunner(file, self, deps) {
+  const nextNumber = () => { const n = deps.numbers(); return n.next ?? n.sequence + 1; };
   let plan = readPlan(file);
   let busy = false, again = false;
   // souls#7441: when the step now checked first met a copy not yet current, `{cur, at}`. In memory only: a restart, a
@@ -182,7 +183,7 @@ export function planRunner(file, self, deps) {
     if (deps.paused()) return false;
     if (rise) {
       // Reserved and written before it goes, as the step's own act is
-      cur.rise = { sequence: deps.numbers().sequence + 1 };
+      cur.rise = { sequence: nextNumber() };
       save();
       try {
         const { sequence } = deps.send(rise);
@@ -196,7 +197,7 @@ export function planRunner(file, self, deps) {
       return false;
     }
     // Reserved and written before it goes: a crash after this never sends it twice.
-    cur.sequence = deps.numbers().sequence + 1;
+    cur.sequence = nextNumber();
     save();
     try {
       const { sequence } = deps.send(keep, listed);

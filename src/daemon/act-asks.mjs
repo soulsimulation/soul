@@ -67,6 +67,8 @@ export function actAsks({ ask, cancels, never, lost, open, going = () => false, 
   }
   return {
     about,
+    /** The world said, with no question of this run's out, that it keeps this act's answer no longer. */
+    lost,
     /** An answer under the number of the act `s`: whether it is dealt with here. `kind`: as the wire's (2 refused, 3 accepted). */
     read(s, { kind, reason, version }) {
       const o = acts.get(s), late = kind === 2 && LATE.has(reason) && !version;

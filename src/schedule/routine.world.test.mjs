@@ -100,7 +100,6 @@ const scheduleFile = () => join(home, 'souls', SOUL, 'memory', 'schedule.md');
 test('a routine every minute runs on each repeat across a client restart, with no turn and no wake', { timeout: 240_000 }, async () => {
   await soul('status');
   const first = await current();
-  const sentBefore = first.sequence;
   const added = await soul('routine', 'add', 'lamp', 'every 1m', `act r2:switch_on:${LAMP}`, 'wait 2s', `act r2:switch_off:${LAMP}`);
   assert.equal(added.ok, true, JSON.stringify(added));
   assert.deepEqual([added.added.name, added.added.every, added.added.plan.length], ['lamp', '1m', 3]);
@@ -115,6 +114,7 @@ test('a routine every minute runs on each repeat across a client restart, with n
   const listed1 = (await soul('routine')).routines;
   assert.deepEqual(listed1.map((r) => [r.name, r.status, r.plan]), [['lamp', 'started', run1.id]], JSON.stringify(listed1));
 
+  const sentFirst = (await current()).sent - first.sent;
   // The client stops between two runs, and starts again as the next command of any harness starts it.
   await ask({ op: 'stop' }).catch(() => {});
   await waitFor(async () => { try { await ask({ op: 'status' }, 500); return false; } catch { return true; } }, 10_000, 'the client to stop');
@@ -125,12 +125,12 @@ test('a routine every minute runs on each repeat across a client restart, with n
   const run2 = await waitFor(async () => { const p = (await soul('plan')).plan; return p?.routine === 'lamp' && p.id !== run1.id && p.status === 'done' && p; }, 100_000, 'the second run');
   assert.deepEqual(run2.done.map((d) => d.step), [1, 2, 3]);
   const s = await ask({ op: 'status' });
-  assert.equal(s.sequence - sentBefore, 4, 'two runs of two acts, each sent once');
+  assert.deepEqual([sentFirst, s.sent], [2, 2], 'two runs of two acts, each sent once'); // `sent`: by this process
   assert.deepEqual(s.unanswered, []);
   const w = await ask({ op: 'wait', seconds: 0 });
   assert.equal((w.wakes ?? []).filter((x) => x.plan).length, 0, `no wake for a run that finished: ${JSON.stringify(w.wakes)}`);
 
   assert.equal((await soul('routine', 'remove', 'lamp')).removed.name, 'lamp');
   assert.deepEqual((await soul('routine')).routines, []);
-  console.log(JSON.stringify({ k7159: { runs: [run1.id, run2.id], restartedPid: [first.pid, again.pid], sent: s.sequence - sentBefore } }));
+  console.log(JSON.stringify({ k7159: { runs: [run1.id, run2.id], restartedPid: [first.pid, again.pid], sent: sentFirst + s.sent } }));
 });

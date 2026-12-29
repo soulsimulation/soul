@@ -100,7 +100,6 @@ after(async () => {
 test('a five-step plan with a wake point runs across a client restart with no model turn between steps; filters fire on a change', async () => {
   await soul('status');
   const first = await current();
-  const sentBefore = first.sequence; // the Soul's intents are numbered once, across restarts
   // The wake rule on a catalog filter: every lamp the Soul's copy holds. Its first look only records the answer.
   const rule = await soul('wake', 'add', JSON.stringify({ filter: { kind: 'r2:lamp' }, why: 'a lamp came or went' }));
   assert.equal(rule.ok, true, JSON.stringify(rule));
@@ -113,6 +112,7 @@ test('a five-step plan with a wake point runs across a client restart with no mo
   assert.deepEqual([set.plan.status, set.plan.of], ['running', 5]);
   // Step 1 goes and is answered; the plan is on its wait. Then the client stops, mid-wait, and starts again.
   await waitFor(async () => (await soul('plan')).plan.step === 2, 15_000, 'the wait');
+  const sentFirst = (await current()).sent - first.sent;
   await ask({ op: 'stop' }).catch(() => {});
   await waitFor(async () => { try { await ask({ op: 'status' }, 500); return false; } catch { return true; } }, 10_000, 'the client to stop');
   await sleep(1000);
@@ -145,7 +145,7 @@ test('a five-step plan with a wake point runs across a client restart with no mo
 
   // Two acts, each sent once, and nothing else in between: no model turn.
   const s = await ask({ op: 'status' });
-  assert.equal(s.sequence - sentBefore, 2, `two intents numbered: ${s.sequence - sentBefore}`);
+  assert.deepEqual([sentFirst, s.sent], [1, 1], 'one by each client'); // `sent`: by that process
   assert.deepEqual(s.unanswered, [], 'each answered');
 
   // `automation` shows the plan at its wake point; the hand-back is on the one budget's list, charged.
@@ -161,5 +161,5 @@ test('a five-step plan with a wake point runs across a client restart with no mo
   assert.equal(done.plan.status, 'done');
   const shown = await soul('plan');
   assert.deepEqual([shown.plan.status, shown.plan.done.length], ['done', 5]);
-  console.log(JSON.stringify({ k28: { plan: set.plan.id, restartedPid: [first.pid, again.pid], sent: s.sequence - sentBefore, wakePoint: item.plan, filterWake: lampWake } }));
+  console.log(JSON.stringify({ k28: { plan: set.plan.id, restartedPid: [first.pid, again.pid], sent: sentFirst + s.sent, wakePoint: item.plan, filterWake: lampWake } }));
 });

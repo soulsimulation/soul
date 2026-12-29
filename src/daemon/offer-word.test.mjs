@@ -19,7 +19,7 @@ test('the word every offer goes by answers none; its own word, `give`, `carry` a
   writeFileSync(join(home, 'kinds/.activities-test.json'), JSON.stringify(served(['dance-together', 'hug'])));
   const id = (i) => `${'a'.repeat(32)}-${i}`, sent = [], copy = { roots: () => '{}' };
   rowsOf(copy).set(id(0), { id: id(0), soul: id(0), kind: 'test:body', name: 'Me', parent: id(4) });
-  const deps = { copy, home, ME: id(0), seat: { world: 'test', grant: { counter: 0 } }, state: { sequence: 0 },
+  const deps = { copy, home, ME: id(0), seat: { world: 'test', grant: { counter: 0 } }, state: { sequence: 0 }, nextNumber: () => 1,
     logged: [{ kind: 'together', what: 'offered', touch: 'hug', offer: id(1) }, { kind: 'give', what: 'offered', offer: id(2) }, { kind: 'carry', what: 'offered', offer: id(3) }],
     ageAfter() {}, ageNow: () => ({}), heldKinds: () => ({}), groundIn: () => true, mineIn: () => [id(0)], daemon: { signedIn: true }, closing: (r) => r,
     requestAuthority: { getStore: () => null }, receiptSent() {}, awayControl: { authorize() {}, sent() {} }, send: (r) => sent.push(r), wire: { wireIntent: (_s, _c, verb, _n, _b, _e, target) => ({ verb, target }) } };

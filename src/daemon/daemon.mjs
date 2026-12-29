@@ -1331,13 +1331,14 @@ function numberAfter(newest, why = 'another client of this Soul numbered') {
 }
 /** soulsimulation/soulsimulation#11824: an act of this client's, new to the world, that the world calls an old one: another client numbered
  *  past it, and the gateway did not say so (it had started again since). The next goes under the time in seconds, as the
- *  first of a client without notes; a clock that is behind that number goes a long step up instead. */
+ *  first of a client without notes. A number of the clock's own size that is too low goes a long step up instead: the
+ *  other computer's clock is ahead, or it has taken such a step. */
 const OLD_NUMBER = 'intent.stale-seq', STEP_UP = 1e9;
-let agreed = 0; // up to here this client's numbers were too low, and are dealt with
+let agreed = 0, answeredTop = 0; // up to here this client's numbers were too low, and are dealt with; the highest of its numbers with an answer
 function numberedTooLow(world) {
   if (world <= agreed) return;
   agreed = state.sent ?? state.sequence;
-  numberAfter(Math.max(byClock(), byClock() > agreed ? 0 : agreed + STEP_UP), 'the world has answered this Soul');
+  numberAfter(agreed < STEP_UP ? Math.max(byClock(), STEP_UP) : agreed + STEP_UP, 'the world has answered this Soul');
 }
 const TOO_LOW_SAID = 'it was not done: another computer has played this Soul since, and this one numbered its acts too low. That is put right now. Send it again.';
 
@@ -2167,11 +2168,16 @@ function dial() {
       // #4978: an answer to another client of this Soul is not this one's; an own intent sent under a later sequence
       // is answered under the one its agent was told.
       if (a !== '-' && state.alias[a] === undefined && foreign(Number(a))) { counts.foreign++; save(); return; }
+      // soulsimulation/soulsimulation#11824: an act the world calls old was never done only if it is new to the world: it went on
+      // this connection, and none after it has had an answer. Else the world may have done it and dropped its answer.
+      const actOf = a === '-' ? null : state.alias[a] ?? Number(a), old = actOf !== null && Number(c) === 2 && d === OLD_NUMBER && seat.grant.actor !== 'creator';
+      const tooLow = old && answeredTop < Number(a) && Boolean(ws?.sent?.some((x) => x.world === Number(a)));
+      if (a !== '-') answeredTop = Math.max(answeredTop, Number(a));
       // #851: no answer of the act's: the world is asked, and what it says is the answer. Not a creator's edit (`askAgain`).
       if (a !== '-' && askable(state.alias[a] ?? Number(a)) && asks.read(state.alias[a] ?? Number(a), { kind: Number(c), reason: d, version: b === '-' ? null : b })) { save(); return; }
       // Refused by the gateway before the world took it: the other client may number it. One asked about again (soul#849)
       // is this client's own, still under way from a socket it had before: its answer comes under it, and is read.
-      const tooLow = a !== '-' && Number(c) === 2 && d === OLD_NUMBER && seat.grant.actor !== 'creator';
+      if (old && !tooLow && askable(actOf) && state.unanswered.includes(actOf)) { asks.lost(actOf, d); save(); return; }
       if (tooLow) numberedTooLow(Number(a));
       if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use') && !(d === 'intent.seq-in-use' && editsWaiting.get(Number(a))?.asks)) lent(Number(a));
       if (a !== '-' && state.alias[a] !== undefined) {
@@ -5431,7 +5437,7 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
     const first = isCurrent(await ageAfter(), CURRENT_MS) || refused ? riseBefore(keep, { refused }) : null;
     return first ? [candidateOf(first.act)] : null;
   },
-  numbers: () => ({ sequence: state.sequence, sent: state.sent ?? 0, unanswered: state.unanswered }),
+  numbers: () => ({ sequence: state.sequence, next: nextNumber(), sent: state.sent ?? 0, unanswered: state.unanswered }),
   achieved: (a, reason) => a === 1 || (a === 4 && achievedOf(4, reason)),
   worldDeadline: (time) => {
     const clock = clockOf(copy), at = nextWorldTime(time, calendarOf(copy), clock ? worldNow(clock) : null);

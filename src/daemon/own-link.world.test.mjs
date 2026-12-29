@@ -231,13 +231,15 @@ test('a Soul in the world with no name is never asked: an act it set for a momen
     assert.deepEqual([arrived, state.sequence > 0, state.sequence], [true, true, state.sent]);
     if (k > 1) writeFileSync(s.rt.state, JSON.stringify(state));
     if (k > 2) for (const f of [s.rt.copy, s.rt.copyHead]) rmSync(f, { force: true });
+    let sentAs;
     proxy.hold(); // its moment comes before the world has answered the new client
     try {
       await cli(SOULS, s.home, ['status']);
       const line = await until('its moment', () => /schedule: \S+ (?:sent as|not sent|stopped|missed).*/.exec(readFileSync(s.rt.log, 'utf8'))?.[0], 30_000);
-      assert.match(line, /sent as 2 /, left);
+      sentAs = Number(/sent as (\d+) /.exec(line)?.[1]);
+      assert.ok(sentAs > 0, `${left}: ${line}`);
     } finally { proxy.release(); }
-    assert.ok(!(await ended(s, 2)).some((x) => x.answer === 'refused'), left);
+    assert.ok(!(await ended(s, sentAs)).some((x) => x.answer === 'refused'), left);
     await ask(s, { op: 'stop' });
   }
 });

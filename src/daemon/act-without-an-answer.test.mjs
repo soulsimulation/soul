@@ -40,15 +40,17 @@ function town() {
  * `how(n)` says what becomes of the pay sent under `n`: `done` (done, and the answer lost: the gateway's own bare word),
  * `refused` (as `done`, but the world refused it), `lost` (it never came), `slow` (done `slow.ms` later), `quiet` (the
  * world answers nothing, not the question either). `old`: a gateway that knows no question under a used number.
+ * `replays`: an act the world says at once, as a client signs in, that it is too old to answer again.
  * `past`: the newest number the world has answered of this Soul's before; at or below it, it keeps no answer any more.
  */
-function world(roots, how, { old = false, past = 0 } = {}) {
+function world(roots, how, { old = false, past = 0, replays } = {}) {
   const w = { paid: 0, asked: [], slow: { ms: 700 } }, answers = new Map(), open = new Map();
   const say = (bytes) => { try { roots.push(bytes); } catch { /* the socket is gone: the answer is lost */ } };
   const frame = (a) => encode(new Map([[1, [new Uint8Array(16), at(1), 1, roots.now.version]], [2, map(a)]]));
   const done = (actor, n) => { w.paid++; return frame({ 1: actor, 2: n, 3: 1, 4: at(1000 + n), 5: [] }); };
   const refusal = (actor, n, reason, words) => ({ 1: actor, 2: n, 3: 2, 4: reason, 5: [new Uint8Array(16), at(1), 1, 1], ...(words ? { 8: Buffer.from(words) } : {}) });
   const no = (...x) => frame(refusal(...x)), own = (...x) => encode(new Map([[2, map(refusal(...x))]])); // a gateway's own has no version (engine `gatewayd/src/socket.rs`)
+  if (replays) roots.signedIn = () => say(no(at(90), replays, 'intent.stale-seq'));
   roots.sent = { push(bytes) {
     const m = decode(bytes);
     if (!m.has(2) || !m.has(5)) return;
@@ -121,7 +123,7 @@ async function wren(t, how, o) {
     }
     return told;
   };
-  return { w, souls, pays, ask, until, again };
+  return { w, souls, pay, pays, ask, until, again };
 }
 
 /** The first pay goes `what`'s way, the ones after it are done and answered. */
@@ -145,9 +147,14 @@ test('a home with no notes of a Soul that has acted before: its first act is don
   assert.equal(c.w.paid, 1);
 });
 
-for (const [what, past] of [['by the clock', () => Math.floor(Date.now() / 1000)], ['ahead of this one\'s clock', () => Math.floor(Date.now() / 1000) + 86_400]]) {
+const byClock = () => Math.floor(Date.now() / 1000);
+for (const [what, past, most] of [['by the clock', () => byClock(), 2], ['a day ahead of this one\'s clock', () => byClock() + 86_400, 3], ['a step ahead', () => byClock() + 1e9, 3]]) {
   test(`notes older than what another computer numbered since, ${what}: an act is refused in plain words, and soon one is done`, async (t) => {
-    const c = await wren(t, () => 'fine', { past: past(), notes: { cursor: null, sequence: 500, sent: 500, unanswered: [] } }), told = await c.pays(3);
+    const c = await wren(t, () => 'fine', { past: past(), notes: { cursor: null, sequence: 500, sent: 500, unanswered: [] } }), told = [];
+    while (told.length < most && told.at(-1)?.phase !== 'done') {
+      if (told.length) await new Promise((ok) => setTimeout(ok, 1100)); // an agent takes its time: the clock goes on
+      told.push(...await c.pays(1));
+    }
     assert.equal(told.at(-1).phase, 'done', said(told));
     assert.ok(told.slice(0, -1).every((a) => a.code === 'intent.stale-seq' && /was not done.*Send it again/.test(a.detail)), said(told));
     assert.equal(c.w.paid, 1);
@@ -157,6 +164,14 @@ for (const [what, past] of [['by the clock', () => Math.floor(Date.now() / 1000)
     assert.ok((await c.ask('status')).sequence > sent);
   });
 }
+
+test('the world keeps an old act\'s answer no longer and says so to a client that has just started: never "not done"', async (t) => {
+  const c = await wren(t, () => 'fine', { replays: 507, notes: { cursor: null, sequence: 520, sent: 520, unanswered: [507] } });
+  const heard = await c.until('its end', async () => (await c.ask('events', { since: 0 })).events.find((e) => e.sequence === 507));
+  assert.deepEqual([heard.reason, /not done/.test(heard.detail)], ['act.not-known', false], JSON.stringify(heard));
+  assert.equal((await c.pay()).phase, 'done');
+  assert.equal((await c.ask('status')).sequence, 521, 'and it numbers on as before');
+});
 
 test('an act that never came is said not to be done, and only then is it done again', async (t) => {
   const c = await wren(t, first('lost')), told = await c.pays();
