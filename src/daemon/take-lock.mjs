@@ -40,3 +40,9 @@ export function takeLock(lock, soul, { holds = clientHolds } = {}) {
   }
   return { held: null };
 }
+
+/**
+ * The process that took this one's lock over since `takeLock`, or null. Between the last look at a dead lock and its
+ * removal another start may still slip in; so a client looks once more before it listens, and the one whose lock is gone ends.
+ */
+export const lostTo = (lock) => { const { pid } = now(lock); return Number.isSafeInteger(pid) && pid !== process.pid ? pid : null; };

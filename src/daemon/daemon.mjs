@@ -170,7 +170,7 @@
 import { closeSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { takeLock } from './take-lock.mjs';
+import { lostTo, takeLock } from './take-lock.mjs';
 import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
 import { roamsBy } from '../brief/roams.mjs';
@@ -348,12 +348,13 @@ const log = (line) => ended || logLine(line);
 const busy = makeBusy({ log });
 
 // --- One per Soul ---------------------------------------------------------------------------------------------
+const runsAlready = (pid) => {
+  process.stderr.write(pid === null ? `daemon-already-running: ${soul}'s lock could not be taken\n` : `daemon-already-running: ${soul} has a daemon, pid ${pid}\n`);
+  process.exit(3);
+};
 {
   const got = takeLock(rt.lock, soul);
-  if (got.held !== undefined) {
-    process.stderr.write(got.held === null ? `daemon-already-running: ${soul}'s lock could not be taken\n` : `daemon-already-running: ${soul} has a daemon, pid ${got.held}\n`);
-    process.exit(3);
-  }
+  if (got.held !== undefined) runsAlready(got.held);
   if (got.left) log(got.left);
 }
 // The owner's quit marker ends with this start: Away never starts a quit daemon, so whoever started it is the owner.
@@ -5615,6 +5616,7 @@ let copySaver;
   if (!loaded && saved.why !== 'none') setAside(rt);
   copySaver = new CopySaver({ paths: rt, identity, copy, loaded, log, ended: () => ended });
 }
+{ const pid = lostTo(rt.lock); if (pid !== null) runsAlready(pid); }
 rmSync(rt.socket, { force: true });
 beat(); // before the first answer, so it lists what was missed while off
 const beating = setInterval(() => { busy.time('beat', beat); garbage.look(); }, BEAT_MS);

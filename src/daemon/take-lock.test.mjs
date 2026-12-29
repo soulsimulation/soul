@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { bornHere } from '../home/holder.mjs';
-import { takeLock } from './take-lock.mjs';
+import { lostTo, takeLock } from './take-lock.mjs';
 
 const SOUL = 's_lock', OTHER = 2 ** 30 + 1;
 const folder = (t) => { const dir = mkdtempSync(join(tmpdir(), 'souls-lock-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return join(dir, 'daemon.lock'); };
@@ -38,4 +38,7 @@ test('a free lock is made, and a dead one taken over: it names this process and 
   writeFileSync(lock, JSON.stringify({ pid: 2 ** 30, soul: SOUL }));
   assert.match(takeLock(lock, SOUL).left, /^took over the lock left by process 1073741824, which has ended$/);
   assert.equal(read(lock).pid, process.pid);
+  assert.equal(lostTo(lock), null);
+  writeFileSync(lock, JSON.stringify({ pid: OTHER, soul: SOUL }));
+  assert.equal(lostTo(lock), OTHER, 'another start slipped in: this one ends before it listens');
 });
