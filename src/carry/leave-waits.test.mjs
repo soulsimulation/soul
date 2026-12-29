@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { lineOf } from '../daemon/stream-lines.mjs';
-import { keptLeave, leaveStands, memberWaitNote, memberWaitOf, EARLY_MS, MemberWaits, memberWaitWords } from './leave-waits.mjs';
+import { BACKS_OUT, keptLeave, leaveStands, memberWaitNote, memberWaitOf, EARLY_MS, MemberWaits, memberWaitWords } from './leave-waits.mjs';
 import { loadWaitNote, loadWaitOf, standsOf } from './load-waits.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x59, s.length >> 8, s.length & 255]), Buffer.from(s)]).toString('hex');
@@ -45,6 +45,24 @@ test('the rest of the crew hear that its work waits, with a command only where t
   assert.deepEqual(told(blocked(boBody, [cyBody])), { kind: 'activity', what: 'crew-waits', activity: crew, note: `your crew's work waits: Bo (${boBody}) stands in the way`, next: `ask them to step aside: \`say --to ${boBody} "<words>"\`` });
   assert.equal(told(blocked('souls:somebody', [])).next, undefined);
   assert.equal(lineOf(told(blocked('souls:somebody', [])), {}).try, undefined);
+});
+
+test('a build that goes another way by itself says so to its members, as news that ends no wait and calls nobody (soulsimulation/soulsimulation#11485)', () => {
+  const waits = new MemberWaits(), rows = world(), build = id(11), says = () => true;
+  rows.set(build, { id: build, kind: 'mars:build', members: [{ role: 'builder', body: meBody, soul: me }] });
+  const words = 'ab:7: its crew gets no further with it. Its crew carries it back to where it lay and sets it down there. The build takes another step first and comes back to this one later. For 90 s nothing had got done, stopped by carry.unbalanced: the load would tip here';
+  const more = words.replace('the load would tip here', 'ab:7 is held by ab:11 beside ab:7, and the load would tip here');
+  const out = (activity, said = words) => ({ name: 'souls:member-waiting', fields: { 1: activity, 2: hex(BACKS_OUT), 3: Buffer.concat([Buffer.from([0x59, 1, said.length - 256]), Buffer.from(said)]).toString('hex') } });
+  assert.equal(waits.heard(blocked(boBody), rows, mine, says)?.what, 'leave-waits');
+  const note = waits.heard(out(build), rows, mine, says);
+  assert.deepEqual([note.kind, note.what, note.activity, note.next], ['build', 'another-way', build, undefined]);
+  assert.match(note.note, /^your crew gets no further with a part, and you need not do anything: "beam \(.*-7\): its crew gets no further with it\. Its crew carries it back to where it lay/);
+  assert.match(note.note, /takes another step first and comes back to this one later/);
+  assert.match(note.note, /stopped by carry\.unbalanced: the load would tip here"$/, 'which step had failed stands last, and whole');
+  assert.equal(lineOf(note, {}).try, undefined, 'nothing to do');
+  assert.ok(waits.holds(crew, rows, mine), 'the leave that waits still does');
+  assert.match(waits.heard(out(build, more), rows, mine, says).note, /the load would tip here"$/, 'also with the names of what it names');
+  assert.equal(waits.heard(out(build), rows, [hidden], says), null, 'nobody else hears it');
 });
 
 test('a wait is said once, again when this Soul\'s own leave joins it, and its line goes when it is over', () => {

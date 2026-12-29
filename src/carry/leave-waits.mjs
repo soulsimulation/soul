@@ -10,6 +10,9 @@ import { LEAVE_KEPT, loadWaitWords, shown, stillWhy } from './load-waits.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
 export const MEMBER_WAITS = 'souls:member-waiting';
+/** soulsimulation/soulsimulation#11485: the name under which the world says that a build which got nothing done with a part goes another way by
+ *  itself: what its crew does with that part, and which step had failed. No wait, and nothing for a member to do. */
+export const BACKS_OUT = 'member.backs-out';
 const ID = /^[0-9a-f]{32}-\d+$/;
 const idIn = (v) => (ID.test(String(v ?? '')) ? v : null);
 const inCrew = (rows, id, mine) => Boolean(rows.get(id)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
@@ -71,6 +74,11 @@ export function memberWaitNote(rows, w, mine = []) {
   return { kind: 'activity', what: leave ? 'leave-waits' : 'crew-waits', activity: w.activity, note: `${leave ? 'your leave waits' : 'your crew\'s work waits'}: ${why}`, ...(next ? { next } : {}) };
 }
 
+/** What a member of a build is told when it goes another way by itself (`BACKS_OUT`), or finds none yet and keeps the part in hand: news for `events`,
+ *  which calls nobody. The world's words are not cut again once the names are in: the step that failed stands last. */
+export const backsOutNote = (rows, w) => ({ kind: 'build', what: 'another-way', activity: w.activity,
+  note: `your crew gets no further with a part, and you need not do anything: ${waitSaid(w.words, rows.values(), Infinity)}` });
+
 /** The lines `memberWaitNote` makes. */
 export const isMemberWait = (what) => what === 'leave-waits' || what === 'crew-waits';
 
@@ -88,6 +96,7 @@ export class MemberWaits {
   heard(ev, rows, mine, build = () => false, { sequence = null, at = Date.now() } = {}) {
     const w = memberWaitOf(ev);
     if (!w) return null;
+    if (w.why === BACKS_OUT) return inCrew(rows, w.activity, mine) ? backsOutNote(rows, w) : null;
     const was = this.now.get(w.activity);
     this.now.delete(w.activity);
     this.early.delete(w.activity);
