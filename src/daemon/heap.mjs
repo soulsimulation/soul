@@ -49,7 +49,7 @@ export const ANSWER_MS = 5000;
  * of the quiet time.
  */
 export function givesBack({ inUse = () => false, count = () => {}, log = () => {}, quietMs = QUIET_MS, answerMs = ANSWER_MS, mostMs = HELD_MOST_MS, collect = collector(), room = roomNow, now = () => performance.now() } = {}) {
-  let commands = 0, last = now(), done = false, off = false;
+  let commands = 0, last = now(), done = false, off = false, owed = false;
   const never = (why) => { off = true; log(`memory: ${why}; this client keeps its garbage until it is started anew`); };
   const quiet = () => {
     if (off || done || commands > 0 || now() - last < quietMs) return false;
@@ -62,7 +62,8 @@ export function givesBack({ inUse = () => false, count = () => {}, log = () => {
     if (!quiet()) return;
     done = true;
     if (!run) { off = true; return; }
-    if (room() < ROOM_WORTH) return;
+    if (!owed && room() < ROOM_WORTH) return;
+    owed = false;
     const t0 = performance.now();
     let late;
     try {
@@ -79,5 +80,7 @@ export function givesBack({ inUse = () => false, count = () => {}, log = () => {
       try { return await run(); } finally { commands--; last = now(); done = false; }
     },
     look() { if (quiet()) setImmediate(goBack); },
+    /** Something large was let go while nothing was asked (`find`'s index): once more, however small the room for new objects. */
+    again() { done = false; owed = true; },
   };
 }
