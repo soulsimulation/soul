@@ -1,0 +1,1 @@
+`reap` and `away off` end only a program they are sure is a Soul's: a turn known by its process number alone is named, not ended. A turn's record that was cut off no longer stops Away for good, and `away status` says why no turn starts.

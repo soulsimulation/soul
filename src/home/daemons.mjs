@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { childAlive, childRecord, sharedTable, stopOwnedChild, windowsTable } from '../away/process.mjs';
+import { childAlive, childRecord, sharedTable, stopOwnedChild, unproven, windowsTable } from '../away/process.mjs';
 import { alive, area } from '../away/state.mjs';
 import { THIS_HOME_ONLY, clientOf, outdated, soulsWithTokens } from './home.mjs';
 
@@ -74,12 +74,13 @@ export function reapReason({ home, soul, client }) {
   return null;
 }
 
-/** An Away turn's process group still running while no dispatcher holds the turn: `{home, pid}`, or null. */
+/** An Away turn's process group still running while no dispatcher holds the turn: `{home, pid}`, or null; with `say` when
+ *  only its number is known, which `reap` never ends (`unproven`). */
 export function orphanChild(home, options = {}) {
   let child; try { child = childRecord(home); } catch { return null; }
   if (!child || !childAlive(home, options)) return null;
   const owner = readJson(join(area(home), 'turn.lock', 'owner.json'));
-  return alive(owner.pid) ? null : { home, pid: child.pid };
+  return alive(owner.pid) ? null : { home, ...(unproven(home, options) ?? { pid: child.pid }) };
 }
 
 /** The homes to look in for orphaned turns: each daemon's, and the one this command runs in. */
@@ -107,6 +108,9 @@ export function reapable({ home, list = processes, ...given } = {}) {
   return { daemons, children, ...(otherHomes === undefined ? {} : { otherHomes }) };
 }
 
+/** Whether `reap` would end anything of what `reapable` found: a turn it only says (`unproven`) sends nobody to it. */
+export const reaps = ({ daemons = [], children = [] }) => daemons.length > 0 || children.some((c) => !c.say);
+
 /** `daemons`: every daemon across homes (`reachOf`), each asked for its status when it answers. Starts none, stops none. */
 export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status', peek: true }, 1500), ...given } = {}) {
   const options = shared(given), { rows, otherHomes } = reachOf(home, list(options));
@@ -126,32 +130,46 @@ export async function daemons({ home, list = processes, ask = (r) => request(soc
   }));
   const children = homesOf(rows, home).map((h) => orphanChild(h, options)).filter(Boolean);
   return { ok: true, daemons: out, orphanTurns: children,
-    ...(out.some((d) => d.reap) || children.length ? { then: '`reap` stops each daemon with a reason and each orphaned turn' } : {}),
+    ...(reaps({ daemons: out.filter((d) => d.reap), children }) ? { then: '`reap` stops each daemon with a reason and each orphaned turn' } : {}),
     ...(otherHomes === undefined ? {} : { otherHomes }),
     note: `${otherHomes === undefined ? 'Every Souls daemon of this computer\'s user, in every home.' : leftOut(otherHomes)} lastCommand is null for a daemon from before 0.155 or one not answering.` };
 }
 
+/** Whether `r`, read later, is still the daemon `was`: the same command at the same number, not started since. */
+const same = (was, r) => ['pid', 'home', 'soul'].every((k) => r[k] === was[k]) && ['version', 'digest'].every((k) => r.client?.[k] === was.client?.[k])
+  && !(Number.isFinite(r.upS) && Number.isFinite(was.upS) && r.upS < was.upS);
+
 /**
  * `reap`: stops each daemon `reapable` names, by its socket's `stop` (`quit` for a retired Soul), else by a TERM to
  * its pid when it does not answer; and each orphaned turn's process group. Gives what it stopped.
+ *
+ * Asking takes seconds, and a daemon that ends meanwhile leaves its number for the system to give to another program: the
+ * process table is read again right before the TERM, and only the same daemon gets it. A turn known by its number alone
+ * (`unproven`) is never ended, and said in `failed`.
  */
 export async function reap({ home, list = processes, ask = (r, req) => request(socketOf(r.home, r.soul), req, 5000), kill = process.kill, ...options } = {}) {
-  const found = reapable({ home, list, ...options }), stopped = [], failed = [], { otherHomes } = found;
+  let first = [];
+  const found = reapable({ home, list: (o) => (first = list(o)), kill, ...options }), stopped = [], failed = [], { otherHomes } = found;
   for (const d of found.daemons) {
     try {
       const a = await ask(d, { op: 'stop', ...(d.reason === 'retired' ? { quit: true } : {}) });
       if (a?.ok !== true) throw new Error('refused');
       stopped.push({ ...d, by: 'stop' });
     } catch {
-      try { kill(d.pid, 'SIGTERM'); stopped.push({ ...d, by: 'term' }); }
+      try {
+        const was = first.find((r) => r.pid === d.pid), { table, ...afresh } = options;
+        if (!list(afresh).some((r) => same(was, r))) { stopped.push({ ...d, by: 'gone' }); continue; }
+        kill(d.pid, 'SIGTERM'); stopped.push({ ...d, by: 'term' });
+      }
       catch (e) { if (e.code === 'ESRCH') stopped.push({ ...d, by: 'gone' }); else failed.push({ ...d, code: e.code ?? 'not-stopped' }); }
     }
   }
   const children = [];
   for (const c of found.children) {
-    const ok = await (options.stopChild ?? stopOwnedChild)(c.home, options);
+    if (c.say) { failed.push(c); continue; }
+    const ok = await (options.stopChild ?? stopOwnedChild)(c.home, { kill, ...options });
     (ok ? children : failed).push({ ...c, ...(ok ? {} : { code: 'away-child-still-running' }) });
   }
   return { ok: failed.length === 0, stopped, orphanTurnsStopped: children, failed, ...(otherHomes === undefined ? {} : { otherHomes }),
-    say: (stopped.length || children.length ? `Stopped ${stopped.length} daemon(s) and ${children.length} orphaned away turn(s). A Soul whose client was old starts the home's own at its next command.` : 'Nothing to reap.') + (otherHomes === undefined ? '' : ` ${leftOut(otherHomes)}`) };
+    say: (stopped.length || children.length ? `Stopped ${stopped.length} daemon(s) and ${children.length} orphaned away turn(s). A Soul whose client was old starts the home's own at its next command.` : 'Nothing to reap.') + failed.filter((f) => f.say).map((f) => ` ${f.say}`).join('') + (otherHomes === undefined ? '' : ` ${leftOut(otherHomes)}`) };
 }

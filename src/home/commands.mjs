@@ -14,7 +14,7 @@ import { localId, pair } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { accountCommand, accountList, accountPair, connectedAccounts, hasAccount, soulProfile, soulRetire, soulRetireWait, soulRevoke } from '../account/account.mjs';
 import { readAwayReview, cancelIntention } from './away-review.mjs';
-import { daemons, reap, reapable } from './daemons.mjs';
+import { daemons, reap, reapable, reaps } from './daemons.mjs';
 import { proxySettings } from './fetch.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
@@ -384,7 +384,7 @@ export async function doctor(home, options = {}) {
   const unreachable = worlds.filter((w) => w.checked === 'unreachable').map((w) => w.world);
   // #5893: daemons in any home and away turns that `reap` would stop; reported here, never stopped.
   let reaping; try { reaping = reapable({ home, ...options }); } catch (e) { reaping = { unavailable: e.code ?? 'process-table-unreadable' }; }
-  const toReap = reaping.daemons?.length || reaping.children?.length ? { then: 'reap' } : {};
+  const toReap = reaps(reaping) ? { then: 'reap' } : {};
   return { ok: true, healthy: !noToken.length && !orphanCredentials.length && !unreachable.length, locksCleared, noToken, orphanCredentials, worlds, unreachable, reap: { ...reaping, ...toReap } };
 }
 
