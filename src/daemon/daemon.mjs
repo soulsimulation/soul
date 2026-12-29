@@ -2182,7 +2182,7 @@ function dial() {
       if (a !== '-' && Number(c) === 2 && (d === 'agent.replaced' || d === 'intent.seq-in-use') && !(d === 'intent.seq-in-use' && editsWaiting.get(Number(a))?.asks)) lent(Number(a));
       if (a !== '-' && state.alias[a] !== undefined) {
         const told = state.alias[a];
-        if (Number(c) !== 3) delete state.alias[a];
+        if (Number(c) !== 3) { delete state.alias[a]; lent(Number(a)); } // its end again is no answer to the act that has this number here
         a = String(told);
       }
       if (a !== '-') {

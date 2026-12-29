@@ -41,15 +41,18 @@ function town() {
  * `refused` (as `done`, but the world refused it), `lost` (it never came), `slow` (done `slow.ms` later), `quiet` (the
  * world answers nothing, not the question either). `old`: a gateway that knows no question under a used number.
  * `replays`: an act the world says at once, as a client signs in, that it is too old to answer again.
+ * `ends`: an act the world says twice that it has done, as soon as it is asked about both this one and the next, which it
+ * refuses after that; `late`: the gateway's own bare word for the first one comes before.
  * `past`: the newest number the world has answered of this Soul's before; at or below it, it keeps no answer any more.
  */
-function world(roots, how, { old = false, past = 0, replays } = {}) {
+function world(roots, how, { old = false, past = 0, replays, ends, late: lateFirst } = {}) {
   const w = { paid: 0, asked: [], slow: { ms: 700 } }, answers = new Map(), open = new Map();
   const say = (bytes) => { try { roots.push(bytes); } catch { /* the socket is gone: the answer is lost */ } };
   const frame = (a) => encode(new Map([[1, [new Uint8Array(16), at(1), 1, roots.now.version]], [2, map(a)]]));
   const done = (actor, n) => { w.paid++; return frame({ 1: actor, 2: n, 3: 1, 4: at(1000 + n), 5: [] }); };
   const refusal = (actor, n, reason, words) => ({ 1: actor, 2: n, 3: 2, 4: reason, 5: [new Uint8Array(16), at(1), 1, 1], ...(words ? { 8: Buffer.from(words) } : {}) });
   const no = (...x) => frame(refusal(...x)), own = (...x) => encode(new Map([[2, map(refusal(...x))]])); // a gateway's own has no version (engine `gatewayd/src/socket.rs`)
+  if (lateFirst) roots.signedIn = () => say(own(at(90), ends, 'act.timed-out'));
   if (replays) roots.signedIn = () => say(no(at(90), replays, 'intent.stale-seq'));
   roots.sent = { push(bytes) {
     const m = decode(bytes);
@@ -57,6 +60,10 @@ function world(roots, how, { old = false, past = 0, replays } = {}) {
     const actor = m.get(1), verb = m.get(2), n = Number(m.get(5)), late = () => say(own(actor, n, 'act.timed-out'));
     if (verb === 'souls:cancel' && Number(m.get(10)) === n) {
       w.asked.push(n);
+      if (ends) {
+        if (w.asked.includes(ends) && w.asked.includes(ends + 1) && w.paid === 0) for (const a of [done(actor, ends), done(actor, ends), no(actor, ends + 1, 'coins.too-few')]) say(a);
+        return;
+      }
       if (old) return say(own(actor, n, 'intent.seq-in-use'));
       if (how(n) === 'quiet') return;
       if (open.has(n)) return open.get(n).push(say);
@@ -172,6 +179,16 @@ test('the world keeps an old act\'s answer no longer and says so to a client tha
   assert.equal((await c.pay()).phase, 'done');
   assert.equal((await c.ask('status')).sequence, 521, 'and it numbers on as before');
 });
+
+// Another computer played this Soul meanwhile, so its acts 41 and 42 went to the world as 42 and 43.
+for (const late of [false, true]) {
+  test(`the end of a renumbered act comes twice${late ? ", after the gateway's word that it is late" : ''}: the act that has its number is not told of it`, async (t) => {
+    const c = await wren(t, () => 'fine', { ends: 42, late, notes: { cursor: null, sequence: 43, sent: 43, unanswered: [41, 42], alias: { 42: 41, 43: 42 }, foreign: [[41, 41]] } });
+    const heard = await c.until('both ends', async () => { const e = (await c.ask('events', { since: 0 })).events.filter((x) => x.sequence === 41 || x.sequence === 42); return e.some((x) => x.reason === 'coins.too-few') && e; });
+    assert.deepEqual(heard.map((x) => [x.sequence, x.answer, x.reason]), [[41, 1, undefined], [42, 2, 'coins.too-few']], JSON.stringify(heard));
+    assert.deepEqual((await c.ask('status')).unanswered, []);
+  });
+}
 
 test('an act that never came is said not to be done, and only then is it done again', async (t) => {
   const c = await wren(t, first('lost')), told = await c.pays();
