@@ -307,3 +307,19 @@ test('retired is read from either row: such a Soul leaves its name free, and its
     assert.equal(select('Ada', [B, C]), B, at);
   }
 });
+
+test('an upgraded Soul is adopted again by its id or its new name, with the account id its earlier row holds', async (t) => {
+  const tried = async (earlier, own, args) => {
+    const { home, sent, io } = account(t, [{ id: grant(A), name: 'Saffron', world: 'garden' }]), file = join(home, 'config.json'), config = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...config, souls: { s_former: { name: 'Ada', account: earlier }, [A]: { id: A, name: 'Saffron', ...own }, [B]: config.souls[B] } }), { mode: 0o600 });
+    const no = await homeCommand(home, 'adopt', args, { io }).then(() => null, (e) => e.code); // the made-up account gives no login
+    return sent.some(([path, body]) => path === '/v1/agent/account/pair' && body.soul === grant(A)) ? 'asked' : no;
+  };
+  for (const word of [A, 's_former', 'Saffron']) for (const as of [[], ['--as', 'main']]) {
+    assert.equal(await tried('acct_owner', {}, [word, url, ...as]), 'asked', `${word} ${as}`);
+    assert.equal(await tried('acct_gone', {}, [word, url, ...as]), 'asked', `an account not connected here: ${word} ${as}`);
+  }
+  assert.equal(await tried('acct_owner', { account: 'main' }, [A, url]), 'asked');
+  assert.equal(await tried('acct_owner', { account: 'gone' }, [A, url]), 'account-not-connected', 'what its own row says still holds');
+  assert.equal(await tried('acct_owner', { account: 'gone' }, [A, url, '--as', 'main']), 'account-mismatch');
+});

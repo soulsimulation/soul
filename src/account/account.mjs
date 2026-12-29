@@ -134,9 +134,16 @@ export async function accountList(home, explicit, io = {}) {
 const idForm = (word) => /^(?:s_|soul-)[0-9a-f]{32}-\d+$/i.test(word ?? '');
 /** The rows a word names: by `id`, or by name. `byId`: the home knows the word as an id (commands.mjs `idOf`), and a word of an id's own form is one anyway: neither ever means a name. */
 const called = (rows, word, id, byId = false) => rows.filter((s) => s.id === id || (!byId && !idForm(word) && s.name?.toLowerCase() === word?.toLowerCase()));
+/** The connection a Soul's row (`soulRowsOf`) belongs to, by its alias here. The earlier client wrote the account's id instead: that is the
+ *  alias connected to it, and with none, no word on any. What today's row itself says is never dropped. */
+function accountKept(c, row, as) {
+  const kept = row?.account, is = (k) => c.accounts?.[k]?.accountId === kept && !c.accounts[k].operator;
+  if (kept === undefined || Object.hasOwn(c.accounts ?? {}, kept)) return kept;
+  return [as, c.activeAccount, ...Object.keys(c.accounts ?? {})].find(is) ?? c.souls?.[row.id]?.account;
+}
 export async function accountPair(home, named, url, { as, move = false, fresh = false, look, byId = false, send = fetchFresh, get = fetchFresh } = {}) {
   const c = read(home, 'config.json');
-  const tag = called(Object.values(soulRowsOf(home, c)), named, named, byId)[0]?.account;
+  const tag = accountKept(c, called(Object.values(soulRowsOf(home, c)), named, named, byId)[0], as);
   if (tag && as && tag !== as) fail('account-mismatch', 'this Soul belongs to a different connected account');
   const a = await connection(home, tag ?? as, { get });
   const listed = await post(a.address, '/v1/agent/account', {}, a.token, send);
