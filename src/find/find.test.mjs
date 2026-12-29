@@ -1,9 +1,10 @@
 // The ported scoring (Engine v2 R7, #2701): catalog.mjs's cases, on the copy's rows.
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
-import { INDEX_SLICE, SPREAD_MIN_M, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
+import { INDEX_KEEP_MS, INDEX_SLICE, SPREAD_MIN_M, find, findLimit, fold, indexKept, whenIndexGoes, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -133,6 +134,58 @@ test('soulsimulation/soulsimulation#11592: a book to read: of the book itself an
 
 /** The turns of the loop an index of `n` rows takes to build. */
 const built = async (n) => { for (let i = 0; i <= Math.ceil(n / INDEX_SLICE); i++) await new Promise(setImmediate); };
+
+test('soulsimulation/soulsimulation#6444 S1: an index no find has read for ten minutes is let go, and built again by the next with the same answers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const many = new Map([...rows, ...Array.from({ length: 2 * INDEX_SLICE }, (_, i) => row(`t${i}`, `tree ${i}`, 'eden:tree'))].map((r) => [r.id, r]));
+  const kinds = { 'core-chair': { card: { category: 'furniture' } } }, asked = ['chair', 'library', 'reading room', 'tree 7', 'zeppelin'];
+  let gone = 0;
+  whenIndexGoes(() => { gone++; });
+  t.after(() => whenIndexGoes(() => {}));
+  const ask = (of = many) => asked.map((w) => find(of, w, { kinds }));
+  const first = ask();
+  await built(many.size);
+  assert.deepEqual(ask(), first, 'from the index');
+  t.mock.timers.tick(INDEX_KEEP_MS - 1);
+  assert.ok(indexKept(kinds), 'kept until the ten minutes are over');
+  find(many, 'chair', { kinds });
+  t.mock.timers.tick(INDEX_KEEP_MS - 1);
+  assert.ok(indexKept(kinds), 'a find starts the ten minutes again');
+  t.mock.timers.tick(1);
+  assert.ok(!indexKept(kinds), 'then it is let go');
+  assert.equal(gone, 1, 'and said once');
+  assert.deepEqual(ask(), first, 'answered row by row while it is built again');
+  const more = new Map(many).set('e_new', row('e_new', 'zeppelin mast', 'eden:mast')); // a sync brings a change meanwhile
+  assert.deepEqual(find(more, 'zeppelin', { kinds }).found.map((x) => x.id), ['e_new'], 'while it is being built');
+  await built(many.size);
+  assert.deepEqual(ask(), first, 'and from the new index');
+  assert.deepEqual(find(more, 'zeppelin', { kinds }).found.map((x) => x.id), ['e_new'], 'which follows the change');
+  t.mock.timers.tick(INDEX_KEEP_MS);
+  assert.ok(!indexKept(kinds), 'the new one goes too');
+});
+
+test('soulsimulation/soulsimulation#6444 S1: what a find left behind goes with the index, the rows\' words too', () => {
+  const code = `import { INDEX_KEEP_MS, find, whenIndexGoes } from ${JSON.stringify(new URL('./find.mjs', import.meta.url).href)};
+    const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === INDEX_KEEP_MS ? 300 : ms, ...a); // ten minutes are 0.3 s here
+    const heap = async () => { for (let i = 0; i < 3; i++) { gc(); await new Promise((ok) => real(ok, 5)); } return process.memoryUsage().heapUsed / 1048576; };
+    const many = new Map(Array.from({ length: 8000 }, (_, i) => ['t' + i, { id: 't' + i, name: 'tree number ' + i, kind: 'eden:tree', aliases: ['oak ' + i, 'grove ' + i], path: ['World', 'Wood ' + i % 50] }])), kinds = {};
+    find(new Map(), 'oak', { kinds: {} });
+    const before = await heap(); find(many, 'oak', { kinds }); await new Promise((ok) => real(ok, 100)); const held = await heap();
+    const open = setInterval(() => {}, 1000); await new Promise((ok) => { whenIndexGoes(ok); find(many, 'oak', { kinds }); }); clearInterval(open); const after = await heap();
+    console.log(JSON.stringify([held - before, after - before, many.size]));`;
+  const r = spawnSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const [held, after] = JSON.parse(r.stdout);
+  assert.ok(held > 10, `a find left ${held.toFixed(1)} MB`);
+  assert.ok(after < held * 0.15, `${after.toFixed(1)} MB of ${held.toFixed(1)} left`);
+});
+
+test('soulsimulation/soulsimulation#6444 S1: an index that is kept does not hold a process open', () => {
+  const code = `import { find, indexKept } from ${JSON.stringify(new URL('./find.mjs', import.meta.url).href)}; const kinds = {};
+    find(new Map([['a', { id: 'a', name: 'oak', kind: 'eden:tree', path: ['World'] }]]), 'oak', { kinds }); console.log(indexKept(kinds));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 20_000 });
+  assert.deepEqual([r.status, r.signal, r.stdout.trim()], [0, null, 'true'], r.stderr);
+});
 
 test('#5010 follow-up: a find on the copy\'s rows by id reads only the rows its words can hit, not every row', async () => {
   // Eden's 9,588 rows were all scored at every find. Each row here counts the reads of its fields.
