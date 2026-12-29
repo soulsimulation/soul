@@ -90,7 +90,8 @@ function roster(home) {
     const world = Object.keys(creds.souls[id] ?? {}).find((k) => typeof creds.souls[id][k]?.token === 'string') ?? meta.world ?? null;
     return { id, world, ...(name !== null && isId(name) ? { name: null, nameReadsAsId: name } : { name }), default: canonical(config.default, aliases) === id };
   });
-  return { all, config, aliases, tokens, isId };
+  const retired = new Set(Object.keys(config.souls ?? {}).filter((k) => config.souls[k]?.retiredAt).map((k) => canonical(k, aliases)).filter((id) => !tokens.includes(id)));
+  return { all, config, aliases, tokens, isId, retired };
 }
 
 /**
@@ -101,9 +102,10 @@ function roster(home) {
 export const listSouls = (home) => roster(home).all;
 
 /** The id a word names among all of the home's Souls, those not paired now too, or null. Two of one name is a refusal, also while only one of them is paired. */
-function idOf({ all, aliases, isId }, word) {
+function idOf({ all, aliases, isId, retired }, word) {
   if (isId(word)) return canonical(word, aliases);
-  const matches = all.filter((s) => s.name && folded(s.name) === folded(word));
+  const named = all.filter((s) => s.name && folded(s.name) === folded(word)), living = named.filter((s) => !retired.has(s.id));
+  const matches = living.length ? living : named; // a retired Soul's folder stays, and its name is free again
   if (matches.length > 1) {
     throw Object.assign(new Refused('which-soul', `several Souls of this computer are called ${shown(word)}: name yours by its id, ${matches.map((s) => s.id).join(' or ')}`), { souls: matches.map((s) => s.id) });
   }
@@ -341,8 +343,10 @@ export function importSoul(home, folder) {
   } finally { releaseSource(); }
 }
 
-export async function adoptSoul(home, named, url, { force = false, onAsk, as, move = false } = {}) {
-  if (as || hasAccount(home)) return accountPair(home, named, url, { as, move: move || force });
+export async function adoptSoul(home, given, url, { force = false, onAsk, as, move = false, io = {} } = {}) {
+  // a word this home knows as an id stays that id; a name is the account's to read, for the Soul may never have been here
+  const { isId, aliases } = roster(home), byId = given !== undefined && isId(given), named = byId ? canonical(given, aliases) : given;
+  if (as || hasAccount(home)) return accountPair(home, named, url, { as, move: move || force, byId, ...io });
   const grant = named?.startsWith('s_') ? `soul-${named.slice(2)}` : named;
   if (!GRANT.test(grant ?? '')) throw new Refused('adopt-names-a-soul', 'adopt <Soul id or grant> [world url]');
   if (soulsWithTokens(home).includes(localId(grant))) throw new Refused('already-here', 'the Soul is already paired in this home');
@@ -545,9 +549,9 @@ export async function homeCommand(home, command, args = [], options = {}) {
     const named = args.find((a, k) => !a.startsWith('--') && args[k - 1] !== '--as');
     if (!named) throw new Refused(`${command}-usage`, HOME_USAGES[command]);
     // The Soul the word names here first, paired or not: the account is then asked for that one alone, by its id.
-    const id = idOf(roster(home), named), word = id ?? named;
-    if (command === 'revoke') return soulRevoke(home, word, { as });
-    return soulRetire(home, id !== null && soulsWithTokens(home).includes(id) ? id : undefined, word, { as });
+    const id = idOf(roster(home), named), word = id ?? named, byId = id !== null;
+    if (command === 'revoke') return soulRevoke(home, word, { as, byId, ...options.io });
+    return soulRetire(home, byId && soulsWithTokens(home).includes(id) ? id : undefined, word, { as, byId, ...options.io });
   }
   if (command === 'default') return setDefault(home, args[0]);
   // `options.list`: a test's own process table; without one, every client of this computer's user is found.

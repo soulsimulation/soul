@@ -131,11 +131,12 @@ export async function accountList(home, explicit, io = {}) {
   if (b.account?.id !== a.meta.accountId) fail('account-mismatch', 'this account connection no longer matches');
   return { ok: true, alias: a.alias, souls: b.souls };
 }
-/** The rows a word names: by `id`, or by name unless the word has a Soul id's own form, which never means a name. */
-const called = (rows, word, id) => rows.filter((s) => s.id === id || (!/^(s_|soul-)[0-9a-f]{32}-\d+$/i.test(word ?? '') && s.name?.toLowerCase() === word?.toLowerCase()));
-export async function accountPair(home, named, url, { as, move = false, fresh = false, look, send = fetchFresh, get = fetchFresh } = {}) {
+const idForm = (word) => /^(?:s_|soul-)[0-9a-f]{32}-\d+$/i.test(word ?? '');
+/** The rows a word names: by `id`, or by name. `byId`: the home knows the word as an id (commands.mjs `idOf`), and a word of an id's own form is one anyway: neither ever means a name. */
+const called = (rows, word, id, byId = false) => rows.filter((s) => s.id === id || (!byId && !idForm(word) && s.name?.toLowerCase() === word?.toLowerCase()));
+export async function accountPair(home, named, url, { as, move = false, fresh = false, look, byId = false, send = fetchFresh, get = fetchFresh } = {}) {
   const c = read(home, 'config.json');
-  const tag = called(Object.values(c.souls ?? {}), named, named)[0]?.account;
+  const tag = called(Object.values(c.souls ?? {}), named, named, byId)[0]?.account;
   if (tag && as && tag !== as) fail('account-mismatch', 'this Soul belongs to a different connected account');
   const a = await connection(home, tag ?? as, { get });
   const listed = await post(a.address, '/v1/agent/account', {}, a.token, send);
@@ -143,7 +144,7 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   let row;
   if (!fresh) {
     const grant = named?.startsWith('s_') ? `soul-${named.slice(2)}` : named;
-    const matches = called(listed.souls ?? [], named, grant);
+    const matches = called(listed.souls ?? [], named, grant, byId);
     if (matches.length !== 1) fail(matches.length ? 'which-soul' : 'not-yours', 'choose exactly one Soul from list --account');
     [row] = matches;
   }
@@ -184,11 +185,11 @@ export function seatOf(home, soul) {
   let directory; try { directory = new URL(config.worlds?.[key]?.url).origin; } catch { fail('soul-world-unknown', 'this home does not know where the Soul was paired; adopt it again'); }
   return { token: worlds[key].token, address: { directory }, world: slugOf(key, config.worlds[key]) };
 }
-/** A Soul of the connected account, by its local id, grant or name: its row in `list --account`. */
-async function accountSoul(home, named, as, io) {
+/** A Soul of the connected account, by its local id, grant or name (`byId`: never by name): its row in `list --account`. */
+async function accountSoul(home, named, as, { byId = false, ...io }) {
   const a = await connection(home, as, io), listed = await post(a.address, '/v1/agent/account', {}, a.token, io.send);
   if (listed.account?.id !== a.meta.accountId) fail('account-mismatch', 'this account connection no longer matches');
-  const rows = called(listed.souls ?? [], named, grantOf(named));
+  const rows = called(listed.souls ?? [], named, grantOf(named), byId);
   if (rows.length > 1) fail('which-soul', 'choose exactly one Soul from list --account, by its id');
   return { a, row: rows[0] ?? null };
 }
@@ -285,7 +286,7 @@ export async function soulRevoke(home, named, { as, ...io } = {}) {
     delete creds.souls[id]; put(home, CREDENTIALS, creds);
     try { writeGuide(home); } catch { /* as retire's */ }
   }
-  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${commandWord(row.name ?? row.id)}\` brings it back here` };
+  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${commandWord(!row.name || /^(?:s_|soul-)/i.test(row.name) ? row.id : row.name)}\` brings it back here` };
 }
 /** The seats an operator's connection `alias` left here: their background processes stopped, their tokens gone. */
 async function endOperators(home, alias) {
