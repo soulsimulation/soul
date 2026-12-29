@@ -17,12 +17,13 @@ import { isMain } from './lib/is-main.mjs';
 import { KIT, pin, ROOT } from './kit.mjs';
 
 // souls#8148: the ground's palettes, the one list the world checks `ground --palette` by and the page draws.
+// soulsimulation/soulsimulation#11548: what may begin a kind's reaction and what one may do, which format.mjs reads.
 // souls#10933: a kind's own movements, their check and its numbers, which format.mjs reads.
 // soulsimulation/soulsimulation#11032: what a page draws of a kind's shapes, which a creator's kind is checked by before it is defined.
-export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/own-moves.mjs', 'tools/entry/activity.mjs', 'content/own-moves.json', 'packages/form-rules/placements.json', 'content/ground/palettes.json', 'content/sky/palettes.json', 'packages/form-rules/shapes.json'];
+export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/own-moves.mjs', 'tools/entry/activity.mjs', 'content/own-moves.json', 'content/reactions.json', 'packages/form-rules/placements.json', 'content/ground/palettes.json', 'content/sky/palettes.json', 'packages/form-rules/shapes.json'];
 /** The files carried newer than the pinned kit has them, each with the one kit version it is ahead of: held to the hash in
  *  carried.json. With any other kit pinned, the kit's bytes count again. */
-export const AHEAD = { 'packages/form-rules/shapes.json': '2.53' }; // soulsimulation/soulsimulation#11653: the shapes the page draws since
+export const AHEAD = {};
 export const RECORD = join(ROOT, 'tools/entry/carried.json');
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
