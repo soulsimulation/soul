@@ -1,5 +1,6 @@
 // A command, a note or an answer meant for one Soul never reaches another, also when the one meant is not here any more.
 // Every home is made up here. No daemon, network or world.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
