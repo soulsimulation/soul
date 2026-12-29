@@ -182,7 +182,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/recordings/<hash>.webm` | a clip of one remembered moment (`recordings clip`), `<hash>.<camera>.webm` for a camera asked by name; over the limit the oldest made are removed | `shoot/clip.mjs` | client | no | WebM |
 | `souls/<id>/recordings/<hash>.part.webm` | a clip while it is written; renamed into place | `shoot/clip.mjs` | client | no | WebM |
 | `souls/<id>/memory/.consolidate.lock` | held during a consolidation pass | `soul/consolidate.mjs` | client | no | a process id |
-| `souls/<id>/runtime/daemon.lock` | the running daemon's process | `daemon/daemon.mjs`, `home/commands.mjs` | client | stopped, not edited | none |
+| `souls/<id>/runtime/daemon.lock` | the running daemon's process, and when it started | `daemon/take-lock.mjs`, `home/commands.mjs` | client | stopped, not edited | none |
 | `souls/<id>/runtime/daemon.log` | the daemon's log, with no token, capped; a line that repeats is counted. Appended by the thread beside the daemon's loop, in the order logged, so a slow disk never holds the beat; a stop writes every line before the lock is released, and an exit (a start that fails included) writes every line before the process ends, the start's failure after its lock is released; either way unless one append is held past 10 s: that one is left to the thread, and may land after later lines or not at all. A kill loses at most the lines not yet written (those logged since the append under way began). Nothing bounds the lines waiting while a disk stalls (estimated well under 50 KB a minute), nor the answers held meanwhile until their lines are written, which take memory too | `daemon/log.mjs` (through `daemon/appender.mjs`), `daemon/daemon.mjs`, `daemon/client.mjs` (the daemon's output when it starts) | client | no | text |
 | `souls/<id>/runtime/daemon.1.log` | the log's older part, copied there at the cap | `daemon/log.mjs` (through `daemon/appender.mjs`) | client | no | text |
 | `souls/<id>/runtime/daemon.json` | the daemon's cursor and intent sequences, on disk before each intent is sent; written beside, flushed and renamed by the thread beside the daemon's loop, which appends its log too | `daemon/daemon.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs` | client | no (a handed-over daemon keeps it) | none |
@@ -260,7 +260,7 @@ that writes and is not here fails it.
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/models/making.mjs`,
   `creator/models/workshop.mjs`, `creator/pack.mjs`, `creator/record-back.mjs`,
   `creator/scenes.mjs`, `creator/session.mjs`,
-  `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
+  `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`, `daemon/take-lock.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/held.mjs`, `home/home.mjs`, `home/keeps.mjs`, `home/lock.mjs`, `home/map-read.mjs`,
