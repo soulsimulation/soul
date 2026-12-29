@@ -34,6 +34,15 @@ test('partial confirmation and release retain unhandled work and later arrivals'
   assert.equal(pending.length, 1); assert.notEqual(pending[0].wakeId, id);
 });
 
+test('an owner message a turn answered and then confirmed is recorded as handled, one it only claimed is not', () => {
+  const mail = [{ id: 'm_1', at: 0 }, { id: 'm_2', at: 0 }], a = new Away({ state: {}, wakes: new Wakes('me', {}), save: () => {}, barrier: () => ({ enabled: true, generation: 'g1' }), mail: () => mail, now: () => 1000 });
+  a.op({ do: 'claim', generation: 'g1', turnId: 't1', wakeIds: ['m_1', 'm_2'] });
+  mail.shift(); // `ack` closes it
+  a.op({ do: 'confirm', generation: 'g1', turnId: 't1', wakeIds: ['m_1'], outcome: 'answered' });
+  a.op({ do: 'release', generation: 'g1', turnId: 't1' });
+  assert.deepEqual(a.op({ do: 'snapshot' }).outcomes.map((o) => [o.wakeId, o.turnId, o.event, o.outcome]), [['m_1', 't1', 'completed', 'answered']]);
+});
+
 test('a wake an Away turn confirms has been taken, one it releases has not', () => {
   const took = [], wakes = new Wakes('me', { took: (rules) => took.push(...rules) });
   const a = new Away({ state: {}, wakes, save: () => {}, barrier: () => ({ enabled: true, generation: 'g1' }), mail: () => [], now: () => 1000 });
