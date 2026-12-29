@@ -2,8 +2,8 @@
 // holds none or one fetched for an earlier pin; a local kit from SOULS_KIT npm run kit is used as it is).
 //   node tools/test.mjs [files…]     the tests (all but the walk, or the files named)
 //   node tools/test.mjs --no-world   only the tests that start no world program (the check on every pull request)
-//   … --part=1/3                     the first of three parts of what the other words choose; with --no-world the parts take
-//                                    about as long as each other (SECONDS), else every third file, from the first
+//   … --part=1/3                     the first of three parts of what the other words choose, which take about as long as
+//                                    each other (SECONDS, WORLD_SECONDS); of files named by hand every third, from the first
 //   node tools/test.mjs --walk       the walk: one local fake-mind world from an empty folder
 //   … --no-socket                    a partial run, not the check: only the tests that open no local socket, start no
 //                                    program and list no process or home; what runs where a sandbox refuses sockets
@@ -93,10 +93,109 @@ const SECONDS = {
   'src/daemon/repeat.test.mjs': 10,
   'src/daemon/ready.test.mjs': 10,
 };
+/**
+ * The same for the whole check, with the world's programs, on the hosted Linux runner (`world-part`; one run, 29 Dec 2026): every third
+ * file gave one part 3,478 of the 8,742 seconds, and it met its 20 minutes with every test passed.
+ */
+const WORLD_SECONDS = {
+  'src/together/turn-passed.world.test.mjs': 457,
+  'src/creator/low-floor.world.test.mjs': 434,
+  'src/creator/scenes.world.test.mjs': 407,
+  'src/schedule/programme.world.test.mjs': 320,
+  'src/together/places-after-join.world.test.mjs': 264,
+  'src/cli/next-act-end.world.test.mjs': 226,
+  'src/creator/placed-house.world.test.mjs': 215,
+  'src/cli/next-printed.test.mjs': 201,
+  'src/daemon/habit.world.test.mjs': 196,
+  'src/daemon/daemon.test.mjs': 155,
+  'src/home/startup.world.test.mjs': 142,
+  'src/together/lead.world.test.mjs': 138,
+  'src/creator/creator.test.mjs': 131,
+  'served/forward.test.mjs': 130,
+  'src/cli/set-down.world.test.mjs': 124,
+  'src/carry/hold.world.test.mjs': 117,
+  'src/daemon/told-once.test.mjs': 111,
+  'src/cli/act-name.world.test.mjs': 107,
+  'src/daemon/slow-storage.test.mjs': 106,
+  'src/carry/hold-told.world.test.mjs': 105,
+  'src/daemon/mail-time.test.mjs': 100,
+  'src/daemon/act-without-an-answer.world.test.mjs': 99,
+  'src/cli/quit-listener.world.test.mjs': 97,
+  'src/creator/under-ground.world.test.mjs': 88,
+  'src/creator/ground-words.world.test.mjs': 85,
+  'src/brief/inside.world.test.mjs': 84,
+  'src/creator/held.world.test.mjs': 84,
+  'src/creator/pack.world.test.mjs': 84,
+  'src/daemon/own-link.world.test.mjs': 83,
+  'src/home/wakes-rest.world.test.mjs': 80,
+  'src/schedule/invites.world.test.mjs': 76,
+  'src/together/use-keeps-place.world.test.mjs': 73,
+  'src/home/cast.world.test.mjs': 73,
+  'src/schedule/routine.world.test.mjs': 72,
+  'src/daemon/applied.world.test.mjs': 71,
+  'src/together/moves.world.test.mjs': 71,
+  'src/daemon/build-waits.test.mjs': 70,
+  'src/cli/act-wait.world.test.mjs': 65,
+  'src/cli/request-json.test.mjs': 64,
+  'src/together/turn.world.test.mjs': 64,
+  'src/creator/models/convert.test.mjs': 63,
+  'src/creator/define-activity.world.test.mjs': 62,
+  'src/cli/next-many.test.mjs': 61,
+  'src/upgrade/auto.test.mjs': 56,
+  'src/home/one-lock.test.mjs': 54,
+  'src/creator/vary.world.test.mjs': 52,
+  'src/cli/listen.test.mjs': 52,
+  'src/together/gathering-wakes.world.test.mjs': 51,
+  'src/together/gathering.world.test.mjs': 51,
+  'src/together/part-ended.world.test.mjs': 50,
+  'src/creator/parts.world.test.mjs': 49,
+  'src/schedule/planned-seated.world.test.mjs': 49,
+  'src/carry/crew-far.world.test.mjs': 47,
+  'src/pair/another.test.mjs': 47,
+  'src/cli/souls.test.mjs': 47,
+  'src/pair/served.test.mjs': 46,
+  'src/wake/relay.world.test.mjs': 46,
+  'src/cli/one-way.world.test.mjs': 44,
+  'src/daemon/reads-held.test.mjs': 44,
+  'src/away/owner.test.mjs': 42,
+  'src/daemon/act-without-an-answer.test.mjs': 42,
+  'src/creator/state.world.test.mjs': 41,
+  'src/mcp/chat.test.mjs': 41,
+  'src/together/part.world.test.mjs': 39,
+  'src/find/there.world.test.mjs': 38,
+  'src/pair/wait.test.mjs': 38,
+  'src/schedule/rule-place.world.test.mjs': 36,
+  'src/mcp/look.world.test.mjs': 35,
+  'src/together/lead-wakes.world.test.mjs': 35,
+  'src/daemon/stall.test.mjs': 34,
+  'src/together/follow-over.world.test.mjs': 33,
+  'src/pair/held.test.mjs': 32,
+  'src/cli/seat-kept.world.test.mjs': 31,
+  'src/creator/clean-names.world.test.mjs': 30,
+  'src/cli/async.world.test.mjs': 29,
+  'src/daemon/follow.test.mjs': 29,
+  'tools/test-ends.test.mjs': 28,
+  'served/home.test.mjs': 27,
+  'src/creator/adopt.world.test.mjs': 27,
+  'src/upgrade/writes.test.mjs': 27,
+  'src/carry/carry-blocked.world.test.mjs': 25,
+  'src/daemon/first-read.test.mjs': 25,
+  'src/pair/converse.test.mjs': 25,
+  'src/mcp/mcp.test.mjs': 24,
+  'src/check/amounts.world.test.mjs': 23,
+  'src/wake/contents.world.test.mjs': 23,
+  'src/cli/act.test.mjs': 21,
+  'src/pair/card-name.world.test.mjs': 21,
+  'src/pair/here.test.mjs': 21,
+  'src/schedule/schedule.test.mjs': 21,
+  'src/account/operator.world.test.mjs': 21,
+  'served/client.test.mjs': 20,
+  'served/unpack.test.mjs': 20,
+};
 const QUICK = 3;
 /** The most minutes one test file may take: the slowest takes eight, on the hosted Linux runner. SOULS_TEST_MINUTES says another. */
 const LIMIT = Number(process.env.SOULS_TEST_MINUTES) || 15;
-const seconds = (f) => SECONDS[f] ?? QUICK;
+const seconds = (f) => (noWorld ? SECONDS : WORLD_SECONDS)[f] ?? QUICK;
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
 function tests(dir = ROOT) {
@@ -204,7 +303,7 @@ if (args.some((a) => a.startsWith('--part')) && !(Number(part) >= 1 && Number(pa
 /** The k-th part of `files`; each file is in one part. By time, the longest file goes first, to the part with the least. */
 const inPart = (files) => {
   if (!parts) return files;
-  if (!noWorld || named.length) return files.filter((_, i) => i % Number(parts) === Number(part) - 1);
+  if (named.length) return files.filter((_, i) => i % Number(parts) === Number(part) - 1);
   const shares = Array.from({ length: Number(parts) }, () => ({ time: 0, files: [] }));
   for (const f of files.toSorted((a, b) => seconds(b) - seconds(a))) {
     const least = shares.reduce((a, b) => (b.time < a.time ? b : a));
@@ -225,9 +324,10 @@ const choose = (none) => inPart(chosen(none));
 const worldWhy = (none, f) => (noSocket && !startsWorld(f) ? (opensSocket(f) ? 'opens a local socket or starts a program' : 'reads the world kit, which is not here') : noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
 let files = choose(noPrograms(current()));
 if (args.includes('--list')) {
-  for (const f of files) console.log(`run   ${f}`);
   const without = noPrograms(current()), would = new Set(chosen(without)); // once: each asks about every file
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (would.has(f) ? 'in another part' : worldWhy(without, f))}`);
+  const lines = [...files.map((f) => `run   ${f}`), ...all.filter((f) => !files.includes(f)).map((f) => `aside ${f}: ${aside(f) ?? (would.has(f) ? 'in another part' : worldWhy(without, f))}`)];
+  // ended once it is all read: a line for each file filled the pipe of a busy reader, and what still waited was lost with the process
+  await new Promise((done) => process.stdout.write(lines.map((l) => `${l}\n`).join(''), done));
   process.exit(0);
 }
 // soulsimulation/soulsimulation#8664: said at once, before anything is fetched or started, where local sockets are refused.
