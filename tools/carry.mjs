@@ -20,7 +20,8 @@ import { KIT, pin, ROOT } from './kit.mjs';
 // soulsimulation/soulsimulation#11548: what may begin a kind's reaction and what one may do, which format.mjs reads.
 // souls#10933: a kind's own movements, their check and its numbers, which format.mjs reads.
 // soulsimulation/soulsimulation#11032: what a page draws of a kind's shapes, which a creator's kind is checked by before it is defined.
-export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/own-moves.mjs', 'tools/entry/activity.mjs', 'content/own-moves.json', 'content/reactions.json', 'packages/form-rules/placements.json', 'content/ground/palettes.json', 'content/sky/palettes.json', 'packages/form-rules/shapes.json'];
+// soulsimulation/soulsimulation#11487: the varied look a Soul has by itself, which the page draws and home/whole-look.mjs fills in.
+export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/own-moves.mjs', 'tools/entry/activity.mjs', 'content/own-moves.json', 'content/reactions.json', 'packages/form-rules/placements.json', 'content/ground/palettes.json', 'content/sky/palettes.json', 'packages/form-rules/shapes.json', 'packages/form-rules/look-seeded.mjs'];
 /** The files carried newer than the pinned kit has them, each with the one kit version it is ahead of: held to the hash in
  *  carried.json. With any other kit pinned, the kit's bytes count again. */
 export const AHEAD = {};

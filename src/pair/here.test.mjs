@@ -248,12 +248,15 @@ test('souls#7561: pair --look sends a new Soul\'s look params with the request; 
   assert.equal(r.lines[0].look, 'kept');
   assert.equal(d.state.requests.at(-1).look, '{"preset":"punk"}');
   assert.equal(d.state.requests.at(-1).new, true);
-  // a params file: only its params go, as one object
+  // a params file: its params go, as one object
   const file = join(dir, 'look-moss.json');
   writeFileSync(file, JSON.stringify({ height: 1.82, hair: 'bob', hair1: '#3a2a1a' }, null, 2));
   r = await pairIn('Moss', '--look', file);
   assert.equal(r.lines[0].look, 'kept');
-  assert.equal(d.state.requests.at(-1).look, '{"height":1.82,"hair":"bob","hair1":"#3a2a1a"}');
+  // soulsimulation/soulsimulation#11487: with the rest drawn for it, so that it is not everybody's grey shirt
+  const sent = JSON.parse(d.state.requests.at(-1).look);
+  assert.deepEqual([sent.height, sent.hair, sent.hair1], [1.82, 'bob', '#3a2a1a']);
+  assert.ok(sent.top && sent.top1 && sent.skin && sent.frame);
   // without --look, none is sent
   r = await pairIn('Ash');
   assert.equal(d.state.requests.at(-1).look, undefined);

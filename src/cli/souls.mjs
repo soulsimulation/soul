@@ -459,6 +459,12 @@ function directCommand(home, words) {
   return a.words !== undefined && !sceneDirected(home) ? { ...answer, scene: 'not counted in the scene\'s measure: its file could not be written' } : answer;
 }
 
+/** soulsimulation/soulsimulation#11487: a look given at birth, whole. The Soul has no id yet: its rest is drawn once, by chance. */
+async function wholeAtBirth(params) {
+  const [{ wholeLook }, { randomUUID }] = await Promise.all([import('../home/whole-look.mjs'), import('node:crypto')]);
+  return JSON.stringify(wholeLook({ id: randomUUID(), said: JSON.parse(params) }));
+}
+
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
 async function pairing(home, url, { name, words, look, soul } = {}) {
   const { pairAsk } = await import('../pair/here.mjs');
@@ -467,7 +473,7 @@ async function pairing(home, url, { name, words, look, soul } = {}) {
   // pairing goes on (the Soul arrives with its seeded look)
   const asked = look === undefined ? {} : lookParams(look);
   // souls#6416: under --wait the answer's line goes to stderr with the link and code (first-day readers look for it).
-  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(soul ? { soul } : {}), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
+  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(soul ? { soul } : {}), ...(words ? { words } : {}), ...(asked.params ? { look: await wholeAtBirth(asked.params) } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
     say: (v) => printWhole(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : ''), process.stderr) }).catch(async (e) => { throw await (await import('../pair/kept-out.mjs')).keptOut(e, { home, name, url }); });
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
   // under --wait this answer is not printed: a refused look is said on stderr beside the link and code

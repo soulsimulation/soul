@@ -232,6 +232,7 @@ import { askOver, askedAsideKeeper, askedAsideOf, asideEndOf } from '../together
 import { TowardMe } from './toward-me.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { wornOf } from './worn.mjs';
+import { lookOfRow, pageId, wholeLook } from '../home/whole-look.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { definitionsMade, lineageOf, newestOnly } from '../creator/revisions.mjs';
@@ -4549,11 +4550,15 @@ async function answer(req, conn = null) {
     case 'look-set': {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
-      if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
+      let said = null;
+      try { said = params.startsWith('{') ? JSON.parse(params) : null; } catch { /* refused below */ }
+      if (!said || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
       const unnamedYet = await notBorn([]);
       if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
-      const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
+      // soulsimulation/soulsimulation#11487: what was not said comes from the look it wears, else from its own varied one
+      const whole = JSON.stringify(wholeLook({ id: pageId(ME), worn: lookOfRow([...rowsOf(copy).values()].find((r) => r.soul === ME)), said }));
+      const { sequence, sent } = sendIntent(['life:look'], { words: whole, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
     }
     case 'wear': {
