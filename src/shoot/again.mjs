@@ -77,8 +77,10 @@ export function spotOf(flag, word) {
 }
 
 /** The arguments after `clip`. Throws the usage on anything it does not know. */
-export function parseAgain(args) {
+export function parseAgain(words) {
   const o = {}, takes = [...FLAGS, '--seconds', '--page', '--soul'];
+  // `--from=-4,2,9` is `--from -4,2,9`: a place that begins with a minus is often written so (soulsimulation/soulsimulation#10894)
+  const args = words.flatMap((w) => { const m = /^(--[a-z]+)=(.+)$/s.exec(w); return m && takes.includes(m[1]) ? [m[1], m[2]] : [w]; });
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i], value = args[i + 1];
     if (flag === '--camera') throw fail('usage', `--camera is the page's own camera of a moment a Soul remembers; here the camera is --from and --look. ${USAGE}`);

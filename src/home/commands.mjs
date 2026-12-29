@@ -518,7 +518,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
     // and `--soul` only says whose world.
     if (args[0] === 'clip') {
       const { FLAGS, filmAgain } = await import('../shoot/again.mjs');
-      if (args.some((a) => FLAGS.includes(a))) return filmAgain({ home, args: args.slice(1), world: named === undefined ? null : listSouls(home).find((s) => s.id === named)?.world ?? null, env: process.env, pw: options.pw !== undefined ? options.pw : playwrightFor(home, process.env) });
+      if (args.some((a) => FLAGS.includes(a.split('=')[0]))) return filmAgain({ home, args: args.slice(1), world: named === undefined ? null : listSouls(home).find((s) => s.id === named)?.world ?? null, env: process.env, pw: options.pw !== undefined ? options.pw : playwrightFor(home, process.env) });
     }
     // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
     // K57: and `recordings clip <row id>`.

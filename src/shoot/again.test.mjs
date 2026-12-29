@@ -93,6 +93,10 @@ test('the camera: three numbers, or a name; and what else is refused before a br
   for (const w of ['table 4', 'Ada, the smith', 'n:12', '4 Privet Drive']) assert.equal(spotOf('--look', w), w);
   for (const w of ['1,2', '1,2,3,4', '7', '']) assert.throws(() => spotOf('--from', w), /--from is three numbers in metres/, w);
   const at = ['--time', String(T)];
+  // soulsimulation/soulsimulation#10894: written with an equals sign it is the same
+  const same = ['--ago', '90s', '--from', '-43,2.2,9', '--look', 'Ada = Bo', '--seconds', '17'], joined = ['--ago=90s', '--from=-43,2.2,9', '--look=Ada = Bo', '--seconds', '17'];
+  assert.deepEqual(parseAgain(joined), parseAgain(same));
+  assert.throws(() => parseAgain([...at, ...THERE, '--zoom=2']), /unknown option --zoom=2/);
   for (const [args, why] of [[THERE, /say when/], [[...at, '--ago', '5m', ...THERE], /one of them/], [[...at, '--from', '1,2,3'], /--from and --look/], [['--ago', '5s', ...THERE], /so --ago is 10s or more/],
     [[...at, ...THERE, '--camera', 'follow'], /--camera is the page's own/], [['m:1', ...at, ...THERE], /named by its id, or by --time or --ago/], [[...at, ...THERE, '--out', 'film.mp4'], /a \.webm file/], [[...at, '--from'], /--from needs a value/], [[...at, ...THERE, '--seconds', '40'], /10 to 30/]]) assert.throws(() => parseAgain(args), why);
 });
