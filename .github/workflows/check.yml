@@ -59,7 +59,8 @@ jobs:
           printf '%s' "$said" | grep -F '"code":"node-too-old"' | grep -F 'Needs Node 22.18 or newer (nodejs.org). This computer has Node 20.'
           test "$(ls -A .souls)" = soul.mjs
 
-  # In three parts: of two, the first took 18.6 of its 20 minutes and was cut off on main (24 Dec 2026).
+  # In three parts: of two, the first took 18.6 of its 20 minutes and was cut off on main (24 Dec 2026). Shared out by the
+  # time each file takes (WORLD_SECONDS in tools/test.mjs): every third file gave one part 16 to 20 minutes, the others 13.
   world-part:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
