@@ -179,6 +179,7 @@ import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
+import { bornHere, clientHolds } from '../home/holder.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf, soulRowsOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
@@ -348,13 +349,12 @@ const log = (line) => ended || logLine(line);
 const busy = makeBusy({ log });
 
 // --- One per Soul ---------------------------------------------------------------------------------------------
-function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 function takeLock() {
   let left = null; // what the lock it took over named, for the log: said once the lock is its own
   for (let tries = 0; tries < 2; tries++) {
     try {
       const fd = whileGoing(() => openSync(rt.lock, 'wx', 0o600)); // one just being removed (Windows) is waited for
-      writeSync(fd, JSON.stringify({ pid: process.pid, soul }) + '\n');
+      writeSync(fd, JSON.stringify({ pid: process.pid, soul, born: bornHere() }) + '\n');
       closeSync(fd);
       if (left) log(left);
       return;
@@ -366,7 +366,7 @@ function takeLock() {
       for (let k = 0; k < 20 && !Number.isSafeInteger(held.pid); k++) {
         try { held = JSON.parse(readFileSync(rt.lock, 'utf8')); } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
       }
-      if (Number.isSafeInteger(held.pid) && held.pid !== process.pid && alive(held.pid)) {
+      if (Number.isSafeInteger(held.pid) && held.pid !== process.pid && clientHolds(rt.lock, held) === 'held') {
         process.stderr.write(`daemon-already-running: ${soul} has a daemon, pid ${held.pid}\n`);
         process.exit(3);
       }

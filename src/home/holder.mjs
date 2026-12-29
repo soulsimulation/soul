@@ -62,3 +62,10 @@ export function holding(file, pid, { oursLaterMs = Infinity, born = '', ...optio
   if (/^t\d+$/.test(born)) return p.started > Number(born.slice(1)) + LATER_MS || (!p.ours && p.started < Number(born.slice(1)) - EARLIER_MS) ? 'other' : 'held';
   try { return p.started > statSync(file).mtimeMs + (p.ours ? oursLaterMs : LATER_MS) ? 'other' : 'held'; } catch { return 'held'; }
 }
+
+/**
+ * soulsimulation/soulsimulation#11901: `holding` for the lock of a Soul's client (`held`: what the lock says). After the computer started again
+ * its number often belongs to the client of another Soul of the same home, which is a Souls process too: the lock says
+ * when its own was started (`born`), and only that one holds it. One that doesn't say is an earlier client's.
+ */
+export const clientHolds = (file, held, options = {}) => holding(file, held?.pid, { born: held?.born ?? '', ...options });
