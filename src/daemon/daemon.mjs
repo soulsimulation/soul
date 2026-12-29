@@ -167,9 +167,10 @@
 //   node v2/client/src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
 //   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows)
 
-import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { lostTo, takeLock } from './take-lock.mjs';
 import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
 import { roamsBy } from '../brief/roams.mjs';
@@ -178,7 +179,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf, soulRowsOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
@@ -348,36 +348,15 @@ const log = (line) => ended || logLine(line);
 const busy = makeBusy({ log });
 
 // --- One per Soul ---------------------------------------------------------------------------------------------
-function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
-function takeLock() {
-  let left = null; // what the lock it took over named, for the log: said once the lock is its own
-  for (let tries = 0; tries < 2; tries++) {
-    try {
-      const fd = whileGoing(() => openSync(rt.lock, 'wx', 0o600)); // one just being removed (Windows) is waited for
-      writeSync(fd, JSON.stringify({ pid: process.pid, soul }) + '\n');
-      closeSync(fd);
-      if (left) log(left);
-      return;
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let held = {};
-      // A lock just created is written a moment later: read again before calling it a dead process's (#4700: two
-      // first commands at once started two daemons, and the second ended on the socket the first listened on).
-      for (let k = 0; k < 20 && !Number.isSafeInteger(held.pid); k++) {
-        try { held = JSON.parse(readFileSync(rt.lock, 'utf8')); } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
-      }
-      if (Number.isSafeInteger(held.pid) && held.pid !== process.pid && alive(held.pid)) {
-        process.stderr.write(`daemon-already-running: ${soul} has a daemon, pid ${held.pid}\n`);
-        process.exit(3);
-      }
-      left = Number.isSafeInteger(held.pid) ? `took over the lock left by process ${held.pid}, which has ended` : 'took over a lock that named no process';
-      rmSync(rt.lock, { force: true }); // left by a process that ended
-    }
-  }
-  process.stderr.write(`daemon-already-running: ${soul}'s lock could not be taken\n`);
+const runsAlready = (pid) => {
+  process.stderr.write(pid === null ? `daemon-already-running: ${soul}'s lock could not be taken\n` : `daemon-already-running: ${soul} has a daemon, pid ${pid}\n`);
   process.exit(3);
+};
+{
+  const got = takeLock(rt.lock, soul);
+  if (got.held !== undefined) runsAlready(got.held);
+  if (got.left) log(got.left);
 }
-takeLock();
 // The owner's quit marker ends with this start: Away never starts a quit daemon, so whoever started it is the owner.
 rmSync(rt.quit, { force: true });
 const releaseLock = () => {
@@ -5637,6 +5616,7 @@ let copySaver;
   if (!loaded && saved.why !== 'none') setAside(rt);
   copySaver = new CopySaver({ paths: rt, identity, copy, loaded, log, ended: () => ended });
 }
+{ const pid = lostTo(rt.lock); if (pid !== null) runsAlready(pid); }
 rmSync(rt.socket, { force: true });
 beat(); // before the first answer, so it lists what was missed while off
 const beating = setInterval(() => { busy.time('beat', beat); garbage.look(); }, BEAT_MS);

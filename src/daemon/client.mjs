@@ -17,6 +17,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taggedRequest } from '../away/owner.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulRowsOf, soulsWithTokens } from '../home/home.mjs';
+import { clientHolds } from '../home/holder.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
 import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
@@ -344,7 +345,7 @@ async function startOnce(home, soul, req, { pkg, within, ms, launchReady, rt }) 
 
 /** Whether a process that runs holds the Soul's lock; one just made names nobody for a moment, and counts as held. */
 function lockHeld(rt) {
-  try { return alive(JSON.parse(readFileSync(rt.lock, 'utf8')).pid ?? process.pid); } catch (e) { return e.code !== 'ENOENT'; }
+  try { const held = JSON.parse(readFileSync(rt.lock, 'utf8')); return held.pid === undefined || clientHolds(rt.lock, held) === 'held'; } catch (e) { return e.code !== 'ENOENT'; }
 }
 
 /**

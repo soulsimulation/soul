@@ -150,7 +150,7 @@ function deadLock(file, options) {
     // A lock just made is written a moment later (daemon.mjs `takeLock`): only an old empty one is dead.
     try { return Date.now() - statSync(file).mtimeMs > 10_000 ? { pid: null, why: 'empty' } : null; } catch { return null; }
   }
-  const why = holding(file, held.pid, options);
+  const why = holding(file, held.pid, { born: held.born ?? '', ...options });
   return why === 'held' ? null : { ...held, why };
 }
 

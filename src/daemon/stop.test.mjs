@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { DEFAULT_PKG, movable, released, request, start, stopSoul } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { clientHolds } from '../home/holder.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const SOUL = 's_stoptest';
@@ -106,6 +107,20 @@ test('only the owner\'s quit leaves the quit marker Away reads; TERM and a plain
   assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
   await ended(pid);
   assert.equal(existsSync(rt.quit), false, 'a stop that is not the owner\'s quit (a handover) leaves no marker');
+});
+
+test('#11901: a lock from before a restart, whose number the client of another Soul has now, is taken over; that client\'s own lock holds', async () => {
+  const other = makeHome('other-soul'), home = makeHome('after-restart'), rt = runtimeOf(home, SOUL), theirs = await started(other), lock = JSON.parse(readFileSync(runtimeOf(other, SOUL).lock, 'utf8'));
+  assert.equal(lock.pid, theirs);
+  assert.equal(clientHolds(runtimeOf(other, SOUL).lock, lock), 'held');
+  mkdirSync(rt.dir, { recursive: true });
+  writeFileSync(rt.lock, JSON.stringify({ pid: theirs, soul: SOUL, born: 't1000' }) + '\n');
+  const pid = await started(home);
+  assert.notEqual(pid, theirs);
+  assert.equal(JSON.parse(readFileSync(rt.lock, 'utf8')).pid, pid);
+  assert.match(readFileSync(rt.log, 'utf8'), new RegExp(`took over the lock left by process ${theirs}, `));
+  for (const h of [home, other]) assert.equal((await request(runtimeOf(h, SOUL).socket, { op: 'stop' })).ok, true);
+  await ended(pid); await ended(theirs);
 });
 
 test('a lock left by a process that ended is taken over and the log says whose; one that is another\'s at the end stays, and the log says so', async () => {
