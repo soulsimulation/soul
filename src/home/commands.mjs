@@ -18,7 +18,7 @@ import { daemons, reap, reapable, reaps } from './daemons.mjs';
 import { proxySettings } from './fetch.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
-import { holding } from './holder.mjs';
+import { bornHere, clientHolds, holding } from './holder.mjs';
 import { skillCommand } from './stub.mjs';
 
 /** What these two take, in their own refusal and in `<command> --help`. */
@@ -166,8 +166,8 @@ async function stopForMove(home, soul) {
   const rt = runtimeOf(home, soul), lock = () => read(rt.lock);
   // Its pid is read before the stop: it releases its lock before it answers, and until its process ends it still works
   // in its runtime folder, which Windows cannot move or remove.
-  const held = lock().pid;
-  if (Number.isSafeInteger(held) && holding(rt.lock, held) === 'other') throw new Refused('home-busy', DEAD_LOCK);
+  const was = lock(), held = was.pid;
+  if (Number.isSafeInteger(held) && clientHolds(rt.lock, was) === 'other') throw new Refused('home-busy', DEAD_LOCK);
   let said = null;
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
     try { said = await request(rt.socket, { op: 'stop' }); } catch (e) {
@@ -211,9 +211,11 @@ function guardMove(folder, move = {}) {
 // Keep another command from starting the daemon between its stop and the completed move.
 function holdMove(home, soul) {
   const rt = runtimeOf(home, soul);
-  if (alive(read(rt.lock).pid)) throw new Refused('daemon-not-stopped', 'a daemon started before the move');
+  const was = read(rt.lock), why = Number.isSafeInteger(was.pid) ? clientHolds(rt.lock, was) : null;
+  if (why === 'other') throw new Refused('home-busy', DEAD_LOCK);
+  if (why === 'held') throw new Refused('daemon-not-stopped', 'a daemon started before the move');
   // Never unlink a stale observation: a daemon may have acquired that path since we read it.
-  try { writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul }), { flag: 'wx', mode: 0o600 }); }
+  try { writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul, born: bornHere() }), { flag: 'wx', mode: 0o600 }); }
   catch {
     // A lock whose process ended (it crashed, or the computer stopped) is no start and no move: said with its repair.
     let pid; try { ({ pid } = read(rt.lock)); } catch { /* being written: a start */ }
