@@ -168,16 +168,17 @@ test('soulsimulation/soulsimulation#6444 S1: what a find left behind goes with t
   const code = `import { INDEX_KEEP_MS, find, whenIndexGoes } from ${JSON.stringify(new URL('./find.mjs', import.meta.url).href)};
     const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === INDEX_KEEP_MS ? 300 : ms, ...a); // ten minutes are 0.3 s here
     const heap = async () => { for (let i = 0; i < 3; i++) { gc(); await new Promise((ok) => real(ok, 5)); } return process.memoryUsage().heapUsed / 1048576; };
-    const many = new Map(Array.from({ length: 8000 }, (_, i) => ['t' + i, { id: 't' + i, name: 'tree number ' + i, kind: 'eden:tree', aliases: ['oak ' + i, 'grove ' + i], path: ['World', 'Wood ' + i % 50] }])), kinds = {};
-    find(new Map(), 'oak', { kinds: {} });
+    const many = new Map(Array.from({ length: 8000 }, (_, i) => ['t' + i, { id: 't' + i, name: 'tree number ' + i, kind: 'eden:tree', aliases: ['oak ' + i, 'grove ' + i], path: ['World', 'Wood ' + i % 50] }])); let kinds = {};
     const before = await heap(); find(many, 'oak', { kinds }); await new Promise((ok) => real(ok, 100)); const held = await heap();
-    const open = setInterval(() => {}, 1000); await new Promise((ok) => { whenIndexGoes(ok); find(many, 'oak', { kinds }); }); clearInterval(open); const after = await heap();
-    console.log(JSON.stringify([held - before, after - before, many.size]));`;
+    const open = setInterval(() => {}, 1000); await new Promise((ok) => { whenIndexGoes(ok); find(many, 'oak', { kinds }); }); const after = await heap();
+    await new Promise((ok) => { whenIndexGoes(ok); find(many, 'oak', { kinds }); kinds = null; gc(); }); const replaced = await heap(); // its entries were replaced since
+    clearInterval(open); console.log(JSON.stringify([held - before, after - before, replaced - before, many.size]));`;
   const r = spawnSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);
-  const [held, after] = JSON.parse(r.stdout);
+  const [held, after, replaced] = JSON.parse(r.stdout);
   assert.ok(held > 10, `a find left ${held.toFixed(1)} MB`);
   assert.ok(after < held * 0.15, `${after.toFixed(1)} MB of ${held.toFixed(1)} left`);
+  assert.ok(replaced < held * 0.15, `${replaced.toFixed(1)} MB of ${held.toFixed(1)} left after the kind entries were replaced`);
 });
 
 test('soulsimulation/soulsimulation#6444 S1: an index that is kept does not hold a process open', () => {

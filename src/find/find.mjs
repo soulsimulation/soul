@@ -513,11 +513,11 @@ let indexGone = () => {};
 /** `f` is called when an index was let go: its memory goes back only with a whole collection (`heap.mjs`). */
 export const whenIndexGoes = (f) => { indexGone = f; };
 /** Lets the index of `slot`, and the rows' words, go once no find has read it for INDEX_KEEP_MS. The timer holds neither:
- *  entries that are replaced (field 110 changed) take their index along at once, as before. */
+ *  entries that are replaced (field 110 changed) take their index along at once, as before, and the words go then too. */
 function keepIndex(slot, x) {
   const at = new WeakRef(slot);
   clearTimeout(x.going);
-  x.going = setTimeout(() => { const kept = at.deref(); if (kept && INDEXES.delete(kept)) { WORDS = new WeakMap(); indexGone(); } }, INDEX_KEEP_MS);
+  x.going = setTimeout(() => { const kept = at.deref(); if (kept) INDEXES.delete(kept); WORDS = new WeakMap(); indexGone(); }, INDEX_KEEP_MS);
   x.going.unref?.(); // it never keeps a process alive
 }
 /** The index of `rows`, or null while it is first built, a slice a turn (`find` then reads the rows one by one). */
