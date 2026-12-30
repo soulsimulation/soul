@@ -25,6 +25,17 @@ test('words said to this Soul by name or whispered are called; other words are h
   assert.equal(lineOf({ kind: 'heard', from: 'Ada', words: 'nice day', whisper: false }, ctx).untrusted, true);
 });
 
+test('words heard say who spoke by name, beside the id; an id the copy does not name stays alone', () => {
+  const ctx = { name: 'Freeman', nameOf: (id) => ({ 'b-6': 'Ada' })[id] ?? null, gathering: () => 'table-1' };
+  assert.deepEqual(lineOf({ kind: 'heard', from: 'b-6', words: 'Freeman, over here', whisper: false }, ctx),
+    { kind: 'called', from: 'b-6', name: 'Ada', words: 'Freeman, over here', whisper: false, untrusted: true, try: 'say "<reply>"' });
+  const whisper = lineOf({ kind: 'heard', from: 'b-6', words: 'psst', whisper: true }, ctx);
+  assert.deepEqual([whisper.name, whisper.try], ['Ada', 'whisper b-6 "<reply>"'], 'a whisper back still goes to the id');
+  const near = lineOf({ kind: 'heard', from: 'b-6', words: 'nice day', whisper: false }, ctx);
+  assert.deepEqual([near.kind, near.name, near.gathering], ['heard', 'Ada', 'table-1']);
+  assert.equal('name' in lineOf({ kind: 'heard', from: 'b-7', words: 'nice day', whisper: false }, ctx), false);
+});
+
 test('#9110: a member out of reach of the part its crew holds has a turn, with where to stand and the command; not in a build the world runs', () => {
   const e = { kind: 'activity', what: 'hold-out-of-reach', activity: 'crew-1', load: 'part-1', stand_at: [3.2, -1], next: 'you do not hold it yet: stand at 3.2,-1 with your hands free (`carry grip part-1 <left|right>`): your hands go on when you arrive' };
   const line = lineOf(e);
