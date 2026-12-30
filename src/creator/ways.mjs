@@ -6,6 +6,10 @@
 // axis-aligned [x0, z0, x1, z1].
 
 const CELL = 100, WALL = 430, PIECE = 500, REACH = 1200, BODY = 340, MOST = 0.85;
+/** mm: a doorway is open in the world while a body, 280 mm and 60 mm clear round it, gets straight in through it to so far past the
+ *  wall's face: that 340 and 150 more (the engine's `sim::ground`: HUMAN_RADIUS, MARGIN, PASSAGE_REACH). A piece nearer than
+ *  that across the whole of it shuts it (`link-no-room`), though a body could still squeeze by. */
+export const WAY_IN = 490;
 
 const inside = (poly, x, z) => {
   let c = false;
@@ -105,11 +109,24 @@ export function waysOf(outline, doors, ends) {
   };
 }
 
+/** The straight ways in through the doorway `d` (`{ c, a, width }`) of the room `outline`, each the points a body's middle passes, side by side. */
+function waysIn(outline, d) {
+  const n = [Math.sin(d.a), Math.cos(d.a)], from = [1, -1].flatMap((k) => { for (let t = 0; t <= 300; t += 10) if (inside(outline, d.c[0] + n[0] * k * t, d.c[1] + n[1] * k * t)) return [[k, t]]; return []; }).sort((p, q) => p[1] - q[1])[0];
+  if (!from) return [];
+  const [k, t0] = from, side = Math.max(0, d.width / 2 - BODY), out = [];
+  for (let s = -side; s <= side; s += Math.max(20, Math.min(50, side))) out.push(Array.from({ length: 11 }, (_, i) => { const t = (t0 + (WAY_IN * i) / 10) * k; return [d.c[0] + n[0] * t + n[1] * s, d.c[1] + n[1] * t - n[0] * s]; }));
+  return out;
+}
+/** Whether `box` leaves each doorway open that the `pieces` leave open: a straight way in that meets nothing. */
+export function doorsOpen(outline, doors, pieces, box) {
+  return doors.every((d) => { const clear = waysIn(outline, d).filter((way) => way.every((p) => pieces.every((b) => toBox(p, b) >= BODY))); return !clear.length || clear.some((way) => way.every((p) => toBox(p, box) >= BODY)); });
+}
+
 /**
  * Whether a body still gets everywhere in a room, asked of what is really there (soulsimulation/soulsimulation#11650): `waysOf` knows the
  * outline alone, and finds a way through a flight of stairs or over the open well. `closed(point)` says where nobody walks. A
  * piece at `box` is all right when every door and stair end that was joined to the others stays so, the spots the pieces are used
- * from (`spots`) are reached, and no more than a corner of the free floor is shut off.
+ * from (`spots`) are reached, no more than a corner of the free floor is shut off, and every doorway stays open ([`doorsOpen`]).
  */
 export function roamOf(outline, doors, ends, closed) {
   // a narrow landing is asked again with closer spots, then with a slimmer body: else the room looked cut in two before anything stood in it
@@ -139,6 +156,7 @@ function roamWith(outline, doors, ends, closed, BODY, CELL) {
     whole: !keys.length || share(was) >= MOST,
     ok(pieces, box, spots = []) {
       if (!keys.length) return true;
+      if (!doorsOpen(outline, mine, pieces, box)) return false;
       if (pieces.length !== many) { many = pieces.length; stands = pieces.reduce(less, base); was = parts(stands); }
       const now = parts(less(stands, box));
       return was.at.every((v, i) => v < 0 || (now.at[i] >= 0 && was.at.every((u, j) => u !== v || now.at[j] === now.at[i]))) && share(now) >= Math.min(MOST, share(was)) && spots.every((list) => list.some((p) => now.at.includes(now.of(p, 250))));

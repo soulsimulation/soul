@@ -350,8 +350,9 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
       // #5006 row 22: a double bed with no pose that leaves room to reach it gives way to a single bed in the same
       // poses; with neither, the bed is dropped saying no bed fits, and why for each. The clearances stay as they are.
       // the table names what else will do where the first is too big
-      if (!got && !not && room) for (const d of it.def.slice(1)) {
-        const other = kindFor(d, kinds), its = other && other !== kind && admits(kinds, r.kind, other) ? sizeOf(other) : null, second = its && lay(it, other, its, room);
+      // and one that must be there stands before a window sooner than not at all
+      if (!got && !not && room) for (const [d, as] of [it, ...(it.must ? [{ ...it, dark: true }] : [])].flatMap((q) => it.def.slice(1).map((d) => [d, q]))) {
+        const other = kindFor(d, kinds), its = other && other !== kind && admits(kinds, r.kind, other) ? sizeOf(other) : null, second = its && lay(as, other, its, room);
         if (second?.got) { if (plain(kind) === DOUBLE_BED) instead.push({ name, kind: plain(other), for: plain(kind), why }); kind = other; size = its; got = second.got; break; }
       }
       if (!got && !not && !room && plain(kind) === DOUBLE_BED) {

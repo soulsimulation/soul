@@ -112,7 +112,7 @@ function off(wall, t, { yaw, along, deep }, size, whole, from = 0) {
   return null;
 }
 
-/** The poses `{ p, yaw }` for the piece `it` of the plain `kind` and `size`, the best first. `room`: its `walls`, `doors`, `whole(p, yaw, size)` (all of it in
+/** The poses `{ p, yaw }` for the piece `it` of the plain `kind` and `size`, the best first. With `it.dark` it may stand before a window. `room`: its `walls`, `doors`, `whole(p, yaw, size)` (all of it in
  *  the room), the middle `mid`, and `stands`, the pieces placed so far by name. */
 export function poses(it, kind, size, room) {
   const { walls, doors, whole, mid, stands } = room, out = [], host = stands[it.to];
@@ -121,7 +121,7 @@ export function poses(it, kind, size, room) {
     for (const w of walls) {
       const s = stood(size, kind, w.n), lo = s.along / 2 + GAP, hi = w.long - lo, ts = hi <= lo ? [w.long / 2] : [...Array.from({ length: Math.floor((hi - lo) / STEP) + 1 }, (_, k) => lo + k * STEP), hi, w.long / 2];
       for (const t of ts) {
-        if (size[1] > TALL && w.windows.some(([c, wide]) => Math.abs(c - t) < (wide + s.along) / 2)) continue;
+        if (size[1] > TALL && !it.dark && w.windows.some(([c, wide]) => Math.abs(c - t) < (wide + s.along) / 2)) continue;
         const p = off(w, t, s, size, whole, it.off);
         if (!p) continue;
         const corner = Math.min(t - lo, hi - t), centre = Math.abs(t - w.long / 2), before = Math.min(...w.windows.map(([c]) => Math.abs(c - t)), Infinity);

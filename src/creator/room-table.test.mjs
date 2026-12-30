@@ -51,6 +51,31 @@ test('each room of twelve houses gets what its name asks, whole in the room and 
   }
 });
 
+test('no piece shuts a doorway as the world counts it: a body gets straight in, 490 mm past the wall, clear of every piece', () => {
+  // the engine's numbers (`sim::ground`): a body's radius 280 (HUMAN_RADIUS), 60 kept clear (MARGIN), and 150 more of passage (PASSAGE_REACH)
+  const clear = 280 + 60, deep = clear + 150;
+  const library_ = Object.entries(all).filter(([, e]) => e.building?.rooms?.length).map(([kind, e]) => [kind, e.building, furnishOps(putDown(e.building, kind), top, { kinds, entries: all })]);
+  const own = Object.entries(HOUSES).map(([name, b]) => { const { section, out } = furnished(b); return [name, section, out]; });
+  const off = (p, k) => (inside(k, p) ? 0 : Math.min(...k.map(([a, b], j) => { const [c, d] = k[(j + 1) % 4], t = Math.max(0, Math.min(1, ((p[0] - a) * (c - a) + (p[1] - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2))); return Math.hypot(p[0] - a - t * (c - a), p[1] - b - t * (d - b)); })));
+  const shut = [];
+  let doors = 0;
+  for (const [name, section, out] of [...library_, ...own]) section.rooms.forEach((r, i) => {
+    const pieces = out.ops.filter((o) => o.at && Number(o.in.split('-')[1]) === 10 + i).map((o) => ({ kind: o.kind.split(/[:@]/)[1], at: [o.at[0], o.at[2]], yaw: 2 * Math.atan2(o.orientation[2], o.orientation[0]) })).filter((p) => all[`eden:${p.kind}`].geometry.bounds_mm[1] > 60).map((p) => cornersOf(p));
+    const at = ([x, z]) => turn([x - r.pose[0], z - r.pose[2]], (-(r.pose[3] ?? 0) / 1000) * (Math.PI / 180));
+    for (const o of section.openings.filter((q) => q.kind === 'door' && q.level === r.floor && (q.from === r.id || q.to === r.id))) {
+      const yaw = (o.yaw / 1000) * (Math.PI / 180), n = [Math.sin(yaw), Math.cos(yaw)], into = [1, -1].map((k) => { for (let t = 0; t <= 300; t += 5) if (inside(r.polygon, at([o.at[0] + n[0] * k * t, o.at[1] + n[1] * k * t]))) return [k, t]; return null; }).filter(Boolean).sort((p, q) => p[1] - q[1])[0];
+      if (!into) continue;
+      doors += 1;
+      const [k, face] = into, side = Math.max(0, o.width / 2 - clear);
+      let open = false;
+      for (let s = -side; s <= side && !open; s += 20) { open = true; for (let t = 0; t <= deep && open; t += 10) { const d = (face + t) * k, p = at([o.at[0] + n[0] * d + n[1] * s, o.at[1] + n[1] * d - n[0] * s]); open = pieces.every((q) => off(p, q) >= clear); } }
+      if (!open) shut.push(`${name}: ${o.id} in ${r.id}`);
+    }
+  });
+  assert.deepEqual(shut, []);
+  assert.ok(doors > 100, `${doors} doorways looked at`);
+});
+
 test('a lamp stands where a body gets beside it: clear of the pieces and of the open well of the stairs', () => {
   const toLine = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
   for (const [name, building] of Object.entries(HOUSES)) {
