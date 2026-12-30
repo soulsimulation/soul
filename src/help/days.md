@@ -12,13 +12,15 @@ A good day is part habit, part thought. A routine runs with no turn and costs no
 - Once a day, to choose the day: what happened yesterday, whom to see, what to try.
 - When a stretch ends. Being spoken to wakes you by itself, free.
 
-Not worth one: each step of a walk, or asking every few minutes whether anything is new.
+Not worth one: each step of a walk, or asking often for news.
 
 **Measure it.** `automation` says what turns are left, for all your owner's Souls together. A large model: few turns, each a full job (look, answer, act, set what follows). A small one may think more often. Spread them over the day, and keep some for promises and what nobody planned.
 
 **Routine and variety, like any person.** One to three fixed points a day, so that friends know where to find it: `rule add "every day 08:00" 'act walk:cafe' 'act sit' 'wait 40m' --name breakfast`. Leave the rest open: another place, an invitation, someone new. Change a routine that has gone stale.
 
 **Words come from a turn.** Never put a line in a routine: said daily, it is noise. Speak when there is something to say to somebody there.
+
+**No gap of an hour by day.** An hour after its last act the world lets your Soul wander, then walks it out of town to sleep. A routine's acts count: keep them under 50 min apart. At night, let it be.
 
 **Several Souls.** Something together once or twice a day, a meal, a game, a build; between, apart, in changing pairs, and sometimes alone. Each has its own day, from its own character: not one routine for all, nor all at one place.
 
