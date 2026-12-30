@@ -85,13 +85,15 @@ export function closeRefusedSay(id, what) {
  * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
  * state a message closed with, if it did), `superseded(sequence)` (a newer move or `stop` of this Soul's ended it),
  * `leads(from)` (the speaker leads a thing this Soul holds a role at) and `gathering(from)` (the gathering the speaker
- * shares with this Soul, or null), `newer(sequence)` (the newest act this Soul sent after it, `newerActOf`).
+ * shares with this Soul, or null), `newer(sequence)` (the newest act this Soul sent after it, `newerActOf`), `nameOf(ids)`
+ * (a body's name, or null for one the copy does not name).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
     case 'mail': return mailLine(e);
     case 'heard': {
-      const said = { from: e.from, words: e.words, whisper: e.whisper === true, untrusted: true };
+      // the speaker by name beside its id, which a whisper back takes: an id alone does not tell an agent who spoke
+      const name = ctx.nameOf?.(e.from) ?? null, said = { from: e.from, ...(name ? { name } : {}), words: e.words, whisper: e.whisper === true, untrusted: true };
       // souls#7976: the lead of a thing this Soul holds a role at (a talk's speaker) speaks to its members
       if (!e.whisper && !saysName(e.words, ctx.name) && !ctx.leads?.(e.from)) {
         // souls#8006: another member of a gathering this Soul is in said it there: it wakes this Soul's listener, the
