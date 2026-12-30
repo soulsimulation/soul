@@ -59,14 +59,14 @@ jobs:
           printf '%s' "$said" | grep -F '"code":"node-too-old"' | grep -F 'Needs Node 22.18 or newer (nodejs.org). This computer has Node 20.'
           test "$(ls -A .souls)" = soul.mjs
 
-  # In three parts: of two, the first took 18.6 of its 20 minutes and was cut off on main (24 Dec 2026). Shared out by the
-  # time each file takes (WORLD_SECONDS in tools/test.mjs): every third file gave one part 16 to 20 minutes, the others 13.
+  # In five parts: of three, one was cut off at its 20 minutes with every test passed (29 Dec 2026). Shared out by the time
+  # each file takes (WORLD_SECONDS in tools/test.mjs); a new slow file that is missing there counts as a quick one.
   world-part:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3] }
+      matrix: { part: [1, 2, 3, 4, 5] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -82,7 +82,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
-        run: npm test -- --part=${{ matrix.part }}/3
+        run: npm test -- --part=${{ matrix.part }}/5
 
   # The one check of them: all parts passed.
   world:
