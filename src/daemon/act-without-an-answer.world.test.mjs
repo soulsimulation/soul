@@ -16,6 +16,7 @@ import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n), PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -92,7 +93,7 @@ test('the world killed in the middle of a payment: the Soul is told what the pur
   };
   const soul = homeOf('soul', `s_${soulToken.split('.')[0].slice('soul-'.length)}`, soulToken)(SOULS), god = homeOf('god', `c_${creator}`, godToken)(GOD);
   const good = (a) => { assert.equal(a.ok, true, JSON.stringify(a)); return a; };
-  const up = () => until('both connected', async () => (await Promise.all(runtimes.map((rt) => request(rt.socket, { op: 'status' })))).every((s) => s.connected && !s.syncing));
+  const up = () => Promise.all(runtimes.map((rt) => ready(rt)));
   await soul('status');
   await god('status');
   await up();
@@ -110,7 +111,8 @@ test('the world killed in the middle of a payment: the Soul is told what the pur
   const own = await placed('town:purse', '9,0,15'), shop = await placed('town:stall', '10,0,16');
   /** The purse's coins as the Soul's copy has them; an answer without any is shown whole when the wait runs out. */
   const coins = async () => {
-    const seen = [await soul('look'), await soul('inspect', own)];
+    const seen = [await soul('look'), await soul('inspect', own, '--fresh')];
+    assert.ok(!seen[1].stale, 'read before the world said');
     assert.equal(typeof seen[1].state?.coins, 'number', JSON.stringify(seen).slice(0, 3000));
     return seen[1].state.coins;
   };
@@ -150,13 +152,17 @@ test('the world killed in the middle of a payment: the Soul is told what the pur
 
   // a walk goes on in the world while the line is cut: it is waited for, and never said to be unknown
   const far = await placed('town:stall', '10,0,-24');
-  for (const cutAfter of [1500, 4000]) {
-    const goal = cutAfter === 1500 ? far : shop, walk = soul('act', `walk:${goal}`, '--wait');
+  for (const cutAfter of [1500, 4000, 0]) {
+    const goal = cutAfter === 4000 ? shop : far, state = () => request(runtimes[0].socket, { op: 'status', peek: true }), before = (await state()).sequence, walk = soul('act', `walk:${goal}`, '--wait');
+    // cut once the world has it, and last (0) as it is sent: that one may never have come there, and is then truly not done
+    const n = await until('the walk is sent', async () => { const s = (await state()).sequence; return s !== before && s; });
+    if (cutAfter) await until('the walk is under way', async () => (await request(runtimes[0].socket, { op: 'receipt', sequence: n, quiet: true })).receipt?.answers?.some((a) => a.answer === 'accepted'));
     await sleep(cutAfter);
     for (const l of lines) l.destroy();
     const told = await walk, line = JSON.stringify({ cutAfter, phase: told.phase, code: told.code, detail: told.detail, metres: told.metres });
     console.log(line);
-    assert.equal(told.phase, 'done', line);
-    assert.ok((await soul('inspect', goal)).metres < 3, `she stands there: ${line}`);
+    const metres = (await soul('inspect', goal)).metres;
+    if (cutAfter || told.phase !== 'refused') { assert.equal(told.phase, 'done', line); assert.ok(metres < 3, `she stands there: ${line}`); }
+    else assert.deepEqual([told.code, metres > 30], ['act.not-done', true], `she never set out: ${line} ${metres} m`);
   }
 });

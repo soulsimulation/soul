@@ -3,7 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { SHAPES_MOST, drawable, idleRows, kitEntry, part } from './kit.mjs';
+import { SHAPES_MOST, drawable, drawnOut, idleRows, kitEntry, part } from './kit.mjs';
 import { opsOf } from './souls-god.mjs';
 
 const box = (more = {}) => ({ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], ...more });
@@ -20,7 +20,7 @@ test('radius, height and colour are read as r, h and color', () => {
 
 test('a kind with more shapes than a page draws is refused, in a kit and in a record', () => {
   const many = Array.from({ length: SHAPES_MOST + 1 }, () => box());
-  assert.match(said(() => kitEntry({ name: 'oak', shapes: many })), /^kit\.invalid 513 shapes: a page draws a kind of at most 512, and nothing at all/);
+  assert.match(said(() => kitEntry({ name: 'oak', shapes: many })), /^kit\.invalid 513 shapes: a page draws a kind of at most 512 \(96 up to release 0\.202\), and nothing at all/);
   assert.match(said(() => drawable({ looks: { shape: { shapes: many } } })), /^kind\.not-drawn looks\.shape\.shapes: 513 shapes/);
   assert.match(said(() => drawable({ looks: { shape: { shapes: [{ kind: 'box', at: [0, 0, 0], tilt: 5 }] } } })), /^kind\.not-drawn .*tilt is not a shape field/);
   assert.equal(said(() => drawable({ looks: { shape: { shapes: many.slice(1) } } })), '');
@@ -149,4 +149,27 @@ test('#11583: a kit says how large it came out, and what of it its maker may not
   assert.deepEqual(told({ shapes: [box([0, 0, 0], [1, 2, 1])] }), [[1, 1, 1], ['one shape is partly under its own ground (y 0), down to 1 m']]);
   assert.deepEqual(told({ shapes: [box([0, 1, 0], [1, 2, 1]), box([0, -1, 0], [1, 1, 1])] })[1], ['one shape is wholly under its own ground (y 0), where nobody sees it']);
   assert.deepEqual(told({ box: [1, 1, 1], shapes: [box([0, 1, 0], [2, 2, 1], { glow: 4 })] }), [[1, 1, 1], ['its shapes reach 1 m past the box it was given, which is what the world keeps clear and finds it by', 'a glow above 1 is kept as 1, the most there is']]);
+});
+
+test('soulsimulation/soulsimulation#12101: a colour given as a list is read where it can mean only one, else refused with the shape and the right form', () => {
+  const box = (more) => ({ kind: 'box', at: [0, 500, 0], size: [900, 900, 900], ...more }), rec = (shapes, palette) => ({ format: 'souls-entry/1', kind: 'mine:thing', owner: 'thing', geometry: { bounds_mm: [1000, 1000, 1000], parts: shapes, ...(palette ? { palette } : {}) } });
+  const look = (shapes, palette) => ({ ...rec(undefined), geometry: { bounds_mm: [1000, 1000, 1000] }, looks: { shape: { shapes, ...(palette ? { palette } : {}) } } });
+  const plain = rec([box({ color: '#f6ead0' })]);
+  assert.deepEqual(drawnOut(plain), { record: plain, said: null }, 'what is right goes as it is');
+  for (const c of [['#f6ead0'], [246, 234, 208], 'rgb(246, 234, 208)']) {
+    const { record, said } = drawnOut(rec([box({ color: '#ffffff' }), box({ color: c })]));
+    assert.equal(record.geometry.parts[1].color, '#f6ead0', JSON.stringify(c)); assert.ok(said.includes(`${JSON.stringify(c)} as #f6ead0`), said);
+  }
+  assert.equal(drawnOut(look([box({ color: [0.5, 0.25, 1] })])).record.looks.shape.shapes[0].color, '#8040ff');
+  assert.equal(drawnOut(rec([box({ tint: 'wood' })], { wood: [122, 79, 46] })).record.geometry.palette.wood, '#7a4f2e');
+  const { entry, said } = kitEntry({ name: 'table', shapes: [{ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], color: ['#f6ead0'], faces: [{ side: 'front', text: 'BAR', ink: [20, 30, 40] }] }], palette: { wood: ['#7a4f2e'] } });
+  assert.deepEqual([entry.geometry.parts[0].color, entry.geometry.parts[0].faces[0].ink, entry.geometry.palette.wood], ['#f6ead0', '#141e28', '#7a4f2e']); assert.match(said, /^colours read: /);
+  // no one colour: two in a list, white or nearly black, too much
+  for (const c of [['#f6ead0', '#ffffff'], [1, 1, 1], [300, 0, 0], [], {}, null, ['x']]) {
+    assert.throws(() => drawnOut(rec([box({}), box({ color: c })])), (e) => e.code === 'kind.not-drawn' && e.message.startsWith("geometry.parts[1].color is '#rrggbb', not "), JSON.stringify(c));
+    assert.throws(() => drawnOut(look([box({ tint: 'wood' })], { wood: c })), (e) => e.code === 'kind.not-drawn' && /^looks\.shape\.palette\.wood is '#rrggbb', not /.test(e.message), JSON.stringify(c));
+    assert.throws(() => kitEntry({ name: 'table', shapes: [{ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], color: c }] }), (e) => e.code === 'kit.invalid' && /shapes\[0\]\.color is '#rrggbb'/.test(e.message), JSON.stringify(c));
+  }
+  // a list where a side's name belongs
+  assert.throws(() => drawnOut(rec([box({ faces: [{ side: ['front'], text: 'BAR' }] })])), /side is one of front/);
 });

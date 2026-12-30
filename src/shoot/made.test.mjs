@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { notYet, viewsOf } from './made.mjs';
+import { notYet, takeMade, viewsOf } from './made.mjs';
 import { sizeFor, withWorld } from './shoot.mjs';
 import { landSpot } from '../daemon/ops-creator.mjs';
 
@@ -54,6 +54,9 @@ test('soulsimulation/soulsimulation#11473: a spot of the land is seen as wide as
   const v = viewsOf([[], 16 / 9, [-120, 0, 60]]);
   assert.deepEqual([Math.round(v.whole.target[0]), Math.round(v.whole.target[2])], [-120, 0]);
   assert.ok(inside({ eye: v.whole.eye.map((n, i) => (i === 1 ? n - 2 : n)), target: v.whole.target.map((n, i) => (i === 1 ? n - 2 : n)) }, [-120, 0, 60, 4], 16 / 9), 'all 60 m of it');
+  const mast = [2, 0, 3, 24]; pageWith({ 's.1': mast, 's.2': [300, 0, 9, 90] });
+  const up = viewsOf([[], 16 / 9, [0, 0, 24]]).whole; assert.ok(inside(up, mast, 16 / 9), 'a mast on that land is seen up to its top');
+  pageWith({ 's.2': [300, 0, 9, 90] }); assert.ok(viewsOf([[], 16 / 9, [0, 0, 24]]).whole.metres < up.metres, 'one far off changes nothing');
   pageWith({ 's.1': [0, 0, 1, 1], 's.2': [3, 0, 1, 1] }, { late: ['s.2'] });
   assert.deepEqual(viewsOf([['s-1', 's-2', 's-3']]).waits, ['s.2', 's.3'], 'falling into place, and not on the page yet');
   assert.deepEqual(notYet([{ id: 's-1', pos: [0, 0, 0] }, { id: 's-2', pos: [4e6, 0, 0] }, { id: 's-3', pos: [0, 0, 0] }, { id: 's-1', gone: true }, { id: 's-7', gone: true }]), ['s-2', 's-3', 's-1']);
@@ -76,6 +79,24 @@ function walls(corners, roof) {
   const mesh = { isMesh: true, name: '', matrixWorld: moved(0, 0, 0), geometry: { attributes: { position }, boundingBox: { min: { x: Math.min(...xs), y: 0, z: Math.min(...zs) }, max: { x: Math.max(...xs), y: 6, z: Math.max(...zs) } } } };
   globalThis.__soulsEntity.layer.drawn.set('e_walls', { world: false, t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), traverse: (f) => f(mesh) } });
 }
+test('soulsimulation/soulsimulation#11473: a picture waits for the frames of its own camera once, and again only where something came meanwhile', async (t) => {
+  t.after(() => { delete globalThis.requestAnimationFrame; });
+  const look = async (comes) => {
+    pageWith({ 's.1': [0, 0, 1, 1] });
+    let frames = 0; const shots = [], e = globalThis.__soulsEntity;
+    globalThis.requestAnimationFrame = (f) => { frames += 1; setImmediate(f); };
+    e.camera.updateMatrixWorld = () => {};
+    // each time the camera is put somewhere, its fuller model may be still to come
+    e.shotCamera = (eye, at) => { if (comes) { const d = e.layer.drawn.values().next().value; d.t0 = performance.now(); d.dur = 0.15; } return { eye, at }; };
+    const page = { evaluate: async (f, a) => f(a), screenshot: async ({ path }) => { shots.push(frames); } };
+    const a = await takeMade({ around: null, made: { rows: [{ id: 's-1' }], at: 0, sure: true }, size: [64, 36] }, { page, drawn: { capture: true, browser: 'x' }, out: '/nowhere/x.png' });
+    assert.deepEqual([a.ok, a.sides.length, shots.length], [true, 3, 5]);
+    return shots.map((n, i) => n - (shots[i - 1] ?? n - 2)).slice(1);
+  };
+  assert.deepEqual(await look(false), [2, 2, 2, 2], 'frames between one picture and the next');
+  assert.deepEqual(await look(true), [4, 4, 4, 4]);
+});
+
 test('soulsimulation/soulsimulation#11473: near is a thing of the last edit', () => {
   pageWith({ 's.1': [0, 0, 1, 3], 's.2': [4, 0, 1, 1], 's.3': [8, 0, 1, 1] });
   assert.equal(viewsOf([['s-1', 's-2', 's-3']]).near.of, 's.1', 'the largest, where nobody says which is the last');

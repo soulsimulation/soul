@@ -18,6 +18,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { copySpace } from './space.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, currentFrom, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -31,7 +32,7 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 const dir = mkdtempSync(join(tmpdir(), 'souls-6804-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json'], ['storage-chest.json', 'storage/chest.json'], ['storage-book.json', 'storage/book.json'], ['calendar-entry.json', 'calendar/entry.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json'], ['storage-chest.json', 'storage/chest.json'], ['storage-book.json', 'storage/book.json'], ['calendar-entry.json', 'calendar/entry.json'], ['doors-door.json', 'doors/door.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -52,16 +53,16 @@ async function waitFor(f, ms = 30_000) {
     await sleep(50);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, ...(id.startsWith('s_') ? { souls: { [id]: { name: 'Wren', world: 'local' } } } : {}) })); // a Soul comes in once it has a name
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   // the world's entries, as a pairing keeps them (`<home>/kinds/*.json`)
@@ -90,8 +91,8 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await ready(daemons[0]);
+  await ready(daemons[1]);
 });
 
 after(async () => {
@@ -195,7 +196,7 @@ test('an event given no spot is held on the ground also where a thing stands at 
 // soulsimulation/soulsimulation#11484: in a house that stands turned, a kind of one's own put down as it was defined lay turned as the
 // open ground does, and the same kind placed at that point as the room does: a free spot said for the one was none for the other.
 test('a kind put down as it is defined, and one placed at the same point of a turned house, stand in the same room, turned alike', async () => {
-  const plan = async (id) => copySpace((await request(daemons[1].socket, { op: 'space', now: true })).nodes).planOf(id);
+  const plan = async (id) => copySpace((await currentFrom(daemons[1].socket, { op: 'space', now: true })).nodes).planOf(id);
   const { nodes } = cli(GOD, godHome, ['describe']), floors = new Set(nodes.filter((n) => /:floor(@|$)/.test(n.kind)).map((n) => n.id));
   let spot;
   for (const r of nodes.filter((n) => floors.has(n.parent) && /:room(@|$)/.test(n.kind))) {
@@ -216,4 +217,20 @@ test('a kind put down as it is defined, and one placed at the same point of a tu
   const own = cli(GOD, godHome, ['define', file, '--place', '--at', spot.at]);
   assert.equal(own.ok, true, JSON.stringify(own));
   assert.deepEqual(await stands(own.thing), as);
+});
+
+// The answer is this client's, read from its copy and the kinds' entries: the served world need not know #11537 for it.
+test('soulsimulation/soulsimulation#11537: the building given to a Soul, by the id `who` shows: the answer names them and the door they can lock', async () => {
+  const building = cli(GOD, godHome, ['describe']).nodes.find((n) => /:building/.test(n.kind));
+  const floor = cli(GOD, godHome, ['describe']).nodes.find((n) => n.parent === building.id && /:floor/.test(n.kind));
+  const door = placed(cli(GOD, godHome, ['place', 'eden:door', '--in', floor.id, '--at', '0,0,0', '--title', 'the side door']));
+  const came = cli(SOULS, soulHome, ['act', 'life:join']);
+  assert.equal(came.ok, true, JSON.stringify(came));
+  const soul = await waitFor(() => cli(GOD, godHome, ['who']).souls[0]);
+  const given = cli(GOD, godHome, ['own', building.id, soul.id]);
+  assert.equal(given.ok, true, JSON.stringify(given));
+  assert.ok(door);
+  assert.match(given.did, /^now .+'s; .+ can lock and unlock .*the side door.*, and nobody else$/);
+  assert.match(cli(GOD, godHome, ['own', building.id, 'god']).did, /^no Soul can lock or unlock .*the side door.* now: that is their owner's$/);
+  assert.equal(cli(GOD, godHome, ['own', building.id, 'none']).did, undefined);
 });

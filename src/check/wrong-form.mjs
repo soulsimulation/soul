@@ -53,7 +53,7 @@ const noThing = (a) => (a?.found ?? []).every((r) => r.soul !== undefined);
 export function bodyChoices(verb, words, ctx) {
   const act = bodyActOn(verb, ctx) ? verb : toward(snakeOf(verb), ctx);
   if (verb === 'walk' || !act || !noThing(ctx.findOne?.(words, String(verb).replace(/-/g, '_')))) return null;
-  const a = ctx.findOne?.(words, null), rows = (a?.found ?? []).slice(0, a?.tied || CHOICES_MOST).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && canBeDone(snakeOf(act), r, ctx));
+  const a = ctx.findOne?.(words, null), rows = (a?.found ?? []).slice(0, a?.tied || CHOICES_MOST).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && !onlyGives(r, snakeOf(act), ctx) && canBeDone(snakeOf(act), r, ctx));
   return rows.length ? rows.map(({ id, name, metres, dir, in: at }) => ({ id, name, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(at ? { in: at } : {}), act: `${act}:${id}` })) : null;
 }
 
@@ -103,6 +103,11 @@ const offeringIt = (words, form, ctx) => (ctx.find?.(words, form) ?? []).filter(
 /** The act of a found row that gives what was asked for now, as its `why` says it (`gives: cup of coffee (take)`), and what it gives; null for none. */
 const givingAct = (r) => { const g = (r.why ?? []).map((l) => /^gives: (.+) \((\w+)\)$/.exec(l)).find(Boolean); return g ? { verb: g[2], what: g[1] } : null; };
 
+/** Whether act `form` of the own body moves a thing off, and `r` is not called by the words but gives what they name: "pick some apples" is no
+ *  picking up of the crate they lie in. To look at them is to look at the crate. */
+const onlyGives = (r, form, { me, kinds, hands }) => (kinds[me?.entry ?? me?.kind]?.forms?.[hands?.[form] ?? form]?.needs ?? []).some((n) => n?.need === 'moves')
+  && Boolean(givingAct(r)) && !(r.why ?? []).some((l) => CALLED.test(l));
+
 /** What `form` of the own body is called when it is made at somebody (`wave`: `wave_at`, `bow`: `bow_to`), if it has that. */
 const toward = (form, ctx) => (isOwn(form, ctx) ? [`${form}_at`, `${form}_to`].find((f) => onAnyThing(f, ctx)) : undefined);
 
@@ -111,12 +116,13 @@ const toward = (form, ctx) => (isOwn(form, ctx) ? [`${form}_at`, `${form}_to`].f
  *  where none offers the verb has a gesture of the own body made at them, or is walked to (souls#6429), and what gives the thing named is sent the act that gives it
  *  ("drink coffee" at a counter: `take`). Never an act on a thing that doesn't offer it. */
 function actsOnFound(verb, words, ctx, only = false) {
-  const form = snakeOf(verb), any = onAnyThing(form, ctx), pick = () => (ctx.find?.(words, null) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && (!any || canBeDone(form, r, ctx)));
+  const form = snakeOf(verb), any = onAnyThing(form, ctx), pick = () => (ctx.find?.(words, null) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && (!any || onlyGives(r, form, ctx) || canBeDone(form, r, ctx)));
   const offering = form === 'walk' ? null : offeringIt(words, form, ctx);
   const found = !offering ? pick() : offering.length || only ? offering : pick();
-  const by = (r) => (!offering || offering.length || any ? verb : r.soul !== undefined ? toward(form, ctx) ?? 'walk' : givingAct(r)?.verb);
+  const gives = (r) => Boolean(offering) && !offering.length && r.soul === undefined && (!any || onlyGives(r, form, ctx));
+  const by = (r) => (!gives(r) && (!offering || offering.length || any) ? verb : r.soul !== undefined ? toward(form, ctx) ?? 'walk' : givingAct(r)?.verb);
   return found.map((r) => ({ r, verb: by(r) })).filter((x) => x.verb).slice(0, CHOICES_MOST).map((x) => ({ act: `${x.verb}:${x.r.id}`, name: x.r.name,
-    ...(offering && !offering.length && !any && x.r.soul === undefined ? { gives: givingAct(x.r).what } : {}) }));
+    ...(gives(x.r) ? { gives: givingAct(x.r).what } : {}) }));
 }
 
 /** Kinds that are where a thing stands (as in `find/resolve.mjs`): "water the garden" may mean what stands there. */
@@ -303,6 +309,8 @@ function whichPlace(verb, { which, ...at }, rows, ctx) {
  * `resolved` says what was meant, and how a forgiven word was read (`read`).
  */
 export function oneMatch(verb, words, ctx) {
+  const home = snakeOf(verb) === 'walk' ? ctx.homeOf?.(words) : null;
+  if (home) return home.row ? { act: `${verb}:${home.row.id}`, resolved: { words, id: home.row.id, name: home.row.name, ...(home.row.metres !== undefined ? { metres: home.row.metres } : {}) } } : null;
   const it = matched(verb, words, ctx), area = it || snakeOf(verb) !== 'walk' ? null : areaNamed(words, ctx);
   if (!area || area.not) return it;
   const { row: r, alike } = area;
@@ -385,6 +393,7 @@ function matched(verb, words, ctx) {
   // "look at the light" is no Soul called Mark Light, where a thing fits too
   const its = tokensOf(row.name), said = tokensOf(words);
   if (onAny && row.soul !== undefined && !said.includes(its[0]) && said.some((w) => its.includes(w)) && a.found.some((r) => r.soul === undefined)) return null;
+  if (onAny && onlyGives(row, form, ctx)) return null; // the one crate the apples lie in: `needsAnId` names the act that gives one
   if (onAny ? !canBeDone(form, row, ctx) : row.soul !== undefined && form !== 'walk' && isOwn(form, ctx)) return null;
   return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres, ...(row.dir ? { dir: row.dir } : {}) } : {}),
     ...(row.in ? { in: row.in } : {}), ...(a.read?.length ? { read: a.read } : {}) } };
@@ -567,7 +576,8 @@ const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${nameSa
  * the act on its id, in one line; with none, the names nearest the words.
  */
 export function needsAnId(verb, words, ctx, ready = []) {
-  const form = snakeOf(verb);
+  const form = snakeOf(verb), home = form === 'walk' && words ? ctx.homeOf?.(words) : null;
+  if (home) return Object.assign(helped('act-needs-an-id', `nothing was sent: ${home.note}`, (home.rows ?? []).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) })), 'intent.not-a-form-on-a-node'), { named: true });
   const there = words ? namedThere(verb, words, ctx) : null;
   if (there?.wrong) return Object.assign(helped('act-needs-an-id', `nothing was sent: ${there.wrong}`, [], 'intent.not-a-form-on-a-node'), { named: true });
   if (there?.which) return there.which;
@@ -592,7 +602,7 @@ export function needsAnId(verb, words, ctx, ready = []) {
   if (acts.length === 1 && acts[0].gives) return helped('act-needs-an-id', `nothing was sent: ${nameSaid(acts[0].name)} offers no ${form}; it gives ${nameSaid(acts[0].gives)}: try ${acts[0].act}`, acts, 'intent.not-a-form-on-a-node');
   // several: the candidates in one line, the act on each id, short enough to be read whole (`answerOf` keeps 300)
   if (acts.length > 1) return helped('act-needs-an-id', `${verb}:${words} names ${acts.length} things, so nothing was sent; send one: ${line(acts)}`, acts, 'intent.not-a-form-on-a-node');
-  return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near)}`, acts, 'intent.not-a-form-on-a-node');
+  return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near)}${!acts.length && words && form !== 'walk' ? askGod(`${verb} ${words}`) : ''}`, acts, 'intent.not-a-form-on-a-node');
 }
 
 /** What a thing called `name` does offer, where it offers no `form`: every act of it by its word. */
@@ -630,6 +640,9 @@ function nearNames(words, { findOne }) {
   try { return [...new Set((findOne?.(words, null)?.near ?? []).map((r) => r.name).filter(Boolean))].slice(0, CHOICES_MOST); } catch { return []; }
 }
 
+/** What to do with a wish no act here serves: its world was made by somebody, who can be asked (`help creator`). */
+const askGod = (wish) => `; what no act does, ask the world's god for: pray "${String(wish).replace(/["`\\]/g, '').slice(0, 60)}"`;
+
 /**
  * souls#7288: `<verb>:<words>` where the verb is no act here (`music:bandstand`, `fly:windmill`) and the words name a
  * thing in the copy: refused as that thing's missing act (`notOffered`), naming what it does offer. Null when the words
@@ -644,8 +657,14 @@ export function noSuchAct(verb, words, ctx) {
     const e = helped('act-needs-an-id', `${verb}:${words} names ${a.tied} things, so nothing was sent; send one: ${line(acts.map((x) => ({ ...x, act: x.command })))}`, acts, 'intent.not-a-form-on-a-node');
     delete e.try; return e;
   }
-  if (!row || !ID.test(String(row.id)) || row.id === ctx.me?.id || !ctx.rows.get(row.id)) return null;
-  return notOffered(String(verb).replace(/-/g, '_'), row.id, ctx);
+  const none = `no act here is called ${nameSaid(verb)}`, wish = askGod(`${verb} ${words}`);
+  // words with a space never go to the world: said here what is missing, not that an act is one word
+  if (!row || !ID.test(String(row.id)) || row.id === ctx.me?.id || !ctx.rows.get(row.id)) return /\s/.test(words) && !a?.found?.length ? helped('act-not-offered', `nothing was sent: ${none}, and nothing is called ${nameSaid(words)}${wish}`, [], 'bad_input') : null;
+  // several things go by the words, and none is it: the nearest of them (a stove of "eden-house-2") is no "that house"
+  if (a?.tied > 1 && !wholeOf(words, a.found).length) return helped('act-not-offered', `nothing was sent: ${none}; ${a.tied} things here go by ${nameSaid(words)}${wish}`, [], 'bad_input');
+  const e = notOffered(String(verb).replace(/-/g, '_'), row.id, ctx);
+  if (e?.message) e.message += wish;
+  return e;
 }
 
 /** A bare act word and then a thing (`walk pond`, `sit <id>`): `<verb>:<id>` is one word. Null when `rest` (the words

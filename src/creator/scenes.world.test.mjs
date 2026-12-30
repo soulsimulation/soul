@@ -23,6 +23,7 @@ import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { arrivesOf, firstBuildOf } from './first-build.mjs';
 import { expandScene, loadScene } from './scenes.mjs';
+import { current, currentFrom, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -58,12 +59,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 /** Every entry of the library, as `<family>-<file>`. */
 const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
@@ -102,8 +103,8 @@ before(async () => {
   godHome = homeFor('god', `c_${creator}`, godToken, gateway);
   daemons.push(runtimeOf(godHome, `c_${creator}`));
   cli(GOD, godHome, ['status']);
-  for (const rt of daemons.slice(0, -1)) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons.at(-1).socket, { op: 'status' })).connected);
+  for (const rt of daemons.slice(0, -1)) await ready(rt);
+  await ready(daemons.at(-1));
   ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id;
 });
 
@@ -226,7 +227,7 @@ test('souls#6580 A1: the games table saved as a scene and placed elsewhere is th
   const again = cli(GOD, godHome, ['scene', 'place', 'my-games', '--at', '56,20']);
   assert.equal(again.ok, true, JSON.stringify(again));
   const god = daemons.at(-1).socket;
-  const s = await waitFor(async () => { const x = await request(god, { op: 'space' }); const ids = new Set(x.nodes.map((n) => n.id)); return Object.values(again.things).every((id) => ids.has(id)) ? x : null; });
+  const s = await waitFor(async () => { const x = await currentFrom(god, { op: 'space' }); const ids = new Set(x.nodes.map((n) => n.id)); return Object.values(again.things).every((id) => ids.has(id)) ? x : null; });
   const byId = new Map(s.nodes.map((n) => [n.id, n])), kids = (id) => s.nodes.filter((n) => n.parent === id).length;
   const yaw = (n) => { const q = n.rot ?? [1, 0, 0, 0]; return 2 * Math.atan2(q[2], q[0]); };
   const turn = (r) => Math.abs(Math.atan2(Math.sin(r), Math.cos(r)));
@@ -295,7 +296,7 @@ test('#8149 A1: four market stalls along a path in one call, each facing it; one
   const ids = a.copies.flatMap((c) => Object.values(c.things));
   assert.equal(ids.filter(Boolean).length, 4 * per, 'every thing of every copy has its id');
   const god = daemons.at(-1).socket;
-  const s = await waitFor(async () => { const x2 = await request(god, { op: 'space' }); const have = new Set(x2.nodes.map((n) => n.id)); return ids.every((id) => have.has(id)) ? x2 : null; });
+  const s = await waitFor(async () => { const x2 = await currentFrom(god, { op: 'space' }); const have = new Set(x2.nodes.map((n) => n.id)); return ids.every((id) => have.has(id)) ? x2 : null; });
   const byId = new Map(s.nodes.map((n) => [n.id, n]));
   // Facing kept: the path runs toward +x (east), the stalls stand on its left (-z, north), their fronts (+z) to it
   for (const c of a.copies) {

@@ -9,6 +9,7 @@
 // yes and the same limit; a still and a clip of one moment are two files, and so is a clip from each camera (souls#6306).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { byItself } from '../home/lock.mjs';
 import { join } from 'node:path';
 import { slugOf } from '../home/world-key.mjs';
 
@@ -45,8 +46,12 @@ export function writeRecordings(soulDir, index) {
   renameSync(`${file}.tmp`, file);
 }
 
+/** Why the last picture or clip was not made, noted in the index as it is now: filming takes a while, and others go on meanwhile. */
+export const noteRefusal = (soulDir, lastRefusal) => byItself(soulDir, () => writeRecordings(soulDir, { ...readRecordings(soulDir), lastRefusal }));
+
 /** The owner's yes or no, and the limit in MB. Turning off keeps the pictures made; nothing more is made. */
-export function setRecordings(soulDir, { on, limitMb } = {}) {
+export const setRecordings = (soulDir, asked) => byItself(soulDir, () => setting(soulDir, asked));
+function setting(soulDir, { on, limitMb } = {}) {
   const index = readRecordings(soulDir);
   if (typeof on === 'boolean') index.on = on;
   if (limitMb !== undefined) {

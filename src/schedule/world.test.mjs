@@ -1,6 +1,7 @@
 // R15b (#3517): the literal pub at 08:00 and an opening read from E7's published hours, on real worldd serve.
 // Only the isolated seed's calendar/shop facts are set up; worldd owns its real clock, mapping, rate and ticks.
 import { beenHere } from '../../test/been-here.mjs';
+import { firstTickIn, ready } from '../../test/there.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -211,7 +212,7 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     const match = await waitFor(() => /listening (\S+)\n/.exec(gw.text())), gateway = `ws://${match[1]}/v2/ws`;
     const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
     wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
-    const before = await snapshot(wire, gateway, tokens[1]);
+    const before = await firstTickIn(() => snapshot(wire, gateway, tokens[1]));
     timing.before = clockOf(before);
     const record = (copy, id) => {
       const todo = Object.values(JSON.parse(copy.roots()));
@@ -244,7 +245,7 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     const opens = addEntry(schedule, { when: `world ${opening}us`, does: act }, Date.now());
     timing.keys = { pub: pub.key, shop: opens.key };
     await call(home, SOUL, { op: 'status' }, { pkg: PKG, within: 30_000, ms: 30_000 });
-    await waitFor(async () => (await ask({ op: 'status' })).connected);
+    await ready(rt);
     // The daemon is connected before its first save, and may save a plan made before it held the world's mapping: read
     // the deadline once it is the one the served mapping gives, here and after the restart. A deadline that had only
     // changed was once a later one of the old mapping (16 Dec), not yet the new one.

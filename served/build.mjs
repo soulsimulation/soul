@@ -162,9 +162,16 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   const loader = readFileSync(join(here, 'loader.mjs'), 'utf8');
   // Every command reads this file, and only the first of a version unpacks it: the files are one comment, which Node passes
   // over, inside a function whose own text gives them back. DIGEST names the folder they are unpacked into.
-  const packed = JSON.stringify(files);
+  // AT says where in the comment each module's text stands, so that a command takes its modules from there (loader.mjs `own`).
+  const packed = JSON.stringify(files), comment = (t) => t.replaceAll('*/', '*\\/'), at = {};
+  let k = 1; // past the `{`
+  for (const [f, text] of Object.entries(files)) {
+    const name = comment(JSON.stringify(f)), long = comment(JSON.stringify(text)).length;
+    if (/\.m?js$/.test(f)) at[f] = [k + name.length + 1, long];
+    k += name.length + 1 + long + 1; // `:` and `,`
+  }
   const bundle = Buffer.from(`#!/usr/bin/env node\n// Soul client ${version} (Engine v2 R17): kept at ~/.souls/soul.mjs, start with \`node ~/.souls/soul.mjs pair <world>\`.\n` +
-    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst NODE = "${NODE}";\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst DIGEST = "${sha256(packed).slice(0, 16)}";\nconst FILES = () => { /*${packed.replaceAll('*/', '*\\/')}*/ };\n${loader}`);
+    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst NODE = "${NODE}";\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst DIGEST = "${sha256(packed).slice(0, 16)}";\nconst FILES = () => { /*${comment(packed)}*/ };\nconst AT = ${JSON.stringify(at)};\n${loader}`);
   const digest = sha256(bundle), source = sourceOf(commit);
   // K37: the client's name and its first one, the same bytes (the first is where every released client upgrades from).
   for (const name of NAMES) {

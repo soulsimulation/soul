@@ -34,16 +34,37 @@ export const offLine = (line, p) => Math.min(...line.slice(1).map((b, i) => {
   const s = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / L)) : 0;
   return Math.hypot(p[0] - a[0] - s * v[0], p[1] - a[1] - s * v[1]);
 }));
+/** Spots on the edge of what `rings` draw together, a metre apart (further on a very long one), nearest `from` first:
+ *  `[{ p, out }]`, `out` the way outside from there. Where two of them join is no edge. */
+export function outsideOf(rings, from) {
+  const all = [], long = rings.reduce((s, r) => s + r.reduce((l, c, i) => l + Math.hypot(r[(i + 1) % r.length][0] - c[0], r[(i + 1) % r.length][1] - c[1]), 0), 0), step = Math.max(1, long / 400);
+  for (const ring of rings) ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length], v = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(...v), n = Math.ceil(L / step);
+    if (L < 1e-6) return;
+    const t = [v[0] / L, v[1] / L], side = [-t[1], t[0]], at = (s, d, o) => [a[0] + s * t[0] + d * o[0], a[1] + s * t[1] + d * o[1]], out = inside(ring, at(L / 2, 0.01, side)) ? [t[1], -t[0]] : side;
+    // the point of it nearest `from` too, so that halfway along a path is halfway along
+    const near = Math.max(0, Math.min(L, (from[0] - a[0]) * t[0] + (from[1] - a[1]) * t[1]));
+    for (const s of [near, ...Array.from({ length: n }, (_, k) => ((k + 0.5) * L) / n)]) if (!rings.some((r) => inside(r, at(s, 0.02, out)))) all.push({ p: at(s, 0, out), out });
+  });
+  const far = ({ p }) => Math.hypot(p[0] - from[0], p[1] - from[1]);
+  return all.sort((s, q) => far(s) - far(q));
+}
 const discHits = (poly, c, r) => inside(poly, c) || offLine([...poly, poly[0]], c) < r;
 export const r1 = (n) => Math.round(n * 10) / 10;
 export const named = (x) => ({ id: String(x.id).replace(/\.(\d+)$/, '-$1'), name: x.name });
+
+/** Of the rooms over each other at a point, the one on the floor of what was named; else the lowest. */
+function roomOf(input, p) {
+  const here = input.rooms.filter((r) => inside(r.outline, p)), floor = input.named?.floor;
+  return (floor ? here.find((r) => r.floor === floor) : null) ?? here.sort((a, b) => (a.y ?? 0) - (b.y ?? 0))[0];
+}
 
 /** `where`: the room and areas holding the point, and the nearest things to it. */
 export function whereOf(input) {
   const p = input.point;
   return {
     at: p.map(r1), ...(input.named ? { of: named(input.named) } : {}),
-    room: input.rooms.filter((r) => inside(r.outline, p)).map(named)[0] ?? null,
+    room: [roomOf(input, p)].filter(Boolean).map(named)[0] ?? null,
     areas: input.areas.filter((a) => inside(a.outline, p)).map(named),
     nearest: input.things.filter((t) => !input.named || t.id !== input.named.id)
       .map((t) => ({ ...named(t), distance: r1(Math.hypot(t.p[0] - p[0], t.p[1] - p[1])), ...(t.soul ? { soul: true } : {}) }))

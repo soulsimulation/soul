@@ -16,7 +16,7 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { freemem, totalmem } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { atSocket } from '../home/home.mjs';
 import { besideOf, takeMade } from './made.mjs';
-import { AGAIN, anonymous, atHour, atKeeper, drawnOf, findPlaywright, globalNodeModules, keeperAt, openWorld, sizeFor, takeShot } from './shoot.mjs';
+import { AGAIN, anonymous, atHour, atKeeper, drawnOf, keeperAt, openWorld, playwrightIn, sizeFor, takeShot } from './shoot.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 /** With no look for this long the browser is closed, ms; and a page this old is loaded anew at the next look. */
@@ -89,7 +89,7 @@ export const RESTS = () => {
 /** Looks through one page, `address`, again and again: `look({ o, out, hour })`, and `stop()`, which closes the browser whatever
  *  is under way. `broke`: called when the page or its browser is gone and nobody asked for it. `open`, `again` and `pw` stand
  *  in for the browser in a test. */
-export function looker(profile, { address, roots = [], log = () => {}, broke = () => {}, open = openWorld, again = drawnOf, pw = () => findPlaywright([...roots, globalNodeModules()]), now = Date.now } = {}) {
+export function looker(profile, { address, roots = [], log = () => {}, broke = () => {}, open = openWorld, again = drawnOf, pw = () => playwrightIn(roots), now = Date.now } = {}) {
   let held = null, close = null, stopped = false;
   const shut = async () => { const c = close; held = close = null; await c?.(); };
   const stop = () => { stopped = true; return shut(); };
@@ -97,8 +97,9 @@ export function looker(profile, { address, roots = [], log = () => {}, broke = (
     await shut();
     // the browser is there before its page is: told to stop meanwhile, it is closed as soon as it has begun
     const began = (c) => { close = c; if (stopped) void shut(); };
-    const w = await open({ address: hour ? atHour(address, hour) : address, profile, size, pw: pw(), fallback: true, nearly: true, keeper: true, light: true, began, prepare: (page) => page.addInitScript(RESTS) });
+    const steps = {}, w = await open({ timings: steps, address: hour ? atHour(address, hour) : address, profile, size, pw: pw(), fallback: true, nearly: true, keeper: true, light: true, began, prepare: (page) => page.addInitScript(RESTS) });
     close = w.close;
+    log(`the page opened, ms: browser ${steps.launchMs}, page ${steps.loadMs}, world ${steps.drawnMs}`);
     if (stopped) { await shut(); throw fail('page-not-drawing', 'it was told to end'); }
     const h = { size, ...w, hour, since: now() };
     // a page that ends answers nothing more: whoever waits for it is told at once
@@ -135,12 +136,14 @@ export function looker(profile, { address, roots = [], log = () => {}, broke = (
       return { ...await take(), page: 'opened again' };
     }
   };
-  return { look, stop, holds: () => !!held && !held.over, slow: () => !!held?.drawn.noCard };
+  /** Opened before anybody looks, as the look to come wants it. */
+  const opens = async ({ size, hour = null }) => { if (!held) await rests(await load(size, hour)); };
+  return { look, opens, stop, holds: () => !!held && !held.over, slow: () => !!held?.drawn.noCard };
 }
 
 /** Listens beside `profile` until it is told to end, or it ends by itself as the top of this file says. `beside`: the socket of the
  *  creator's own client process. `weighs`, `free`, `now`, `beat`: what a test gives in their place. */
-export async function serve(profile, { address, beside = null, idle = IDLE_MS, most = MOST_MS, beat = BEAT_MS, weighs = weightOf, free = freeShare, limit = mostBytes(), now = Date.now, over = () => process.exit(0), log = () => {}, ...more } = {}) {
+export async function serve(profile, { address, beside = null, idle = IDLE_MS, most = MOST_MS, beat = BEAT_MS, weighs = weightOf, free = freeShare, limit = mostBytes(), now = Date.now, over = () => process.exit(0), log = () => {}, soon = null, ...more } = {}) {
   const socket = keeperAt(profile), looks = join(looksOf(profile), randomUUID()), nodeOf = () => { try { const f = statSync(socket); return `${f.ino} ${f.mtimeMs}`; } catch { return null; } };
   let its = null; const mine = () => process.platform === 'win32' || nodeOf() === its;
   let row = Promise.resolve(), waiting = 0, looked = now(), beaten = now(), alone = 0, ending = null, left = null, timer = null;
@@ -186,6 +189,7 @@ export async function serve(profile, { address, beside = null, idle = IDLE_MS, m
       if (req.op === 'there') return answer({ ok: true });
       if (req.op === 'quit') { void end().then(() => answer({ ok: true })).then(() => leave()); return; }
       if (ending || req.op !== 'look' || req.of !== SELF || req.address !== address) return answer({ other: true }); // another version of the client, or another world: it opens its own
+      rmSync(soonAt(profile), { force: true });
       waiting += 1;
       row = row.then(() => one(req)).then((a) => answer({ answer: a }), (e) => answer({ refused: { code: e.code ?? (ending ? 'page-not-drawing' : 'look-failed'), message: ending && !e.code ? 'another command took the browser: look again' : String(e.message ?? e).split('\n')[0] } }))
         .then(async () => { waiting -= 1; looked = now(); if (!waiting && !ending) { const why = await heavy(); if (why && !waiting) void leave(why); } });
@@ -205,7 +209,23 @@ export async function serve(profile, { address, beside = null, idle = IDLE_MS, m
   if (process.platform !== 'win32') chmodSync(socket, 0o600);
   rmSync(looksOf(profile), { recursive: true, force: true }); // what one that was killed has left
   timer = setInterval(() => void asks(), beat);
+  if (soon) {
+    waiting += 1;
+    row = row.then(() => (ending ? null : eyes.opens(soon))).then(() => heavy(), (e) => `it could not be opened: ${String(e?.message ?? e).split('\n')[0]}`).then((why) => { waiting -= 1; looked = now(); if (why && !waiting && !ending) void leave(why); });
+  }
   return { end };
+}
+
+/** Beside `profile`: the page was opened for a look to come, and nobody has looked since. */
+const soonAt = (profile) => `${profile}.soon`;
+/** Opens the page kept open before anybody looks, and waits for nothing: whether it was begun. Only where pictures were drawn before (their
+ *  profile is there), with none open, and once until somebody looks: who builds and never looks has it opened one time. Not on
+ *  Windows, where no page is kept. */
+export function openSoon(profile, { address, size, hour = null, roots = [], beside = null }, start = begin) {
+  if (process.platform === 'win32' || !existsSync(profile) || existsSync(keeperAt(profile)) || existsSync(soonAt(profile))) return false;
+  writeFileSync(soonAt(profile), '', { mode: 0o600 });
+  start(profile, { address: anonymous(address), roots, beside, soon: { size, hour } });
+  return true;
 }
 
 /** One look at the page `address` through the page kept open, which is started when there is none, or when the one there was has

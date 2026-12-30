@@ -7,6 +7,7 @@
 // It is read from the thing's own shape and from what the copy says is drawn or walked there, and from no list of kinds.
 
 import { commandPrefix } from '../cli/help-text.mjs';
+import { withPathsLeft } from './left-paths.mjs';
 import { boxesOf, rows, yawQ } from './under-ground.mjs';
 import { shareOf, TREES_APART_M } from './open-ground.mjs';
 import { CROWN_M, filled, freeAt, freeSpots, inside } from './plan-geometry.mjs';
@@ -16,6 +17,8 @@ import { freeOf, GATHER_M, overlap, STAND_KEEP_M, standsOf } from './space.mjs';
 export const LARGE_M = 3;
 /** What is no higher than this is stepped over (fallen leaves, a puddle), and what begins as high as this is walked under, mm. */
 const LOW_MM = 150, OVER_MM = 2200;
+/** How far in from a house's outer walls a way is under it, m: less is one along its side. */
+export const UNDER_M = 0.3;
 /** The most things an answer names; past them the rest are counted, and nothing more is worked out for them. */
 export const NAMED_MOST = 8;
 /** A wood is told from this many of its trees on, by how close they stand, where the thing is and a crown's reach round it. */
@@ -23,7 +26,7 @@ const A_TREE = 0.5;
 const F = { OUTLINE: 11, SOLIDS: 12, LINE: 16, SCALE: 23 }, Q = 2 ** 30;
 
 /** The plans of the boxes a Soul would walk against, `[[x, z] m of each corner]`, by `on(x, z)` from the thing's own frame, mm. */
-function plansOf(entry, own, size, on) {
+export function plansOf(entry, own, size, on) {
   const solids = rows(own).length || rows(entry?.geometry?.solids_mm).length;
   // `boxesOf` gives the bounds beside the solids; they are its shape only where it has none
   const all = boxesOf(solids ? { geometry: { solids_mm: entry?.geometry?.solids_mm } } : entry, own, size);
@@ -64,9 +67,12 @@ export function clearOutside(entry, parent, at, { plan, entryOf, open, scale = 1
  * not, for its clear spot. Left out, as meant to be there: land and what is laid as a place (a hill, a bridge, a pier),
  * what carries Souls about (a boat, a wagon), what goes about by itself (it has no box: it stands in nobody's way), and what is
  * drawn along a line.
+ *
+ * `cut`: of those, each house (it has storeys) that would stand on a way people walk through, `{ name | id, ways: [{ id, name }], nearest }`: the
+ * way goes on beyond it, or two or more meet under it. One way that only ends there leads to it, and one of `leads` (ids) led to it before (`pathsTo`).
  */
-export function crosses(ops, { ground, entryOf, rowOf, space, refused = false }) {
-  const out = { things: [], more: 0 };
+export function crosses(ops, { ground, entryOf, rowOf, space, refused = false, leads = [] }) {
+  const out = { things: [], more: 0, cut: [] };
   let plan, over, woods;
   for (const o of ops) {
     if (!['place', 'move'].includes(o?.op) || !Array.isArray(o.at) || (o.slot !== undefined && o.slot !== null)) continue;
@@ -90,8 +96,10 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     const own = plan.pointOf(ground, [at[0], 0, at[2]]), span = [0, 1].map((k) => spanOf(boxes.map((b) => b.map(([x, z]) => [(x - own[0]) * co - (z - own[1]) * si, (x - own[0]) * si + (z - own[1]) * co])), k));
     const round = span.map(([a, b]) => b - a + 2 * CROWN_M), mid = span.map(([a, b]) => (a + b) / 2), there = ([x, z]) => [own[0] + x * co + z * si, own[1] + z * co - x * si];
     const trees = woods.map((w) => ({ id: w.id, name: w.name, what: 'trees', about: shareOf(mid, round, (p) => inside(w.poly, there(p))) * round[0] * round[1] * w.plants.density })).filter((w) => w.about >= A_TREE);
+    const under = entry.building?.floors?.length || entry.building?.rooms?.length || [...mine].some((id) => /:floor(@|$)/.test(String(plan.planOf(id)?.kind))) ? cutBy(span, there, others.filter((w) => hit.has(w.id) && w.ends && !leads.includes(w.id)), (p) => [(p[0] - own[0]) * co - (p[1] - own[1]) * si, (p[0] - own[0]) * si + (p[1] - own[1]) * co]) : [];
     if (!hit.size && !trees.length && !refused) continue;
-    if (out.things.length >= NAMED_MOST) { out.more++; continue; }
+    const which = o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 };
+    if (out.things.length >= NAMED_MOST) { out.more++; if (under.length) out.cut.push({ ...which, ways: under }); continue; }
     // the clear spot is one for the middle of its plan; the thing's own point may lie beside that
     const middle = [0, 1].map((k) => { const [a, b] = spanOf(boxes, k); return (a + b) / 2; }), wide = [0, 1].map((k) => { const [a, b] = spanOf(boxes, k); return Math.max(0.1, b - a); });
     const input = roundOf(plan, entryOf, middle, others, mine), grown = { fills: woods, rooms: [] }, reach = wide.map((v) => v + 2 * CROWN_M);
@@ -99,18 +107,29 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     for (const s of freeSpots({ ...input, fills: [...input.fills, ...woods] }, wide)) if (!filled(grown, s.p, reach)) { best = s; break; }
     const spot = best || (!hit.size && !refused) ? freeAt(input, wide, undefined, best) : freeOf(input, wide);
     out.things.push({
-      ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), over: [...hit.values(), ...trees.map((w) => ({ ...w, about: Math.max(1, Math.round(w.about)) }))],
+      ...which, over: [...hit.values(), ...trees.map((w) => ({ ...w, about: Math.max(1, Math.round(w.about)) }))],
       nearest: spot.at ? { at: spot.at.map((v, k) => Math.round((v + own[k] - middle[k]) * 100) / 100), distance: spot.distance } : null,
     });
+    if (under.length) out.cut.push({ ...which, ways: under, nearest: out.things.at(-1).nearest });
   }
   return out;
+}
+
+/** Which of `ways` (`ways()` of the copy's plan) are cut by a house whose plan is `span` in its own frame, m (`there` and `own`: from it and into it). */
+function cutBy(span, there, ways, own) {
+  const [[x0, x1], [z0, z1]] = span.map(([a, b]) => [a + UNDER_M, b - UNDER_M]);
+  if (x1 <= x0 || z1 <= z0) return [];
+  const plan = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(there), on = new Map(), ending = (w) => w.ends.some((p) => { const [x, z] = own(p), h = w.half; return x > x0 - h && x < x1 + h && z > z0 - h && z < z1 + h; });
+  for (const w of ways) if (!on.has(w.id) && overlap(plan, w.poly)) on.set(w.id, w);
+  const all = [...on.values()], through = all.filter((w) => !ending(w));
+  return (through.length || all.length > 1 ? all : []).map(({ id, name }) => ({ id, name }));
 }
 
 /** An answer whose edit put large things across something (`crosses`, each placed one by its new id now), with the words: each
  *  row's `fix`, the command that stands it on the nearest clear ground, a wood's own `fix`, which takes its trees away there,
  *  and one `warning`, as `withUnderGround` has them. */
-export function withCrosses(answer, creator) {
-  const all = answer?.crosses;
+export function withCrosses(given, creator) {
+  const answer = withPathsLeft(given, creator), all = answer?.crosses;
   if (!Array.isArray(all) || !all.length) return answer;
   const god = (words) => `${commandPrefix()} god ${words}${creator ? ` --creator ${creator}` : ''}`;
   const said = all.map(({ name: _, ...r }) => (r.id === undefined ? r : {

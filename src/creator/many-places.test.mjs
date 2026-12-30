@@ -191,3 +191,44 @@ test('those that fit are the answer when the rest may be left out, and the rest 
   assert.deepEqual([lamps.map((l) => l.of), none.map((n) => [n.id, n.name])], [['h-9'], [['h-12', 'crate h-12'], ['h-14', 'crate h-14']]]);
   assert.equal(requestOf(['place', 'eden:lamp', '--each', 'eden:bench', '--exact']).req.world.exact, true);
 });
+
+test('a wood of trees: each kind has its part, big ones too, more of them than by chance alone, and none in another', () => {
+  const size = { 'eden:oak': [5500, 6900, 4400], 'eden:fir': [4000, 9100, 4000], 'eden:shrub': [3300, 7500, 2500] }, kinds = Object.keys(size);
+  const of = (category) => (k) => ({ card: { category }, geometry: { bounds_mm: size[k] } }), ring = Array.from({ length: 24 }, (_, i) => [-5 + 11 * Math.cos((i * Math.PI) / 12), -20 + 9 * Math.sin((i * Math.PI) / 12)]);
+  const wood = (category, seed) => { const w = made(); return scatterSpots({ rings: [ring], kinds, n: 40, seed, fewer: () => {} }, { ...w, entryOf: of(category), guard: () => null }); };
+  let trees = 0, things = 0;
+  for (const seed of ['a', 'b', 'c']) {
+    const spots = wood('plant', seed), had = kinds.map((k) => spots.filter((s) => s.kind === k).length);
+    assert.ok(Math.min(...had) >= 1, `${seed}: ${had}`);
+    for (const [i, a] of spots.entries()) for (const b of spots.slice(i + 1)) assert.ok(!overlap(box(a.at, a.size), box(b.at, b.size)), 'apart');
+    assert.deepEqual(wood('plant', seed), spots, 'the same words, the same wood');
+    trees += spots.length; things += wood('furniture', seed).length;
+  }
+  assert.ok(trees > things, `${trees} trees, ${things} other things as big`);
+});
+
+test('the free spots of a wood are looked for once for a wish: a spot refused is made good from them, the other trees stay', () => {
+  const size = { 'eden:oak': [5500, 6900, 4400], 'eden:fir': [4000, 9100, 4000] }, kinds = Object.keys(size), entry = (k) => ({ card: { category: 'plant' }, geometry: { bounds_mm: size[k] } });
+  const ring = Array.from({ length: 24 }, (_, i) => [90 * Math.cos((i * Math.PI) / 12), 90 * Math.sin((i * Math.PI) / 12)]), memo = {};
+  let asked = 0; const once = new Map(), guard = (p, size) => { asked++; const k = JSON.stringify([p, size]); once.set(k, (once.get(k) ?? 0) + 1); return p[0] ** 2 + p[1] ** 2 > 14 ** 2 ? 'water' : null; }; // an island in a lake: most of the place is no place for a tree
+  const wood = (avoid) => scatterSpots({ rings: [ring], kinds, n: 200, seed: 'a', avoid, fewer: () => {} }, { ...made(), entryOf: entry, guard, memo });
+  const first = wood([]), looked = asked, avoid = [];
+  assert.ok(first.length > 6 && looked < 200_000, `${first.length} trees, ${looked} asked`);
+  let now = first; asked = 0; once.clear();
+  for (let k = 0; k < 5; k++) { const bad = now[k % now.length]; avoid.push(bad.at); const next = wood(avoid); assert.ok(!next.some((s) => s.at === bad.at)); for (const s of now) if (s !== bad) assert.ok(next.includes(s), 'the others stay'); now = next; }
+  assert.ok(asked < looked / 10 && [...once.values()].every((n) => n === 1), `${asked} asked again, after ${looked}`);
+});
+
+test('trees that make refused ones good stand anywhere in the place, the same for the same seed', () => {
+  const entry = () => ({ card: { category: 'plant' }, geometry: { bounds_mm: [4000, 9100, 4000] } }), ring = [[-100, -100], [100, -100], [100, 100], [-100, 100]];
+  const good = () => {
+    const memo = {}, avoid = [], wood = () => scatterSpots({ rings: [ring], kinds: ['eden:fir'], n: 60, seed: 'a', avoid, fewer: () => {} }, { ...made(), entryOf: entry, guard: () => null, memo });
+    const first = wood(); let now = first;
+    for (let k = 0; k < 20; k++) { avoid.push(first[k].at); now = wood(); }
+    return now.filter((s) => !first.includes(s)).map((s) => s.at);
+  };
+  const at = good();
+  assert.equal(at.length, 20);
+  for (const i of [0, 1]) assert.ok(Math.max(...at.map((p) => p[i])) - Math.min(...at.map((p) => p[i])) > 100, `spread along ${'xz'[i]}`);
+  assert.deepEqual(good(), at);
+});

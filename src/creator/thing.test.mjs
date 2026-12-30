@@ -1,7 +1,7 @@
 // R8b: one thing as a creator reads it (thing.mjs), from the copy's describe and fields answers and the kinds' entries.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeThing, thingNow } from './thing.mjs';
+import { describeThing, thingNow, worldWith } from './thing.mjs';
 
 const d = {
   nodes: [
@@ -43,4 +43,23 @@ test('describe <id>: its kind and card, each frame it is in, its spot, its field
   assert.equal(thingNow(describeThing('zz-9', d, {})), null);
   assert.equal(describeThing('zz-9', d, {}).code, 'edit.node-missing');
   assert.equal(describeThing('aa-4', d, {}).card, undefined, 'no entry kept: no card, nothing invented');
+});
+
+test('describe <id> of a thing made just now, the copy here still behind the world: asked again, and else said to be behind, never that the thing is gone', async () => {
+  const before = { ok: true, nodes: d.nodes.slice(0, 2), kinds: {}, stale: true, gap: { ms: 2001, why: 'no-answer' } }, reads = [before, before, { ...d, ok: true }];
+  let asked = 0;
+  const there = await worldWith('aa-2', async () => reads[asked++]);
+  assert.deepEqual([asked, describeThing('aa-2', there, {}, entries).ok, describeThing('aa-2', there, {}, entries).stale], [3, true, undefined]);
+  asked = 0;
+  const behind = await worldWith('aa-2', async () => { asked++; return before; });
+  assert.equal(asked, 4, 'and it ends');
+  const t = describeThing('aa-2', behind, {}, entries);
+  assert.deepEqual([t.code, t.stale, t.fix], ['edit.node-missing', true, 'the same command again']);
+  assert.match(t.detail, /older than the world: a thing made just now is not in it yet$/);
+  assert.equal(describeThing('aa-1', behind, {}, entries).stale, true, 'one that is there, told off that copy, says so too');
+  // a copy that is current is asked once, and an unknown id is as before
+  asked = 0;
+  assert.equal((await worldWith('aa-77', async () => { asked++; return { ...d, ok: true }; })).nodes.length, 5);
+  assert.equal(asked, 1);
+  assert.deepEqual(describeThing('aa-77', d, {}), { ok: false, code: 'edit.node-missing', detail: 'aa-77 is not in the copy' });
 });

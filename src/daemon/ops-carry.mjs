@@ -2,7 +2,7 @@
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
-import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadWait, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
+import { borrows, handsFor, byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadWait, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
 import { nameIn } from '../together/members.mjs';
 import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
@@ -102,7 +102,7 @@ export async function carry(req, newer = false) {
   const sized = req.do === 'grip' && ['left', 'right'].includes(req.end), more = sized ? await (sizes ??= bodySizes(seat.gateway)).more(rows.get(me)) : 0;
   const unread = sized && req.from === undefined && !sizes.knows(rows.get(me)) ? { body_size: SIZE_UNREAD } : {};
   const intents = carryIntents(req, { ns: NS, ground, kinds, me, more, placeOf: at, kindOf, rowOf: (id) => rows.get(id), parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
-  if (intents.code) return closing({ ok: false, code: intents.code, detail: intents.detail }, null, { age });
+  if (intents.code) return closing({ ok: false, code: intents.code, detail: intents.detail, ...(intents.try ? { try: intents.try } : {}) }, null, { age });
   // #5501: where `carry to` would step the crew clear first, from the copy, sending nothing (`clearNext`).
   // soulsimulation/soulsimulation#8997: for a grip, where it would stand now (`gripAgain`).
   const spot = req.plan && req.do === 'grip' ? intents.find((i) => /:walk$/.test(i.verb))?.params?.[1] : null;
@@ -158,6 +158,7 @@ export async function carry(req, newer = false) {
   const under = req.do === 'accept' ? rows.get(rows.get(req.crew)?.parent) : req.do === 'offer' && req.on !== undefined ? rows.get(req.on) : null, on = under?.slot !== undefined ? { id: under.id, name: under.name ?? null } : null;
   // a leave: what those who stay in the crew hold on to
   const held = req.do === 'leave' && rows.get(req.crew)?.members?.some((m) => !mine.includes(m.body)) ? heldBy(req.crew) : null;
-  const next = nextStep(req, { load: rows.get(held ?? req.load ?? req.part)?.name ?? null, goal, via, on });
+  const yours = req.do === 'accept' ? logged.findLast((e) => e.kind === 'carry' && e.what === 'offered' && e.offer === req.crew)?.yours ?? null : null; // #12147
+  const next = nextStep(req, { load: rows.get(held ?? req.load ?? req.part)?.name ?? null, goal, via, on, yours, hands: req.do === 'grip' ? handsFor(kinds[kindOf(req.thing)], req.thing, borrows(rows.get(req.thing))) : null });
   return closing({ ok: true, sequence: sent.at(-1).sequence, sent, ...place, ...unread, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
 }

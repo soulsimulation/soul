@@ -103,8 +103,18 @@ export function followsOver(follows, mine, has, now) {
 const ENDS = {
   'souls:order-cancelled': 'it was stopped', 'souls:order-replaced': 'another act took its place', 'souls:order-displaced': 'something else took the body it moved',
   'souls:order-expired': 'its time was over (an hour at most)', 'souls:order-target-gone': 'the one followed is gone', 'souls:no-way': 'there is no way to walk there',
+  'goal-unreachable': 'people stood in the way, with no getting past them',
   'souls:follow-arrival-restart': 'the world started again', [OUT_OF_SIGHT]: 'you no longer see them',
 };
+/** soulsimulation/soulsimulation#12136: the ends of a follow that its own Soul caused, by a `stop` or by an act: they wake nobody. */
+const OWN_ENDS = new Set(['souls:order-cancelled', 'souls:order-replaced', 'souls:order-displaced']);
+/** What an agent does once the world has ended its Soul's follow by itself (`n`, a note of `followNotes`), or null when it did not. */
+export function followNext(n) {
+  if (n.what !== 'ended' || OWN_ENDS.has(n.why)) return null;
+  if (n.why === 'souls:order-target-gone') return '`look` says who is near; or end the turn';
+  if (n.why === 'souls:order-expired') return `\`follow ${n.whom}\` to go on, or end the turn`;
+  return `\`follow ${n.whom}\` again, or walk to where they are: \`act walk:${n.whom} --wait\``;
+}
 /** Such a note with the other Soul's `name` and what happened as a `note`; its ids and the world's code (`why`) stay. `nameOf(id)`: null for one unknown. */
 export function followSaid(n, nameOf) {
   const name = nameOf(n.who ?? n.whom), other = nameSaid(name, 'somebody'), why = ENDS[n.why] ?? (n.why ? `the world ended it (${n.why})` : 'the world does not say why');

@@ -20,9 +20,9 @@ test('R4: a part\'s row replaces its own and the rows keep one order', () => {
 
 test('R4: the recolour is one set of the whole field, read from the copy first', async () => {
   const asked = [];
-  const ask = async (r) => { asked.push(r); return r.op === 'fields' ? { ok: true, id: 'aa-1', fields: { [F_TINT]: [[WHOLE, 0xff0000]] } } : { ok: true, sequence: 7 }; };
+  const ask = async (r) => { asked.push(r); return r.op === 'fields' ? { ok: true, id: 'aa-1', at: 7, fields: { [F_TINT]: [[WHOLE, 0xff0000]] } } : { ok: true, sequence: 7 }; };
   const got = await runRecolor({ node: 'aa-1', rgb: 0xff, part: 'part:seat' }, ask);
-  assert.deepEqual(asked, [{ op: 'fields', node: 'aa-1' }, { op: 'edit', ops: [{ op: 'set', node: 'aa-1', field: F_TINT, value: [[WHOLE, 0xff0000], ['part:seat', 0xff]] }] }]);
+  assert.deepEqual(asked, [{ op: 'fields', node: 'aa-1' }, { op: 'edit', read: 7, ops: [{ op: 'set', node: 'aa-1', field: F_TINT, value: [[WHOLE, 0xff0000], ['part:seat', 0xff]] }] }]);
   assert.deepEqual(got, { ok: true, sequence: 7, tint: { '*': '#ff0000', seat: '#0000ff' } });
   const refused = await runRecolor({ node: 'aa-1', rgb: 1, part: WHOLE }, async (r) => (r.op === 'fields' ? { ok: true, fields: {} } : { ok: false, code: 'edit.not-the-creator' }));
   assert.equal(refused.code, 'edit.not-the-creator');

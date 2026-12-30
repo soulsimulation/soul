@@ -19,6 +19,9 @@ import { cleanName } from "./clean.mjs";
 
 export const DIGEST_WORDS = 200;
 const NAMES = 4, REFS = 6, HEARD = 2, SAID_WORDS = 20, JUDGED = 2, OWED_WORDS = 12;
+/** The open ground's own name where nobody gave it one, which says nothing of where a walk went. */
+const GROUND = /^ground \d+$/;
+const OWN_END = new Set(["claim-taken", "act.stopped", "left"]);
 const flat = (v) => String(v ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
 const count = (t) => t.split(" ").filter(Boolean).length;
 /** A quoted value that ends a line: its own full stop is enough. */
@@ -106,6 +109,10 @@ export function digest(records, { since = null, until }) {
       case "outcome": {
         if (e.act === "owner-message") break;   // a report to the owner, who has it already
         for (const p of e.met ?? []) person(e, p.id, p.name, e.receiptId);
+        // a walk that is done is where it went, by the name seen there; one its Soul stopped, or left for its next act, did not fail
+        const place = flat(e.act) === "walk" && e.phase === "completed" && e.placeId && cleanName(e.seen?.[e.placeId]);
+        if (place && !GROUND.test(place)) { if (!went.has(e.placeId)) went.set(e.placeId, { name: called(e, e.placeId), refs: [e.receiptId] }); break; }
+        if (e.phase === "failed" && OWN_END.has(flat(e.summary))) break;
         const into = e.phase === "completed" ? done : e.phase === "failed" ? failed : null;
         if (into) { const name = actWord(e), row = into.get(name) ?? { name, refs: [] }; row.refs.push(e.receiptId); into.set(name, row); }   // three slices of one pie are one line
         break;

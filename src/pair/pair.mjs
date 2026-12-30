@@ -33,7 +33,7 @@ import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
 import { entriesMark, ownKindsDir, ownMark } from '../home/kinds-dir.mjs';
 import { moveHeld, putPrivate } from '../home/held.mjs';
-import { withHomeLock } from '../home/lock.mjs';
+import { byItself, withHomeLock } from '../home/lock.mjs';
 import { seatId } from '../home/seats.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
@@ -312,7 +312,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // soulsimulation/soulsimulation#7891: a new Soul's name as its owner approved it goes before the one asked for.
     const fresh = !soul && !creator;
     let soulName = (fresh && typeof got.name === 'string' && got.name.trim()) || name;
-    const keepConfig = (learned) => {
+    const keepConfig = (learned) => byItself(home, () => {
       const config = readJson(configFile);
       config.worlds = { ...config.worlds, [key]: { ...rowFor(config.worlds, key, { world, directory }), url: directory, gateway, ...learned } };
       // souls#6838: what the world's site posts from now on is news a command names once.
@@ -324,7 +324,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
       writeFileSync(`${configFile}.${process.pid}.tmp`, JSON.stringify(config, null, 2) + '\n');
       moveHeld(`${configFile}.${process.pid}.tmp`, configFile);
-    };
+    }, { anyway: true });
     keepConfig({});
     const keepToken = () => {
       const creds = existsSync(credFile) ? readJson(credFile) : {};
@@ -335,8 +335,10 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // souls#6581: under the home's lock, as a god's helper seat is written; the token is handed over once, so a lock
     // not had in time, or not to be had since the check above, still keeps it.
     let done = null;
-    try { done = withHomeLock(home, 'credentials', keepToken); } catch (e) { if (!e.lock) throw e; }
-    done ?? keepToken();
+    byItself(home, () => {
+      try { done = withHomeLock(home, 'credentials', keepToken); } catch (e) { if (!e.lock) throw e; }
+      done ?? keepToken();
+    }, { anyway: true });
     onKept?.({ soul: id });
     // A fetch that did not answer, or answered an error (a 404 is "none", not a failure), is named in the answer.
     const failed = {};

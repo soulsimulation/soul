@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { copySpace } from './space.mjs';
-import { CHOICES_MOST, meantIds, saidWith, settle, sideOf, theOneCalled, withId } from './which-one.mjs';
+import { CHOICES_MOST, lostIn, meantIds, offered, saidWith, settle, sideOf, theOneCalled, withId } from './which-one.mjs';
 
 const box = (x, z, w, d) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]].map((p) => p.map((v) => v * 1000));
 /** A house 12 m wide at x, its bedroom to the west and its living room to the east, on two floors; a wardrobe in each. */
@@ -80,6 +80,17 @@ test('an edit takes the one that is called so, and never guesses', async () => {
   const into = async (w) => { await meantIds({ world: w }, async () => hill); return w.in; };
   assert.equal(await into({ verb: 'place', scatter: '16', in: 'birch-hill' }), 'birch-hill');
   assert.equal(await into({ verb: 'place', scatter: '16', in: 'ground 1' }), 'g-1');
+  // an area drawn by two nodes of one name is one area; two things of one name are still asked about
+  const ring = [[-9000, -9000], [9000, -9000], [9000, 9000], [-9000, 9000]], twice = copySpace([{ id: 'g-1', name: 'ground 1', kind: 'eden:ground', parent: null, pos: [0, 0, 0] },
+    ...['eden:place', 'eden:zone'].map((kind, i) => ({ id: `a-${i + 1}`, name: 'old plaza', kind, parent: 'g-1', pos: [0, 0, 0], outline: ring })),
+    ...[1, 2].map((i) => ({ id: `t-${i}`, name: 'oak', kind: 'eden:thing', parent: 'g-1', pos: [i * 1e6, 0, 0] }))]);
+  const plaza = async (w) => { await meantIds({ world: w }, async () => twice); return w.in; };
+  assert.equal(await plaza({ verb: 'place', scatter: '16', in: 'old plaza' }), 'old plaza');
+  await assert.rejects(plaza({ verb: 'place', scatter: '16', in: 'oak' }), { code: 'name-ambiguous' });
+  // two gardens 480 m apart are two: which one is asked, and nothing is planted in either
+  const gardens = copySpace([{ id: 'g-1', name: 'ground 1', kind: 'eden:ground', parent: null, pos: [0, 0, 0] },
+    ...[0, 480].map((x, i) => ({ id: `a-${i + 1}`, name: 'garden', kind: 'eden:place', parent: 'g-1', pos: [x * 1e6, 0, 0], outline: ring }))]);
+  await assert.rejects(meantIds({ world: { verb: 'place', scatter: '16', in: 'garden' } }, async () => gardens), { code: 'name-ambiguous' });
   await meantIds({ world: { verb: 'land', land: 'raise', near: '10,5' } }, () => assert.fail('a point is no name'));
   await meantIds({ world: { verb: 'weather', kind: 'rain' } }, () => assert.fail('nor is a weather'));
 });
@@ -133,4 +144,85 @@ test('sides and words', () => {
   assert.deepEqual([[5, 0], [0, 5], [0, -5], [-5, -5], [0.2, 0]].map((p) => sideOf(p, [0, 0])), ['east side', 'south side', 'north side', 'north-west side', null]);
   assert.deepEqual(saidWith('cup in box in the kitchen').map((s) => [s.name, s.place]), [['cup', 'box in the kitchen'], ['cup in box', 'kitchen']]);
   assert.equal(withId(['batch', 'a.json'], 'sofa', 'h-1'), null);
+});
+
+// soulsimulation/soulsimulation#12175: the words people say for a place.
+const yards = (x, z, w, d = w) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]].map((p) => p.map((v) => v * 1000));
+const town = () => copySpace([
+  { id: 't-0', name: 'place 0', kind: 'eden:extent', parent: null }, { id: 't-1', name: 'ground 1', kind: 'eden:ground', parent: 't-0' },
+  { id: 't-2', name: 'Eden Classroom', aliases: ['schoolroom'], kind: 'eden:hall', parent: 't-1', pos: [40e6, 0, 0] },
+  { id: 't-3', name: 'West Hall', kind: 'eden:hall', parent: 't-1', pos: [90e6, 0, 0] }, { id: 't-4', name: 'floor', kind: 'eden:floor', parent: 't-3' },
+  ...[5, 6].map((i) => ({ id: `t-${i}`, name: `desk ${i}`, kind: 'eden:school_desk', parent: 't-4', pos: [i * 1e6, 0, 0] })),
+  // a plaza drawn twice, one ring a little inside the other, and a small one of its name far off
+  { id: 't-7', name: 'Old Plaza', kind: 'eden:place', parent: 't-1', outline: yards(1, 1, 18) }, { id: 't-8', name: 'old plaza', kind: 'eden:zone', parent: 't-1', outline: yards(0, 0, 20) },
+  { id: 't-9', name: 'Green', kind: 'eden:zone', parent: 't-1', outline: yards(0, 50, 9) }, { id: 't-10', name: 'Green', kind: 'eden:place', parent: 't-1', outline: yards(300, 50, 9) },
+  ...['eden:place', 'eden:footpath'].map((kind, i) => ({ id: `t-${11 + i}`, name: 'East Walk', kind, parent: 't-1', line: [[100000, 0], [100000, 60000]], width: 4000 })),
+  ...[1, 2].map((i) => ({ id: `t-${20 + i}`, name: `walk-bench-${i}`, kind: 'eden:bench', parent: 't-1', pos: [i * 1e6, 0, 0] })), { id: 't-30', name: 'fig', kind: 'eden:tree', parent: 't-1', pos: [0, 0, 0] }, { id: 't-31', name: 'fig', kind: 'eden:tree', parent: 't-1', pos: [0, 0, 0] },
+]);
+const found = (...rows) => async (req) => (req.op === 'last-place' ? { ok: true, by: 'edit', at: [0, 0] } : rows.find((r) => r[0] === req.words)?.[1] ?? { ok: true, found: /^t-/.test(req.words) ? [{ id: req.words, in: 'town' }] : [] });
+const school = { ok: true, found: [{ id: 't-2', why: ['alias: school'] }, ...['t-5', 't-6'].map((id) => ({ id, why: ['kind: school'] }))] };
+
+test('#12175: a place several nodes of one name draw is one, two of one name apart are asked about, and what is changed is always asked about', async () => {
+  const space = town();
+  assert.equal(space.find('old plaza').id, 't-8', 'the larger');
+  assert.equal(space.find('East Walk').id, 't-11');
+  assert.deepEqual(space.at(space.find('East Walk')), [100, 30], 'halfway along it, not the middle of the world');
+  for (const words of ['green', 'fig']) assert.equal(refusal(() => space.find(words)).some.length, 2, `${words}: two gardens, and two trees on one spot`);
+  const meant = async (what) => { await meantIds(what, async () => space); return what; };
+  assert.equal((await meant({ relation: { near: 'Old Plaza' } })).relation.near, 't-8');
+  assert.equal((await meant({ world: { verb: 'place', in: 'old plaza' } })).world.in, 'old plaza', 'by its name it means what stands inside it');
+  await assert.rejects(meant({ relation: { beside: 'Green' } }), { code: 'name-ambiguous' });
+  for (const what of [{ ops: [{ op: 'remove', node: 'Old Plaza' }] }, { world: { verb: 'clone', ref: 'old plaza' } }, { world: { verb: 'move', refs: ['old plaza'] } }]) await assert.rejects(meant(what), { code: 'name-ambiguous' }, JSON.stringify(what));
+  const some = refusal(() => space.find('walk'));
+  assert.deepEqual((await settle(some, found(), { words: ['walk'] })).choices.map((c) => c.name), ['East Walk', 'walk-bench-1', 'walk-bench-2'], 'the place before the benches named after it, though they are nearer');
+});
+
+test('#12175: a word nothing is called by is answered with the places search finds for it, and is taken by none', async () => {
+  const space = town(), offer = (word, words, ...rows) => offered({ asked: word, lost: word }, found(...rows), async () => space, { words, prefix: 'god ' });
+  const a = await offer('school', ['place', 'eden:swing', '--near', 'school'], ['school', school]);
+  assert.deepEqual(a.choices.map((c) => c.name), ['Eden Classroom', 'West Hall'], 'the hall for its desks, once, in the order of the search');
+  assert.equal(a.try, 'god place eden:swing --near t-2');
+  assert.match(a.fix, /^nothing is called "school"/);
+  assert.deepEqual((await offer('school', ['remove', 'school'], ['school', school])).choices.map((c) => c.name), ['Eden Classroom', 'desk 5', 'desk 6'], 'what is to be changed is the thing itself');
+  assert.equal((await offer('school', ['remove', 'school'], ['school', school])).try, undefined, 'taking away what was only found is not made ready');
+  assert.deepEqual((await offer('hall', ['where', 'hall'], ['hall', { ok: true, found: [{ id: 't-3', why: ['name: hall'] }, { id: 't-5', why: ['is: hall'] }] }])).choices.map((c) => c.name), ['West Hall'], 'what stands in a place found is no place more');
+  // a word in no text: the world's own word that begins alike
+  assert.deepEqual((await offer('schoolhouse', ['where', 'schoolhouse'], ['schoolroom', school])).choices.map((c) => c.name), ['Eden Classroom', 'West Hall']);
+  assert.deepEqual((await offer('town square', ['where', 'town square'], ['town square', { ok: true, found: [], near: [{ id: 't-8', why: ['is: square'] }] }])).choices.map((c) => c.id), ['t-8']);
+  assert.equal(await offer('zzz', ['where', 'zzz']), null);
+  assert.equal(await offered({ asked: 'school', lost: 'school' }, async () => { throw new Error('gone'); }, async () => space, { words: ['where', 'school'] }), null, 'no daemon: the refusal as it was');
+  // an edit never lands on a place that was only found
+  await meantIds({ relation: { near: 'school' } }, async () => space).then((m) => assert.deepEqual(m, []));
+  // a thing said with a place nothing is called by
+  const e = refusal(() => space.find('fig in school'));
+  const b = await offered(lostIn(e), found(['school', school]), async () => space, { words: ['move', 'fig in school'], prefix: 'god ' });
+  assert.equal(b.try, 'god move "fig in t-2"');
+  assert.deepEqual([lostIn({ code: 'edit.batch', detail: 'square is not an id' }), lostIn({ code: 'select.area-unknown', detail: 'no area here is named "the school"' })?.lost, lostIn({ code: 'edit.batch', detail: 'x' }), lostIn({ code: 'refused' })], [{ asked: 'square', lost: 'square' }, 'the school', null, null]);
+});
+
+test('#12175: near, beside, inside and along a place an outline and a path of one name draw, whichever is larger, and a path alone', async () => {
+  const { relationSpots } = await import('./space.mjs'), { requestOf, resolve } = await import('./souls-god.mjs');
+  const path = { kind: 'eden:footpath', parent: 't-1', line: [[100000, 0], [100000, 60000]], width: 4000 };
+  for (const [what, outline, edge] of [['the outline larger', yards(90, 0, 20, 60), 110], ['the path larger', yards(98.5, 0, 3, 60), 101.5], ['a path alone', null, 102]]) {
+    const nodes = [{ id: 't-0', name: 'place 0', kind: 'eden:extent', parent: null }, { id: 't-1', name: 'ground 1', kind: 'eden:ground', parent: 't-0' }, { id: 't-3', name: 'East Walk', ...path },
+      ...(outline ? [{ id: 't-2', name: 'East Walk', kind: 'eden:place', parent: 't-1', outline }] : [])];
+    const space = copySpace(nodes), to = async (relation) => { await meantIds({ relation }, async () => space); return relation; };
+    const spots = async (relation) => relationSpots(await to(relation), { kind: 'eden:bench' }, { space, kinds: {}, entries: {}, ground: 't-1' });
+    const [{ at }] = await spots({ near: 'East Walk' });
+    const off = Math.abs(at[0] - 100) - (edge - 100); // at its edge, halfway along (#12187)
+    assert.ok(off > 0 && off < 2 && Math.abs(at[1] - 30) < 3, `${what}: near ${at}`);
+    const row = await spots({ along: 'East Walk', count: 2, step: 5 });
+    assert.ok(row.length === 2 && row.every((s) => Math.abs(s.at[0] - 100) < 4 && s.at[1] > 20 && s.at[1] < 40), `${what}: along ${JSON.stringify(row.map((s) => s.at))}`);
+    if (outline) assert.equal((await to({ inside: 'East Walk' })).inside, 't-2', what);
+    // as the command itself says it: the word stands in the operation too
+    for (const [flag, ...more] of [['--near'], ['--beside'], ['--along', '--count', '2']]) {
+      const { req, relation } = requestOf(['place', 'eden:bench', flag, 'East Walk', ...more]);
+      await meantIds({ ops: req.ops, relation, world: req.world }, async () => space);
+      assert.equal(relation[flag.slice(2)], outline && flag !== '--along' ? 't-2' : 't-3', `${what}: ${flag}`);
+    }
+    const world = { nodes: nodes.map((n) => ({ at: [0, 0, 0], ...n })), space: nodes }, beside = async (more) => resolve({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:bench' }] }, await to({ beside: 'East Walk', ...more }), world).ops[0].at;
+    const [x, , z] = await beside({});
+    assert.ok(z === 30000 && x / 1000 > edge && x / 1000 < edge + 1.5, `${what}: beside ${x}, ${z}`);
+    assert.deepEqual(await beside({ dir: 'w', dist: 7 }), [93000, 0, 30000], `${what}: so far from its middle`);
+  }
 });

@@ -17,6 +17,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { creatorPageText } from './souls-god.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready, someAtOnce, whole } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -50,12 +51,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(50);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
@@ -88,8 +89,8 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await ready(daemons[0]);
+  await ready(daemons[1]);
 });
 
 after(async () => {
@@ -137,6 +138,8 @@ async function goes(x, z) {
 const near = (p, x, z) => Math.hypot(p[0] - x, p[2] - z) < 0.6;
 /** One act of the Soul, done. */
 async function does(act) { const a = cli(SOULS, soulHome, ['act', act, '--wait']); return a; }
+/** The same of an act whose own answer says what it left the thing in. */
+const all = [], leaves = (act) => { const a = whole(() => cli(SOULS, soulHome, ['act', act, '--wait']), (x) => x.receipt?.state, (n) => cli(SOULS, soulHome, ['receipt', String(n)])); all.push(a); return a; };
 
 test('a locked gate stops who is not its owner, says why, and lets its owner through', { timeout: 400_000 }, async () => {
   ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id;
@@ -188,24 +191,26 @@ test('a lamp lights when somebody comes, and goes out after', { timeout: 200_000
 test('a wishing well answers now one way, now another', { timeout: 400_000 }, async () => {
   const well = put('chance', 'mine:well', '14,0,24'), seen = [];
   for (let i = 1; i <= 12; i++) {
-    const a = await does(`wish:${well}`);
+    const a = leaves(`wish:${well}`), { state: left } = a.receipt ?? {};
     assert.notEqual(a.ok, false, JSON.stringify(a));
     // the answer itself says what came of it: no look after it
-    assert.deepEqual([a.state?.wishes, typeof a.state?.answer], [i, 'string'], JSON.stringify(a));
-    seen.push(a.state.answer);
+    assert.deepEqual([left?.wishes, typeof left?.answer], [i, 'string'], JSON.stringify(a));
+    if (!a.late) assert.deepEqual(a.state, left, 'on the waited row too');
+    seen.push(left.answer);
     await waitFor(() => state(well).answer === 'still', 20_000);
   }
+  someAtOnce(all);
   console.log('ANSWERS', seen.join(' '));
   assert.ok(seen.includes('still') && seen.some((a) => a !== 'still'), seen.join(' '));
 });
 
 test('a stall puts a loaf in the hand, says how many are left with its ok, refuses with its own words when empty, and fills up', { timeout: 300_000 }, async () => {
   const stall = put('hand-out', 'mine:bread_stall', '-12,0,24'), held = () => cli(GOD, godHome, ['describe', body]).holds ?? [];
-  const take = () => does(`take_loaf:${stall}`), drop = async () => { for (const h of held()) { const a = cli(SOULS, soulHome, ['set-down', h.id, 'here', '--wait']); assert.equal(a.ok, true, JSON.stringify(a)); } await waitFor(() => held().length === 0, 10_000); };
+  const take = async () => leaves(`take_loaf:${stall}`), drop = async () => { for (const h of held()) { const a = cli(SOULS, soulHome, ['set-down', h.id, 'here', '--wait']); assert.equal(a.ok, true, JSON.stringify(a)); } await waitFor(() => held().length === 0, 10_000); };
   for (const left of [3, 2, 1, 0]) {
     const a = await take();
-    assert.deepEqual([a.ok, a.state?.loaves], [true, left], JSON.stringify(a));
-    assert.ok(held().some((h) => /:loaf/.test(h.kind)), JSON.stringify(held()));
+    assert.deepEqual([a.ok, a.receipt?.state?.loaves], [true, left], JSON.stringify(a));
+    await waitFor(() => held().some((h) => /:loaf/.test(h.kind))); // the creator's copy hears of it after the Soul's
     if (left === 2) assert.match(JSON.stringify(await take()), /Your hands are full/, 'one in each');
     if (left % 2 === 0) await drop();
   }

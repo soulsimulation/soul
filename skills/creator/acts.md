@@ -68,7 +68,8 @@ When: what moves, glows, does something.
 - Leave out what nobody asked for: a bench has only `sit`, and no `state`, `table`, lamp or sound; a statue has no `points`,
   `slots` or `forms` either.
 - Rough first: a few shapes, placed, then `look <id>`. Then finer: `define ... --instead <id>`, which takes its place.
-- A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`: from the seat, or walking up to it.
+- A Soul does `act sit:<id>`, then `act weave:<id>`. Without one, `god try sit:<id> --then weave:<id>` tells
+  what comes of it.
 
 ## How it looks
 

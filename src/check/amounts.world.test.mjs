@@ -8,7 +8,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready, someAtOnce, whole } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -23,7 +24,8 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOULS = join(here, '..
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
 
-const dir = mkdtempSync(join(tmpdir(), 'souls-amounts-')), procs = [], daemons = [];
+// a Mac's temporary folder is reached through a link, and a memory is written through none
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-amounts-'))), procs = [], daemons = [];
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
   procs.push(p);
@@ -87,7 +89,7 @@ before(async () => {
   ada = { name: 'ada', id, home, rt: runtimeOf(home, id) };
   daemons.push(ada.rt);
   cli(ada, 'status');
-  await waitFor(async () => { const r = await request(ada.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
+  await ready(ada.rt);
   ok(ada, 'act', 'life:join');
   await waitFor(() => cli(ada, 'status').body, 20_000);
 });
@@ -100,12 +102,13 @@ const idOf = (name) => ok(ada, 'find', name).found.find((f) => f.name === name).
 
 test('partly, dry, full and poured out: each receipt says what both hold now, and never calls that what was moved', () => {
   const [can, butt, two, bed] = ['tin-can', 'butt-east', 'butt-west', 'flower-bed'].map(idOf);
-  const moved = []; // as the world said it; one before soulsimulation/soulsimulation#11753 does not
+  const all = [], moved = []; // as the world said it; one before soulsimulation/soulsimulation#11753 does not
   const amounts = (...a) => {
-    const r = ok(ada, 'act', ...a, '--wait');
+    const r = whole(() => ok(ada, 'act', ...a, '--wait'), (x) => x.receipt?.amounts, (n) => ok(ada, 'receipt', String(n)));
     assert.equal(r.phase, 'done');
+    all.push(r);
     moved.push(r.receipt.amounts.moved);
-    assert.deepEqual(r.amounts, r.receipt.amounts, 'on the waited row too');
+    if (!r.late) assert.deepEqual(r.amounts, r.receipt.amounts, 'on the waited row too');
     return Object.fromEntries(r.receipt.amounts.now.map((n) => [n.name, [n.amount, n.unit, n.most]]));
   };
   assert.equal(ok(ada, 'act', `take:${can}`, '--wait').receipt.amounts, undefined, 'a take moves no amount');
@@ -115,6 +118,7 @@ test('partly, dry, full and poured out: each receipt says what both hold now, an
   const poured = amounts(`water:${can}`, `plant=${bed}`);
   assert.deepEqual(poured['tin-can'], [500, 'g', 4500]);
   assert.equal(poured['flower-bed'][1], 'mg');
+  someAtOnce(all);
   assert.ok(poured['flower-bed'][0] > 3_999_000 && poured['flower-bed'][0] <= 4_000_000, `the bed is full and dries slowly: ${poured['flower-bed'][0]}`);
   assert.equal(cli(ada, 'receipt').receipt.amounts.now.length, 2, 'asked again later, as of then');
   console.log(moved.join('\n'));

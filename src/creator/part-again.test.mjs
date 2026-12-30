@@ -127,7 +127,7 @@ test('in a build of one\'s own both edits are its; check says it before anything
   assert.match(look.said.would, /^2 of garden:rail and 1 empty building site would go out and come back where they are, in the new measure, under new ids; garden:shelter would be defined again/);
   const words = (...w) => requestOf(w, {}).put;
   assert.deepEqual([words('define', longer, '--instead', '1-7', '--when-clear').clear, words('define', longer, '--instead', '1-7', '--when-clear', '--within', '5').clear, words('check', 'define', longer, '--instead', '1-7').dry], [60_000, 300_000, true]);
-  assert.throws(() => words('define', longer, '--when-clear'), /--when-clear holds an edit of/);
+  assert.deepEqual([['--instead', '1-7'], []].map((more) => requestOf(['define', longer, ...more, '--when-clear'], {}).req.whenClear), [undefined, {}], 'one that takes a thing\'s place waits with its second edit');
 });
 
 test('the client\'s program silent at the second edit: said as one nobody answered, never as a bare error; what the world keeps in its own key order is known again', async () => {

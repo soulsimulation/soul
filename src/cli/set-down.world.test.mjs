@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready, someAtOnce, whole as withReceipt } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -49,12 +50,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 700)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -86,7 +87,7 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   const soul = (...args) => cli(SOULS, soulHome, args), god = (...args) => cli(GOD, godHome, args);
   soul('status');
   god('status');
-  for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (const rt of daemons) await ready(rt);
   soul('act', 'life:join');
   await waitFor(() => soul('status').body);
   const ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id, made = (o) => { assert.equal(o.ok, true, JSON.stringify(o)); return Object.values(o.names)[0]; };
@@ -164,26 +165,29 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
     assert.deepEqual([no.ok, no.code, held()], [false, 'unknown-word', true], JSON.stringify(no));
     assert.match(no.detail, /nothing was sent.*first walk to that end, as in walk 1 m E of <thing id>/);
   }
+  const all = [], setDown = (...words) => { const a = withReceipt(() => soul('set-down', candle, ...words, '--wait'), (x) => x.receipt?.rests, (n) => soul('receipt', String(n))); all.push(a); return a; };
   const RESTS = /^on .+ \((\S+)\), (?:in its middle|(\d\.\d\d) m (\w+) of its middle), (\d\.\d\d) m from its (\w+) end$/;
   for (const side of ['E', 'W']) {
     if (!held()) { soul('act', `walk:${candle}`, '--wait'); assert.equal(soul('act', 'pick_up', candle, '--wait').phase, 'done'); }
     assert.equal(soul('walk', '1', 'm', side, 'of', table, '--wait').phase, 'done');
-    const put = soul('set-down', candle, 'on', table, '--wait'), [, on, off, way, left, end] = RESTS.exec(put.rests ?? '') ?? [];
+    const put = setDown('on', table), rests = put.receipt.rests, [, on, off, way, left, end] = RESTS.exec(rests ?? '') ?? [];
     assert.deepEqual([put.ok, held(), on, way, end], [true, false, table, side, side], JSON.stringify(put));
-    assert.ok(Number(off) > 0.69 && Number(left) < 0.69, `in the last quarter of the top: ${put.rests}`);
+    assert.ok(Number(off) > 0.69 && Number(left) < 0.69, `in the last quarter of the top: ${rests}`);
     // the creator's own view of the world has it there too, metres in the table's frame (the table's middle is its origin, to a centimetre)
     const seen = god('describe', candle);
     assert.equal(seen.in[0].id, table);
-    assert.ok(Math.sign(seen.at[0]) === (side === 'E' ? 1 : -1) && Math.abs(Math.hypot(seen.at[0], seen.at[2]) - Number(off)) < 0.02, `${put.rests}: ${seen.at}`);
-    assert.equal(soul('receipt', String(put.sequence)).receipt.rests, put.rests);
+    assert.ok(Math.sign(seen.at[0]) === (side === 'E' ? 1 : -1) && Math.abs(Math.hypot(seen.at[0], seen.at[2]) - Number(off)) < 0.02, `${rests}: ${seen.at}`);
+    assert.equal(soul('receipt', String(put.sequence)).receipt.rests, rests);
+    if (!put.late) assert.equal(put.rests, rests, 'on the waited row too');
   }
   // From its long side the middle is in reach, and the answer says that it is there.
   soul('act', `walk:${candle}`, '--wait');
   assert.equal(soul('act', 'pick_up', candle, '--wait').phase, 'done');
   assert.equal(soul('walk', '1', 'm', 'N', 'of', table, '--wait').phase, 'done');
-  const mid = soul('set-down', candle, 'on', table, '--wait');
+  const mid = setDown('on', table).receipt;
   assert.match(mid.rests ?? '', RESTS, JSON.stringify(mid));
   assert.ok(Number(RESTS.exec(mid.rests)[4]) > 1, mid.rests);
+  someAtOnce(all);
   // On the ground it is on no top: nothing is said of one.
   soul('act', 'pick_up', candle, '--wait');
   const down = soul('set-down', candle, 'here', '--wait');

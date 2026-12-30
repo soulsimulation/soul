@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from './home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -82,7 +83,7 @@ before(async () => {
   chmodSync(join(home, 'credentials.json'), 0o600);
   for (const s of souls) {
     cli(s, 'status');
-    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status', peek: true }).catch(() => null); return r?.connected && !r.syncing; });
+    await ready(s.rt, { peek: true });
     assert.equal(cli(s, 'act', 'life:join').ok, true);
     await waitFor(() => cli(s, 'status').body, 20_000);
   }
@@ -109,11 +110,11 @@ test('the first command after all have stopped wakes each Soul with a rule; what
   console.log(`the first command answered after ${Date.now() - t0} ms`);
   await waitFor(async () => (await runs(habit)) && (await runs(timed)), 60_000);
   assert.equal(await runs(quit), false, 'one its owner quit stays quit');
-  await waitFor(async () => { const r = await request(timed.rt.socket, { op: 'status', peek: true }).catch(() => null); return r?.connected && !r.syncing; });
+  await ready(timed.rt, { peek: true });
   await sleep(10_000);
   const told = cli(timed, 'look');
   assert.equal(told.missed?.entries?.length, 1, JSON.stringify(told.missed));
-  assert.equal(JSON.parse(readFileSync(timed.rt.state, 'utf8')).sequence, sent, 'nothing was sent late');
+  assert.equal((await request(timed.rt.socket, { op: 'status', peek: true })).sequence, sent, 'nothing was sent late');
   // and the habit goes on
   assert.equal(cli(none, 'act', 'walk:7,7', '--wait').ok, true);
   await waitFor(() => cli(habit, 'rule').rules.find((r) => r.do === 'habit').done >= 1, 40_000);

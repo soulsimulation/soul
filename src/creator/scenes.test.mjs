@@ -485,21 +485,32 @@ test('A1 a refusal names the copy: the footprint check here, and the world\'s re
 test('over 256 operations the copies split into edits of at most 256, a copy never split, all checked before any is sent', async () => {
   const entries = library(), sent = [], square = expandScene(loadScene('town-square')).length;
   let checks = (r) => named(r);
-  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes: copied() } : r.op === 'check' ? checks(r) : named(r); };
+  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes: copied() } : r.op === 'check' ? checks(r) : r.op === 'as-one' ? { ok: true } : named(r); };
   const a = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, ask, { entries });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 400));
   const per = Math.floor(256 / square), copies = 64, want = Math.ceil(copies / per);
-  assert.deepEqual(sent.map((r) => r.op), ['space', ...Array(want).fill('check'), ...Array(want).fill('edit')]);
+  assert.deepEqual(sent.map((r) => r.op), ['space', ...Array(want).fill('check'), ...Array(want).fill('edit'), 'as-one']);
+  assert.deepEqual([sent.at(-1).what, sent.at(-1).sequences.length], ['a street of 64 times town-square', want]);
   const edits = sent.filter((r) => r.op === 'edit');
   assert.ok(edits.every((e) => e.ops.length <= 256 && e.ops.length % square === 0), 'whole copies, at most 256 an edit');
   assert.equal(edits.reduce((n, e) => n + e.ops.length, 0), copies * square);
   assert.deepEqual([a.edits, a.count, a.copies.length], [want, copies, copies]);
-  assert.equal(a.undo, `${want} edits of at most 256 operations: one undo takes back one edit, ${want} undos the whole street`);
+  assert.equal(a.undo, 'one undo takes the whole street back');
+  // a daemon from before keeps them apart (soulsimulation/soulsimulation#12198)
+  const old = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, async (r) => (r.op === 'as-one' ? { ok: false, code: 'unknown-op' } : ask(r)), { entries });
+  assert.equal(old.undo, `${want} edits of at most 256 operations: one undo takes back one edit, ${want} undos the whole street`);
+  // one edit of the street refused, or never answered, after two went in: the first undo takes both, or the list says what stands
+  const cut = async (code) => { const asked = []; let n = 0; const r = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, async (q) => { asked.push(q.op); return q.op === 'edit' && ++n === 3 ? { ok: false, code, detail: 'no' } : ask(q); }, { entries }); return [r.undo, asked.includes('as-one')]; };
+  assert.deepEqual(await cut('edit.overlaps-thing'), ['2 edits went in before this one: one undo takes back all of them', true]);
+  assert.deepEqual(await cut('edit.unanswered'), ['2 edits went in before this one: nobody knows whether this one did too, `undo --list` shows which stand, each to be taken back by its number', false]);
   assert.equal(a.copies[per].things.fountain, 'id-1', 'the first copy of the second edit');
   // soulsimulation/soulsimulation#9928: what the world changed of any of the edits is said once
   let k = 0;
   const changed = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, async (r) => ({ ...await ask(r), ...(r.op === 'edit' && k++ < 2 ? { note: '99 becomes 6' } : {}) }), { entries });
   assert.deepEqual([k > 1, changed.note, 'note' in a], [true, '99 becomes 6', false]);
+  // soulsimulation/soulsimulation#11583: and where its things stand, of every edit, as one edit alone says it
+  const across = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, async (r) => ({ ...await ask(r), ...(r.op === 'edit' ? { crosses: [{ id: 'id-1' }], crosses_more: 2 } : {}) }), { entries });
+  assert.deepEqual([across.crosses?.length, across.crosses_more, 'crosses' in a], [want, 2 * want, false]);
   // One check refused: nothing is sent, and its copy is named
   sent.length = 0;
   checks = (r) => (r.ops.length < per * square ? { ok: false, code: 'edit.would-bury', op: square } : named(r));

@@ -172,17 +172,20 @@ test('a file that could only wait is ended and says why: a port refused, a progr
     test('needs a port', async () => { const s = createServer(); setImmediate(() => s.emit('error', Object.assign(new Error('listen EPERM: 127.0.0.1'), { code: 'EPERM', syscall: 'listen' }))); await new Promise((ok) => setTimeout(ok, 50)); });
     test('needs none', () => {});`)], { env: alone, encoding: 'utf8', timeout: 20_000 });
   assert.equal(told.status, 1); assert.match(told.stdout, /✖ needs a port/); assert.match(told.stdout, /✔ needs none/); assert.doesNotMatch(told.stderr, /is ended/);
-  // The runner is ended the hard way; the file it ran and that file's own program write their numbers first.
-  const ids = join(mine, 'ids'), f = at('orphan', `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { test } from 'node:test';
-    test('a', async () => { const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(ids)}, process.pid + ' ' + p.pid); await new Promise(() => setInterval(() => {}, 1000)); });`);
-  const runner = spawn(process.execPath, ['--test', f], { env: { ...alone, NODE_OPTIONS: node[0] }, stdio: 'ignore' }), until = Date.now() + 20_000, wait = () => new Promise((ok) => setTimeout(ok, 50));
-  const read = () => { try { return readFileSync(ids, 'utf8').split(' ').map(Number); } catch { return []; } }, goes = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  while (read().length < 2 && Date.now() < until) await wait();
-  runner.kill('SIGKILL');
-  const both = read();
-  while (both.some(goes) && Date.now() < until) await wait();
-  const still = both.filter(goes); for (const pid of still) process.kill(pid, 'SIGKILL');
-  assert.deepEqual([both.length, still], [2, []]);
+  // The runner is ended the hard way; the file it ran and that file's own program write their numbers first. The second file has a
+  // word for its runner once that is gone.
+  for (const [n, then] of ['', `while (process.ppid === runner) await new Promise((ok) => setTimeout(ok, 5)); await t.test('b', () => {});`].entries()) {
+    const ids = join(mine, `ids${n}`), f = at(`orphan${n}`, `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { test } from 'node:test'; const runner = process.ppid;
+      test('a', async (t) => { const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(ids)}, process.pid + ' ' + p.pid); ${then} await new Promise(() => setInterval(() => {}, 1000)); });`);
+    const runner = spawn(process.execPath, ['--test', f], { env: { ...alone, NODE_OPTIONS: node[0] }, stdio: 'ignore' }), until = Date.now() + 20_000, wait = () => new Promise((ok) => setTimeout(ok, 50));
+    const read = () => { try { return readFileSync(ids, 'utf8').split(' ').map(Number); } catch { return []; } }, goes = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    while (read().length < 2 && Date.now() < until) await wait();
+    runner.kill('SIGKILL');
+    const both = read();
+    while (both.some(goes) && Date.now() < until) await wait();
+    const still = both.filter(goes); for (const pid of still) process.kill(pid, 'SIGKILL');
+    assert.deepEqual([n, both.length, still], [n, 2, []]);
+  }
 });
 
 // A home of another name, as SOULS_HOME may give it: nothing in its path says it is one.

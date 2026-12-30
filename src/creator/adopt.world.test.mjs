@@ -20,6 +20,7 @@ import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { boxesGlb } from '../../test/boxes-glb.mjs';
 import { ball, shapeGlb } from '../../test/shape-glb.mjs';
+import { current, currentFrom, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -60,12 +61,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 700)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
@@ -99,8 +100,8 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await ready(daemons[0]);
+  await ready(daemons[1]);
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
   bodyId = typeof body === 'string' ? body : body.id;
@@ -160,7 +161,7 @@ test('A1, the lamp: adopted like eden:floor_lamp, the Soul switches it on', asyn
   assert.equal(found[0]?.id, lamp.id, 'the Soul finds it by its other name');
   const told = JSON.stringify([found[0], cli(SOULS, soulHome, ['inspect', lamp.id])]);
   assert.match(told, /a green beacon of cast glass/, 'told in its owner\'s words');
-  const [q, , t] = (await request(daemons[1].socket, { op: 'space' })).nodes.find((n) => n.id === lamp.id).rot;
+  const [q, , t] = (await currentFrom(daemons[1].socket, { op: 'space' })).nodes.find((n) => n.id === lamp.id).rot;
   assert.equal(Math.round((2 * Math.atan2(t, q) * 180) / Math.PI), 90, 'and it faces east');
   const on = cli(SOULS, soulHome, ['act', `switch_on:${lamp.id}`, '--wait']);
   assert.notEqual(on.ok, false, JSON.stringify(on));

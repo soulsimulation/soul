@@ -18,6 +18,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { pair } from './pair.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -157,7 +158,7 @@ test('A2: pairing to worldd serve writes the history it advertises, and history 
   daemon = runtimeOf(home, paired.soul);
   await souls(home, ['status']);
   observed.stage = 'daemon-sync';
-  await waitFor(async () => { const s = await request(daemon.socket, { op: 'status' }).catch(() => null); return s?.connected && !s.syncing; });
+  await ready(daemon);
   const hall = (await souls(home, ['find', 'hall'])).found[0], building = (await souls(home, ['find', 'building'])).found[0];
   const beforeActs = Date.now() * 1000;
   const sent = [];

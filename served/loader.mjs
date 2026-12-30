@@ -20,10 +20,11 @@
 // - A copy that is not the home's `.souls/bin/eden.mjs` hands off to that one, its arguments unchanged, unless this
 //   copy is newer (docs/architecture/api.md, "Soul client upgrade", frozen). An installed client of the earlier line
 //   (2.36.x, no `const FILES = ` line) is older whatever its number: nothing is handed to it, and `upgrade` replaces it.
-//   So every name of the folder's copy (soul.mjs, and eden.mjs or souls.mjs before K37) runs the one client in use.
+//   So every name of the folder's copy (soul.mjs, and eden.mjs or souls.mjs before K37) runs the one client in use. A copy
+//   that is that client byte for byte runs the command itself (soulsimulation#11473).
 // - A folder that has its client only under an earlier name gets `soul.mjs`, the name every message gives (K37).
-// - The modules are unpacked once into `.souls/bin/client/<version>-<digest>/` and the thin command runs from there,
-//   so its daemon and its pairing start from files, as they do in the repository.
+// - The modules are unpacked once into `.souls/bin/client/<version>-<digest>/`, so the daemon and the pairing start from files,
+//   as they do in the repository. The command has their names and the text this file carries (`own`).
 // - souls#7088: `pair <world url>` run by a copy newer than the home's client (the start page's line run again, its
 //   fetch a later client) first upgrades the home in place, as `upgrade` does, then runs in the home's client: it never
 //   runs the copy downloaded or installs a second client; an upgrade that fails stops the command with why.
@@ -43,7 +44,7 @@
 //   copies, latest, behind}` from what the site serves now (asked afresh) and the skill's copies beside the home.
 
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import nodeModule from 'node:module'; // whole: an older Node has no `registerHooks`, and is told so below
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -61,10 +62,11 @@ if (older(process.versions.node, NODE)) {
 }
 /** The files this copy carries, from the text of FILES as Node read it: only a first command of a version needs them. Never
  *  from the disk: an upgrade may have put another client there since, whose files would then stand under this one's name. */
-function packed() {
+function carried() {
   const text = String(FILES);
-  return JSON.parse(text.slice(text.indexOf('/*') + 2, text.lastIndexOf('*/')));
+  return text.slice(text.indexOf('/*') + 2, text.lastIndexOf('*/'));
 }
+const packed = () => JSON.parse(carried());
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
 // souls#6415: one order for every command. Past the nearest `.souls` upward (every home that exists keeps working), this
@@ -114,8 +116,16 @@ function theirFolder(folder) {
 
 const num = (v) => v.split('.').map(Number);
 const newer = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+/** The lines a client says itself with. They stand before its files: all 9 MB are read only of one that has none in its first lines. */
+function top(file) {
+  const fd = openSync(file, 'r');
+  try {
+    const b = Buffer.alloc(2048), text = b.toString('utf8', 0, readSync(fd, b, 0, b.length, 0));
+    return /^const FILES = /m.test(text) ? text : readFileSync(file, 'utf8');
+  } finally { closeSync(fd); }
+}
 // The version of an installed served client; none for a client of the earlier line, which no served copy hands off to.
-const versionIn = (file) => { try { const t = readFileSync(file, 'utf8'); return /^const FILES = /m.test(t) ? /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(t)?.[1] : undefined; } catch { return undefined; } };
+const versionIn = (file) => { try { const t = top(file); return /^const FILES = /m.test(t) ? /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(t)?.[1] : undefined; } catch { return undefined; } };
 
 const home = findHome(process.argv.slice(2));
 // `--home <path>` is taken here: what runs next is given the home as SOULS_HOME, its words without it (0.133 Q2)
@@ -181,7 +191,7 @@ else if (!process.env.SOULS_COMMAND) {
 const theirs = real(self) !== real(installed) && versionIn(installed);
 // 5 Dec: numbers are compared within a line (LINE, build.mjs): an installed client of another line is the home's
 // choice and this copy hands off to it. `upgrade --from` installs this copy's release whatever the numbers say.
-const lineIn = (file) => { try { return /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; } };
+const lineIn = (file) => { try { return /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(top(file))?.[1] ?? null; } catch { return null; } };
 // souls#6898: and `upgrade` run by this copy over a home whose client is of another line (a souls-tree build, 0.15x; the
 // 2.36 client is never handed to) moves the home to what its site serves: the old client's own `upgrade` compares
 // numbers and never takes a lower one. Its rollback is the home's client's, as before.
@@ -189,7 +199,12 @@ const crossLine = args[0] === 'upgrade' && !args.includes('--rollback') && lineI
 const explicit = args[0] === 'upgrade' && (args.includes('--from') || crossLine);
 // souls#6423: the hand-off runs the home's client in this process, with the words it would have been started with, so a
 // stop sent to the command reaches the command. What it does decides the exit; nothing of this copy runs after it.
-const handOff = theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs));
+// A home's client that is this very file, byte for byte, its modules unpacked, would do what this copy does: Node reads the 9 MB
+// once. `upgrade` is the home's client's all the same: it writes over the copy that runs it.
+const root = join(home, 'bin', 'client', `${VERSION}-${DIGEST}`);
+const whole = () => existsSync(join(root, '.whole'));
+const same = () => { try { return theirs === VERSION && args[0] !== 'upgrade' && whole() && readFileSync(installed).equals(readFileSync(self)); } catch { return false; } };
+const handOff = theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs)) && !same();
 async function handTo(file) {
   process.argv.splice(1, Infinity, file, ...args);
   try { await import(pathToFileURL(file).href); } catch (e) { await refused(e); }
@@ -209,8 +224,6 @@ if (!handOff && folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 
 // their own folder and rename it in; a tree with its `.whole` is never removed, so the loser drops its own copy and
 // uses the winner's. A folder there without `.whole` (damaged by hand: this code renames only whole trees in) is
 // moved aside by a rename, the new tree renamed in, then the one moved aside removed.
-const root = join(home, 'bin', 'client', `${VERSION}-${DIGEST}`);
-const whole = () => existsSync(join(root, '.whole'));
 if (!handOff && !whole()) try {
   const tmp = `${root}.${process.pid}.tmp`, bad = `${root}.${process.pid}.bad`;
   rmSync(tmp, { recursive: true, force: true });
@@ -232,16 +245,34 @@ if (!handOff && !whole()) try {
   }
 } catch (e) { await noFolder(e); }
 
-/** A command is about 130 modules, and Node asks the disk several times where each is. Those of an unpacked tree, whole
- *  and without links, are where their import says: `./x.mjs` beside the one that names it. Every other import as before. */
-function quick(tree) {
-  nodeModule.registerHooks?.({ resolve(name, context, next) {
-    if (name.endsWith('.mjs') && name.startsWith('.') && context.parentURL?.startsWith(tree)) {
-      const { href: url } = new URL(name, context.parentURL);
-      if (url.startsWith(tree)) return { url, format: 'module', shortCircuit: true };
-    }
-    return next(name, context);
-  } });
+// What Node makes of the modules is kept beside them, so that a command need not make it again: Node takes it only for the same
+// text and the same Node, and it goes with its version's folder. Its owner alone may write there, as in the modules' own folders.
+// Where nothing can be kept, a command takes longer, nothing else.
+if (!handOff) {
+  const kept = join(root, '.compiled');
+  try { mkdirSync(kept, { mode: 0o700 }); } catch { /* there already, or nothing can be kept */ }
+  nodeModule.enableCompileCache?.(kept);
+  own(pathToFileURL(real(root)).href + '/');
+}
+
+/** A command is about 200 modules, and Node asks the disk several times where each is, then opens it. `./x.mjs` in an unpacked
+ *  tree, whole and without links, is where its import says; and the text of each module is in this file (AT), which Node has
+ *  read already: a command runs what its own file carries. Every other import as before. */
+function own(tree) {
+  const text = carried(), at = (url) => (url.startsWith(tree) ? AT[url.slice(tree.length).split('?')[0]] : undefined);
+  nodeModule.registerHooks?.({
+    resolve(name, context, next) {
+      if (name.endsWith('.mjs') && name.startsWith('.') && context.parentURL?.startsWith(tree)) {
+        const { href: url } = new URL(name, context.parentURL);
+        if (at(url)) return { url, format: 'module', shortCircuit: true };
+      }
+      return next(name, context);
+    },
+    load(url, context, next) {
+      const k = context.format === 'module' && at(url);
+      return k ? { format: 'module', source: JSON.parse(text.slice(k[0], k[0] + k[1])), shortCircuit: true } : next(url, context);
+    },
+  });
 }
 
 /** `cast up`'s world (souls#6841): `--world <url>`, else the cast file's `world` (a file that is not there or not a cast
@@ -335,7 +366,6 @@ else if (args[0] === 'upgrade') {
     // The command runs when it is the script named; a module's own path has its symlinks resolved (/tmp, /var).
     process.argv[1] = real(join(root, god ? 'src/creator/souls-god.mjs' : ENTRY));
     if (god) process.argv.splice(2, 1);
-    quick(pathToFileURL(real(root)).href + '/');
     // souls#7088: a listener that moves to another client imports this file with a query of its own; the command takes
     // it too, so a client this process ran before (a rollback, a revert) runs afresh, not from Node's module cache.
     await import(pathToFileURL(process.argv[1]).href + new URL(import.meta.url).search);

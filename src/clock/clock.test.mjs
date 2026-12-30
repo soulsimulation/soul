@@ -6,6 +6,7 @@
 //   cargo build -p gatewayd -p worldd -p testworld --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // E7B_REPORT=1 prints each check, for the PR.
 
+import { firstTickIn } from '../../test/there.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -113,6 +114,7 @@ test('E7b A2: a copy computes world now within one tick, across a rate change an
   const started = spawnSync(process.execPath, [CLI, 'status', '--soul', SOUL], { env, encoding: 'utf8' });
   assert.equal(started.status, 0, started.stdout + started.stderr);
   await waitFor(async () => { const s = await request(daemon(), { op: 'status' }); return s.connected && !s.syncing; });
+  await firstTickIn(async () => { await request(daemon(), { op: 'look' }); return request(daemon(), { op: 'status' }); });
 
   const first = await check(w.mapping, 'first start, rate 1');
   assert.ok(Math.abs(first.worldUs - Date.now() * 1000) < 1_000_000, 'world time is real time at rate 1');
@@ -141,6 +143,12 @@ test('E7b A2: a copy computes world now within one tick, across a rate change an
   assert.deepEqual(w.mapping, kept, 'the same mapping after a restart at the same rate');
   await waitFor(async () => (await request(daemon(), { op: 'status' })).connected);
   await check(w.mapping, 'plain restart');
+});
+
+test('what a world\'s first tick writes is read once the world\'s answers hold it, and never coming is an error', async () => {
+  let asked = 0;
+  assert.deepEqual(await firstTickIn(async () => ({ asked: ++asked, clock: asked < 3 ? null : { world: 0 } })), { asked: 3, clock: { world: 0 } });
+  await assert.rejects(firstTickIn(async () => ({ clock: null }), 30), /not there after 0\.03 s: the world's first tick$/);
 });
 
 test('E7b: world now from the fields, rounded down on the line', () => {

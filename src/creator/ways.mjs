@@ -116,7 +116,7 @@ export function waysOf(outline, doors, ends) {
 function waysIn(outline, d) {
   const n = [Math.sin(d.a), Math.cos(d.a)], from = [1, -1].flatMap((k) => { for (let t = 0; t <= 300; t += 10) if (inside(outline, d.c[0] + n[0] * k * t, d.c[1] + n[1] * k * t)) return [[k, t]]; return []; }).sort((p, q) => p[1] - q[1])[0];
   if (!from) return [];
-  const [k, t0] = from, side = Math.max(0, d.width / 2 - BODY), out = [];
+  const [k, t] = from, t0 = Math.max(0, t - 10), side = Math.max(0, d.width / 2 - BODY), out = [];
   for (let s = -side; s <= side; s += Math.max(20, Math.min(50, side))) out.push(Array.from({ length: 11 }, (_, i) => { const t = (t0 + (WAY_IN * i) / 10) * k; return [d.c[0] + n[0] * t + n[1] * s, d.c[1] + n[1] * t - n[0] * s]; }));
   return out;
 }

@@ -10,7 +10,7 @@
 //             comes with and those it has more of (an imported house can have six); a storey it has not is refused. The
 //             slabs over them, `slab-1` and on, are counted the same way.
 
-import { F_TINT, WHOLE, wholeRows } from './recolor.mjs';
+import { F_TINT, times, WHOLE, wholeRows } from './recolor.mjs';
 import { LIST_MOST } from './genesis.mjs';
 import { colourSaid } from './said.mjs';
 
@@ -138,6 +138,29 @@ mars:generator engine frame iron lamp paint panel
 mars:rack_upright brace upright
 mars:stair_flight level-0
 `.trim().split('\n').map((l) => { const [kind, ...names] = l.split(' '); return [kind, names]; }));
+/** soulsimulation/soulsimulation#12090: what of a house the page paints by name from release `PARTS_FROM` on, each exactly that colour and
+ *  nothing else of the house; its doors are things of their own. `LACKS`: which of them a kind has not (measured over every kind's picture). */
+export const PARTS_FROM = [0, 206];
+const HOUSE = ['outer-walls', 'inner-walls', 'floor', 'roof', 'trim', 'shutters', 'base'], SHUTTERS = ['shutters'];
+const LACKS = { 'eden:greenhouse': ['inner-walls', 'shutters'], 'eden:pavilion': ['outer-walls', 'inner-walls', 'shutters'],
+  ...Object.fromEntries(['chapel', 'church', 'lighthouse', 'roundhouse', 'tower', 'townhouse'].map((k) => [`eden:${k}`, SHUTTERS])) };
+/** A house's parts by name, or none for what is no house. */
+export function houseParts(kind) {
+  const k = plainOf(kind), listed = PAINTED.get(k);
+  return listed?.includes('level-0') && listed.includes('roof') ? HOUSE.filter((p) => !LACKS[k]?.includes(p)) : [];
+}
+/** The names a creator uses for them. */
+const MEANT = { wall: 'outer-walls', walls: 'outer-walls', frame: 'trim', frames: 'trim', floors: 'floor', shutter: 'shutters' };
+/** Whether a page of `release` paints a house by its parts: true, false, or null when the world did not say its release. */
+export function byParts(release) {
+  const at = /^(\d+)\.(\d+)/.exec(release ?? '')?.slice(1).map(Number);
+  return at ? at[0] > PARTS_FROM[0] || (at[0] === PARTS_FROM[0] && at[1] >= PARTS_FROM[1]) : null;
+}
+/** Whether `req` gives something a colour: only then is the world asked for its release. */
+export function colours(req) {
+  const w = req?.world;
+  return ['recolor', 'colors', 'colour', 'shade'].some((k) => w?.[k] !== undefined) || (Array.isArray(req?.ops) && req.ops.some((o) => o?.colour !== undefined || (o?.op === 'set' && Number(o.field) === F_TINT)));
+}
 /** Kinds the whole colour does not change: only their parts, or nothing. */
 const NOT_WHOLE = new Set(['eden:garment', 'eden:shore']);
 
@@ -168,15 +191,18 @@ const bringsSize = (ops, node) => ops.some((o) => o?.op === 'place' && o.name !=
 
 /** `ops` with every colour set on a part made one the page paints: `{ ops }`, or the refusal of the first that is none.
  *  `kindOf(node)`: a thing's kind; `storeysOf(node)`: how many floors it has in the copy; `heldOf(node)`: the tint it has now, whose rows are not asked about again; `entryOf(kind)`:
- *  its record, when held here. A new size is refused whole (`set.size`), except on what this very edit brings from another world, and in an edit that `resizes` (`vary.mjs` `--size`). Only sets are read:
+ *  its record, when held here. `release`: the world's, when it said one: from `PARTS_FROM` on a colour for a house is one for its outer walls (`--part all`: all of it);
+ *  an older page paints it as one, which `plainer` says. `tint`: the rows one house alone is left with. A new size is refused whole (`set.size`), except on what this very edit brings from another world, and in an edit that `resizes` (`vary.mjs` `--size`). A set's own `shade` (`vary.mjs`), 0 to 1, darkens all a house has and is taken off it. Only sets are read:
  *  a place or a copy brings what the thing had. A refusal's `op` is the one it is for: of a thing this edit places, its place. */
-export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null, resizes = false }) {
+export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null, resizes = false, release }) {
   const sized = !resizes && Array.isArray(ops) ? ops.findIndex((o) => o?.op === 'set' && Number(o.field) === F_SCALE && !bringsSize(ops, o.node)) : -1;
   if (sized >= 0) return refused('set.size', NO_SIZE, { op: sized });
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'set' && Number(o.field) === F_TINT && Array.isArray(o.value))) return { ops };
-  const out = [];
-  for (const [k, o] of ops.entries()) {
-    if (o?.op !== 'set' || Number(o.field) !== F_TINT || !Array.isArray(o.value)) { out.push(o); continue; }
+  const out = [], parted = byParts(release), from = PARTS_FROM.join('.'), runs = parted === null ? 'This world did not say its release' : `This world runs release ${/^[\d.]+/.exec(release)[0]}`;
+  let plainer, tint;
+  for (const [k, asked] of ops.entries()) {
+    const { shade, ...o } = asked ?? {};
+    if (o.op !== 'set' || Number(o.field) !== F_TINT || !Array.isArray(o.value)) { out.push(asked); continue; }
     const put = typeof o.node === 'number' ? ops.findIndex((p) => p?.op === 'place' && p.name === o.node) : -1, op = put < 0 ? k : put;
     const kind = kindOf(o.node), called = `${plainOf(kind)}${put < 0 ? ` (${o.node})` : ''}`, own = kind ? partsOf(kind, entryOf(plainOf(kind))) : null;
     if (!own) { out.push(o); continue; }
@@ -184,18 +210,45 @@ export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => nu
     const its = own.filter((p) => LEVEL.test(p)), levels = its.length ? Array.from({ length: Math.min(10, Math.max(its.length, storeysOf(o.node))) }, (_, k) => `level-${k}`) : [];
     const slabs = own.filter((p) => SLAB.test(p)), more = slabs.length ? Array.from({ length: Math.max(0, levels.length - its.length) }, (_, k) => `slab-${slabs.length + k + 1}`) : [];
     const parts = [...levels, ...own.filter((p) => !LEVEL.test(p)), ...more], rows = new Map(), walls = [];
-    for (const r of o.value) {
+    const house = houseParts(kind), names = house.length && parted ? [...house, ...parts.filter((p) => !house.includes(p))] : told(parts);
+    // what it has first, then what is new, which takes the place of what it replaces, however the rows were sorted
+    const isHeld = (r) => !Array.isArray(r) || typeof r[0] !== 'string' || held.has(JSON.stringify(r)), given = house.length ? [...o.value.filter(isHeld), ...o.value.filter((r) => !isHeld(r))] : o.value;
+    for (const r of given) {
       if (!Array.isArray(r) || typeof r[0] !== 'string' || held.has(JSON.stringify(r))) { rows.set(r?.[0], r); continue; }
-      const name = r[0].startsWith('part:') ? r[0].slice(5) : null;
+      let name = r[0].startsWith('part:') ? r[0].slice(5) : null;
+      if (house.length) {
+        // all of it: nothing it had shows through
+        if (name === 'all') { for (const h of was ?? []) rows.delete(h[0]); rows.set(WHOLE, [WHOLE, r[1]]); continue; }
+        // "a red cottage" is one with red walls
+        const meant = name === null ? 'outer-walls' : MEANT[name] ?? name, is = house.includes(meant);
+        if (is && parted) {
+          rows.set(`part:${meant}`, [`part:${meant}`, r[1]]);
+          // what it had on the whole, or on a storey, would mix into the new walls
+          if (meant === 'outer-walls') for (const h of was ?? []) if (h[0] === WHOLE || LEVEL.test(String(h[0]).slice(5))) rows.delete(h[0]);
+          continue;
+        }
+        if (is && name === null) plainer = `${runs}; a page from before ${from} paints a house as one, so its frames, roof and floors take the colour too. From ${from} on it is the outer walls, and each part by its name.`;
+        else if (is && !parts.includes(meant) && !['wall', 'walls'].includes(name)) {
+          if (parted === false) return refused('recolor.no-part', `${called} takes a colour on ${meant} from release ${from} on, and this world runs ${/^[\d.]+/.exec(release)[0]}, whose page paints ${told(parts).join(', ')}; nothing changed`, { op, names: told(parts) });
+          plainer = `${runs}: a page from before ${from} does not paint the ${meant} of a house by itself, and shows no change.`;
+          rows.set(`part:${meant}`, [`part:${meant}`, r[1]]); continue;
+        } else if (is && parts.includes(meant)) name = meant;
+        if (/^doors?$/.test(name ?? '')) return refused('recolor.no-part', `the doors of ${called} are things of their own: select --kind eden:door --in ${put < 0 ? o.node : '<its id>'} --recolor <colour>. By name it has ${names.join(', ')}; nothing changed`, { op, names });
+      }
       if (r[0] === WHOLE && NOT_WHOLE.has(plainOf(kind))) return refused('recolor.no-part', `${called} is not painted as a whole${parts.length ? `: name its part, ${parts.join(', ')}` : ', and has no part that is'}; nothing changed`, { op, names: parts });
       if (name === null || parts.includes(name)) { rows.set(r[0], r); continue; }
       if (levels.length && (name === 'wall' || name === 'walls')) { walls.push(...levels.map((l) => [`part:${l}`, r[1]])); continue; }
-      return refused('recolor.no-part', `${called} has no part ${name} that can be painted${parts.length ? `; it has ${told(parts).join(', ')}` : ', only the whole of it: leave --part out'}; nothing changed`, { op, names: told(parts) });
+      return refused('recolor.no-part', `${called} has no part ${name} that can be painted${parts.length ? `; it has ${names.join(', ')}` : ', only the whole of it: leave --part out'}; nothing changed`, { op, names });
     }
     for (const r of walls) rows.set(r[0], r);
+    if (shade !== undefined) { // over all of it: the page lays the whole's colour on what has none of its own, and a part named is exactly its own
+      for (const p of house) { const r = rows.get(`part:${p}`); if (r) rows.set(r[0], [r[0], times(Number(r[1]), shade)]); }
+      rows.set(WHOLE, [WHOLE, times(Number(rows.get(WHOLE)?.[1] ?? 0xffffff), shade)]);
+    }
+    if (house.length && ops.length === 1) tint = [...rows.values()];
     out.push({ ...o, value: [...rows.values()].sort((a, b) => (a[0] === WHOLE ? -1 : b[0] === WHOLE ? 1 : a[0] < b[0] ? -1 : 1)) });
   }
-  return { ops: out };
+  return { ops: out, ...(plainer ? { plainer } : {}), ...(tint ? { tint } : {}) };
 }
 
 /** soulsimulation/soulsimulation#11608: `ops` with the colours asked for with each thing they place (its own `colour`, else `all`:

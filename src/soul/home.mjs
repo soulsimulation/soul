@@ -4,7 +4,7 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
-import { holdFile } from "../home/lock.mjs";
+import { byItself } from "../home/lock.mjs";
 import { accessSync, appendFileSync, chmodSync, constants as fsConstants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { hostname } from "node:os";
@@ -296,10 +296,7 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
   const credentials = () => ({ souls: {}, worlds: {}, approvals: {}, gods: {}, accounts: {}, logins: {}, ...readJson(at(CREDENTIALS), {}) });
 
   // Two chats in one home can finish a pairing at the same moment; a config or credentials change is one short exclusive step.
-  function locked(fn) {
-    const release = holdFile(at(".lock"), { sleepMs });
-    try { return fn(); } finally { release(); }
-  }
+  const locked = (fn) => byItself(root, fn, { sleepMs, must: true });
   const updateConfig = (fn) => locked(() => { const c = config(), r = fn(c); writeJson(at("config.json"), c); return r; });
   // Most saves change no secret (a cursor moved): they neither lock nor write. `fn` must be safe to apply twice.
   function updateCredentials(fn) {

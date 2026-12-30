@@ -29,7 +29,8 @@ import { mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
 import { settle, withWorld } from './shoot.mjs';
-import { clipFileOf, momentAddress, momentOf, pageFor, prune, readRecordings, recordingsDir, summaryOf, writeRecordings } from './recordings.mjs';
+import { byItself } from '../home/lock.mjs';
+import { clipFileOf, momentAddress, momentOf, noteRefusal, pageFor, prune, readRecordings, recordingsDir, summaryOf, writeRecordings } from './recordings.mjs';
 
 /** A clip's length, seconds: by default, and the least and most asked. */
 export const SECONDS = 10, SECONDS_LEAST = 10, SECONDS_MOST = 30;
@@ -208,7 +209,7 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
   const link = momentAddress(pageFor(home, moment.world, { page, env }), moment);
   const had = index.clips.find((r) => r.record === record && (r.asked ?? null) === asked);
   if (had) return { ok: true, already: true, clip: summaryOf({ ...index, items: [], clips: [had] }).clips[0], link };
-  const refuse = (code, detail, more = {}) => { index.lastRefusal = { code, at: now() }; writeRecordings(soulDir, index); return { ok: false, code, detail, link, ...more }; };
+  const refuse = (code, detail, more = {}) => { noteRefusal(soulDir, { code, at: now() }); return { ok: false, code, detail, link, ...more }; };
   if (!pw) return refuse('cannot-draw', cannotDraw(MISSING.browser, link));
   // Follow: the Soul's body (the node the page draws it as), the moment's own or the Soul `--soul` names.
   const body = asked === 'follow' ? (bodyOf ? await bodyOf(Date.parse(moment.at)) : moment.body ?? null) : null;
@@ -254,11 +255,15 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
       : used.fallback ? `The page did not draw this Soul at the moment's start, so it filmed a wide of where it first was; ${asked} was asked.` : null;
   const row = { record, at: moment.at, worldUs: moment.worldUs, drawnUs: take.drawnUs, place: moment.place, name: moment.name ?? take.spot?.name ?? null, file,
     bytes: statSync(join(dir, file)).size, seconds: take.seconds, fps: take.fps, size: take.size, made: now(), ...(asked ? { asked, camera: used.camera } : {}) };
-  const fresh = readRecordings(soulDir);   // as it is now, with the row
-  fresh.clips = [...fresh.clips.filter((r) => !(r.record === record && (r.asked ?? null) === asked)), row];
-  delete fresh.lastRefusal;
-  let removed;
-  try { removed = prune(soulDir, fresh, file); writeRecordings(soulDir, fresh); } catch (e) { try { unlinkSync(join(dir, file)); } catch { /* gone */ } throw e; }
+  let fresh, removed;
+  try {
+    byItself(soulDir, () => {
+      fresh = readRecordings(soulDir);   // as it is now, with the row
+      fresh.clips = [...fresh.clips.filter((r) => !(r.record === record && (r.asked ?? null) === asked)), row];
+      delete fresh.lastRefusal;
+      removed = prune(soulDir, fresh, file); writeRecordings(soulDir, fresh);
+    });
+  } catch (e) { try { unlinkSync(join(dir, file)); } catch { /* gone */ } throw e; }
   const camera = asked ? { camera: used.camera, asked, ...(take.said ? { shot: take.said } : {}), ...(said ? { note: said } : {}) }
     : { camera: 'fixed', fixed: `on the ${take.spot?.role ?? 'place'} (K35's), the planner not carried` };
   return { ok: true, clip: summaryOf({ ...fresh, items: [], clips: [row] }).clips[0], path: join(dir, file), ...camera, ...facts, removed, clock: moment.clock ?? 'wall', link, cost };

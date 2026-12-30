@@ -2,6 +2,7 @@
 // config.json under `output.chars`. A harness recipe sets it once (`output --chars 2000` for Hermes Agent, which hands
 // its turn only the last 2,000 characters); `output --chars off` removes it. A command's own `--chars` wins over it.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { byItself } from './lock.mjs';
 import { join } from 'node:path';
 import { CHARS_LEAST, charsOf } from '../cli/fit.mjs';
 
@@ -23,6 +24,9 @@ export function outputCommand(home, args) {
   if (!args.length) return view(home);
   const chars = args.length === 2 && args[0] === '--chars' ? charsOf(args[1]) : null;
   if (chars === null) return { ok: false, code: 'output-usage', detail: `output [--chars <characters, at least ${CHARS_LEAST}> | --chars off]` };
+  return byItself(home, () => keepChars(home, chars));
+}
+function keepChars(home, chars) {
   let c;
   // A config.json that does not read is never written over: its worlds and Souls would be lost.
   try { c = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch (e) {

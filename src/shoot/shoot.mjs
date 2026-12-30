@@ -31,6 +31,7 @@ export const CAMERAS = {
   aimed: 'a camera put on the named Soul, place or thing from outside it',
   person: 'the eyes of a person who stands there, 1.6 m over the floor, facing it',
   message: "where your owner's camera stood as they wrote the message, drawn as the world is now",
+  inside: 'cameras put round a house and in it: cut open from above, nothing over the cut is drawn; from a room\'s door at eye height',
   spot: 'a camera put over the spot of x,z you gave, as wide as asked (else 24 m), from the side with the least in between',
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",
 };
@@ -169,6 +170,8 @@ export function findPlaywright(roots) {
   }
   return null;
 }
+/** `findPlaywright` in these folders, else in the global npm folder: npm, which takes its time to name that, is asked only then. */
+export const playwrightIn = (roots, global = globalNodeModules) => findPlaywright(roots) ?? findPlaywright([...roots, global()]);
 export function globalNodeModules() {
   try { return execFileSync('npm', ['root', '-g'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
 }
@@ -305,9 +308,9 @@ export function inPicture(id) {
  * One shot of `o.name` from the page at `page` into `out` (absolute). Answers what was shot: the spot, the camera, the
  * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given). `o.view` (`{ from, to }`,
  * metres; `look --message`) puts the camera there instead of aiming at a name; `o.things` (as `lookFrom` takes them) are looked for in it.
- * `o.around` (`[x, z, wide]`, metres; `look x,z`) shows that ground.
+ * `o.around` (`[x, z, wide]`, metres; `look x,z`) shows that ground. `o.rooms`: a room or a house is shown inside too (inside.mjs).
  */
-export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
+export async function shoot(o, { page: address, out, profile, roots = [], pw = playwrightIn(roots), waits }) {
   const started = Date.now(), made = !!(o.made || o.around || o.whole);
   return withWorld({ address: o.hour ? atHour(address, o.hour) : address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits, most: MOST_MS, light: made }, async (page, drawn) => (made ? (await import('./made.mjs')).takeMade : takeShot)({ ...o, size: drawn.size }, { page, drawn, out, started }));
 }
@@ -363,10 +366,10 @@ export const wholeOf = async (page, drawn, asked = null) => (drawn.ready === 'lo
 /** A few frames and a moment, for a camera's move to draw. */
 export const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 400)))));
 
-/** One more frame, then the page as `out` (.png, or .jpg at quality 85), cut to `clip` when given; answers the world
- *  time drawn. */
-export async function picture(page, out, clip = null) {
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+/** One more frame, unless what is to be seen was `drawn` just now, then the page as `out` (.png, or .jpg at quality 85), cut to
+ *  `clip` when given; answers the world time drawn. */
+export async function picture(page, out, clip = null, drawn = false) {
+  if (!drawn) await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const at = await page.evaluate(() => globalThis.v2?.director?.t ?? null);
   const jpeg = /\.jpe?g$/i.test(out);
   try { await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}), ...(clip ? { clip } : {}) }); } catch (e) {

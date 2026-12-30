@@ -53,6 +53,9 @@ test('an offer is an invite with its answer; an activity word is a member line',
   assert.deepEqual(hug, { kind: 'invite', what: 'offered', word: 'hug', from: 'Ada', offer: 'o_4', try: 'together accept o_4 | together decline o_4', untrusted: true });
   assert.match(lineOf({ kind: 'conversation', what: 'invited', conversation: 'c_2', from: 'Bo' }).try, /^converse accept c_2/);
   assert.match(lineOf({ kind: 'carry', what: 'offered', offer: 'k_1', from: 'Bo' }).try, /^carry accept k_1/);
+  const end = lineOf({ kind: 'carry', what: 'offered', offer: 'k_1', from: 'Bo', yours: { load: 'ab-7', end: 'back', name: 'long bench' } }); // #12147
+  assert.equal(end.note, 'your end is the back of "long bench": once you have accepted, `carry grip ab-7 back` walks you there');
+  assert.match(end.try, /^carry accept k_1/);
   assert.equal(lineOf({ kind: 'conversation', what: 'declined', conversation: 'c_2', who: 'Bo' }).try, undefined, 'an answer to my own needs none');
   assert.deepEqual(lineOf({ kind: 'activity', what: 'joined', activity: 'a_1', who: 'Ada' }), { kind: 'member', what: 'joined', activity: 'a_1', who: 'Ada', untrusted: true });
 });

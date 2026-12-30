@@ -49,6 +49,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { isAbsolute, join } from 'node:path';
+import { byItself } from './lock.mjs';
 import { CREDENTIALS, KEPT_FROM, atSocket, folderOf, runtimeOf, seatIsPrivate, soulRowsOf } from './home.mjs';
 import { slugOf } from './world-key.mjs';
 import { loginFaults } from './keeps.mjs';
@@ -553,10 +554,11 @@ function writeConfig(home, when, config) {
 }
 
 /** Does each repair `diagnose` marked `fix`, and drops the stale worlds named in `drop`. Gives what it did. */
-export function repair(home, problems, { drop = [], ...options } = {}) {
+export const repair = (home, problems, options) => byItself(home, () => repairing(home, problems, options));
+function repairing(home, problems, { drop = [], ...options } = {}) {
   const when = stamp(), fixed = [], refused = [];
   const settings = problems.find((p) => p.case === 'settings-damaged' && p.repair === 'fix');
-  if (settings) {
+  if (settings && !readConfig(home).config) { // another repair may have put them back since
     keep(home, when, join(home, CONFIG), 'config.damaged.json');
     putFile(join(home, CONFIG), readFileSync(join(home, LAST_GOOD), 'utf8'));
     fixed.push({ case: 'settings-damaged', did: 'put back the last good copy of the settings' });

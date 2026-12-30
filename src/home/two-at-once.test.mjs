@@ -1,63 +1,133 @@
-// Two commands at once in one home: an agent's first `act` and `say` both note that pairing finished (first-day.mjs),
-// so two processes write config.json together. Each writes a file of its own beside it and renames that in: neither
-// a reader nor the settings kept ever has a file half written (soulsimulation/soulsimulation#10118).
+// Two programs of one home write one of its files at the same moment: two chats, a client and a command, a page's wish and a
+// hook. Each reads the file whole, puts its own entry in and writes it back, so without a lock the later one writes back
+// what it read before and the other's entry is gone, though both said ok. Here two real processes do it many times over,
+// each through the function the client uses, and every entry of both is there at the end (`byItself`, home/lock.mjs).
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { updateConfig } from '../upgrade/served.mjs';
-import { firstDayOf } from './first-day.mjs';
+import { after, test } from 'node:test';
 
-const WORLDS = { local: { url: 'https://world.example/w/local/', gateway: 'wss://world.example/v2/ws' } };
-/** Another process that notes the pairing and is held with half of config.json's new text written, until told to go on. */
-const HELD = `
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-const write = fs.writeFileSync;
-fs.writeFileSync = (file, text, options) => {
-  if (!/config\\.json/.test(String(file))) return write(file, text, options);
-  const fd = fs.openSync(file, 'w', 0o600), half = text.length >> 1;
-  fs.writeSync(fd, text.slice(0, half));
-  write(1, 'half');
-  fs.readSync(0, Buffer.alloc(1));
-  fs.writeSync(fd, text.slice(half));
-  fs.closeSync(fd);
-};
-syncBuiltinESMExports();
-const { sawPaired } = await import(${JSON.stringify(new URL('./first-day.mjs', import.meta.url).href)});
-sawPaired(process.argv[1]);
-`;
+const homes = [], TIMES = 150, A = `s_${'a'.repeat(32)}-1`, B = `s_${'b'.repeat(32)}-2`;
+after(() => { for (const h of homes) rmSync(h, { recursive: true, force: true }); });
+const at = (path) => JSON.stringify(new URL(path, import.meta.url).href);
+function newHome(files = {}) {
+  const home = join(mkdtempSync(join(tmpdir(), 'souls-two-at-once-')), '.souls');
+  homes.push(join(home, '..'));
+  for (const id of [A, B]) mkdirSync(join(home, 'souls', id, 'runtime'), { recursive: true });
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(home, name), typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
+  return home;
+}
+const kept = (home, name) => JSON.parse(readFileSync(join(home, name), 'utf8'));
+/** Each of `programs` in a process of its own, all begun at one moment: `home`, `A`, `B`, `n` (0 to `times`) and `me` (0, 1) are there. */
+async function together(home, programs, times = TIMES) {
+  const from = Date.now() + 1200;
+  const ended = await Promise.all(programs.map(({ use, does }, me) => new Promise((ok) => {
+    const code = `${use}\nconst home = ${JSON.stringify(home)}, A = '${A}', B = '${B}', me = ${me};\nwhile (Date.now() < ${from});\nfor (let n = 0; n < ${times}; n++) { ${does} }`;
+    const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('exit', (c) => ok({ c, err: err.slice(-800) }));
+  })));
+  assert.deepEqual(ended.map((e) => e.c), programs.map(() => 0), JSON.stringify(ended));
+}
+/** The names `<me>-<n>` of both that are not in `there`. */
+const lost = (there, times = TIMES) => [0, 1].flatMap((me) => Array.from({ length: times }, (_, n) => `${me}-${n}`)).filter((k) => !there.includes(k));
 
-test('a command that writes config.json while another is half way through writing it leaves it whole, and so does the other', { timeout: 30_000 }, async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'souls-two-')), file = join(home, 'config.json');
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  writeFileSync(file, JSON.stringify({ worlds: WORLDS }));
-  const whole = (when) => { const text = readFileSync(file, 'utf8'); try { assert.deepEqual(JSON.parse(text).worlds, WORLDS); } catch { assert.fail(`${when}, config.json reads ${JSON.stringify(text)}`); } };
-
-  const other = spawn(process.execPath, ['--input-type=module', '-e', HELD, home], { stdio: ['pipe', 'pipe', 'inherit'] });
-  t.after(() => other.kill());
-  const ended = new Promise((ok) => other.on('exit', ok));
-  await new Promise((ok, fail) => { other.stdout.once('data', ok); other.once('exit', () => fail(new Error('it never wrote'))); });
-
-  whole('with the other half way');
-  // Longer than the other's text, as two real changes differ: what the other still writes must not land in it.
-  updateConfig(home, (c) => { c.trustedOrigins = ['https://one.example', 'https://two.example', 'https://three.example']; });
-  whole('after this one\'s write');
-  other.stdin.end('x');
-  assert.equal(await ended, 0);
-  whole('after the other\'s');
-  assert.notEqual(firstDayOf(home).paired, null, 'and what the other noted is kept');
-  assert.deepEqual(readdirSync(home).filter((f) => f.endsWith('.tmp')), [], 'no copy is left');
+test('config.json: what an install keeps and a world met at the same moment', async () => {
+  const home = newHome({ 'config.json': {} });
+  await together(home, [
+    { use: `import { updateConfig } from ${at('../upgrade/served.mjs')};`, does: 'updateConfig(home, (c) => { (c.worlds ??= {})[`0-${n}`] = { url: `http://x/${n}` }; });' },
+    { use: `import { openHome } from ${at('../soul/home.mjs')}; const h = openHome(${JSON.stringify(home)});`, does: 'h.ensureWorld(`https://w${n}.example/w/1-${n}`, { at: n });' }]);
+  const { worlds } = kept(home, 'config.json');
+  assert.deepEqual([Object.keys(worlds).filter((k) => /^0-/.test(k)).length, Object.values(worlds).filter((w) => w.at !== undefined).length], [TIMES, TIMES]);
 });
 
-test('a copy whose process ended before it was renamed in goes with a later write; that of one still running stays', (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'souls-two-')), ago = new Date(Date.now() - 5 * 60_000);
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const { pid } = spawnSync(process.execPath, ['-e', '']);
-  for (const of of [pid, process.ppid]) { const f = join(home, `config.json.${of}.tmp`); writeFileSync(f, '{'); utimesSync(f, ago, ago); }
-  updateConfig(home, (c) => { c.worlds = WORLDS; });
-  assert.deepEqual(readdirSync(home).filter((f) => f.endsWith('.tmp')), [`config.json.${process.ppid}.tmp`]);
+test('config.json: the owner\'s setting beside an install\'s notes', async () => {
+  const home = newHome({ 'config.json': {} });
+  await together(home, [
+    { use: `import { updateConfig } from ${at('../upgrade/served.mjs')};`, does: 'updateConfig(home, (c) => { (c.kept ??= []).push(`0-${n}`); });' },
+    { use: `import { outputCommand } from ${at('./output.mjs')}; import { updateConfig } from ${at('../upgrade/served.mjs')};`, does: 'outputCommand(home, ["--chars", String(3000 + n)]); updateConfig(home, (c) => { (c.kept ??= []).push(`1-${c.output?.chars === 3000 + n ? n : "gone"}`); });' }]);
+  assert.deepEqual(lost(kept(home, 'config.json').kept), []);
+});
+
+test('config.json: a rollback puts back the client, and not what somebody else wrote since it read', async () => {
+  for (let k = 0; k < 6; k++) {
+    const home = newHome({ 'config.json': { client: '0.6.2', previousClient: '0.6.1', worlds: {} }, 'credentials.json': { souls: {} } });
+    mkdirSync(join(home, 'bin'));
+    for (const [f, v] of [['eden.mjs', '0.6.2'], ['eden-0.6.1.mjs', '0.6.1']]) writeFileSync(join(home, 'bin', f), `const CLIENT_VERSION = '${v}';\n${'//\n'.repeat(200_000)}`);
+    await together(home, [
+      { use: `import { rollbackHome } from ${at('../upgrade/upgrade.mjs')};`, does: 'if (n === 5) rollbackHome(home);' },
+      { use: `import { updateConfig } from ${at('../upgrade/served.mjs')};`, does: 'updateConfig(home, (c) => { (c.kept ??= []).push(`1-${n}`); });' }], 60);
+    const c = kept(home, 'config.json');
+    assert.deepEqual([c.client, c.kept.length], ['0.6.1', 60]);
+  }
+});
+
+test('credentials.json: two logins to two accounts, each with its own secret', async () => {
+  const home = newHome({ 'config.json': {}, 'credentials.json': { souls: {} } });
+  const use = `import { login } from ${at('../account/account.mjs')};
+const page = JSON.stringify({ world: 'eden', directory: '/', gateway: '/w/eden/v2/ws' });
+const get = async () => ({ ok: true, status: 200, json: async () => JSON.parse(page), text: async () => page });
+const send = async (u, o) => { const b = JSON.parse(o.body); return { ok: true, json: async () => ({ request: { id: 'r' + b.pollSecret.slice(0, 6), confirm: 'c' }, approvalURL: new URL('/pair?request=r' + b.pollSecret.slice(0, 6), u).href }) }; };`;
+  await together(home, [0, 1].map(() => ({ use, does: 'await login(home, ["http://127.0.0.1:9/w/eden", "--as", `a${me}-${n}`], { send, get });' })), 60);
+  assert.deepEqual(lost(Object.entries(kept(home, 'credentials.json').pendingLogins).filter(([, p]) => p.requestId).map(([k]) => k.slice(1)), 60), []);
+});
+
+test('automation.json: the owner\'s pause stays while a share is set', async () => {
+  const home = newHome(), use = `import { readAutomation, setAutomation } from ${at('../wake/turns.mjs')};`;
+  await together(home, [
+    { use, does: 'setAutomation(home, { share: { soul: A, n: 1 + (n % 5) } }); if (readAutomation(home).shares[A] !== 1 + (n % 5)) throw new Error("the share went");' },
+    { use, does: 'setAutomation(home, { paused: n % 2 === 0 }); if (readAutomation(home).paused !== (n % 2 === 0)) throw new Error("the pause went");' }]);
+});
+
+test('wishes.json: two wishes at once are both kept', async () => {
+  const home = newHome(), use = `import { direct } from ${at('../wake/turn.mjs')}; import { join } from 'node:path'; import { readWishes } from ${at('../wake/turns.mjs')};`;
+  const does = 'const s = [{ id: A, name: "Ada", dir: join(home, "souls", A) }], words = `${me}-${n}`; direct({ words }, s); const w = readWishes(s[0].dir).wishes.find((x) => x.words === words); if (!w) throw new Error(`${words} went`); direct({ done: w.n }, s); if (readWishes(s[0].dir).wishes.some((x) => x.words === words)) throw new Error(`${words} came back`);';
+  await together(home, [{ use, does }, { use, does }]);
+  assert.deepEqual(kept(home, join('souls', A, 'wishes.json')).wishes, []);
+  assert.equal(kept(home, join('souls', A, 'wishes.json')).n, TIMES * 2, 'each has a number of its own');
+});
+
+test('what woke a Soul: the lines two waits hand it are all kept for its turn', async () => {
+  const home = newHome(), use = `import { keepWoken } from ${at('../wake/turn.mjs')};`, does = 'keepWoken(home, A, [{ kind: "heard", qid: `${me}-${n}` }]);';
+  await together(home, [{ use, does }, { use, does }], 10);
+  const { readWoken } = await import('../wake/turn.mjs');
+  assert.deepEqual(lost(readWoken(home, A).lines.map((l) => l.qid), 10), []);
+});
+
+test('the chats each addressed Soul is kept for', async () => {
+  const home = newHome({ 'config.json': { worlds: { eden: { url: 'http://x/' } }, souls: { [A]: { id: A, name: 'Ada', world: 'eden' }, [B]: { id: B, name: 'Bo', world: 'eden' } } }, 'credentials.json': { souls: { [A]: { eden: { token: 't' } }, [B]: { eden: { token: 't' } } } } });
+  const use = `import { keepAddressed } from ${at('./acting.mjs')};`, does = 'keepAddressed(home, { session_id: `${me}-${n}`, prompt: me ? "Ada: hello" : "Bo: hello" });';
+  await together(home, [{ use, does }, { use, does }], 20);
+  assert.deepEqual(lost(Object.keys(kept(home, 'chats.json')), 20), []);
+});
+
+test('the index of a Soul\'s pictures: the owner\'s no stays while a refusal is noted', async () => {
+  const home = newHome(), use = `import { noteRefusal, readRecordings, setRecordings } from ${at('../shoot/recordings.mjs')}; import { join } from 'node:path'; const dir = join(${JSON.stringify(home)}, 'souls', '${A}');`;
+  await together(home, [
+    { use, does: 'noteRefusal(dir, { code: "no-browser", at: String(n) });' },
+    { use, does: 'setRecordings(dir, { on: n % 2 === 0 }); if (readRecordings(dir).on !== (n % 2 === 0)) throw new Error("the answer went");' }]);
+});
+
+test('a home that nobody can write a lock in is still read and written as before; one held all the while is refused, but for what is handed over once', async () => {
+  const { byItself, holdFile } = await import('./lock.mjs');
+  const home = newHome();
+  assert.equal(byItself(home, () => byItself(home, () => 'inside')), 'inside');
+  mkdirSync(join(home, 'odd'));
+  writeFileSync(join(home, 'odd', 'file'), '');
+  assert.equal(byItself(join(home, 'odd', 'file'), () => 'ran'), 'ran', 'no folder to lock');
+  const { updateConfig } = await import('../upgrade/served.mjs'), first = join(home, '..', 'new', '.souls');
+  updateConfig(first, (c) => { c.kept = 1; });
+  assert.match(readFileSync(join(first, '.gitignore'), 'utf8'), /^\*$/m, 'a new home keeps out of git');
+  const release = holdFile(join(home, '.lock'));
+  let clock = 0;
+  const real = performance.now;
+  performance.now = () => (clock += 1000);
+  try {
+    assert.throws(() => byItself(home, () => 'ran', { sleepMs() {} }), { code: 'home-busy' });
+    assert.equal(byItself(home, () => 'ran', { sleepMs() {}, anyway: true }), 'ran');
+  } finally { performance.now = real; release(); }
 });

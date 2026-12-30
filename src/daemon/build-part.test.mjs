@@ -10,6 +10,8 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gateway } from '../../test/stand-in-gateway.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
+import { decode } from '../brief/copy.mjs';
+import { F_CLOCK_RATE, F_CLOCK_REAL, F_CLOCK_WORLD } from '../clock/clock.mjs';
 import { encode } from '../history/day.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
@@ -33,7 +35,7 @@ function building(version, { crew = false, left = false, out = false, placed = f
   };
   const bodyAt = (n, soul) => put(n, 'souls:body', 1, {}, [], [[1, map({ 1: 'souls:body-of', 2: [at(n), at(soul)] })]]);
   const members = (all) => ({ 2: 2, 4: [...(out ? [] : [['mars:front', at(ME), at(90), 0, at(204)]]), ...(all ? [['mars:back', at(BO), at(91), 0, at(205)]] : [])] });
-  const root = put(1, 'eden:ground', null, {}, [put(SITE, site.kind, 1, {}, [put(BUILD, activity, SITE, members(!left)), ...(placed ? [put(BEAM, beam.kind, SITE, {}, [], [], place)] : [])]), bodyAt(ME, 90), bodyAt(BO, 91),
+  const real = Date.now() * 1000, root = put(1, 'eden:ground', null, { [F_CLOCK_WORLD]: real, [F_CLOCK_REAL]: real, [F_CLOCK_RATE]: [1, 1] }, [put(SITE, site.kind, 1, {}, [put(BUILD, activity, SITE, members(!left)), ...(placed ? [put(BEAM, beam.kind, SITE, {}, [], [], place)] : [])]), bodyAt(ME, 90), bodyAt(BO, 91),
     ...(crew ? [put(CREW, activity, 1, { ...members(true), 158: at(BUILD) }, [put(BEAM, beam.kind, CREW)])] : [])]);
   return { version, root: Uint8Array.from(root), records };
 }
@@ -126,6 +128,14 @@ test('in a build, look names the part the Soul holds; a part\'s crew that ends i
   const waited = await held;
   assert.deepEqual([waited.timedOut, waited.events.filter((e) => e.kind !== 'synced').map((e) => e.what)], [true, ['joined', 'started', 'left', 'ended', 'ended', 'ended', 'ended', 'crew-waits']], 'they are told, once it ends by itself');
   assert.match(waited.next, /^the work goes on by itself: end your turn, with no more `wait`; .* wakes you for what is in the way or missing, and when it is over; if your owner wants .*$/);
+  // soulsimulation#12136: nor do they wake a listener, whoever asked for the follow
+  roots.sent = { push(bytes) { const m = decode(bytes); if (m.get(2) === 'souls:follow') roots.push(encode(new Map([[1, [new Uint8Array(16), at(1), 1, 1]], [2, map({ 1: at(90), 2: Number(m.get(5)), 3: 1, 4: at(700), 5: [] })]]))); } };
+  const mine = await ask('follow', { to: id(BO) });
+  await until('its follow is taken', async () => (await ask('receipt', { sequence: mine.sequence })).receipt.answers.length > 0);
+  const followed = async () => (await ask('events', { since: 0 })).events.filter((e) => e.kind === 'followed').length, before = await followed();
+  for (const intent of [700, ME]) send('souls:order-ended', ME, ME, { 1: at(intent), 2: 'souls:no-way', 8: at(BO) });
+  await until('both ends', async () => (await followed()) === before + 2);
+  assert.deepEqual((await ask('next', { listener: 'three', now: true })).lines.filter((l) => l.kind === 'followed'), []);
   roots.now = building(5, { crew: true, left: true });
   await shows('Bo out of the build', (a) => a.in?.[0]?.includes('1 member'));
   assert.match((await says('souls:activity-left', BO, CREW)).note, /left the carry$/);

@@ -1,0 +1,1 @@
+`check make` says beforehand what `make` would refuse, with how to go on; what carries people, such as a balloon, is told so. Answers and `help shapes` name how many shapes a thing may have in your world.

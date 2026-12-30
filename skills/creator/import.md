@@ -12,10 +12,10 @@ When: an export into a world.
   (`stands_in_its_own`) stands there; `off_land`: past the land's edge; `not_held`: in what holds no such thing here.
 - `twins`: went in beside a thing of yours with its number: a double? `remove` one (`new`: the file's).
 - `land_kept`: your land, sky and ground cover stay. `with_the_land`: the file's lakes, hills, streets and named areas,
-  which stayed away; its things stand on your ground. `take_land` says whether `--with-land` can take them. Where
-  nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
+  which stayed away; its things stand on yours. `take_land` says whether `--with-land` can take them. Where
+  nothing stands yet, all comes. `import.no-ground`: things with no land here, or
   ground too uneven for a house.
-- `undo_all` takes it all back but what was edited since, until a restart.
+- `undo` at once takes it all back, later `undo_all`, but what was edited since, until a restart.
 - `new_kinds`: kinds the release has and this world had not, brought by their things. `as_released`: the file has
   another; they look as the release's. `no_look`: stayed away, no such look here.
 - Looks its things need come too; of two under one name the world's stays (`looks_kept`).

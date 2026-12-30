@@ -77,6 +77,8 @@ export async function runSeveral({ op, n, bare }, ask) {
     ...(op === 'undo' && went.length ? { back: `redo --last ${went.length}` } : {}) };
 }
 
+/** What an undo without a number takes: the newest, and with it those that one command made with it (`as_one`). */
+const newest = (edits) => edits.filter((e, k) => k === 0 || (e.as_one !== undefined && e.as_one === edits[0].as_one));
 /** What `undo`, `undo <n>`, `undo --edit <n>` or `undo --build <name>` would take back, newest first; nothing is sent. Without
  *  a number it is the newest, whoever made it, as `undo` itself takes it. */
 export async function wouldUndo({ n, bare, of, build }, ask) {
@@ -85,7 +87,7 @@ export async function wouldUndo({ n, bare, of, build }, ask) {
   const all = kept.edits ?? [], two = bare ? which('undo', n, all) : null;
   if (two) return two;
   if (!all.length) return NONE.undo;
-  const { take, few, left } = n !== undefined ? lastOf(all, n) : { take: of !== undefined ? all.filter((e) => String(e.edit) === String(of)) : build !== undefined ? all.filter((e) => e.build === build) : all.filter((e) => !e.by).slice(0, 1) };
+  const { take, few, left } = n !== undefined ? lastOf(all, n) : { take: of !== undefined ? all.filter((e) => String(e.edit) === String(of)) : build !== undefined ? all.filter((e) => e.build === build) : newest(all.filter((e) => !e.by)) };
   if (!take.length) return of === undefined && build === undefined ? NONE.undo : { ok: false, code: of !== undefined ? 'undo.not-kept' : 'undo.no-step', sent: false, detail: `${of !== undefined ? `no edit ${of}` : `no step of build ${build}`} is among your newest ${all.length} edits that stand: \`undo --list\` shows them` };
   return { ok: true, sent: false, would: take, note: [`nothing was taken back${few ? `, and ${few}` : ''}. Whether the world lets each go, it says at the undo: a Soul may be using a thing by then`, left ?? others(take)].filter(Boolean).join('; ') };
 }

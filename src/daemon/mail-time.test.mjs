@@ -515,7 +515,7 @@ test('#10469: the words of one too old to be told leave the file', async (t) => 
   const c = await client(t);
   await c.put('m_1', T0); await lapse(c, 'm_1');
   assert.equal((await c.ask('pending', { within: 0 })).over, true);
-  assert.ok(c.state().includes('words of m_1'));
+  await c.until('in the file', () => c.state().includes('words of m_1'));
   c.clocksTo({ wall: QUARTER + 86_400_000, steady: QUARTER });
   await c.until('gone from the file', () => !c.state().includes('words of m_1'));
 });

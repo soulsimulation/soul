@@ -182,6 +182,8 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
   if (process.env.NODE_TEST_CONTEXT && isMainThread) {
     const runner = process.ppid;
     setInterval(() => { if (process.ppid !== runner) waits('its runner is gone'); }, 1000).unref();
+    // Before that, a word of the test to its runner that is gone (EPIPE) ends the file at once, with no `exit`: what it started ends here.
+    process.on('uncaughtExceptionMonitor', (e) => { if (e?.code === 'EPIPE' && process.ppid !== runner) for (const p of started) p.kill(); });
   }
   // Its limit: Node's own `--test-timeout` ends a test and leaves the file waiting for what the test had opened.
   const most = Number(process.env.SOULS_TEST_MINUTES);

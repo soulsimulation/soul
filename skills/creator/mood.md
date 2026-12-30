@@ -21,7 +21,7 @@ One edit and one `undo` each, for all who watch, until you change it. What you d
 | Wish | Commands |
 |---|---|
 | a starry night | `time 23:00`; `weather --kind clear --until changed` |
-| a pink evening | `time 18:15`; `sky --zenith '#7a6fa8' --horizon '#ff9ab0' --light '#ffd0d8'` |
+| a pink evening | `time sunset`; `sky --zenith '#7a6fa8' --horizon '#ff9ab0' --light '#ffd0d8'` |
 | it always rains | `weather --kind rain --until changed` |
 | red sand, no grass | `ground --palette sand --color '#a8452a'` |
 | pale, foggy, winter | `time 08:00`; `weather --kind snow --fog 0.5 --until changed`; `ground --palette snow` |

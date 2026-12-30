@@ -15,6 +15,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { soulsWithTokens } from './home.mjs';
+import { byItself } from './lock.mjs';
 import { chooseSoul, listSouls } from './commands.mjs';
 import { commandWord as quoted, typedWord } from '../cli/command-names.mjs';
 
@@ -44,11 +45,12 @@ export function keepAddressed(home, input) {
   const souls = soulsHere(home), chats = readChats(home);
   const soul = souls.length > 1 || chats[chat] ? addressed(input.prompt, souls) : null;
   if (!soul || chats[chat] === soul) return;
-  delete chats[chat]; // last written, last dropped
-  const kept = Object.fromEntries([...Object.entries(chats), [chat, soul]].slice(-CHATS_KEPT));
-  const file = join(home, CHATS);
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(kept)}\n`, { mode: 0o600 });
-  renameSync(`${file}.tmp`, file);
+  byItself(home, () => {
+    const { [chat]: _, ...others } = readChats(home); // last written, last dropped
+    const kept = Object.fromEntries([...Object.entries(others), [chat, soul]].slice(-CHATS_KEPT)), file = join(home, CHATS);
+    writeFileSync(`${file}.tmp`, `${JSON.stringify(kept)}\n`, { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+  });
 }
 
 /** Requests that change nothing in the world for a Soul, by their `do`; every other request of CHANGES does. */

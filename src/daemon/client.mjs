@@ -55,17 +55,21 @@ const closed = () => Object.assign(new Error('the Soul\'s program ended before i
 export function request(socket, req, ms = 5000) {
   return new Promise((ok, fail) => {
     const c = atSocket(socket, (path) => createConnection(path));
-    let buf = '', late = null, reached = false;
+    let buf = '', late = null, reached = false, whole = false;
     // soulsimulation/soulsimulation#8638: when this process was itself held past `ms` (a stalled disk, its own work),
     // the loop runs its due timers before it reads what came meanwhile: an answer already here would be thrown away and
     // the daemon said not to answer. So the time's end gives the loop one turn to read it, and only then fails.
     const timer = setTimeout(() => { late = setImmediate(() => { c.destroy(); fail(notAnswering(req, ms)); }); }, ms);
     const settle = () => { clearTimeout(timer); clearImmediate(late); };
     c.on('connect', () => { reached = true; c.write(JSON.stringify(req) + '\n'); });
+    // The end is looked for in what just came, not in all of it again: a whole world's copy comes in sixty pieces, and
+    // looking through them all each time took as long as the daemon's own work. As text, so that a letter cut in two between pieces stays one.
+    c.setEncoding('utf8');
     c.on('data', (d) => {
+      if (whole) return; // nothing after the answer's end is of it
+      const k = d.indexOf('\n'), at = buf.length + k;
       buf += d;
-      const k = buf.indexOf('\n');
-      if (k >= 0) { settle(); c.end(); ok(JSON.parse(buf.slice(0, k))); }
+      if (k >= 0) { whole = true; settle(); c.end(); ok(JSON.parse(buf.slice(0, at))); }
     });
     // Reset while it still stood in line (Linux): it was never let in, so nothing was sent, as where nobody listens.
     c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : !CUT.includes(e.code) ? e : reached ? closed() : Object.assign(e, { code: 'ECONNREFUSED' })); });

@@ -1,6 +1,7 @@
 // What an act becomes (part of the resident daemon, daemon.mjs, moved here by #6098): an act's words as forms and
 // targets, the ranked list sent as one intent, and `--key` (#3706): a command sent again with the same key is one write.
 
+import { noHome, ownAsked, ownedBy } from '../find/whose.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
 import { sightRange } from '../view/sight.mjs';
@@ -30,10 +31,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
+let ageNow, answer, ownership, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, worldNumber, daemon;
 export function bind(d) {
-  ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
+  ({ ageNow, answer, ownership, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, worldNumber, daemon } = d);
 }
 
@@ -192,7 +193,13 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); let from; return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, metres(r) { from ??= (this.me && metresFrom(rows, this.me.id, { placed: true, areas: false })) ?? (() => undefined); return from(r); }, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
+const wrongCtx = () => { const rows = rowsOf(copy); let from; return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, metres(r) { from ??= (this.me && metresFrom(rows, this.me.id, { placed: true, areas: false })) ?? (() => undefined); return from(r); }, find: findRows, findOne, extra: EXTRA, hands: HANDS, homeOf(words) { return homeOf(words, rows, (r) => this.metres(r)); } }; };
+/** "walk home": the one house or room here that is this Soul's (`row`), or why there is none to go to (`note`, and `rows` where there are several). Null for other words, and where a thing is called just that. */
+function homeOf(words, rows, metres) {
+  if (!ownAsked(words)?.home || !ownership || findOne?.(words, null)?.exact?.length) return null;
+  const { owns } = ownership(rows), its = ownedBy(rows, owns, { home: true, metres }).map((r) => ({ id: r.id, name: r.name, metres: metres(r) }));
+  return its.length === 1 ? { row: its[0] } : its.length ? { note: `${its.length} places here are yours: say which`, rows: its.slice(0, 5) } : { note: noHome(rows, owns) };
+}
 
 /** The refusal that names the command itself. A `set-down` is named with `--wait`: only then does the body walk to the
  *  table it is still too far from. */

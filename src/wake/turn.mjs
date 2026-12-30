@@ -22,6 +22,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commandWord, nameArg } from '../cli/command-names.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { byItself } from '../home/lock.mjs';
 import { Refused } from '../match/match.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
@@ -157,7 +158,8 @@ export function directArgs(words) {
  * `direct`: `souls` is the Souls it names (`all`: every Soul of the home), each `{id, name, dir, front}`. A new wish is
  * checked for every Soul before any is written, so a refusal changes nothing.
  */
-export function direct(a, souls, now = Date.now()) {
+export const direct = (a, souls, now = Date.now()) => (a.list ? directing(a, souls, now) : souls.reduceRight((next, s) => () => byItself(s.dir, next), () => directing(a, souls, now))());
+function directing(a, souls, now) {
   const one = (s, w) => ({ soul: s.id, ...(s.name ? { name: s.name } : {}), wishes: shownWishes(w.wishes) });
   if (a.words !== undefined) {
     const size = Buffer.byteLength(a.words);
@@ -227,8 +229,8 @@ function writeKept(file, { lines: all, late: gone, apart }) {
 export function keepWoken(home, soul, lines, now = Date.now()) {
   const more = lines.filter((l) => !['mail', 'cut', 'update'].includes(l.kind)).map(({ v: _v, n: _n, soul: _s, clientNowUtc: _c, ...l }) => ({ ...l, handedAt: new Date(now).toISOString() }));
   if (!more.length) return;
-  const file = wokenFile(home, soul), kept = readKept(file, now), again = keysOf(more);
-  try { writeKept(file, { ...kept, lines: [...kept.lines.filter((l) => !again.has(lineKey(l))), ...more] }); } catch { /* the lines were printed: a turn without them still has the rest */ }
+  const file = wokenFile(home, soul), again = keysOf(more);
+  try { byItself(home, () => { const kept = readKept(file, now); writeKept(file, { ...kept, lines: [...kept.lines.filter((l) => !again.has(lineKey(l))), ...more] }); }); } catch { /* the lines were printed: a turn without them still has the rest */ }
 }
 /** What woke this Soul and no `turn` has shown yet, `{lines, late}`. Only read: `dropWoken` takes it, once the turn is printed. */
 export const readWoken = (home, soul, now = Date.now()) => { const { lines, late } = readKept(wokenFile(home, soul), now); return { lines, late }; };
@@ -241,20 +243,20 @@ export function wokenShown(woken, turn, answer) {
  *  written (a helper's sandbox, a program that has it open) they are shown once more, within the hour: never a lost line. */
 export function dropWoken(home, soul, { lines, late = 0 }, now = Date.now()) {
   if (!lines.length && !late) return;
-  const file = wokenFile(home, soul), gone = new Set(lines.map((l) => JSON.stringify(l))), kept = readKept(file, now);
-  try { writeKept(file, { ...kept, late: Math.max(0, kept.late - late), lines: kept.lines.filter((l) => !gone.has(JSON.stringify(l))) }); } catch { /* as said above */ }
+  const file = wokenFile(home, soul), gone = new Set(lines.map((l) => JSON.stringify(l)));
+  try { byItself(home, () => { const kept = readKept(file, now); writeKept(file, { ...kept, late: Math.max(0, kept.late - late), lines: kept.lines.filter((l) => !gone.has(JSON.stringify(l))) }); }); } catch { /* as said above */ }
 }
 /** Whether it is new that this Soul cannot be listened for (`code`), noted so that its owner is told once; null: it can.
  *  What cannot be noted is not new: a run that ended for it each time would never rest. */
 export function newlyApart(home, soul, code, now = Date.now()) {
-  const file = wokenFile(home, soul), kept = readKept(file, now);
-  if (kept.apart === code) return false;
-  try { writeKept(file, { ...kept, apart: code }); } catch { return false; }
+  const file = wokenFile(home, soul);
+  if (readKept(file, now).apart === code) return false;
+  try { byItself(home, () => writeKept(file, { ...readKept(file, now), apart: code })); } catch { return false; }
   return code !== null;
 }
 
 /** Why a Soul has a turn, in the words its owner reads. */
-const WHY = { mail: 'your message', 'mail-over': 'your message', wake: 'a wake', plan: 'its plan', invite: 'an offer', called: 'its name called', 'act-end': 'an act ended', member: 'something it takes part in', creator: 'the world\'s creator' };
+const WHY = { mail: 'your message', 'mail-over': 'your message', wake: 'a wake', plan: 'its plan', invite: 'an offer', called: 'its name called', 'act-end': 'an act ended', followed: 'the world ended its follow', member: 'something it takes part in', creator: 'the world\'s creator' };
 /** The names of `rows` with why, `Bo 2, Cass (why); Dov (another)`: one reason is written once, whoever it holds for. */
 function byWhy(rows) {
   const of = new Map();

@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../match/match.mjs';
 import { putPrivate, readHeld } from '../home/held.mjs';
-import { unwritable, withHomeLock } from '../home/lock.mjs';
+import { byItself, unwritable, withHomeLock } from '../home/lock.mjs';
 
 /** Named levels, turns an hour. */
 export const LEVELS = { quiet: 4, normal: 12, lively: 60 };
@@ -110,8 +110,11 @@ export function parseTurnBudget({ hour, day }, current = { hour: HOUR_DEFAULT, d
  * The owner's change: `{hour, day}`, `{paused: true|false}`, `{share: {soul, n}}` (K59: `n` turns a day, or null for
  * the even split). `unattended`: asked from an Away turn, which is refused.
  */
-export function setAutomation(home, { hour, day, paused, share }, { unattended = false, now = Date.now() } = {}) {
+export function setAutomation(home, asked, { unattended = false, now = Date.now() } = {}) {
   if (unattended) throw new Refused('automation-owner-only', 'the budget, shares and pause are the owner\'s; an unattended turn cannot change them');
+  return byItself(home, () => settingAutomation(home, asked, now)); // or a pause made meanwhile would be gone
+}
+function settingAutomation(home, { hour, day, paused, share }, now) {
   const was = settingsToChange(home);
   if (share !== undefined) {
     if (!SOUL_ID.test(share?.soul ?? '')) throw new Refused('not-a-soul-id', String(share?.soul).slice(0, 40));
@@ -202,7 +205,7 @@ export function chargeTurn(home, row, { soul } = {}) {
 export function unchargedWhy(lines) {
   const kinds = new Set(lines.filter((l) => !l.again).map((l) => l.kind));
   const member = lines.filter((l) => !l.again && l.kind === 'member' && l.try !== undefined), turn = member.some((l) => l.what === 'your-turn'), move = member.some((l) => l.what === 'your-move'), began = member.some((l) => l.what === 'event-started');
-  return kinds.has('mail') ? 'with an owner message' : kinds.has('mail-over') ? 'an owner message that was over' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : member.some((l) => l.what === 'asked-aside' || l.what === 'led-down') ? 'a build asked it to make room' : turn ? 'its turn in a game' : move ? 'its move at a thing it holds a place at' : began ? 'an event began where it stands' : member.some((l) => l.what === 'waiting') ? 'a build it is in waits' : member.some((l) => l.what === 'part') ? 'a part it carries in a build' : member.length && member.every((l) => l.what === 'event-changed') ? 'an event it is coming to changed' : member.length ? 'an activity\'s end' : null;
+  return kinds.has('mail') ? 'with an owner message' : kinds.has('mail-over') ? 'an owner message that was over' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : kinds.has('followed') ? 'the world ended its follow' : member.some((l) => l.what === 'asked-aside' || l.what === 'led-down') ? 'a build asked it to make room' : turn ? 'its turn in a game' : move ? 'its move at a thing it holds a place at' : began ? 'an event began where it stands' : member.some((l) => l.what === 'waiting') ? 'a build it is in waits' : member.some((l) => l.what === 'part') ? 'a part it carries in a build' : member.length && member.every((l) => l.what === 'event-changed') ? 'an event it is coming to changed' : member.length ? 'an activity\'s end' : null;
 }
 
 /**
@@ -219,6 +222,7 @@ export function readWishes(soulDir) {
 }
 export function writeWishes(soulDir, { n, wishes }) {
   mkdirSync(soulDir, { recursive: true, mode: 0o700 });
+  try { JSON.parse(readFileSync(join(soulDir, WISHES_FILE), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw new Refused('wishes-unread', `nothing was changed. ${WISHES_FILE} of this Soul does not read, and is left as it is`); }
   const file = join(soulDir, WISHES_FILE), tmp = `${file}.${randomUUID()}.tmp`;
   writeFileSync(tmp, JSON.stringify({ v: 1, n, wishes }) + '\n', { mode: 0o600 });
   renameSync(tmp, file);
