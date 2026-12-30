@@ -21,6 +21,11 @@ test('soulsimulation/soulsimulation#11141: status names what stays open, why, an
   }
 });
 
+test('soulsimulation/soulsimulation#12015: a thing left without its kind\'s boxes, since they would shut something off', () => {
+  const { left_open: [desk] } = leftOpen(new Map([thing('e', 5, { kind: 'eden:desk@7', entry: 'eden:desk' })]));
+  assert.equal(desk.say, 'Souls still walk through this desk: its kind has walls by now, and here they would shut off ground or a home. To close it, take it away and place it again where people still get by.');
+});
+
 test('soulsimulation/soulsimulation#11141: nothing is said when nothing stays open, and many are counted', () => {
   assert.deepEqual(leftOpen(new Map([thing('a', 1), thing('c', undefined)])), {});
   const many = leftOpen(new Map(Array.from({ length: SAID_MOST + 2 }, (_, i) => thing(`t${i}`, 2))));
