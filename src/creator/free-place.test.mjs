@@ -2,7 +2,7 @@
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { askAside, askNoSpot, asideSaid, freeIn, heldSaid, inTurn, offSpot, solidsOf, spotsRound, stepAside, TAKEN } from './free-place.mjs';
+import { asideSaid, askAside, askNoSpot, freeIn, heldSaid, inTurn, NEXT_MOST, nextSpots, offSpot, solidsOf, spotsRound, stepAside, TAKEN } from './free-place.mjs';
 import { requestOf } from './souls-god.mjs';
 import { copySpace } from './space.mjs';
 
@@ -188,4 +188,22 @@ test('a notice given no spot goes to the free one the world names in the same pl
   assert.deepEqual([(await run([no(4, 0)])).sent.length, (await run([no(4, 0), no(9, 9)], { onGround: true })).said], [1, no(4, 0)]);
   assert.equal((await run([no(4, 0, { code: 'edit.claimed' })], { onGround: true })).sent.length, 1);
   assert.deepEqual(await run([{ ok: true }], { onGround: true }).then(({ said, sent }) => [said, sent.length]), [{ ok: true }, 1]);
+});
+
+test('#11650: a chosen spot the world refuses, for a Soul gets into a bed there, is given up for the next; the refusal is told when none is left', async () => {
+  const blocked = (n) => ({ ok: false, code: 'edit.free-place-blocked', detail: `stand ${n}` }), at = (x) => ({ op: 'place', name: 1, kind: 'eden:lamp', in: '1-4', at: [x, 0, 0] });
+  const run = async (answers, spots, req = { op: 'edit', ops: [at(0), { op: 'set', node: 1 }] }) => {
+    const sent = [], told = [];
+    const got = await nextSpots(async (r) => { sent.push(r.ops[0].at[0]); assert.deepEqual(r.ops.slice(1), req.ops.slice(1)); return answers[sent.length - 1]; }, req, {
+      first: at(0), stand: (d) => d.replace('stand ', '') || null,
+      choose: (clear) => { told.push([...clear]); const x = spots[clear.length - 1]; if (x === undefined) throw Object.assign(new Error('no room'), { code: 'place.no-room' }); return { ops: [at(x)], chose: { at: [x] } }; },
+    });
+    return { ...got, sent, told };
+  };
+  assert.deepEqual(await run([blocked('a'), blocked('b'), { ok: true }], [5, 7]), { answer: { ok: true, passed: 2 }, chose: { at: [7] }, sent: [0, 5, 7], told: [['a'], ['a', 'b']] });
+  assert.deepEqual((await run([blocked('a'), blocked('b')], [5])).answer, blocked('a'), 'no spot left: the first refusal');
+  assert.deepEqual((await run([{ ok: true }], [])), { answer: { ok: true }, chose: undefined, sent: [0], told: [] });
+  assert.deepEqual((await run([{ ok: false, code: 'edit.would-bury' }], [5])).sent, [0], 'another refusal is another matter');
+  assert.deepEqual((await run([blocked('a')], [5], { op: 'edit', ops: [{ ...at(0), at: [1, 0, 0] }] })).sent, [1], 'not the spot that was chosen: as it was asked');
+  assert.equal((await run(Array.from({ length: 9 }, () => blocked('a')), [1, 2, 3, 4, 5, 6, 7])).sent.length, NEXT_MOST + 1);
 });

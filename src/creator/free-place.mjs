@@ -203,5 +203,31 @@ export async function askNoSpot(ask, req, { onGround = false, ...more } = {}) {
   return { ok: true, ...b, says: `no spot was given, and 0,0 of ${put.in} is taken: the notice ${notYet(req, b) ? 'would stand' : 'stands'} at ${at.join(',')} there (--at x,y,z chooses another spot)` };
 }
 
+/** How many spots chosen here the world is asked about after the first. */
+export const NEXT_MOST = 5;
+/**
+ * Sends `req` (`send(req)`), whose thing stands at a spot chosen here. Where the world refuses it because a Soul stands there to take a
+ * seat (`stand(detail)`: that place), the next spot clear of it goes (`choose(stands)`: the batch resolved again, clear of all told so far);
+ * with none left the first refusal is the answer. `{ answer, chose? }`.
+ */
+export async function nextSpots(send, req, { choose, stand, first: op }) {
+  const put = (req.ops ?? []).findIndex((o) => ['place', 'move'].includes(o.op)), same = put >= 0 && JSON.stringify([req.ops[put].in, req.ops[put].at]) === JSON.stringify([op.in, op.at]);
+  const first = await send(req), clear = [];
+  if (!same) return { answer: first }; // it goes by other words than those chosen
+  for (let a = first, chose; ; ) {
+    if (a.ok !== false) return { answer: clear.length ? { ...a, passed: clear.length } : a, chose };
+    if (unsure(a)) return { answer: a, chose };
+    const at = a.code === 'edit.free-place-blocked' && clear.length < NEXT_MOST ? stand(a.detail) : null;
+    if (!at) return { answer: first };
+    clear.push(at);
+    let next;
+    try { next = choose(clear); } catch (e) { if (!e.code) throw e; return { answer: first }; }
+    const { in: parent, at: spot, yaw, on_ground } = next.ops[0];
+    if (parent !== op.in && op.op !== 'place') return { answer: first };
+    chose = next.chose;
+    a = await send({ ...req, ops: req.ops.map((o, k) => (k === put ? { ...o, at: spot, ...(parent === undefined ? {} : { in: parent }), ...(yaw === undefined ? {} : { yaw }), ...(on_ground === undefined ? {} : { on_ground }) } : o)) });
+  }
+}
+
 /** What a command says it chose (`chose`), with the spot and the parent the thing has now. */
 export const choseNow = (chose, { shifted, stands }) => (!chose ? {} : { chose: { ...chose, ...(shifted ? { at: shifted.at } : {}), ...(stands ? { in: stands.in, at: stands.at } : {}) } });

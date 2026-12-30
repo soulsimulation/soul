@@ -310,6 +310,18 @@ export function copySpace(nodes) {
       }
       return out;
     },
+    /** Where the ways of the storey `floor` end, in the plan, m: `[a, b]`, a doorway's end on either side of it, or a stair's foot or head. */
+    endsOf(floor) {
+      const at = byId.get(String(floor)), building = at?.parent, out = [];
+      if (building == null) return out;
+      const point = ([x, z]) => this.pointOf(building, [x, 0, z]);
+      for (const n of nodes) if (String(n.parent) === String(floor)) for (const [x, z, yaw, width] of n.doors ?? []) {
+        const turn = (yaw / 1000) * (Math.PI / 180), co = Math.cos(turn), si = Math.sin(turn), w = Math.max(width / 2 - WALK_CLEAR_M * 1000, 0);
+        for (const k of [-DOOR_END_M * 1000, DOOR_END_M * 1000]) out.push([-w, w].map((u) => point([x + u * co + k * si, z - u * si + k * co])));
+      }
+      for (const n of under.get(String(building)) ?? []) for (const [to, , path] of n.stairs ?? []) if (n === at || (at.level !== undefined && to === at.level)) { const e = point(path.at(n === at ? 0 : -1)); out.push([e, e]); }
+      return out;
+    },
     /** The things drawn over an outline (a court, a pitch, a garden plot) within `reach` m of `[x, z]`: `[{ id, name }]`.
      *  Their nodes stand at the world's middle, so `gather` gives them as areas, not among its things. */
     outlinedNear([x, z], reach) {
@@ -546,6 +558,9 @@ export const DOOR_KEEP_M = 0.8, STAIR_KEEP_M = 0.9;
 export const WALK_CLEAR_M = 0.34;
 /** How far round a stand point nothing placed stands, m: room for the body there and for one walking up to it. */
 export const STAND_KEEP_M = 2 * WALK_CLEAR_M;
+/** Nobody stops within PASSAGE_M of a doorway's end, which lies DOOR_END_M before its line, or of a stair's (the engine's `sim::spots`
+ *  CLEAR and `sim::ground` PASSAGE_REACH): the world moves a place to stand from there to the nearest floor within MOVED_MOST_M. */
+const PASSAGE_M = 0.7, DOOR_END_M = WALK_CLEAR_M + 0.15, MOVED_MOST_M = 1.2;
 /** The relations chosen here. */
 export const SOLVED = ['near', 'inside', 'against', 'along', 'between'];
 
@@ -629,6 +644,23 @@ export function standsOf(entry) {
   return out;
 }
 
+/** The ground kept clear round a stand at `at`, as a fill of thing `id`. */
+const keptRound = (id, name, stand, at) => { const [x, z] = at, k = STAND_KEEP_M; return { id, name, stand, at, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] }; };
+/**
+ * Where the world has a Soul stand for a stand at `at` that lies where nobody stops, by one of `ends` (`endsOf`): the nearest point off
+ * them, in the room `outline`, clear of `fills`, or null: it stays where it is, or there is none within MOVED_MOST_M.
+ */
+export function movedStand(at, { ends, outline, fills }) {
+  const near = ends.filter((e) => offLine(e, at) < PASSAGE_M + MOVED_MOST_M), passage = (p) => near.some((e) => offLine(e, p) < PASSAGE_M);
+  if (!passage(at)) return null;
+  const input = { fills, rooms: NO_ROOMS, named: null }, size = [2 * WALK_CLEAR_M, 2 * WALK_CLEAR_M];
+  for (let r = 0.1; r <= MOVED_MOST_M + 1e-9; r += 0.1) for (let i = 0; i < 32; i++) {
+    const p = [at[0] + r * Math.cos((i * Math.PI) / 16), at[1] + r * Math.sin((i * Math.PI) / 16)];
+    if (!passage(p) && inside(outline, p) && offLine([...outline, outline[0]], p) >= WALK_CLEAR_M && !blocking(input, p, size).length) return p;
+  }
+  return null;
+}
+
 function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
   // a point in the world stands for a thing without a size, in the room it lies in, else on the open ground (#11607)
   const spotAt = (p) => { const room = space.roomAt([p.x, p.z]); return { id: `${p.x},${p.z}`, kind: 'point', parent: room ?? ground, spot: true, centre: [p.x, p.z], half: [0, 0], yaw: 0, outline: null }; };
@@ -650,11 +682,21 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
     if (t.soul || moving.has(String(t.id))) return [];
     const o = space.planOf(t.id), entry = o ? factsOf(o.kind).entry : null;
     return standsOf(entry).map((st) => {
-      const [x, z] = space.standAt(t.id, entry, st), k = STAND_KEEP_M;
-      return { id: String(t.id), name: t.name, stand: { point: st.point, slots: st.slots }, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] };
+      return keptRound(String(t.id), t.name, { point: st.point, slots: st.slots }, space.standAt(t.id, entry, st));
     });
   });
-  const around = (p) => { const g = space.gather(`${p[0].toFixed(6)},${p[1].toFixed(6)}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))); return { ...g, named: null, fills: [...fills, ...standFills([...g.things, ...space.outlinedNear(p, GATHER_M)])] }; };
+  // where the world has a Soul stand instead, for a stand by a doorway or a stair (`edit.free-place-blocked` is said of that one)
+  const ends = new Map(), movedStands = (stands, fills) => stands.flatMap((s) => {
+    const room = space.planOf(space.aboveOf(s.id, 'eden:room')), floor = room?.outline && space.aboveOf(room.id, 'eden:floor');
+    if (!floor) return [];
+    if (!ends.has(floor)) ends.set(floor, space.endsOf(floor));
+    const at = movedStand(s.at, { ends: ends.get(floor), outline: room.outline, fills: fills.filter((f) => f.poly && space.aboveOf(f.id, 'eden:floor') === floor) });
+    return at ? [keptRound(s.id, s.name, s.stand, at)] : [];
+  });
+  const around = (p) => {
+    const g = space.gather(`${p[0].toFixed(6)},${p[1].toFixed(6)}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))), stands = standFills([...g.things, ...space.outlinedNear(p, GATHER_M)]);
+    return { ...g, named: null, fills: [...fills, ...stands, ...movedStands(stands, fills), ...(rel.clear ?? []).map((c) => keptRound(c.floor, null, { point: 'stand', slots: [] }, c.at))] };
+  };
   const turn = (yaw) => yaw ?? self?.yaw ?? 0;
   const plan = (p, yaw) => planAt(p, half, turn(yaw));
   const free = (input, p, yaw) => (!input.room || lies(plan(p, yaw), input.room.outline)) && !blockingPlan(input, plan(p, yaw)).filter((b) => keep || !b.stand).length && may(p, sizeOf(half, turn(yaw)));

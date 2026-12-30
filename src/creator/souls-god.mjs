@@ -443,7 +443,7 @@ import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, givesLight, kindFacts, lookNoMore, parseLook, parseSpace, planOfCopy, reachAlong, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
-import { asksMany, manyOf, sendMany } from './many-places.mjs';
+import { asksMany, manyOf, sendMany, standSaid } from './many-places.mjs';
 import { sendVaried, varies, varyRefusal } from './vary.mjs';
 import { LANDFORMS, landName } from './terrain/land-said.mjs';
 import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
@@ -474,7 +474,7 @@ import { printWhole } from '../cli/whole.mjs';
 import { withOffFloor } from './off-floor.mjs';
 import { withOffTop } from './off-top.mjs';
 import { withCrosses } from './crosses.mjs';
-import { askAside, askNoSpot, choseNow } from './free-place.mjs';
+import { askAside, askNoSpot, choseNow, nextSpots } from './free-place.mjs';
 import { buildNamed, isMany, leftSaid, placeWhatFits } from './many-edits.mjs';
 import { withThroughWall } from './through-wall.mjs';
 import { withInWater } from './in-water.mjs';
@@ -2945,7 +2945,7 @@ if (isMain(import.meta.url)) {
       if (meant.length) asked.say = { ...asked.say, meant };
     }
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
-    let req = asked.req, seen = null, noRoom = [];
+    let req = asked.req, seen = null, noRoom = [], chosen = null;
     if (asked.relation) {
       // souls#6463: near, inside, against, along and between choose a spot on the copy's plan (`space`) too
       // a check resolves it on the copy as it is: nothing goes to the world (souls#7503 made `check place --in` one)
@@ -2955,7 +2955,9 @@ if (isMain(import.meta.url)) {
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
       seen = { ...d, ...(s ? { space: s.nodes ?? [] } : {}) };
-      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(asked.exact ? {} : { fewer: (those) => { noRoom = those; } }), ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined || asked.relation.fill !== undefined ? { entries: kindsHere() } : {}) });
+      const world = { ...d, ...(asked.exact ? {} : { fewer: (those) => { noRoom = those; } }), ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined || asked.relation.fill !== undefined ? { entries: kindsHere() } : {}) };
+      const { chose, ...sent } = resolve(asked.req, asked.relation, world);
+      if (!asked.exact && sent.ops.length === 1 && SOLVED.some((k) => asked.relation[k] !== undefined)) { const plan = copySpace(world.space); chosen = { first: sent.ops[0], stand: (detail) => standSaid(detail, plan), choose: (clear) => resolve(asked.req, { ...asked.relation, clear }, world) }; }
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
     }
@@ -3181,8 +3183,10 @@ if (isMain(import.meta.url)) {
     }
     // #11484: a finer one where the rough one stands: the kind and the things in one edit
     const stood = asked.put?.where.instead, inPlaceOf = stood === undefined || FULL_ID.test(stood) ? stood : String(theOneCalled(await planOfCopy(ask), stood)?.id ?? stood); // by its name too, as `describe`
+    // soulsimulation/soulsimulation#11650: a spot chosen here where the world has a Soul stand to get into a bed: the next one
+    const sendChosen = async (send) => { if (!chosen) return send(req); const { answer, chose } = await nextSpots(send, req, chosen); if (chose) asked.say = { ...asked.say, chose }; return answer; };
     let answer = inPlaceOf !== undefined ? await definedInstead(inPlaceOf, req.ops[0].entry, { ask: (r) => askedInFull(r, (q) => ask(q, undefined, { main: true })), world: () => exported(ask), entries: kindsHere(), under: { ...asked.put.under, ...(req.claim !== undefined ? { claim: req.claim } : {}) }, dry: asked.put.dry, clear: asked.put.clear, building })
-      : asked.several ? await runSeveral(asked.several, ask) : asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.customs ? await runCustoms(asked.customs, ask) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : (req?.op === 'edit' || req?.op === 'check') && req.world?.verb === 'select' && varies(req.world) ? await sendVaried((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : asked.fits && !asked.exact && (isMany(req) || noRoom.length) ? leftSaid(await placeWhatFits((r) => ask(r, undefined, { main: true }), req), noRoom, { check: req.op === 'check', placed: req.ops.length }) : await (asked.noSpot ? askNoSpot : askAside)((r) => (asked.put ? askedInFull(r, (q) => ask(q, undefined, { main: true })) : askedPastThere(r, (q) => ask(q, undefined, { main: true }))), req, { ...asked.noSpot, exact: asked.exact, close: CLOSE_BY.some((k) => asked.relation?.[k] !== undefined), turned: facesThing(asked.relation) ? (op) => faced(op, asked.relation, seen) : undefined });
+      : asked.several ? await runSeveral(asked.several, ask) : asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.customs ? await runCustoms(asked.customs, ask) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : (req?.op === 'edit' || req?.op === 'check') && req.world?.verb === 'select' && varies(req.world) ? await sendVaried((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : asked.fits && !asked.exact && (isMany(req) || noRoom.length) ? leftSaid(await placeWhatFits((r) => ask(r, undefined, { main: true }), req), noRoom, { check: req.op === 'check', placed: req.ops.length }) : await sendChosen((q) => (asked.noSpot ? askNoSpot : askAside)((r) => (asked.put ? askedInFull(r, (q) => ask(q, undefined, { main: true })) : askedPastThere(r, (q) => ask(q, undefined, { main: true }))), q, { ...asked.noSpot, exact: asked.exact, close: CLOSE_BY.some((k) => asked.relation?.[k] !== undefined), turned: facesThing(asked.relation) ? (op) => faced(op, asked.relation, seen) : undefined }));
     // #11484: the thing itself, once the world has its kind
     if (asked.put?.kind && inPlaceOf === undefined) answer = await definedAndPlaced(answer, asked.put.kind, asked.put.where, (kind, where) => placeAdopted(kind, asked.put.record, { exact: false, ...where }, ask, home, creator, { ...asked.put.under, ...(where.bare || asked.put.clear ? {} : { furnish: true }) }));
     asked.say = { ...asked.say, ...asked.read, ...missed() };
