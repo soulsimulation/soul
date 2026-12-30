@@ -4,7 +4,8 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { ActsTold, FloorsRead, PASS_WAIT_MS, actOfPass, actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
+import { movesOfRole } from './together.mjs';
+import { ActsTold, FloorsRead, PASS_WAIT_MS, actOfPass, actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld, withWhom } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -84,6 +85,13 @@ test('look names the activities this Soul is in and with whom; inspect gives mem
     `you are in dance-together with Bo (started); to go: leave ${dance}`,
     `you are in carry with Bo (not started yet); to go: leave ${crew}`,
   ]);
+  // A Soul in a started dance sent `dance` itself, was refused `claim-taken` and told its owner it could not dance, while the page showed both dancing.
+  const served = { activities: [{ name: rows.get(dance).kind, roles: ['one', 'other', 'a', 'b', 'member', rows.get(dance).members.find((m) => m.body === meBody || m.soul === me)?.role].map((role) => ({ role, moves: [{ move: 'dance' }] })) }] };
+  assert.deepEqual(doingLines(rows, mine, (kind, role) => movesOfRole(served, kind, role)), [
+    `you are in dance-together with Bo (started), and the world makes your moves in it (dance): you send none for it; to go: leave ${dance}`,
+    `you are in carry with Bo (not started yet); to go: leave ${crew}`,
+  ]);
+  assert.deepEqual([1, 3, 4, 29].map((n) => withWhom(Array.from({ length: n }, (_, i) => ({ name: `S${i + 1}` })))), ['S1', 'S1, S2, S3', 'S1, S2, S3 and 1 more', 'S1, S2, S3 and 26 more']);
   assert.deepEqual(activityCard(rows, rows.get(crew), mine), {
     activity: 'carry', started: false, leave: `leave ${crew}`,
     members: [{ name: 'Bo', role: 'front', body: boBody }, { name: 'you', role: 'back', body: meBody }],

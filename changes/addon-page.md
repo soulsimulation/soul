@@ -1,1 +1,4 @@
-`develop guide addon`: weather by a rule of your own in a world at home, how to hand that rule in, and how to judge one.
+---
+for: creators
+---
+`develop guide addon`: a rule of your own for the weather or for how fast Souls walk, in a world at home; how to hand it in, and how to judge one.

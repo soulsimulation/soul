@@ -17,6 +17,7 @@ const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b));
  * sockets came (ms), `roots.refused` when each sync was refused, and `roots.synced` the last socket (1, 2, ...) with a sync answered.
  * `roots.outcome`, when set, is how it answers a sign-in (`token.refused`); `roots.archived`, when true, has its plain
  * address say that the world is archived.
+ * `roots.slow`, when set, is how many ms each of its compares waits for its answer.
  * `roots.tell(object)` sends it a text frame, and its own text frames are kept in `roots.told`, when that is a list.
  */
 export async function gateway(t, wire, roots) {
@@ -40,7 +41,7 @@ export async function gateway(t, wire, roots) {
     let step = 0, data = Buffer.alloc(0);
     const frame = (bytes) => {
       if (step++ === 0) return send(Buffer.from(wire.wireHello()));
-      if (step === 2) { send(encode(new Map([[4, roots.outcome ?? (roots.resumes ? 'stream.resumed' : 'stream.snapshot')]]))); return roots.signedIn?.(); }
+      if (step === 2) { send(encode(new Map([[4, roots.outcome ?? (roots.resumes ? 'stream.resumed' : 'stream.snapshot')], ...(roots.tells ? [[5, roots.tells]] : [])]))); return roots.signedIn?.(); }
       const m = decode(bytes), n = m.get(20);
       if (n === undefined) {
         roots.sent?.push(bytes);
@@ -51,7 +52,8 @@ export async function gateway(t, wire, roots) {
       roots.synced = dial;
       const w = roots.now;
       if (m.has(22)) return send(encode(new Map([[20, n], [22, m.get(22).map((h) => w.records.get(Buffer.from(h).toString('hex')) ?? new Uint8Array())]])));
-      send(encode(new Map([[1, [new Uint8Array(16), [SCOPE, 1], 1, w.version]], [20, n], [21, [w.root]], [25, [[SCOPE, 1]]]])));
+      const compared = encode(new Map([[1, [new Uint8Array(16), [SCOPE, 1], 1, w.version]], [20, n], [21, [w.root]], [25, [[SCOPE, 1]]]]));
+      if (roots.slow) setTimeout(() => { if (held.has(socket)) send(compared); }, roots.slow); else send(compared);
     };
     socket.on('data', (chunk) => {
       data = Buffer.concat([data, chunk]);

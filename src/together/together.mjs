@@ -92,6 +92,15 @@ export function doesIn(served, kind, { most = Infinity, asker } = {}) {
   const rest = lists.slice(n);
   return n === said.length ? said.join('; ') : [...said.slice(0, n), `${rest.length} more ${rest.length === 1 ? 'role' : 'roles'}${rest.some((l) => l.touches) ? ', with movements that touch the other' : ''}: \`together kinds\` has all of it`].join('; ');
 }
+/** What the world has one member do for as long as it is in an activity, in words (`dance`): the movements the world
+ *  serves for its role, which it makes itself. `kind`: the activity's
+ *  name, as a row of the copy gives it (without its version) or in full; `role`: as the member's row gives it. Null: none served. */
+export function movesOfRole(served, kind, role) {
+  const row = (Array.isArray(served?.activities) ? served.activities : []).find((a) => a?.name === kind || String(a?.name ?? '').split('@')[0] === kind);
+  const mine = (Array.isArray(row?.roles) ? row.roles : []).find((r) => String(r?.role ?? '').replace(/^.*:/, '') === String(role ?? '').replace(/^.*:/, ''));
+  return Array.isArray(mine?.moves) && mine.moves.length ? mine.moves.map((m) => moveSaid({ move: m?.move })).join(', then ') : null;
+}
+
 /** The same for an invitation's line. `asker`: the role its offer was made in, which the offer's event names (field 9) where it is not the
  *  served `offerer`: another client may offer in any. */
 export const doesAsked = (served, name, asker) => doesIn(served, name, { most: DOES_MOST, asker });

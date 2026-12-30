@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { releaseKept, servedBy, startEnv } from './served.mjs';
+import { keptStanding, releaseKept, servedBy, startEnv } from './served.mjs';
 
 test('a real config rollback header is a named refusal before accepting an older manifest', async t => {
   const server = createServer((_req, res) => res.writeHead(200, { 'content-type': 'application/json', 'x-souls-engine': 'old' }).end(JSON.stringify({ soulClient: { version: '2.36.1' } })));
@@ -43,4 +43,19 @@ test('soulsimulation/soulsimulation#11484: the release a world named is found by
   assert.equal(releaseKept(home, { url: 'https://souls.test', gateway: 'wss://souls.test/v2/ws' }), '0.203', 'a site that is one world');
   assert.equal(releaseKept(home, { url: 'https://souls.test' }), '0.203');
   assert.equal(releaseKept(home, undefined), null);
+  const longer = (world) => ({ url: 'https://souls.test/preview', gateway: `wss://souls.test/preview/w/${world}/v2/ws` });
+  keep({ 'https://souls.test/w/eden': named('0.202'), 'https://souls.test/preview/w/eden': named('0.203') });
+  assert.deepEqual([releaseKept(home, longer('eden')), releaseKept(home, longer('mars'))], ['0.203', null], 'a site under a longer path: all of it is in the address');
+});
+
+test("soulsimulation/soulsimulation#11484: the oldest client a site's own answer names is said of the home's one world there by its name, of several by none", t => {
+  const home = mkdtempSync(join(tmpdir(), 'unmet-')); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const site = 'https://souls.test', row = (world) => ({ url: site, gateway: `wss://souls.test/w/${world}/v2/ws` });
+  const unmet = (...worlds) => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ client: '0.6.20', clientSite: site, trustedOrigins: [site], worlds: Object.fromEntries(worlds.map((w) => [w, row(w)])) }));
+    writeFileSync(join(home, '.client-check.json'), JSON.stringify({ site, at: Date.now(), served: '0.6.20', worlds: { [site]: { served: '0.6.20', minVersion: '0.6.41' } } }));
+    return keptStanding(home).unmet;
+  };
+  assert.deepEqual(unmet('south'), [{ world: 'south', floor: '0.6.41' }]);
+  assert.deepEqual(unmet('south', 'north'), [{ world: site, floor: '0.6.41' }], "the site answers for its first world, which the home doesn't know");
 });

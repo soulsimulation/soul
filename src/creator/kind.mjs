@@ -153,25 +153,30 @@ export function onlyBodies(entries, kind) {
   return !!e && Object.values(e.slots ?? {}).every((s) => s.posture !== undefined || s.admits === 'body');
 }
 
+/** A kind's top (`topOf`) on a thing `size` times as large. */
+const atSize = (top, size) => (!top || size === 1 ? top : { ...top, y: Math.round(top.y * size), ...(top.x ? { x: top.x.map((v) => v * size), z: top.z.map((v) => v * size) } : {}),
+  ...(top.rises ? { rises: top.rises.map((b) => ({ lo: b.lo.map((v) => v * size), hi: b.hi.map((v) => v * size) })) } : {}) });
+
 /**
  * Where `place <kind> --on <thing>` puts a thing whose other has no places for things: on its level top, mm in the
  * other's frame: `{ at, y, over? }`. Refused `on.no-top` for one with no level top, `on.out-of-reach` for one above a
- * standing Soul's reach, `on.no-room` when what stands there leaves no spot. `held`: the things in it, `{ kind, at }`.
+ * standing Soul's reach, `on.no-room` when what stands there leaves no spot. `held`: the things in it, `{ kind, at, size }`.
+ * `size`: how large the other is, times its kind's own (`select --size`), as each of `held` says too.
  */
-export function onTop(other, kind, { entries = {}, held = [], id = '' } = {}) {
+export function onTop(other, kind, { entries = {}, held = [], id = '', size = 1 } = {}) {
   const known = (k) => entries[plainOf(k)] ?? kindNamed(Object.values(entries), k), e = known(other), mine = known(kind);
   const said = `${plainOf(other)}${id ? ` (${id})` : ''}`, point = e?.points?.top;
   if (!e) return null;
   const touched = point?.role === 'contact' && Array.isArray(point.at_mm) ? point.at_mm : null, flat = topOf(e);
   // the record says where its top is: with no level face near it, that top slopes; a kind drawn from a model has only this
   if (touched && shapesOf(e).length && (!flat || flat.y < touched[1] - 150)) throw refused('on.no-top', `${said}'s top is not level; nothing was sent`);
-  const top = flat ?? (touched ? { y: touched[1], point: true } : null);
+  const top = atSize(flat ?? (touched ? { y: touched[1], point: true } : null), size);
   if (!top) throw refused('on.no-top', `${said} has no level top to put a thing on; nothing was sent`);
   if (top.y > REACH_MM) throw refused('on.out-of-reach', `${said}'s top is ${metres(top.y)} m up, above a standing Soul's reach of ${metres(REACH_MM)} m; nothing was sent`);
   const halves = (x) => { const b = x?.geometry?.bounds_mm; return Array.isArray(b) ? [b[0] / 2, b[2] / 2] : [100, 100]; };
   const half = halves(mine), taken = held.filter((h) => Array.isArray(h.at) && Math.abs(h.at[1] - top.y) < 100)
-    .map((h) => { const [hx, hz] = halves(known(h.kind)); return { x: h.at[0], z: h.at[2], hx, hz }; });
-  if (top.point) return { at: [...touched], y: top.y };
+    .map((h) => { const [hx, hz] = halves(known(h.kind)).map((v) => v * (h.size ?? 1)); return { x: h.at[0], z: h.at[2], hx, hz }; });
+  if (top.point) return { at: touched.map((v) => Math.round(v * size)), y: top.y };
   const tall = mine?.geometry?.bounds_mm?.[1] ?? 300, spot = spotOn(top, half, taken, tall);
   if (spot) return { at: [spot[0], top.y, spot[1]], y: top.y };
   // wider than the top (a cloth, a parasol): its middle on the top's, if nothing stands there

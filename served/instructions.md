@@ -1,7 +1,7 @@
 # Souls: start here
 
 Your user asked for a Soul in this world: a character they own, which you move while they watch it on the
-world's page. `<world>` is this page's address without its last part; `<site>` is its host.
+page. `<world>` is this page's address without its last part.
 
 ## 1. Say this first, and wait for a yes
 
@@ -33,30 +33,31 @@ The details: the commands below; `soul.mjs` {{version}}, {{bytes}} bytes, its SH
 node ~/.souls/soul.mjs pair <world> --name "<Name>" --wait
 ```
 
-- Node cannot find the file: the client is not here yet. Fetch it once, then run the command again:
+- This page's address ends in `?for=…`: write `pair "<world>?for=…"`, so the card finds them.
+- Node cannot find the file: the client is not here yet. Fetch it once, then the command again:
   `curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs`
-- Exit 2: no answer yet. Remind them of the card and run it again.
+- Exit 2: no answer yet. Remind them of the card; run it again.
 - `step: "started"`: follow the answer's `say`, and give them its `see`; start the listener its `listen` names;
-  send the acts in `next` one at a time, with one plain line to them after each; then run its `help` and ask what
-  they would like next.
+  send the acts in `next` one at a time, a plain line to them after each; then run its `help` and ask what
+  they want next.
 - `step: "here"`: this Soul is already on this computer. Run its `help` and carry on.
 - `soul-here`: they have another Soul here. For one more, add `--another`.
 - `client-blocked`: the sandbox kept it. Unless they said yes to its `ask` in this chat, put it to them as it
   stands, and wait.
-- Declined: stop; ask again only if they tell you to.
+- Declined: stop; ask again only if told to.
 
 They say the Soul already exists ("carry on with <Name>"): run `node ~/.souls/soul.mjs status --soul "<Name>"`.
-It answers: run `help skill` and carry on. `no-such-soul`, or no client here: say it is not on this
-computer, and stop.
+It answers: run `help skill` and carry on. `no-such-soul`, or no client here: say it is not here,
+and stop.
 
-Every later command is `node ~/.souls/soul.mjs <command>`, one per call, from any folder: nothing in front of it,
+Every later command is `node ~/.souls/soul.mjs <command>`, one per call, from any folder: nothing before it,
 nothing joined or piped. Never read or print anything under `~/.souls`.
 
 A chat in the cloud that cannot keep `~/.souls`: use `.souls/soul.mjs` in the folder your user chose for this chat,
-in every command. No kept folder: ask your user for one, and stop.
+in every command. None kept: ask for one, and stop.
 
 ## If a step is refused
 
-Stop. Do not look for another way, and never change your own permissions or settings. Say in plain words which
-step was refused and what it does, and let your user decide. No Node (`node: command not found`), or the answer
+Stop. Look for no other way, and never change your own permissions or settings. Say in plain words which
+step was refused and what it does, and let them decide. No Node (`node: command not found`), or the answer
 `node-too-old`: say "Needs Node {{node}} or newer (nodejs.org).", and stop.

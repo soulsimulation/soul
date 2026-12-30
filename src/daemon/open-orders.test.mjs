@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { ORDER, ORDER_ENDED } from '../together/follow.mjs';
-import { openOrders } from './open-orders.mjs';
+import { ORDER_LASTS_MS, openOrders, ordersKept } from './open-orders.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, end = (n, why = 'souls:order-displaced') => ({ name: ORDER_ENDED, fields: { 1: id(n), 2: why } });
 const orders = () => { const over = [], o = openOrders((s) => over.push(s)); return { ...o, over }; };
@@ -51,4 +51,42 @@ test('ends without a receipt are kept in a bounded number, the newest', () => {
   o.accepted(1, id(0));
   o.accepted(2, id(299));
   assert.deepEqual(o.over, [2]);
+});
+
+test('a follow ended by a sit: while it sits only the sit goes on, and once it sits nothing does', () => {
+  const going = [4, 8], o = openOrders((s) => { const k = going.indexOf(s); if (k >= 0) going.splice(k, 1); });
+  o.accepted(4, id(101));
+  o.heard([{ name: 'souls:sat', fields: { 1: 'b_ada' } }]);
+  assert.deepEqual(going, [4, 8]);
+  o.heard([end(101)]); // the sit took the body from the follow
+  assert.deepEqual(going, [8]);
+  going.splice(going.indexOf(8), 1); // the sit's own receipt: done
+  assert.equal(going.at(-1), undefined, 'nothing for `look` to say, for `stop` to end or for a say to wait for');
+});
+
+test('the orders open are kept at each change, and the next process ends the same ones', () => {
+  let kept = [];
+  const keep = (orders) => { kept = JSON.parse(JSON.stringify(orders)); }, first = openOrders(() => {}, { keep });
+  first.accepted(6, id(101), { verb: 'souls:follow', target: 'b_bo' }, 1000);
+  first.accepted(9, id(102), { verb: 'souls:hold', number: 12 }, 2000);
+  assert.deepEqual(kept, [{ intent: id(101), sequence: 6, verb: 'souls:follow', target: 'b_bo', until: 1000 + ORDER_LASTS_MS },
+    { intent: id(102), sequence: 9, verb: 'souls:hold', number: 12, until: 2000 + ORDER_LASTS_MS }]);
+  const over = [], next = openOrders((s) => over.push(s), { kept: ordersKept(kept, 3000), keep });
+  assert.deepEqual([6, 9, 7].map(next.has), [true, true, false]);
+  next.heard([end(101)]);
+  next.closed(9); // stopped, or the world said none such is open
+  assert.deepEqual([over, kept, next.has(6), next.has(9)], [[6, 9], [], false, false]);
+});
+
+test('an order whose end nobody heard is over after the world\'s longest order, in this process and in the next', () => {
+  const over = [], o = openOrders((s) => over.push(s));
+  o.accepted(6, id(101), { verb: 'souls:follow' }, 0);
+  o.lapse(ORDER_LASTS_MS - 1);
+  assert.deepEqual([over, o.has(6)], [[], true]);
+  o.lapse(ORDER_LASTS_MS);
+  assert.deepEqual([over, o.has(6)], [[6], false]);
+  const was = { intent: id(1), sequence: 3, verb: 'souls:follow', until: 5000 };
+  assert.deepEqual(ordersKept([was], 4999), [was]);
+  assert.deepEqual(ordersKept([was], 5000), []);
+  for (const odd of [undefined, null, {}, [null], [{ ...was, sequence: '3' }], [{ ...was, intent: 1 }], [{ ...was, until: 9e15 }]]) assert.deepEqual(ordersKept(odd, 0), []);
 });

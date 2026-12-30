@@ -400,28 +400,37 @@ function noteOf(e, { word, id, from, who, worldSteps, build, still, others }) {
 
 /** The activities the copy shows this Soul in (`mine`: its Soul's id and its body's): `[{id, word, started, role,
  *  with: [{name, role, body}]}]`. */
-export function activitiesOf(rows, mine) {
+export function activitiesOf(rows, mine, movesOf = () => null) {
   const out = [];
   for (const r of rows.values()) {
     const me = r.members?.find((m) => mine.includes(m.body) || mine.includes(m.soul));
     if (!me) continue;
     const others = r.members.filter((m) => m !== me).map((m) => ({ name: nameIn(rows, m.body, mine), role: local(m.role), body: m.body }));
-    out.push({ id: r.id, word: activityWord(r.kind) ?? r.name, started: Boolean(r.started), role: local(me.role), with: others });
+    const moves = r.started && others.length ? movesOf(r.kind, local(me.role)) : null;
+    out.push({ id: r.id, word: activityWord(r.kind) ?? r.name, started: Boolean(r.started), role: local(me.role), with: others, ...(moves ? { moves } : {}) });
   }
   return out;
 }
 
+/** The others in an activity, by name: the first three, and how many more. */
+export const withWhom = (others) => {
+  const names = others.slice(0, 3).map((m) => nameSaid(m.name)).join(', ');
+  return others.length > 3 ? `${names} and ${others.length - 3} more` : names;
+};
+
 /** `look`'s lines for them: "you are in dance with Bo (started); to go: leave <id>". Alone in one, the line
- *  says plainly why and what to do: an offer of this Soul's no one has taken yet, or one the others have left. */
-export function doingLines(rows, mine) {
-  return activitiesOf(rows, mine).map((a) => {
+ *  says plainly why and what to do: an offer of this Soul's no one has taken yet, or one the others have left.
+ *  `movesOf(kind, role)`: what the world has a member in that role do (`movesOfRole`): a Soul that was not told sent the same
+ *  act itself, was refused `claim-taken`, and told its owner it could not dance while both danced. */
+export function doingLines(rows, mine, movesOf) {
+  return activitiesOf(rows, mine, movesOf).map((a) => {
     const leave = leaveOf(a.word, a.id);
     if (!a.with.length) {
       return a.started
         ? `you are alone in ${a.word}: the others left${holds(a.word)}: ${leave}`
         : `you offered ${a.word} and no one has accepted yet: wait for an answer, or take it back: ${leave}`;
     }
-    return `you are in ${a.word} with ${a.with.map((m) => nameSaid(m.name)).join(', ')} (${a.started ? 'started' : 'not started yet'}); to go: ${leave}`;
+    return `you are in ${a.word} with ${withWhom(a.with)} (${a.started ? 'started' : 'not started yet'})${a.moves ? `, and the world makes your moves in it (${a.moves}): you send none for it` : ''}; to go: ${leave}`;
   });
 }
 

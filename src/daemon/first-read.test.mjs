@@ -84,6 +84,21 @@ test('the first read after a start waits for the world, at most two seconds, and
   assert.equal(filled(today), '3', JSON.stringify(today));
   assert.ok(!today.old_copy && !today.stale && !today.gap, JSON.stringify(today));
 
+  // #8243: what a stop keeps is as old as the state the world confirmed: a compare that took 1.5 s, and the 250 ms the
+  // world's seal may be older, are in it, where it was said to be of the answer's time.
+  await stop();
+  Object.assign(roots, { now: rack(3, 4), slow: 1500 });
+  const began = Date.now();
+  start();
+  await until('the slow compare', async () => { const a = await ask('look', { this: id(SITE) }); return filled(a) === '4' && !a.old_copy && !a.gap; });
+  const confirmed = Date.now();
+  await stop();
+  const saved = JSON.parse(readFileSync(rt.copyHead, 'utf8')).confirmedAt;
+  assert.ok(saved >= began - 250 && saved <= confirmed - 1750, `kept as of ${saved - began} ms after the start, confirmed by ${confirmed - began} ms`);
+  Object.assign(roots, { now: rack(4, 3), slow: 0 });
+  start();
+  await until('the build as before', async () => filled(await ask('look', { this: id(SITE) })) === '3');
+
   // The world does not answer: each kind of first read ends within three seconds and says first that it is old.
   roots.away = true;
   for (const [op, o] of [['look', { this: id(SITE) }], ['look', {}], ['look', { fresh: true }], ['find', { words: 'rack' }], ['batch', { reads: [{ op: 'look' }] }]]) {

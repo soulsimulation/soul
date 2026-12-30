@@ -33,6 +33,17 @@ export function addressOf(text) {
   return `${directory}${path}${named && URL.canParse(named) && new URL(named).href === gateway ? `?gateway=${gateway}` : ''}`;
 }
 
+/** A page's mark (soulsimulation/soulsimulation#11909): New Soul's text names the instructions as `…/instructions.md?for=<mark>`, and the agent
+ *  puts that after the world's address. The request brings it to the directory, which shows the card to that page's
+ *  person. → `{url, mark}`: the address without it, and the mark, or undefined for none. */
+export function markIn(text) {
+  let u; try { u = new URL(text); } catch { return { url: text }; }
+  if (!u.searchParams.has('for')) return { url: text };
+  const mark = u.searchParams.get('for');
+  u.searchParams.delete('for');
+  return { url: u.href, ...(/^[0-9a-f]{16}$/.test(mark) ? { mark } : {}) };
+}
+
 /** Canonical/preview addresses must confirm the same-origin installed bootstrap before any pairing request. */
 export async function pairAddress(text, get = fetchFresh) {
   const address = worldOf(text), at = new URL(text);

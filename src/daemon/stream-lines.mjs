@@ -111,7 +111,9 @@ export function lineOf(e, ctx = {}) {
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
       const plan = ctx.planAt?.(e.sequence) ?? null; // soulsimulation#10194: the paused plan it leaves to decide on
+      const landing = ctx.landing?.(e.sequence) ?? null; // got up, and still on the way to where it will stand
       return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
+        ...(landing ? { landing } : {}),
         // soulsimulation/soulsimulation#4932: a drive's end says where this Soul is now, and what it can do there
         ...(e.there ? { at: e.there, ...(e.detail ? { detail: e.detail } : {}) } : {}),
         ...(plan ? { plan } : {}), ...(e.there && !plan && !ctx.superseded?.(e.sequence) ? TRY('`act rise --wait` gets out here; `act drive:<place>` drives on; or stay and end the turn') : failed ? TRY(`receipt ${e.sequence}`) : plan ? TRY(DECIDE) : {}) }, ctx.newer);

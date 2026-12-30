@@ -14,6 +14,8 @@
 //                                                     an hour for the same Soul, sent by the client on the owner's yes
 //   rule try "<event>" wake "<why>"                   what an event's wake would have cost over the last day; adds nothing
 //   rule remove <id | name>                           in an away turn, only one the Soul made (#8730, #8783)
+//   rule day | rule day "<sentence>"|<ready day> [--yes] | rule day off
+//                                                     a whole day from one sentence (../schedule/day.mjs), on the owner's yes
 //
 // `<when>` is a time (`2026-12-09T08:00:00Z`, `world 20:00`, `every mon 09:00`, `every day 07:30`, `every 30m`), a
 // calendar item (`item <calendar id>`), an event (`act-ended`, `called`, `soul-arrives [<soul id>]`, `idle <minutes>`,
@@ -31,10 +33,11 @@ import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
 import { habitActSaid, habitWhen, parseHabit, lengthSaid, shownHabit } from '../reflex/habit.mjs';
 import { reflexRequest } from './reflex.mjs';
 import { isFlagWord } from './command-flags.mjs';
+import { DAY_USAGE } from '../schedule/day.mjs';
 
 export const RULE_USAGE = 'rule | rule add "<when>" act <act>... | rule add "<when>" \'<step>\'... [--name <name>] [--tell-end] [--refused skip|stop|wake] | '
   + 'rule add "<when>" wake "<why>" [--every <n>m] | rule add "<event>" act <act> [--every <n>h] [--within <n>m] --yes | rule add "offer from <soul id>" accept <kind> [--hours <n>] [--max <n>] --yes | '
-  + 'rule try "<event>" wake "<why>" | rule remove <id>';
+  + `rule try "<event>" wake "<why>" | rule remove <id> | ${DAY_USAGE}`;
 /** What each kind of rule costs, as `rule` lists it. */
 export const COSTS = {
   acts: 'no turn: your client sends them when due',
@@ -120,6 +123,12 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
     if (/^r\d+$/.test(id)) return { req: { op: 'reflex', do: 'remove', id } };
     if (/^h\d+$/.test(id)) return { req: { op: 'habit', do: 'remove', id } };
     return { local: 'rule', do: 'remove', id };
+  }
+  if (sub === 'day') {
+    const said = rest.filter((w) => w !== '--yes'), yes = said.length < rest.length, off = said.length === 1 && said[0] === 'off', stray = said.find(isFlagWord);
+    if (stray) return refused('unknown-flag', `${stray.slice(0, 40)}: not a flag of rule day; its own: --yes`);
+    if (yes && (off || !said.length)) return refused('rule-usage', DAY_USAGE);
+    return { local: 'rule', do: 'day', words: off || !said.length ? null : said.join(' '), yes, off };
   }
   if (sub !== 'add' && sub !== 'try') return refused('rule-usage', RULE_USAGE);
   const flags = [...rest];

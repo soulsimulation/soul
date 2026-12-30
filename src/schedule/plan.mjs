@@ -14,6 +14,9 @@
 //   act <act> [<act> ...]                 a ranked list, as `act` takes it: the first is the act, the rest its fallbacks;
 //                                         an act of several words in quotes (`act 'walk:living room'`), a name as `act`
 //                                         reads one when the step runs (souls#6651)
+//   <act>                                 the same with `act` left out: `take:cup`, `rise`, `walk the bench`
+//   say|whisper|shout|set-down|give|wear|lie ...    that command, with its own words and flags (soulsimulation#11826):
+//                                         `set-down cup on table`, `say "hi" --to bo`. Every other command is for a turn.
 //   wait <n>s|m|h                         a length of time (stored as the real time it ends at)
 //   wait until <ISO time>                 a real time
 //   wait until world HH:MM                a world time, on the published calendar
@@ -53,6 +56,29 @@ export const durationMs = (text) => {
   return d ? Number(d[1]) * UNIT[d[2]] : null;
 };
 
+/** soulsimulation#11826: the client's own commands a step may be: each sends one thing to the world and has an end. */
+export const STEP_COMMANDS = new Set(['say', 'shout', 'whisper', 'set-down', 'give', 'wear', 'lie']);
+/** The acts said by their word alone, and any act with its thing (`take:cup`, `eden:walk:a-1`): a step with `act` left out. */
+const BARE_ACT = /^(rise|sit_down|lie_down|[a-z][\w-]*:\S.*)$/;
+const VERBS = new Set(['act', 'wait', 'wake', ...STEP_COMMANDS]);
+/** A step that does something in the world: an act, or a command of the client's. */
+export const does = (s) => s?.kind === 'act' || s?.kind === 'do';
+
+/**
+ * soulsimulation#11826: steps whose quotes were left out (`plan act take:cup act walk:bench`) as the steps they are: a new one at
+ * each word that begins one. Only when the first word stands alone so; else the steps are as they came.
+ */
+export function stepsOf(words) {
+  if (!Array.isArray(words) || words.length < 2 || !['act', 'wait', ...STEP_COMMANDS].includes(words[0])) return words;
+  const out = [];
+  for (const w of words.map(String)) {
+    if (VERBS.has(w) && !['say', 'shout', 'whisper', 'wake'].includes(out.at(-1))) out.push(w);
+    else if (/^(act|wait|wake|say|shout|whisper) /.test(w) && !/^(say|shout|whisper|wake)$/.test(out.at(-1))) out.push(w);
+    else out[out.length - 1] += ` ${!/\s/.test(w) || /^(wait|wake)\b/.test(out.at(-1)) ? w : w.includes("'") ? `"${w.replaceAll('"', '')}"` : `'${w}'`}`;
+  }
+  return out;
+}
+
 const json = (text, code) => {
   try { return JSON.parse(text); } catch { throw new Refused(code, `${text.slice(0, 60)}: JSON on one line`); }
 };
@@ -76,8 +102,11 @@ export function parseStep(text) {
   const t = String(text ?? '').trim();
   if (!t || t.includes('\n')) throw new Refused('plan-step-empty', 'a step is one line');
   const [verb] = t.split(/\s+/);
-  if (verb === 'act') {
-    const rest = wordsOf(t.slice(3));
+  if (verb === 'act' || BARE_ACT.test(t)) {
+    // (a step always waits for its end: `--wait` says nothing more)
+    const rest = wordsOf(verb === 'act' ? t.slice(3) : t)?.filter((w) => w !== '--wait');
+    const flag = rest?.find((w) => /^--[a-z]/.test(w));
+    if (flag) throw new Refused('plan-step-act', `${flag.slice(0, 40)}: a step's act takes no flag; --for, --ends and --refused go on the plan`);
     if (!rest || rest.some((w) => !w.trim())) throw new Refused('plan-step-act', 'a quote is not closed or holds nothing: act \'walk:<words>\' [...]');
     if (rest.length < 1 || rest.length > ACTS_MOST) throw new Refused('plan-step-act', `act <act> [...] (1 to ${ACTS_MOST})`);
     return { kind: 'act', acts: rest, text: t };
@@ -87,11 +116,17 @@ export function parseStep(text) {
     if (!note || note.length > 200) throw new Refused('plan-step-wake', 'wake <note>, one line up to 200 characters');
     return { kind: 'wake', note, text: t };
   }
-  if (verb !== 'wait') throw new Refused('plan-step-unknown', `${verb.slice(0, 20)}: act, wait or wake`);
+  if (verb === 'walk') return { ...parseStep(`act 'walk:${t.slice(4).replace(/\s--wait$/, '').trim().replaceAll("'", '')}'`), text: t };
+  if (STEP_COMMANDS.has(verb)) {
+    const words = wordsOf(t)?.filter((w) => w !== '--wait');
+    if (!words || words.length < 2) throw new Refused('plan-step-command', `${verb} with its words, quoted as on the command line, and each quote closed`);
+    return { kind: 'do', words, text: t };
+  }
+  if (verb !== 'wait') throw new Refused('plan-step-unknown', `${verb.slice(0, 20)}: a step is act, wait, wake, walk, ${[...STEP_COMMANDS].join(', ')}, or an act as <verb>:<name>; any other command is for a turn of your own`);
   let body = t.slice(4).trim(), limitMs = LIMIT_MS;
   const w = WITHIN.exec(body);
   if (w) { limitMs = Number(w[1]) * UNIT[w[2]]; body = body.slice(0, w.index).trim(); }
-  const ms = durationMs(body);
+  const ms = durationMs(/^\d{1,6}$/.test(body) ? `${body}s` : body); // `wait 30`: seconds, as the command takes them
   if (ms !== null) return { kind: 'wait', ms, text: t };
   if (body.startsWith('for ')) {
     const pattern = parseWhen(json(body.slice(4).trim(), 'plan-step-event'));
@@ -131,8 +166,8 @@ export const NEVER_PASSED = new Set([
  */
 export function mayPass(p, { reason, reasons }) {
   if (p.pass !== true || NEVER_PASSED.has(reason) || (reasons?.length && reasons.every((r) => NEVER_PASSED.has(String(r).replaceAll('_', '-'))))) return false;
-  const last = p.done.findLast((d) => p.steps[d.n]?.kind === 'act');
-  return last?.refused === undefined && p.steps.slice(p.step + 1).some((s) => s.kind === 'act');
+  const last = p.done.findLast((d) => does(p.steps[d.n]));
+  return last?.refused === undefined && p.steps.slice(p.step + 1).some(does);
 }
 
 /** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. `asSet`: its acts
@@ -140,6 +175,7 @@ export function mayPass(p, { reason, reasons }) {
  *  what it does at a refused act, `skip` or nothing. */
 export function newPlan(texts, now, { endsMs = ENDS_MS, asSet = true, refused = undefined } = {}) {
   if (refused !== undefined && refused !== 'skip') throw new Refused('plan-refused', '--refused skip: go on past a refused act; left out, a refused act stops the plan and wakes you');
+  texts = stepsOf(texts);
   if (!Array.isArray(texts) || texts.length < 1 || texts.length > STEPS_MOST) throw new Refused('plan-steps', `1 to ${STEPS_MOST} steps, each one quoted line`);
   const steps = texts.map((x, k) => {
     try { const s = parseStep(x); if (asSet && s.acts) actsAsSet(s.acts); return s; } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }

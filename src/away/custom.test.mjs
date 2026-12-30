@@ -42,7 +42,7 @@ test('away on --harness custom keeps the program and template; claude or codex n
   assert.equal(on.ok, true); assert.equal(on.harness, 'custom');
   assert.deepEqual([readState(home).harness, readState(home).command, readState(home).template], ['custom', file, ['exec', '{prompt}', '--tools', '{cli}']]);
   await assert.rejects(awayCommand(['on', '--harness', 'custom', 'my-agent {prompt}'], options), { code: 'away-template-allowed' });
-  await awayCommand(['on', '--harness', 'claude'], options);
+  await awayCommand(['on', '--harness', 'claude', '--model', 'default'], options);
   assert.deepEqual([readState(home).harness, readState(home).template], ['claude', undefined]);
 });
 

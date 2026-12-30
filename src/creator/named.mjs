@@ -361,7 +361,7 @@ function placePlan(ix, op, lift) {
   let slot = op.slot;
   if (op.on !== undefined && slot === undefined) {
     const held = (parentNode ? ix.kids.get(parentNode.id) ?? [] : []).map((c) => c.pose?.slot).filter((s) => s !== undefined);
-    const got = freeSlot(ix.kinds, parentKind, held, op.kind);
+    const got = freeSlot(ix.kinds, parentKind, held, op.kind, ix.records);
     if (got.slot === undefined) return out({ status: 'no-free-slot', detail: got.tried ? noFreeSlot(where, parentKind, got.tried).message : `${where} (${parentKind}) has no slot for a thing known here`, ...(got.tried ? { tried: got.tried } : {}), ops: [] });
     slot = got.slot;
   }
@@ -464,9 +464,10 @@ function onGround(ix, n, atUm, q, name) {
 
 /** The file's ops planned on the copy, in order: `[{ i, op, node, status, id?, ops, with?, detail? }]`; an op whose
  *  thing an earlier op places again goes `with` that op. `held`: names of things the copy's export leaves out (a
- *  Soul holds them), each `{ id, kind }` (`heldOf`); `heldIds`: such things by id, for an about (`heldIdsOf`). */
-export function planOf(batch, world, lift, kinds = {}, held = new Map(), heldIds = new Map()) {
-  const ix = { ...indexOf(world), words: world.words ?? {}, replaced: new Map(), placing: new Map(), kinds, held, heldIds, current: 0 };
+ *  Soul holds them), each `{ id, kind }` (`heldOf`); `heldIds`: such things by id, for an about (`heldIdsOf`). `records`:
+ *  the home's kinds by name, which say how many things a slot takes. */
+export function planOf(batch, world, lift, kinds = {}, held = new Map(), heldIds = new Map(), records = {}) {
+  const ix = { ...indexOf(world), words: world.words ?? {}, replaced: new Map(), placing: new Map(), kinds, records, held, heldIds, current: 0 };
   return batch.ops.map((op, i) => { ix.current = i; return { i, op: op.op, node: op.node ?? op.name, ...planOp(ix, op, lift) }; });
 }
 
@@ -587,7 +588,7 @@ export function heldIdsOf(rows, ids, ix) {
   return out;
 }
 
-export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, print) {
+export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, print, records = {}) {
   let batch;
   try { batch = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return { ok: false, code: 'named.file', detail: `${file}: ${e.code ?? e.message}` }; }
   if (batch?.schema !== SCHEMA || !Array.isArray(batch.ops) || !batch.ops.length) return { ok: false, code: 'named.format', detail: `a ${SCHEMA} file with a list of ops` };
@@ -620,7 +621,7 @@ export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, 
     held = heldOf(s.nodes ?? [], missing, ix);
     heldIds = heldIdsOf(s.nodes ?? [], unseen, ix);
   }
-  const plan = planOf(batch, world, lift, kinds, held, heldIds);
+  const plan = planOf(batch, world, lift, kinds, held, heldIds, records);
   // A dry run sends nothing: each edit is checked on the copy, as the world would check it
   const made = [], edits = await sendPlan(plan, ask, dry ? 'check' : 'edit', made);
   for (const e of plan) print(lineOf(e));

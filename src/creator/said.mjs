@@ -123,6 +123,26 @@ function pathSaid(text) {
   return pairs.length >= 2 && pairs.every(Boolean) ? JSON.stringify(pairs.map((p) => [p.x, p.z])) : null;
 }
 
+/** `select --size`: how many times as large (soulsimulation/soulsimulation#11544): `twice as big`, `half`, `1.5x`, `150%` as one number, `1.2 to 1.5` as `1.2..1.5`; null for what is that already, or is none. */
+const TIMES = { half: 0.5, halved: 0.5, twice: 2, double: 2, doubled: 2, thrice: 3, triple: 3 };
+function timesSaid(text) {
+  const low = String(text).trim().toLowerCase();
+  if (/\bagain$/.test(low)) return null; // `half as big again` is 1.5 to one and 0.5 to another
+  const small = /^(\S+(?:\s+times)?)\s+as\s+(?:small|short|tiny|little)\b/.exec(low), times = small && Number(timesSaid(small[1]) ?? small[1]);
+  if (small) return times > 1 ? String(Math.round(1000 / times) / 1000) : null;
+  if (/\sas\s+(?:small|short|tiny|little)\b/.test(low)) return null;
+  const t = low.replace(/\s+(?:as|the|its|of)\s.*$/, '').replace(/\s*times\b/, 'x').trim();
+  if (Object.hasOwn(TIMES, t)) return String(TIMES[t]);
+  const by = /^(\d*\.?\d+)\s*(x|%)\s*(?:(bigger|larger|taller|more)|smaller|shorter|less)$/.exec(t), round = (v) => String(Math.round(v * 1000) / 1000);
+  // `50% bigger` is 1.5 times as large, `3 times bigger` said for 3
+  if (by) return by[2] === '%' ? round(1 + (by[3] ? 1 : -1) * Number(by[1]) / 100) : round(by[3] ? Number(by[1]) : 1 / Number(by[1]));
+  const m = /^(\d*\.?\d+)\s*(x|%)?(?:\s*(?:\.\.|to|-)\s*(\d*\.?\d+)\s*(x|%)?)?$/.exec(t);
+  if (!m) return null;
+  // `80% to 1.2`: each by its own sign; `80 to 120%`: the one without is a percentage too where it can be nothing else
+  const one = (v, unit, other) => (unit === '%' || (!unit && other === '%' && Number(v) > 5) ? round(Number(v) / 100) : String(Number(v)));
+  const out = m[3] === undefined ? one(m[1], m[2]) : `${one(m[1], m[2], m[4])}..${one(m[3], m[4], m[2])}`;
+  return out === String(text) ? null : out;
+}
 /** `3m x 4m`, `3 by 4` as `3x4`; null for what is that already, or is no size. */
 const sizeSaid = (text) => { const m = new RegExp(`^(${NUMBER})${UNIT}\\s*(?:x|×|\\*|by)\\s*(${NUMBER})${UNIT}$`, 'i').exec(String(text).trim()); return m ? `${plain(m[1])}x${plain(m[2])}` : null; };
 
@@ -174,6 +194,12 @@ function plainly(flag, words, verb) {
   if (HOUR.includes(flag)) return withUnit((t) => { const v = hourOf(t); return v && { text: v }; });
   if (OPEN.includes(flag)) return withUnit((t) => { const v = openSaid(t); return v && { text: v }; });
   if (SIZES.includes(flag)) {
+    if (verb === 'select') {
+      // these words turn the meaning of those before them: read whole or not at all
+      const least = /\bagain\b|\bas\s+(?:small|short|tiny|little)\b/i.test(words.join(' ')) ? words.length : 1;
+      for (let n = Math.min(words.length, 6); n >= least; n--) { const text = timesSaid(words.slice(0, n).join(' ')); if (text !== null) return { take: n, text }; }
+      return null;
+    }
     const n = words.length > 2 && /^(?:x|×|by)$/i.test(words[1]) ? 3 : 1, text = sizeSaid(words.slice(0, n).join(' '));
     // one number is both sides
     return text ? { take: n, text } : withUnit((t) => { const v = metresOf(t); return v > 0 ? { text: `${v}x${v}` } : null; });

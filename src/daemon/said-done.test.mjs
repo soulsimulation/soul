@@ -16,7 +16,8 @@ import { bind, creatorOp } from './ops-creator.mjs';
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), S = '4d'.repeat(16), id = (n) => [SCOPE, n], text = (n) => `${S}-${n}`;
 
-/** The gateway and the copy of `tree`, `[n, kind, { at, fields, under }]`, as the daemon reads them; what was sent. */
+/** The gateway and the copy of `tree`, `[n, kind, { at, fields, under }]`, as the daemon reads them; what was sent. `become(tree)`: the
+ *  copy is this one from now on. */
 function world(t, tree) {
   const home = mkdtempSync(join(tmpdir(), 'souls-said-')), records = new Map(), sent = [], editsWaiting = new Map();
   let asked = 0;
@@ -24,17 +25,18 @@ function world(t, tree) {
   const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const make = ([n, kind, { at, rot = [1 << 30, 0, 0, 0], fields = [], under = [], soul } = {}], parent) => put(new Map([[1, id(n)], [2, kind], ...(parent ? [[3, id(parent)]] : []), ...(fields.length ? [[6, new Map(fields)]] : []),
     ...(at ? [[7, new Map([[2, at.map((v) => v * 1e6)], [3, rot], [4, new Map([[1, 1], [2, id(parent)], [3, 0]])]])]] : []), ...(soul ? [[9, [[id(n + 1000), new Map([[1, 'souls:body-of@1'], [2, [id(n), id(soul)]]])]]]] : []), ...(under.length ? [[10, [under.map((u) => make(u, n))].flat()]] : [])]));
-  const local = Buffer.from(make(tree)).toString('hex');
-  const copy = { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null };
+  let local = Buffer.from(make(tree)).toString('hex');
+  const copy = { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null }, daemon = { copyVersion: '00', signedIn: true };
   bind({
     // one sentence is a few edits: more is one that never ends
     ageAfter: async () => { assert.ok(asked++ < 40, 'the edits of one sentence end'); return 0; }, closing: (a, more) => ({ ...a, ...more?.(rowsOf(copy)) }), copy, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(99) } })),
-    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { sent.push(JSON.parse(a[5])); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon: { copyVersion: '00', signedIn: true },
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { sent.push(JSON.parse(a[5])); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon,
   });
-  return { sent, next: () => { asked = 0; }, god: (...words) => { const { req } = requestOf(words); return creatorOp(req); } };
+  const become = (next) => { local = Buffer.from(make(next)).toString('hex'); daemon.copyVersion = String(Number(daemon.copyVersion) + 1).padStart(2, '0'); };
+  return { sent, become, next: () => { asked = 0; }, god: (...words) => { const { req } = requestOf(words); return creatorOp(req); } };
 }
 const SOUL = 90, chair = (n, more = []) => [n, 'eden:chair@1', { at: [n / 100, 0, 0], fields: more }];
 const house = (n, under, fields = []) => [n, 'eden:house@1', { at: [n, 0, 0], fields, under: [[n + 1, 'eden:floor@1', { at: [0, 0, 0], under: [[n + 2, 'eden:room@1', { at: [0, 0, 0], fields: [[11, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]], under }]] }]] }];
@@ -111,6 +113,10 @@ test('a flag no verb looked at is refused by its name, and nothing is sent; a ma
   const { req } = requestOf(['remove', text(11)]);
   const own = await creatorOp({ ...req, ops: [{ op: 'set', node: text(11), field: 143, value: text(77) }], taking: undefined });
   assert.deepEqual([own.ok, own.did], [true, `marked, but no Soul with the id ${text(77)} is in the world now`]);
+  // by its body's id, which `describe` shows of a Soul, the owner is the Soul (soulsimulation/soulsimulation#11831)
+  const there = world(t, land(chair(11), [SOUL, 'souls:body@1', { at: [0, 0, 0], fields: [[1, 'ana']], soul: 77 }]));
+  for (const value of [text(SOUL), text(77)]) assert.equal((await creatorOp({ ...req, ops: [{ op: 'set', node: text(11), field: 143, value }], taking: undefined })).did, "now body 90's", value);
+  assert.deepEqual(there.sent.map((ops) => ops.map((o) => o.value)), [[text(77)], [text(77)]], 'the mark is the Soul\'s id both times');
 });
 
 test('a list of more things than an answer holds says how many there are; a removal of them takes them all', async (t) => {
@@ -234,4 +240,37 @@ test('soulsimulation/soulsimulation#11699: a deck put beside what stands on it a
   const away = `move ${D} --at 20,0`, turned = `move ${E} --facing e`;
   for (const lines of [[deck, post], [post, deck]]) assert.deepEqual([...await oneByOne(...lines)], [[100, [7, -2, 0]], [110, [9, 0, 0]], [42, [5, -4, 0]], [43, [5, -3, 0]]], lines[0]);
   for (const lines of [[away, turned], [turned, away]]) assert.deepEqual([...await oneByOne(...lines)], [[100, [20, 0, 0]], [110, [22, 2, 90]], [42, [18, -2, 0]], [43, [40, 0, 0]]], lines[0]);
+});
+
+test('select --remove --when-clear waits for the Soul who is in there, as remove does; with nobody in it, it goes at once', async (t) => {
+  const body = [SOUL, 'souls:body@1', { at: [0, 0, 0], fields: [[1, 'ana']], soul: 77 }], w = world(t, land(house(100, [chair(11), body]), house(200, [chair(12)])));
+  const held = await w.god('select', '--kind', 'eden:house', '--remove', '--when-clear', '--within', '1');
+  assert.deepEqual([held.ok, held.sent, typeof held.held, held.within, w.sent.length], [true, false, 'number', 1, 0], JSON.stringify(held));
+  assert.match(held.say, /^held: sent when .* has moved, within 1 min/);
+  assert.deepEqual((await w.god('held')).held.map((h) => h.n), [held.held]);
+  assert.equal((await w.god('held')).held[0].what, `remove ${text(100)}, remove ${text(200)}`, 'those two, and no house that is built while it waits');
+  assert.equal((await w.god('held', 'cancel', String(held.held))).cancelled, held.held);
+  const other = await w.god('delete', '--kind', 'eden:house', '--when-clear');
+  assert.deepEqual([other.ok, typeof other.held, w.sent.length], [true, 'number', 0], JSON.stringify(other));
+  await w.god('held', 'cancel', String(other.held));
+  const empty = await w.god('select', '--ids', text(200), '--remove', '--when-clear');
+  assert.deepEqual([empty.ok, empty.held, w.sent.map((ops) => ops.map((o) => o.node))], [true, undefined, [[text(200)]]], JSON.stringify(empty));
+  assert.throws(() => w.god('check', 'select', '--kind', 'eden:house', '--remove', '--when-clear'), /check sends nothing/);
+});
+
+test('what a selection takes away while a Soul leaves is what it found, and what is on it is worked out as it goes', async (t) => {
+  const deck = (n, x) => [n, 'own:deck@1', { at: [x, 0, 0], under: [[n + 1, 'eden:floor@1', { at: [0, 0, 0], fields: [[14, [[150, [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]]]]] }]] }];
+  const cup = (n, x, y) => [n, 'eden:cup@1', { at: [x, y, 1] }], ana = (x) => [SOUL, 'souls:body@1', { at: [x, 0, 0], fields: [[1, 'ana']], soul: 77 }];
+  const tree = (...under) => [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { at: [0, 0, 0], under }]] }];
+  for (const words of [['select', '--kind', 'own:deck', '--remove'], ['remove', text(100)]]) {
+    const w = world(t, tree(deck(100, 0), cup(41, 1, 0.15), cup(42, -1, 0.15), ana(0)));
+    const held = await w.god(...words, '--when-clear');
+    assert.deepEqual([typeof held.held, held.what, w.sent.length], ['number', `remove ${text(100)}`, 0], JSON.stringify(held));
+    // meanwhile one cup is carried 30 m off, and a second deck is built
+    w.become(tree(deck(100, 0), deck(200, 60), cup(41, 30, 0), cup(42, -1, 0.15), ana(50)));
+    for (const end = Date.now() + 5000; !w.sent.length && Date.now() < end;) await new Promise((ok) => setTimeout(ok, 50));
+    assert.deepEqual(w.sent.map((ops) => ops.map((o) => [o.op, o.node])), [[['remove', text(100)], ['move', text(42)]]], words[0]);
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.match((await w.god('held', '--done')).done[0].answer.did, /^removed .*1 thing on it stands on the ground there now/, words[0]);
+  }
 });

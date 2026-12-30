@@ -2,7 +2,7 @@
 // First-day round 4: aboard a balloon, the answer says when it takes off, and a refusal when the Soul can get off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aboardOf, aboardWords, callsOf, courseSpot, encodeCourse, nextReturn, offWords, onCourse } from './aboard.mjs';
+import { aboardOf, aboardWords, awayNext, awayToBoard, callsOf, courseSpot, encodeCourse, nextReturn, offWords, onCourse, stopWalk } from './aboard.mjs';
 import { decode } from '../brief/copy.mjs';
 
 const S = 1_000_000;
@@ -178,4 +178,56 @@ test('a bus that runs no line says why to whoever is in it, and a rise gets off 
   assert.equal(at(new Map()), null, 'a thing that was never on a line says nothing');
   assert.equal(at(why(words), true), null, 'a wagon that is not the one it stands for');
   assert.equal(aboardWords(at(why(words.replace('it stands', '73:8 stands')), true)), `aboard wagon, which runs no line now: ${words}; rise to get off, or stay`);
+});
+
+test('#9522: who waits for a boat walks there first, and waits until a time, not for a while', () => {
+  const real = Date.parse('2026-12-29T10:00:00Z');
+  assert.deepEqual(awayNext({ id: 'b', backInS: 119 }, 'row:b', { walk: 'b', real }), { try: "plan 'act walk:b' 'wait until 2026-12-29T10:02:00Z' 'act row:b'" });
+  assert.deepEqual(awayNext({ id: 'b', backInS: 119 }, 'rise', { real }), { try: "plan 'wait 121s' 'act rise'" }, 'aboard: the same words as ever');
+  // a line is met at its stop; one whose stop the copy has no thing for only waits
+  const rows = street([[3, 2]], { parent: 'g', pos: [302_000_000, 0, 3_000_000] }), bus = rows.get('73636f7065-9');
+  const a = nextReturn(bus, { courseAt: busAt(), now: 52 * S, rows, me: 'me' });
+  assert.ok(a.by, 'the stop it is met at');
+  assert.deepEqual(awayNext(a, 'ride:bus', { walk: a.by, real }), { try: `plan 'act walk:${a.by}' 'wait until 2026-12-29T10:00:39Z' 'act ride:bus'` });
+  assert.deepEqual(awayNext(a, 'ride:bus', { walk: null, real }), { try: "plan 'wait 40s' 'act ride:bus'" });
+});
+
+test('#9522: a boat near its stop is walked to itself, a balloon far off by the point of its stop', () => {
+  const flies = (m) => (_, t) => (Number(t) < 60 * S ? [0n, 0n, 0n, 0n, 0n, 0n] : [BigInt(m) * 1_000_000n, 0n, 0n, 1n, 0n, 0n]);
+  const to = (m, more = {}, row = { id: 'b', parent: 'g', course }) => stopWalk(row, { courseAt: flies(m), now: 100 * S, ground: 'g', ...more });
+  const home = to(300);
+  assert.equal(to(10), 'b', 'a punt, ten metres out');
+  assert.match(home, /^-?\d+\.\d,-?\d+\.\d$/, 'a balloon, three hundred metres off');
+  assert.equal(to(300, { ground: null }), null, 'no open ground known');
+  assert.equal(to(300, {}, { id: 'b', parent: 'deck', course }), null, 'its course is on something else: the old words');
+  assert.equal(to(300, {}, { id: 'b', parent: 'g' }), null, 'no course');
+  assert.equal(home, '0.0,0.0', 'where it lands');
+});
+
+test('an act sent again once its thing is back keeps all it was given: the seat that was asked for, by any of its names', () => {
+  const real = Date.parse('2026-12-29T10:00:00Z'), a = { id: 'b', backInS: 12 }, seat = { node: 'b', slot: 'rider_b' };
+  for (const [args, words] of [[{ seat: 'rider_b' }, ' seat=rider_b'], [{ seat }, ' seat=b/rider_b'], [{ seat: { node: 'b', slot: 2 } }, ' seat=b/2'], [{}, ''], [undefined, '']]) {
+    assert.equal(awayNext(a, 'row:b', { real, args }).try, `plan 'wait 14s' 'act row:b${words}'`);
+    assert.equal(awayNext(a, 'row:b', { walk: 'b', real, args }).try, `plan 'act walk:b' 'wait until 2026-12-29T10:00:13Z' 'act row:b${words}'`);
+    assert.equal(awayNext({ id: 'b', words: 'driven' }, 'ride:b', { real, args }).try, `plan 'act carrier:stop:b' 'act ride:b${words}'`);
+  }
+  // words no command can carry as they are: never the act without them
+  const told = awayNext(a, 'row:b', { walk: 'b', real, args: { seat: 'b', words: "it's; quit" } });
+  assert.deepEqual([told.try, told.stop], [undefined, undefined]);
+  assert.match(told.why, /^back in 12 s: be by it then and send the same again, with all you gave it$/);
+});
+
+test('#9543: an act that gets one aboard a thing that is away is a no, with when it is back', () => {
+  const real = Date.parse('2026-12-29T10:00:00Z'), sit = { steps: [{ step: 'walk_to' }, { step: 'sit' }] };
+  const boat = { id: 'b', name: 'balloon', parent: 'g', course }, ground = new Map([['b', boat], ['me', { id: 'me', parent: 'g' }]]);
+  const at = (now, { rows = ground, row = boat, form = sit, args } = {}) => awayToBoard(row, form, 'row:b', { courseAt, now, rows, me: 'me', real, ground: 'g', args });
+  const away = at(100 * S);
+  assert.equal(away.reason, 'boarding-frame-away');
+  assert.match(away.detail, /^"?balloon"? is away from its stop, back in \d+ s$/);
+  assert.match(away.try, /^plan 'act walk:0\.0,0\.0' 'wait until 2026-12-29T10:0\d:\d\dZ' 'act row:b'$/);
+  assert.match(at(100 * S, { args: { seat: 'left' } }).try, / 'act row:b seat=left'$/, 'the seat it asked for');
+  assert.equal(at(10 * S), null, 'at its stop');
+  assert.equal(at(100 * S, { row: { id: 'b' } }), null, 'its course is not known');
+  assert.equal(at(100 * S, { form: { steps: [{ step: 'walk_to' }] } }), null, 'an act that puts nobody in it');
+  assert.equal(at(100 * S, { rows: new Map([['b', boat], ['s', { id: 's', parent: 'b' }], ['me', { id: 'me', parent: 's' }]]) }), null, 'aboard already');
 });

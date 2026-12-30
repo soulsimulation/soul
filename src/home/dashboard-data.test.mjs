@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../served/build.mjs';
 import { atSocket, runtimeOf } from './home.mjs';
-import { homeMoments, soulBasics, unattendedNow } from './dashboard-data.mjs';
+import { homeMoments, soulBasics } from './dashboard-data.mjs';
+import { castView } from './cast.mjs';
 import { homeCommand, listSouls } from './commands.mjs';
 import { setRecordings } from '../shoot/recordings.mjs';
 
@@ -110,7 +111,7 @@ test('first day: its acts and how each went, and where it stands now, from its c
 
 test('the first-day page asks the owner to run nothing', () => {
   const here = dirname(fileURLToPath(import.meta.url));
-  for (const f of ['dashboard-app.mjs', 'soul-day-app.mjs', 'map-app.mjs']) {
+  for (const f of ['dashboard-app.mjs', 'cards-app.mjs', 'soul-day-app.mjs', 'map-app.mjs']) {
     const page = readFileSync(join(here, f), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     assert.doesNotMatch(page, /['`"][^'`"\n]*\b(?:Run|run) (?:away|node|eden|souls|dashboard)\b|dashboard command|terminal/, `${f}: no command for the owner`);
   }
@@ -158,9 +159,9 @@ test('the page\'s data carries the unattended Souls, the items waiting and since
   put(join(home, 'souls', A, 'runtime', 'daemon.json'), { ...state, listenerLast: last, next: { items: [{ id: 'm1', kind: 'mail', state: 'waiting' }, { id: 'm2', kind: 'mail', state: 'taken' }] } });
   put(join(home, 'souls', B, 'runtime', 'daemon.json'), { next: { items: [{ id: 'm3', kind: 'mail', state: 'waiting' }] }, listenerLast: last + 60_000 });
   const souls = [{ id: A, name: 'Mira', world: 'eden' }, { id: B, name: 'Say', world: 'eden' }];
-  assert.deepEqual(await unattendedNow(home, souls), { souls: 2, items: 3, since: new Date(last + 60_000).toISOString() });
+  assert.deepEqual((await castView({ home, souls })).unattended, { souls: 2, items: 3, since: new Date(last + 60_000).toISOString() });
   put(join(home, 'souls', B, 'listening.json'), { answer: 'no', at: '2026-12-04T09:00:00.000Z' });
-  assert.deepEqual(await unattendedNow(home, souls), { souls: 1, items: 2, since: new Date(last).toISOString() }, 'an owner who said no is not counted');
+  assert.deepEqual((await castView({ home, souls })).unattended, { souls: 1, items: 2, since: new Date(last).toISOString() }, 'an owner who said no is not counted');
 });
 
 // souls#6440: the first screen's Moments, from the same reader as `moments`. Two Souls of the home met at the hall.

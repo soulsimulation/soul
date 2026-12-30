@@ -22,6 +22,11 @@ const RAISED_MM = 300;
 const PLACE = /:(floor|room|ground|place|deck|building)$/;
 const WAYLIKE = /stair|ladder|ramp|steps/i;
 
+/** soulsimulation/soulsimulation#11820: the floor one stands on up on the thing whose floors are `floors`, when it has one and that is raised (a
+ *  deck, a lookout), else null: a walk to the thing itself ends beneath it, and one to this floor goes up whatever leads there. One with rooms
+ *  on it (`kids`, a row's children) is a building's: a walk to that goes in. */
+export const topFloor = (floors, kids) => (floors.length === 1 && heightOf(floors[0]) >= RAISED_MM && !kids(floors[0].id).some((r) => /:room$/.test(r.kind)) ? floors[0] : null);
+
 /** A floor row's height over its part's origin, mm: its highest surface, else 0 with level 0 and 1 m a level. */
 function heightOf(f) {
   const ys = (f.surfaces ?? []).map((s) => Number(s?.[0])).filter(Number.isFinite);
@@ -72,10 +77,24 @@ export function placeCheck(rows, kinds, me, id) {
     out.try = `act go_up:${up.r.id}, then act ${target.id}`;
     return out;
   }
+  // Walked to by the thing itself: its floor was not asked for yet, so nothing says it cannot be reached.
+  const top = /:floor$/.test(target.kind) ? null : topFloor(floors, (of) => [...rows.values()].filter((r) => r.parent === of));
+  if (top) return { ...out, try: `act ${top.id}`, why: `${name} is raised (${metresText(high)} up) and you stand on the ground by it: walk to its floor to go up` };
   out.why = up
     ? `${name} is raised (${metresText(high)} up). ${up.r.id === part.id ? `${nameSaid(up.r.name)} (${up.r.id}) is a stair` : `${nameSaid(up.r.name)} (${up.r.id}) stands beside it`}, but the walk did not climb it: no way up on foot is known here`
     : `${name} is raised (${metresText(high)} up) and nothing beside it leads up: there is no way up on foot`;
   return out;
+}
+
+/**
+ * Where body `me` stands once its walk is done: `{at: [x, height, z], room?}`, metres as `walk:x,z` takes them, and the room by name
+ * (soulsimulation/soulsimulation#11831: what was looked for next, of a walk upstairs or through a gate). Null where the copy places it nowhere.
+ */
+export function standsAt(rows, me) {
+  const body = bodyOf(rows, me), p = body && placeOf(rows, body.id);
+  if (!p?.posed) return null;
+  const on = rows.get(body.parent), room = /:room$/.test(on?.kind) ? on : /:floor$/.test(on?.kind) ? strictRoomOnFloor(rows, on, body) : null;
+  return { at: p.pos.map((um) => Math.round(um / 1e5) / 10), ...(room?.name ? { room: nameSaid(room.name) } : {}) };
 }
 
 /**

@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:
 import { resolve, join } from 'node:path';
 import { dispatch, setMode, awayStatus, startAlone } from './dispatcher.mjs';
 import { readState, writeState } from './state.mjs';
+import { awayCommand } from './away.mjs';
+import { turnPrompt } from './runner.mjs';
 import { logWake, readRows } from './log.mjs';
 import { setAutomation } from '../wake/turns.mjs';
 
@@ -206,4 +208,23 @@ test('Away asks each Soul itself: what it starts wakes no other', async () => {
   const asked = [];
   await startAlone('home', async (...a) => { asked.push(a); })('s_one', { op: 'wakes' });
   assert.deepEqual(asked, [['home', 's_one', { op: 'wakes' }, { wakeRest: null }]]);
+});
+
+test('away answers off: words said to a Soul start no turn and stay for the owner; what the owner planned still does', async (t) => {
+  const f = fixture(t, 2), words = { wakeId: 'w_said', rule: 'kept-inbox', happenedAt: 1000, reason: 'Review kept words', kind: 'wake' }, turns = [], run = async (turn) => { turns.push(turn.souls.map((s) => s.pending.map((w) => w.wakeId))); return { ok: true }; };
+  await setMode(f, true);
+  f.waiting.set(f.souls[0], [words]); f.waiting.get(f.souls[1]).push(words);
+  assert.equal((await awayCommand(['answers', 'off'], f)).settings.answers, false);
+  assert.equal((await awayCommand(['answers'], f)).code, 'away-answers-usage');
+  await dispatch({ ...f, run });
+  assert.deepEqual([turns, f.waiting.get(f.souls[0])], [[[['w_1']]], [words]]);
+  assert.equal((await awayCommand(['answers', 'on'], f)).settings.answers, true);
+  await dispatch({ ...f, run });
+  assert.deepEqual(turns[1], [['w_said'], ['w_said']]);
+  const turn = { souls: [] };
+  for (const director of [false, true]) {
+    assert.match(turnPrompt(turn, 'cli.mjs', { director, answers: false }), /answer nobody who speaks to a Soul/);
+    assert.doesNotMatch(turnPrompt(turn, 'cli.mjs', { director }), /answer nobody/);
+  }
+  assert.doesNotMatch(turnPrompt(turn, 'cli.mjs', { answers: false }), /or to answer in a few words/);
 });

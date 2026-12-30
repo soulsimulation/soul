@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#11484: a kind of one's own defined and put into the world by one command, and a record
 // that may carry its notes.
 //
-//   god define <record.json> --place (--at x,z [--yaw 90deg] | --near <id>) [--facing <id|n|e|s|w>]      define-kit takes the same
+//   god define <record.json> --place (--at x,z [--yaw 90deg] | --near <id>) [--facing <id|n|e|s|w>] [--title '<name>']      define-kit takes the same
 //
 // - A creator who writes a thing wants to see it stand. `define`, then `place` by the name it answered, was two commands
 //   and a wait between them; `make` and `adopt` have always done both. The define goes the way it goes without
@@ -19,30 +19,33 @@ import { turnOf } from './said.mjs';
 /** A record's text without its notes; a text with none is given back untouched, so its hash stays what it was. */
 export const withoutNotes = (text) => (/^[ \t]*\/\//m.test(text) ? text.replace(/^[ \t]*\/\/.*(\r?\n|$)/gm, '') : text);
 
-const HOW = '--place --at x,z (metres on the open ground) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it (with --at also --yaw 90deg instead of --facing); or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
+const HOW = '--place --at x,z (metres on the open ground; x,y,z with a height, over water) or --place --near <id>, and --facing <id|n|e|s|w> or --exact with it (with --at also --yaw 90deg instead of --facing; --title \'<name>\': the name Souls see it by); or --instead <id> alone: where that thing stands, as it faces (--when-clear [--within <minutes>] waits for the Souls who use it, 1 minute if left out)';
 /** `--place --at x,z | --near <id> [--facing w]` (`--at` also with `--yaw 90deg`), or `--instead <id>`, taken out of a define's words: `{ at | near,
- *  facing?, yaw?, exact? }`, `{ instead }` (define-instead.mjs), or null. */
+ *  facing?, yaw?, exact?, title? }`, `{ instead }` (define-instead.mjs), or null. */
 export function putOf(words) {
   const k = words.indexOf('--place');
   if (k >= 0) words.splice(k, 1);
   const e = words.indexOf('--exact'), exact = e >= 0;
   if (exact) words.splice(e, 1);
-  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing'), yaw = takeOpt(words, '--yaw'), instead = takeOpt(words, '--instead');
+  const b = words.indexOf('--bare'), bare = b >= 0; // a house placed is furnished, as `place` does it (soulsimulation/soulsimulation#11592)
+  if (bare) words.splice(b, 1);
+  const at = takeOpt(words, '--at'), near = takeOpt(words, '--near'), facing = takeOpt(words, '--facing'), yaw = takeOpt(words, '--yaw'), instead = takeOpt(words, '--instead'), title = takeOpt(words, '--title');
+  if (title !== undefined && (instead !== undefined || (k < 0 && at === undefined && near === undefined))) throw usage('--title names the thing --place puts: with --place --at x,z or --place --near <id>; one that stands: about <id> --title \'<name>\'');
   if (instead !== undefined) {
-    if (k >= 0 || at !== undefined || near !== undefined || facing !== undefined || yaw !== undefined || exact || instead === '') throw usage(HOW);
+    if (k >= 0 || at !== undefined || near !== undefined || facing !== undefined || yaw !== undefined || exact || bare || instead === '') throw usage(HOW);
     return { instead };
   }
-  if (k < 0 && at === undefined && near === undefined && facing === undefined && yaw === undefined && !exact) return null;
+  if (k < 0 && at === undefined && near === undefined && facing === undefined && yaw === undefined && !exact && !bare) return null;
   if ((at === undefined) === (near === undefined)) throw usage(HOW);
   if (yaw !== undefined) { // read before the kind is defined: a turn that cannot be read leaves nothing half done
     if (facing !== undefined) throw usage('--facing or --yaw, not both');
     if (near !== undefined) throw usage('--yaw goes with --at; --near chooses a spot for the thing as it faces: say --facing <id|n|e|s|w> with it');
     if (!turnOf(yaw)) throw usage(`--yaw in radians, or 90deg, not ${yaw} (--facing <id|n|e|s|w> turns it to a side)`);
   }
-  const where = { ...(facing === undefined ? {} : { facing }), ...(yaw === undefined ? {} : { yaw }), ...(exact ? { exact } : {}) };
+  const where = { ...(facing === undefined ? {} : { facing }), ...(yaw === undefined ? {} : { yaw }), ...(exact ? { exact } : {}), ...(bare ? { bare } : {}), ...(title === undefined ? {} : { title }) };
   if (near !== undefined) return { near, ...where };
   const xz = at.split(',').map((v) => (v.trim() === '' ? NaN : Number(v)));
-  if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage(HOW);
+  if (![2, 3].includes(xz.length) || !xz.every(Number.isFinite)) throw usage(HOW);
   return { at: xz, ...where };
 }
 
@@ -66,14 +69,35 @@ const kindIn = (entry) => { try { return String((typeof entry === 'string' ? JSO
 /** Whether `o` names the operation `name` as a thing: what goes in it, hangs on it or is tied to it. */
 const names = (o, name) => [o.in, o.node, o.support?.node, ...(Array.isArray(o.ends) ? o.ends : [])].includes(name);
 
+/** The most kinds one edit's records are given the full name of. */
+const NAMED_MOST = 24;
+/** The record `entry` (as it was given: words or an object) with every `create` of the plain kind `plain` naming it in full. */
+function createsInFull(entry, plain, full) {
+  const e = typeof entry === 'string' ? JSON.parse(entry) : structuredClone(entry);
+  const walk = (v) => { if (!v || typeof v !== 'object') return; if (v.change === 'create' && v.kind === plain) v.kind = full; for (const x of Object.values(v)) walk(x); };
+  walk(e.forms); walk(e.reactions);
+  return typeof entry === 'string' ? JSON.stringify(e) : e;
+}
+/** soulsimulation/soulsimulation#11831: a record whose `create` names a kind of the world by its plain name (`eden:loaf`), as the library's own do: the
+ *  world wants the full one and says it, and refuses the edit whole. So it is written in, and the edit sent again. */
+export async function askedInFull(req, ask) {
+  for (let k = 0; ; k++) {
+    const answer = await ask(req), [, plain, full] = (answer?.ok === false && answer.code === 'kind.effects' && /creates (\S+): write the full name, (\S+@\S+?)[.;,]?$/.exec(answer.detail ?? '')) || [], o = req.ops?.[answer?.op ?? 0];
+    if (!full || k >= NAMED_MOST || o?.op !== 'define') return answer;
+    let entry; try { entry = createsInFull(o.entry, plain, full); } catch { return answer; }
+    req = { ...req, ops: req.ops.with(answer.op ?? 0, { ...o, entry }) };
+  }
+}
+
 /**
  * The edit or check `req` asked without the records the world has already, so a house is not refused for its lamp. `ask(req)`
  * sends one; the world refuses an edit whole, so nothing of a refused one was made. What was to be made of such a kind is made
  * of the one that is there, by its full name: the plain one may mean a later revision there. The answer names those left out,
  * `left_out: [{ op, kind }]` by their place in `req`, and counts a refused operation (`op`, and `aside`'s, free-place.mjs) as `req` does.
  */
-export async function askedPastThere(req, ask) {
-  if (!['edit', 'check'].includes(req?.op) || !Array.isArray(req.ops) || !req.ops.some((o) => o?.op === 'define')) return ask(req);
+export async function askedPastThere(req, send) {
+  if (!['edit', 'check'].includes(req?.op) || !Array.isArray(req.ops) || !req.ops.some((o) => o?.op === 'define')) return send(req);
+  const ask = (r) => askedInFull(r, send);
   let left = req.ops.map((o, op) => ({ o, op }));
   const out = [], close = req.aside?.close;
   // which record of this list a plain name means, by its place: as the daemon reads one (kind-choices.mjs)

@@ -67,6 +67,12 @@
 // souls#7237: asked for one that is free (the word "free", or `--state free`), any row the words fit will do: the
 // nearest to the asker comes first, whatever it is called, and only rows as far are ranked by score (`FREE`).
 //
+// soulsimulation/soulsimulation#12044: asked for a sort of thing ("coffee", "a chair", "a toilet"), the nearest of that sort comes first,
+// whatever its name scores: a thing is of the sort when its name's last word or its kind's is the word asked for, or when an act of it
+// gives that now; asked by what to do, when it lets one do it now (soulsimulation/soulsimulation#12046: free ones first, and never a Soul). What bears just the
+// name said ("the library") stays first however far, unless that name is only the sort's (a toilet called "toilet"). "Nearest",
+// "closest", "near me" and "close by" go by distance alone (`nearFirst`).
+//
 // souls#6800: where people are and what they do, as people say it. "by", "beside" and "around" say near as "near" does
 // ("someone by the pond"). "going on" and "happening" ask for activities wherever they stand. On a body or an activity
 // a word said with -ing or -ed hits by the word it is made from, or that word said another way ("holding hands",
@@ -214,7 +220,10 @@ export function upOf(row) {
   if (row.up) return row.up;
   return (row.path ?? []).filter((n) => !NAMELESS.test(n)).reverse().map((name) => ({ name }));
 }
-const NAMELESS = /^[a-z_]+ \d+$/;
+const NAMELESS = /^[a-z_]+ (\d+)$/;
+/** Whether a row or level goes by no name but the copy's for it, its kind and its id's own number (`floor 844`): a second bath that
+ *  its house calls "bath 2" has a name (soulsimulation/soulsimulation#11650). With no id only the words tell. */
+export const counted = ({ id, name }) => { const n = NAMELESS.exec(name ?? '')?.[1]; return n !== undefined && (!/[.-]\d+$/.test(id ?? '') || new RegExp(`[.-]${n}$`).test(id)); };
 /** K10: a kind's words without its namespace or revision: every Eden kind is `eden:`, which says nothing of what a
  *  thing is (K17's false hit: "eden house 3" matched a thing by its kind's "eden"). */
 const kindTokens = (kind) => tokensOf(String(kind ?? '').replace(/@.*$/, '').replace(/^[a-z0-9_-]+:/, ''));
@@ -235,7 +244,7 @@ export function chainOf(rows, ins, row) {
   const thing = rows && row.of !== undefined ? rows.get(row.of) : null;
   if (thing) return [entry(thing, thing.scale ?? 'thing', 'part'), ...(chainOf(rows, ins, thing) ?? upOf(thing))];
   const b = rows && row.within?.in !== undefined ? rows.get(row.within.in) : null;
-  const held = ins ? ins.of(row.id).filter((g) => !NAMELESS.test(g.row.name)) : [];
+  const held = ins ? ins.of(row.id).filter((g) => !counted(g.row)) : [];
   const room = floorRoomOf(rows, row);
   if (!b && !held.length && !room) return null;
   const up = (b ? [entry(b, b.scale ?? 'building', 'tree'), ...upOf(b)] : [...upOf(row)]).filter((u) => !held.some((g) => g.id === u.id));
@@ -267,7 +276,7 @@ function floorRoomOf(rows, row) {
     FLOOR_ROOMS.set(rows, on);
   }
   const at = on.get(row), room = at ? roomOnFloor(rows, at.floor, row, at.rooms) : null;
-  return room && !NAMELESS.test(room.name) ? room : null;
+  return room && !counted(room) ? room : null;
 }
 /** #6450: how far a labelled part may stand from its thing and still be its part (m). */
 export const AWAY_M = 5;
@@ -309,30 +318,39 @@ export function verbsOf(e) {
 }
 /** What the acts of a kind's things put in the world, `[{ verb, name, words, does, needs }]`: a counter's `take` gives a cup of
  *  coffee, so `find coffee` finds the counter where no cup stands about; `does`, what the thing it gives is for (`forOf`: a pie is
- *  eaten), in the words of that thing's own entry; `needs`, the counts of its own that must be there (`{ n, least, from }`). */
+ *  eaten), in the words of that thing's own entry; `needs`, the counts of its own that must be there (`{ n, least, from }`), and how many at most (`most`: the last one picked). */
 export function givesOf(e, kinds = null) {
   return Object.entries(e?.forms ?? {}).filter(([, f]) => askable(f)).flatMap(([verb, f]) => (Array.isArray(f?.effects) ? f.effects : []).filter((x) => x?.change === 'create' && typeof x.kind === 'string')
-    .map((x) => ({ verb, name: plain(x.kind).split(':').at(-1).replaceAll('_', ' '), words: kindTokens(x.kind), does: forOf(kinds?.[x.kind] ?? kinds?.[plain(x.kind)], true),
-      needs: (f.needs ?? []).flatMap((d) => (d?.need === 'state' && d.of === undefined && typeof d.at_least === 'number' && e.state?.[d.field] ? [{ n: e.state[d.field].n, least: d.at_least, from: e.state[d.field].default ?? 0 }] : [])) })));
+    .map((x) => ({ verb, hand: x.into === 'actor_hand', name: plain(x.kind).split(':').at(-1).replaceAll('_', ' '), words: kindTokens(x.kind), does: forOf(kinds?.[x.kind] ?? kinds?.[plain(x.kind)], true),
+      needs: (f.needs ?? []).flatMap((d) => (d?.need === 'state' && d.of === undefined && [d.at_least, d.at_most].some((n) => typeof n === 'number') && e.state?.[d.field] ? [{ n: e.state[d.field].n, least: d.at_least ?? -Infinity, ...(typeof d.at_most === 'number' ? { most: d.at_most } : {}), from: e.state[d.field].default ?? 0 }] : [])) })));
 }
 /** Whether `row` has now what the act `g` of `givesOf` gives: the counts it needs are there. */
-const hasNow = (row, g) => g.needs.every((d) => Number(fieldAt(row.fields, d.n) ?? d.from) >= d.least);
+const countOf = (row, d) => Number(fieldAt(row.fields, d.n) ?? d.from);
+const hasNow = (row, g) => g.needs.every((d) => countOf(row, d) >= d.least && !(countOf(row, d) > d.most));
 /** Of `given` (`givesOf`), what `row` gives now, each with `left`, how many, where one count of its own says it. */
-export const givesNow = (row, given) => (row ? given.filter((g) => hasNow(row, g)).map((g) => (g.needs.length === 1 && g.needs[0].least === 1 ? { ...g, left: Number(fieldAt(row.fields, g.needs[0].n) ?? g.needs[0].from) } : g)) : []);
+export const givesNow = (row, given) => (row ? given.filter((g) => hasNow(row, g)).map((g) => (g.needs.length === 1 && g.needs[0].least === 1 ? { ...g, left: countOf(row, g.needs[0]) } : g)) : []);
 /** What a kind's things let one do, in their entry's own words: their acts, what a how-to is named for (`howto_eat`), their
  *  other names of one word (a garment is "clothes"), and of a thing taken in the hand (`inHand`, or by an act of its own) what its card
- *  says: bread is eaten, while a stove's card only speaks of eating. */
+ *  says and files it under: bread is eaten and a cup of coffee is a drink, while a stove's card only speaks of eating. */
+const textOf = (e, k) => (typeof e.text?.[k] === 'string' ? e.text[k] : k);
 function forOf(e, inHand = false) {
   if (!e || typeof e !== 'object') return [];
   const forms = Object.values(e.forms ?? {}).filter(askable), taken = inHand || forms.some((f) => (Array.isArray(f.effects) ? f.effects : []).some((x) => x?.change === 'reparent' && x.what === 'this' && x.into === 'actor_hand'));
-  const names = (e.card?.synonyms ?? []).map((k) => tokensOf(typeof e.text?.[k] === 'string' ? e.text[k] : k)).filter((w) => w.length === 1).flat();
-  return [...new Set([...verbsOf(e).flatMap(tokensOf), ...Object.keys(e.text ?? {}).filter((k) => k.startsWith('howto_')).flatMap((k) => tokensOf(k.slice(6))), ...names, ...(taken ? cardWordsOf(e) : [])])];
+  const names = (e.card?.synonyms ?? []).map((k) => tokensOf(textOf(e, k))).filter((w) => w.length === 1).flat();
+  return [...new Set([...verbsOf(e).flatMap(tokensOf), ...Object.keys(e.text ?? {}).filter((k) => k.startsWith('howto_')).flatMap((k) => tokensOf(k.slice(6))), ...names, ...(taken ? [...tokensOf(textOf(e, e.card?.category)), ...cardWordsOf(e)] : [])])];
+}
+/** A row's words `w`, asked for with act `verb`: it gives what that act of it gives now. What another act of it gives (`others`) is
+ *  a word about it, as what has run out is: it is still found by it, after those the act asked for gets it from. */
+function byVerb(w, verb) {
+  const given = (w.given ?? []).filter((g) => g.verb === verb), others = (w.given ?? []).filter((g) => g.verb !== verb && !given.some((h) => h.name === g.name));
+  return given.length === (w.given ?? []).length ? w : { ...w, given, others, gives: given.flatMap((g) => g.words), letWords: [...(w.ownLets ?? []), ...given.flatMap((g) => g.does)], what: [...w.what, ...others.flatMap((g) => g.words)], cardWords: [...w.cardWords, ...others.flatMap((g) => g.does)] };
 }
 /** What the kind of `row` gives (`c.given`), by what the row has now: `given`, `gives` its words, `letWords` what one can do with
  *  it and with the thing itself; `gone`, what has run out: a word about the row, no more. */
 function givenNow(row, c) {
   const given = c.given.filter((g) => hasNow(row, g)), gone = c.given.filter((g) => !given.includes(g) && !given.some((h) => h.name === g.name));
-  return { given, gone, gives: given.flatMap((g) => g.words), letWords: given.length ? [...c.lets, ...given.flatMap((g) => g.does)] : c.lets };
+  for (const [k, g] of gone.entries()) if (g.needs.every((d) => countOf(row, d) >= d.least)) gone[k] = { ...g, over: true }; // more than its act takes, not none
+  return { given, gone, gives: given.flatMap((g) => g.words), ownLets: c.lets, letWords: given.length ? [...c.lets, ...given.flatMap((g) => g.does)] : c.lets };
 }
 /** A row's words with its kind's: its words for what it is (`kindWordsOf`) and its verbs, kept per kind in `cache`;
  *  and K09b, its state's (`state.mjs`), read from the row and its kind's fields, `rows` naming who holds it. #6456: a
@@ -470,7 +488,7 @@ export function placeName(path) {
 /** souls#6453: a row's path as one line: the names above it (`up`, nearest first, as `chainOf` or `upOf` give them),
  *  outermost first, nameless levels (a kind and number) left out, then its own name, joined by " / ". */
 export function pathOf(up, row) {
-  return [...(up ?? [])].reverse().map((u) => u.name).filter((n) => n && !NAMELESS.test(n)).concat(row.name).join(' / ');
+  return [...(up ?? [])].reverse().filter((u) => u.name && !counted(u)).map((u) => u.name).concat(row.name).join(' / ');
 }
 /** souls#6452: the parts of words that are a path (" / " or " > ", spaced), outermost first; null when they are not one. */
 export function pathParts(words) {
@@ -634,9 +652,9 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
 function search(rows, asked, opts = {}) {
-  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, hour = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true } = opts;
+  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, hour = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true, toUse = false } = opts;
   // souls#6452: a path is read as its last part, kept to the rows whose chain holds the parts before it
-  const parts = pathParts(asked), words = parts ? parts.at(-1) : asked, before = parts ? parts.slice(0, -1) : null;
+  const parts = pathParts(asked), { nearest, words } = nearestSaid(parts ? parts.at(-1) : asked), before = parts ? parts.slice(0, -1) : null;
   // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
   const mine = (row) => (self != null && (row.id === self || row.soul === self)) || partAway(rows, row, spot);
   // #6062: an id given whole (a row's, or a Soul's for its body, as `memory` names people) is that row, first.
@@ -663,6 +681,8 @@ function search(rows, asked, opts = {}) {
   // kind's words (its acts, its card and how-tos, its own words for what it is) or its kind; its name alone is not
   // enough (a room called "Bath" is no bath). In this reading a kind's card words count for every word.
   const use = byUse && kinds && !parts && !people && !acts ? useWordOf(words) : null, usedFor = use ? [use, ...(SAME.get(stem(use)) ?? []).flat()] : null;
+  // soulsimulation/soulsimulation#12046: something to use is never another Soul, whose body sits and lies down too, unless the words name that Soul
+  if (usedFor || toUse) filters.push((row, w) => row.scale !== 'soul' || q.some((word) => hit(word, [...w.name, ...w.alias, ...w.id], false)));
   if (usedFor) filters.push((row, w) => usedFor.some((u) => USED.some((f) => hit(u, (f === 'card' ? w.cardWords : f === 'lets' ? w.letWords : w[f]) ?? [], f !== 'lets'))));
   if (!q.length && !filters.length) return { found: [], note: 'Say what to find.' };
   const map = rows instanceof Map ? rows : null, x = map ? indexOf(map, kinds) : null;  // K16: the places holding rows by their outlines
@@ -680,7 +700,7 @@ function search(rows, asked, opts = {}) {
   /** "Something to eat", and nothing found (`out`) is it or gives it now: that in one sentence, with what has run out and the
    *  nearest that could help (a stove); undefined where a row does, and for a use no kind gives a thing for. */
   const noneGives = (out) => {
-    if (!GIVEN_ASKED.test(fold(words)) || out.some((r) => canNow(r.w, usedFor)) || !Object.values(kinds).some((e) => givesOf(e, kinds).some((g) => usedFor.some((u) => hit(u, g.does, false))))) return undefined;
+    if (!GIVEN_ASKED.test(fold(words)) || out.some((r) => canNow(infoOf(r.row).w, usedFor)) || !Object.values(kinds).some((e) => givesOf(e, kinds).some((g) => usedFor.some((u) => hit(u, g.does, false))))) return undefined;
     const at = (r) => `${nameSaid(r.row.name)}${Number.isFinite(r.m) ? ` (${Math.round(r.m)} m)` : ''}`;
     // a thing that gives it and that the other words leave out ("to wear on my head", "in the library") is named: it is there
     let giver = null;
@@ -792,16 +812,18 @@ function search(rows, asked, opts = {}) {
     if (acts) hits = hits ? [...hits].filter((row) => row?.members) : actRows();
     for (const row of hits ?? each()) {
       if (!row || (within && !within.has(row.id)) || mine(row)) continue;
-      const { w: own, up } = infoOf(row), w = usedFor ? { ...own, card: own.cardWords, lets: own.letWords } : card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
+      const { w: all, up } = infoOf(row), own = does ? byVerb(all, does) : all, w = usedFor ? { ...own, card: own.cardWords, lets: own.letWords } : card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
       if (filters.length && !filters.every((f) => f(row, w, up))) continue;
       // #6457: with a person word, an activity is answered when the words name what it is, not only where it is
       if (people && row.members && !q.some((word) => ACT.has(fieldOf(word, w)))) continue;
-      let s = 1;
+      let s = 1, fit = null;
       if (q.length) {
         // An alias is another name (K17, #6068): one the words are in full, or hold whole, counts as the name does
         const said = q.join(' '), full = w.names.some((n) => n.join(' ') === said), named = Math.max(...w.names.map((n) => nameIn(q, n)));
         const own = score(q, w);
-        s = row.id === whole || row.soul === whole ? 1000 : Math.max(full ? 100 + own : named ? 50 + named : own, inScore(q, w));
+        const placed = inScore(q, w);
+        s = row.id === whole || row.soul === whole ? 1000 : Math.max(full ? 100 + own : named ? 50 + named : own, placed);
+        if (metres) fit = { full, placed: placed > 0, ...sortOf(q, h, row, w, head) };
         // K10: every word in its name ("fridge in eden house 1" and eden-house-1-fridge) counts as a name standing whole
         if (s && s < 100 && q.length > 1 && own >= 5 * q.length) s = Math.max(s, 50 + q.length);
         // K10: the word a name ends on says what it is: "the library" is the library before the library's dome
@@ -813,13 +835,16 @@ function search(rows, asked, opts = {}) {
         else if (s && s < 1000 && x && partNamed(x.owners, row, w, q)) s = Math.max(0.5, s - PART);
         // souls#6869: asked by what to do, a thing whose kind offers that act ("lie": a bed) comes before one whose
         // card only says the word (a sofa's "lie back")
-        if (s && s < 1000 && usedFor) s += canNow(w, q) ? ACTS : w.gone.length ? -ACTS : 0;
+        if (s && s < 1000 && usedFor) { const can = canNow(w, q); s += can ? ACTS : w.gone.length ? -ACTS : 0; if (fit) fit.sort = can && canNow({ ...w, letWords: [...(w.ownLets ?? []), ...handed(w).flatMap((g) => g.does)] }, POSTURES.includes(use) ? [] : q); }
       }
+      // a path's last part names the thing itself: a word of it at least is the row's own, not only of what the row is in, or all
+      // that stands in a place would answer to that place's name
+      if (s && before && q.length && !q.some((word) => fieldOf(word, { ...w, up: [] }))) continue;
       // souls#6452: a path's earlier parts in what the row is in, in order; else it is passed over, and how far it fit kept
       if (s && before) { const k = pathHeld(before, up); if (k < before.length) { if (!missed || k > missed.k) missed = { k, out: [] }; if (k === missed.k) missed.out.push({ s, row, w, up, m: metresOf(row, w) }); continue; } }
       // #5926: a creator's kind record (`souls:kind`) is no place or thing; it shows only when asked for.
       if (s && !kindRows && isKindRow(row)) hidden++;
-      else if (s) out.push({ s, row, w, up, m: metresOf(row, w), k: q.length ? kindToo(q, w) : 0 });
+      else if (s) out.push({ s, row, w, up, m: metresOf(row, w), k: q.length ? kindToo(q, w) : 0, fit });
     }
     if (kinds && q.length) placesFirst(out, q, kinds, (r) => Boolean(h) && r.w.heads.some((n) => sameHead(n, h, head)));
     // Best first (`order`).
@@ -969,7 +994,7 @@ function search(rows, asked, opts = {}) {
       ...(p.by ? { by: p.by } : {}), act: p.act, why: [`part: ${p.name}`, `of: ${row.name}`] };
   };
   // souls#6869: nothing is used for it: the words are read again as names, as any other words are
-  if (usedFor && !out.length) { const a = search(rows, asked, { ...opts, byUse: false }), none = !a.found.length && noneGives([]); return none ? { ...a, note: none } : a; }
+  if (usedFor && !out.length) { const a = search(rows, asked, { ...opts, byUse: false, toUse: true }), none = !a.found.length && noneGives([]); return none ? { ...a, note: none } : a; }
   // souls#6903: among rows that fit equally, a building or place comes after the rows in it
   out = heldFirst(out, used, limit);
   // souls#7237: asked for one that is free ("a free seat", `--state free`), any row the words fit will do: nearest
@@ -979,8 +1004,14 @@ function search(rows, asked, opts = {}) {
   // piano's stool, a swing, a boat's thwart: a seat used by its own act) is sat on by the body's own move, made where
   // the body stands, so from afar the world refuses it `out-of-reach`; it comes after every seat that walks there
   const reached = (r) => (walksTo(kinds?.[r.row.entry ?? r.row.kind]) ? 0 : 1);
-  if (byNear) out = spreadNear(out.sort((a, b) => reached(a) - reached(b) || a.m - b.m), self, reached);
+  if (byNear) out = nearest ? out.sort((a, b) => a.m - b.m) : spreadNear(out.sort((a, b) => reached(a) - reached(b) || a.m - b.m), self, reached);
+  // (what is near a thing named, `d`, is in order of how near that it is)
+  const near1 = !byNear && metres && out[0]?.d === undefined && !people && !acts && used.length ? nearFirst(out, { nearest, q: used, use: Boolean(usedFor), reached: usedFor && POSTURES.includes(use) ? reached : () => 0 }) : null;
+  if (near1) out = near1.out;
   const found = out.slice(0, limit).map(shown);
+  // what it gives is taken by an act: the first answer says which
+  const gives = near1?.of > 0 ? handed(out[0].w).find((g) => used.some((u) => hit(u, g.words) || hit(u, g.does, false))) : null;
+  if (gives) found[0].act = `${gives.verb}:${found[0].id}`;
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
     ...(read.length ? { read } : {}),
@@ -1021,9 +1052,9 @@ function search(rows, asked, opts = {}) {
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
-  const same = (r) => r.s === out[0].s && (!byNear || Math.round(r.m) === Math.round(out[0].m));
+  const same = (r, k) => (k < near1?.of ? k === 0 || near1.alike(r) : r.s === out[0].s && !near1?.of && (!byNear || Math.round(r.m) === Math.round(out[0].m)));
   let tied = 0;
-  while (tied < out.length && same(out[tied])) tied++;
+  while (tied < out.length && same(out[tied], tied)) tied++;
   if (tied < 2) tied = 0;
   if (tied) {
     const top = found.slice(0, Math.min(tied, found.length)), by = APART.find((k) => new Set(top.map((f) => f[k])).size === top.length) ?? APART.find((k) => new Set(top.map((f) => f[k])).size > 1);
@@ -1033,6 +1064,67 @@ function search(rows, asked, opts = {}) {
   const none = usedFor && noneGives(out);
   return { found, ...(none ? { note: none } : {}), ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
+
+/** soulsimulation/soulsimulation#12044: the words that ask for the nearest: "nearest" and "closest" (not "nearest to the pond", which is near that),
+ *  and those that say near the asker, taken out of the words whole ("a chair close by" is a chair). */
+const NEAREST = /\b(?:nearest|closest)\b/i, NEAR_ME = /\b(?:(?:near|around|beside|by)\s+(?:me|here)|(?:close|closest|nearest|next)\s+to\s+(?:me|here)|close\s*by|near\s*by|close\s+at\s+hand)\b/gi;
+const NEAREST_IT = /\b(?:nearest|closest)\s+(?:to|by)\s+(?!me\b|here\b)/i;
+function nearestSaid(asked) {
+  // "nearest to the pond" is said as "near the pond", nearest it first
+  if (NEAREST_IT.test(asked)) return { nearest: false, words: String(asked).replace(NEAREST_IT, 'near ') };
+  const said = String(asked ?? ''), left = said.replace(NEAR_ME, ' ').trim(), by = left !== said.trim();
+  return { nearest: by || NEAREST.test(said), words: by && tokensOf(left).length ? left : asked };
+}
+/** Of what `w`'s thing gives now, what comes into the asker's hand: a counter gives coffee; a laying site that makes a campfire is none. */
+const handed = (w) => (w.given ?? []).filter((g) => g.hand);
+/** soulsimulation/soulsimulation#12044: whether a row is of the sort the words `q` ask for (`h` the word wanted, `head` it as said): `sort`, by the last word of its
+ *  name or kind, or because it gives that into the hand now; `kind`, whether its kind or what it gives says every word, so the words are a sort's name. */
+function sortOf(q, h, row, w, head) {
+  if (row.scale === 'soul' || row.members) return { sort: false, kind: false };
+  // a cup_of_coffee is a cup, and coffee
+  const said = plain(row.kind).replace(/^.*:/, '').replaceAll('_', ' '), all = (words) => q.every((t) => hit(t, words, false));
+  const given = handed(w).flatMap((g) => g.words), gives = hit(h, given, false), kind = [said, fold(said).split(WHERE_SAID)[0]].some((s) => { const last = tokensOf(s).filter((t) => !/^\d+$/.test(t)).at(-1); return last !== undefined && sameHead(last, h, head); });
+  return { sort: gives || kind || w.heads.some((n) => sameHead(n, h, head)), kind: (kind && all(w.kind)) || (gives && all(given)) };
+}
+/** The postures a body takes in a thing (`verbsOf`). */
+const POSTURES = ['sit', 'lie'];
+/**
+ * soulsimulation/soulsimulation#12044: `out` (best first) with those of the sort asked for nearest first: `{ out, of, alike }`, the first `of` rows being
+ * those (0 when a certain one or none leads), `alike(row)` whether one of them fits just as the first does. What bears just the
+ * name said stays before them; not where other things' kind, or what they give, is that word and the name is only the sort's too: its
+ * own kind says it, or several are called just so.
+ * A row standing in a place the words name whole ("the chair in eden house 3") comes before one that has the words by parts.
+ * Asked by what to do (`use`), what is taken or in a hand comes after what is free. `nearest`: the distance alone tells.
+ */
+function nearFirst(out, { nearest, q, use, reached }) {
+  const can = (r) => r.fit && !r.part && !r.after && r.s < 1000, sorts = out.filter((r) => can(r) && (r.fit.sort || r.fit.full));
+  const common = nearest || sorts.some((r) => !r.fit.full && r.fit.kind && (r.row.scale ?? 'thing') === 'thing');
+  const nearer = (a, b) => (a.m === b.m ? order(a, b) : a.m - b.m), called = sorts.filter((r) => r.fit.full), own = (r) => r.row.scale === 'soul' || !common || (!nearest && called.length === 1 && !r.fit.kind);
+  const certain = called.filter(own).sort(nearer);
+  let group = sorts.filter((r) => !certain.includes(r));
+  // asked for the nearest where no name or kind ends on the word: those that hold every word themselves
+  if (nearest && !group.length) group = out.filter((r) => can(r) && r.row.scale !== 'soul' && q.every((w) => CALLED.has(fieldOf(w, r.w))));
+  if (!group.length) return { out, of: 0 };
+  const whole = group.some((r) => r.fit.placed) ? (r) => (r.fit.placed || q.every((w) => fieldOf(w, { ...r.w, up: [] })) ? 0 : 1) : () => 0;
+  const busy = use && !nearest ? (r) => ((r.w.states ?? []).some((s) => s.word === 'taken' || s.word === 'held') ? 1 : 0) : () => 0;
+  const by = new Map(group.map((r) => [r, [whole(r), busy(r), nearest ? 0 : reached(r)]])), fits = (a, b) => by.get(a).findIndex((v, i) => v !== by.get(b)[i]);
+  group.sort((a, b) => { const i = fits(a, b); return i >= 0 ? by.get(a)[i] - by.get(b)[i] : nearer(a, b); });
+  // the thing before the room or building it is in (`heldFirst`)
+  if (!nearest) group = [...heldFirstOf(group.slice(0, HELD_READ), q), ...group.slice(HELD_READ)];
+  const most = Math.max(...group.map((r) => r.s)), mine = new Set([...certain, ...group]);
+  const above = nearest ? [] : out.filter((r) => !mine.has(r) && (r.s >= 1000 || (r.s >= 50 && r.s > most)));
+  const lead = [...certain, ...above], first = group[0], close = first.m + Math.max(SPREAD_MIN_M, first.m), alike = (r) => fits(r, first) < 0 && (r.s === first.s || r.m <= close);
+  // a Soul the words fit just as well ("the light", of a hall light and Mark Light) is as good an answer as before
+  const souls = use || nearest || lead.length ? [] : out.filter((r) => r.row.scale === 'soul' && r.s === first.s && !mine.has(r));
+  for (const r of souls) { mine.add(r); by.set(r, by.get(first)); }
+  if (souls.length) { const k = group.findIndex((r) => !alike(r)); group.splice(k < 0 ? group.length : k, 0, ...souls); }
+  for (const r of lead) mine.add(r);
+  return { out: [...lead, ...group, ...out.filter((r) => !mine.has(r))], of: lead.length ? 0 : group.length, alike };
+}
+/** How many of the nearest are read for which stands in which. */
+const HELD_READ = 60;
+/** The fields that say what a thing is called or is. */
+const CALLED = new Set(['name', 'id', 'alias', 'kind', 'gives', 'use']);
 
 /** souls#7205: how much further than the nearest free row a row may be and still count as about as near: the nearest's
  *  own distance again, and at least this many metres. */
@@ -1369,9 +1461,9 @@ function whyOf(q, w, up, inside, does, is) {
       : f === 'doing' ? (w.soul?.activity ?? []).find((a) => hit(word, tokensOf(a.word)))?.word ?? w.act?.word ?? word
       : f === 'member' ? (w.act?.members ?? []).find((n) => hit(word, tokensOf(n))) ?? word : word;
     // what an act of it gives, with the act: `gives: cup of coffee (take)`
-    const of = (list) => (w.soul ? undefined : list?.find((g) => hit(word, g.words) || hit(word, g.does, false))), now = f === 'gives' || f === 'lets' ? of(w.given) : undefined, gone = f === 'what' || f === 'card' ? of(w.gone) : undefined, gives = now ?? gone;
+    const of = (list) => (w.soul ? undefined : list?.find((g) => hit(word, g.words) || hit(word, g.does, false))), about = f === 'what' || f === 'card', now = f === 'gives' || f === 'lets' ? of(w.given) : about ? of(w.others) : undefined, gone = about && !now ? of(w.gone) : undefined, gives = now ?? gone;
     // #6456: a word in a Soul's own line is named as the line's, never as what it is
-    const key = gives ? 'gives' : f === 'what' && w.soul ? 'line' : WHY[f], says = gives ? `${gives.name} (${gives.verb})${gone ? ', none left now' : ''}` : said;
+    const key = gives ? 'gives' : f === 'what' && w.soul ? 'line' : WHY[f], says = gives ? `${gives.name} (${gives.verb})${gone ? (gone.over ? ', not now' : ', none left now') : ''}` : said;
     if (!by.has(key)) by.set(key, []);
     if (!by.get(key).includes(says)) by.get(key).push(says);
   }

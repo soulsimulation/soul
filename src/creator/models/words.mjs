@@ -125,6 +125,10 @@ export const WORDS = {
     found: (f) => `${cap(material(f))} takes no light: it would be as bright at night as at noon.`,
     true: "The tool lets it take the world's light.",
   },
+  'material.unsaid': {
+    found: (f) => `${cap(material(f))} does not say whether it is metal, and by the letter that means bare metal, nearly black indoors.`,
+    true: 'The tool takes it as plain and dull. If it is metal, write a metallicFactor of 1 and a roughness.',
+  },
   'normals.missing': {
     found: () => 'The file does not say how its surfaces are meant to catch the light; they would look faceted.',
     true: 'The tool works it out from the shape: soft where it bends gently, sharp at edges.',

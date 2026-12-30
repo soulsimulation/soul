@@ -255,8 +255,9 @@ export function inSight(rows, me) {
  * `metres(row)` how far a row is from my body (undefined when the copy does not place it): then the room's things go nearest first, each `<name> (<id>, <n> m)`.
  * `events`: the posted events on now or starting soon that this Soul can join (`../schedule/world.mjs` `eventsSoon`), as
  * `events_soon`, and how many more there are (`eventsMore`), said in `left`; `ended`: those that ended lately (`eventsEnded`), as `events_ended`.
+ * `noLine`: the lines on the buses and trains near that go nowhere, the nearest first (`../check/no-line.mjs` `standing`), as `no_line`: the first is always said, at least `short`.
  */
-export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], eventsMore = 0, ended = [], now, ride, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
+export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], eventsMore = 0, ended = [], noLine = [], now, ride, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
@@ -301,6 +302,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     ...(events.length ? { events_soon: events } : {}),
     // #8522: the events that ended lately (`eventsEnded`): what was held there is no longer theirs
     ...(ended.length ? { events_ended: ended } : {}),
+    ...(noLine.length ? { no_line: noLine.map((l) => l.line) } : {}),
     ...(work.length ? { work: work.slice(0, WORK_SHOWN) } : {}),
     ...said,
     ...(near.length ? { souls_near: near } : {}),
@@ -328,6 +330,8 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const first = things.slice(0, HERE_KEPT), unsaid = [];
   first.forEach(show);
   const over = () => size() > most - reserve, make = () => first.length > 0 && over();
+  while (make() && out.no_line?.length > 1) out.no_line.pop();
+  if (make() && out.no_line) out.no_line = [noLine[0].short];
   if (make() && out.to_join) {
     out.to_join = [...out.to_join];
     for (let i = out.to_join.length - 1; i >= 0 && make(); i--) out.to_join[i] = shortJoin(out.to_join[i]);

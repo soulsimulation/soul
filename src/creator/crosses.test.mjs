@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#11484: a large thing across a path, in water or at a door is told so, with clear ground near.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { crosses, NAMED_MOST, withClearGround, withCrosses } from './crosses.mjs';
+import { clearOutside, crosses, NAMED_MOST, withClearGround, withCrosses } from './crosses.mjs';
 import { cutOut } from './plan-geometry.mjs';
 import { copySpace, overlap } from './space.mjs';
 
@@ -131,4 +131,16 @@ test('a large thing among the trees of a wood is told so, with the way to take t
     assert.equal(asked.crosses[0].over[0].fix, undefined);
     assert.match(asked.warning, /which may reach into it; if it isn't meant to/);
   } finally { land.splice(land.indexOf(wood), 2); }
+});
+
+test('the nearest clear ground outside for a thing in a room, however it is turned: off the house, its door, the path and any floor', () => {
+  const plan = copySpace(structuredClone(land)), entryOf = (k) => KINDS[String(k).split('@')[0]], find = (kind, open = () => true) => clearOutside(entryOf(kind), 'r-1', [1000, 0, 1000], { plan, entryOf, open });
+  const { at: [x, z], distance } = find('eden:boat'), half = Math.hypot(1.5, 2.5), [px, pz] = plan.pointOf('r-1', [1000, 0, 1000]);
+  assert.ok(Math.abs(x + 35) >= 3.9 + half - 0.05 || Math.abs(z - 40) >= 3.9 + half - 0.05, `${x},${z} is off the house whichever way it faces`);
+  assert.ok(Math.abs(distance - Math.hypot(x - px, z - pz)) < 0.06);
+  assert.ok(find('eden:boat', (a) => a > -20_000).at[0] > -20, 'only where the ground lies open');
+  assert.equal(find('eden:boat', () => false), null);
+  const twice = clearOutside(entryOf('eden:boat'), 'r-1', [1000, 0, 1000], { plan, entryOf, open: () => true, scale: 2_000_000 });
+  assert.ok(Math.abs(twice.at[0] + 35) >= 3.9 + 2 * half - 0.05 || Math.abs(twice.at[1] - 40) >= 3.9 + 2 * half - 0.05, `${twice.at} has room for it at twice its size`);
+  assert.equal(clearOutside(undefined, 'r-1', [0, 0, 0], { plan, entryOf, open: () => true }), null, 'a thing with no shape');
 });

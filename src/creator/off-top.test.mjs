@@ -154,6 +154,8 @@ test('the most an answer names, the rest counted; the words name the first comma
   for (let i = 0; i < 20; i++) { rows[`c${i}`] = { parent: 'desk', kind: 'cup', pos: um(0, 0.75, 0), fields: {} }; ops.push(move(`c${i}`, i / 10 - 1, 0.75, 2)); }
   const many = await off(ops, rows);
   assert.deepEqual([many.things.length, many.more], [16, 4]);
+  const ids = { ok: true, off_top: ['1-7'] };
+  assert.equal(withOffTop(ids, 'ada'), ids, 'the bare ids `define --instead` names are left as they are');
   const all = withOffTop({ ok: true, off_top: many.things, off_top_more: many.more }, 'ada');
   assert.match(all.warning, /^nothing is under 20 things there, beside what each stood on, 0\.75 m up; .*, and the first 16 have a fix$/);
   const one = withOffTop({ ok: true, warning: 'before', off_top: await things(move('cup', 0, 0.75, 1)) }, 'ada');

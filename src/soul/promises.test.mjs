@@ -231,6 +231,27 @@ test("words over the limit are refused whole, for a promise and for the owner's 
   assert.deepEqual(h.log(), before);
 });
 
+// soulsimulation/soulsimulation#11814: a reminder lost its condition, "only after the display lights up", and was said to be kept.
+test("a note of one's own is kept whole or not at all, and a line said again is one line", (t) => {
+  const END = " Only after the display lights up.", words = (n, w = "sit down and look at the view ") => w.repeat(20).slice(0, n - END.length - 1).trimEnd().padEnd(n - END.length, "x") + END;
+  const h = home(t), selves = () => readFileSync(join(h.soulDir, "memory", "self.md"), "utf8").split("\n").filter((l) => l.includes("display"));
+  assert.equal(h.remember("--self", "Look again." + END).lines, 1);
+  assert.equal(h.remember("--self", words(200)).lines, 2, "the limit itself");
+  assert.equal(h.remember("--self", words(200, "am See sitzen, übers Wasser schauen ")).lines, 3, "letters of more than one byte count as one");
+  assert.ok(selves().length === 3 && selves().every((l) => l.endsWith(END)), "each with its condition, as a session after this one reads it");
+  assert.ok(h.brief().includes("Only after the display lights up."), "and in what a new session starts with");
+  const before = h.log();
+  assert.throws(() => h.remember("--self", words(201)), { code: "words-too-long", message: /is 201 characters, and one holds 200: nothing was kept\. Shorten it, or split it into two lines, each with its own condition/ });
+  assert.throws(() => h.remember("--person", LUND, words(301)), { code: "words-too-long" });
+  assert.throws(() => h.remember("--goal", "view", words(301)), { code: "words-too-long" });
+  assert.throws(() => h.remember("--goal", "view", "See the view.", "--next", words(161)), { code: "words-too-long", limit: 160 });
+  assert.deepEqual(h.remember("--self", words(200)), { remembered: "self", lines: 3, note: "you had this line already" });
+  assert.deepEqual(h.log(), before, "nothing of these was kept, and nothing twice");
+  for (let k = 0; k < 17; k++) h.remember("--self", `Line ${k}.`);
+  const full = h.remember("--self", "The newest.");
+  assert.deepEqual([full.lines, full.dropped, full.dropped_lines], [20, 1, ["Look again." + END]], "a full list says which line made room");
+});
+
 test("what a Soul proposes about itself never lands in the owner's pinned section", async (t) => {
   const PINNED = "## Pinned\n- Never lend the boat.\n", ABOUT = "# Wren\n\nA quiet gardener.\n", VOICE = "## Voice\nPlain.\n";
   const files = { last: `${ABOUT}\n${PINNED}`, "last, no newline": `${ABOUT}\n${PINNED}`.trimEnd(), "the heading alone, last": `${ABOUT}## Pinned`, "last, with a part of its own": `${ABOUT}\n${PINNED}### Also\n- Never at night.\n`,

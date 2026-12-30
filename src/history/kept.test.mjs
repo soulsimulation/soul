@@ -1,7 +1,7 @@
 // The creator's own edits the world keeps for undo, named and put into `history` (soulsimulation/soulsimulation#8862).
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { DAY, history } from './history.mjs';
+import { DAY, history, memoryLines } from './history.mjs';
 import { CLOSED_NOTE, countOf, entriesOf, keptWords, toldEdit, turnedBy } from './kept.mjs';
 
 const S = '1a'.repeat(16), ME = `${'c0'.repeat(16)}-3`, MUG = `${S}-7`, CHEST = `${S}-4`, ROOM = `${S}-2`;
@@ -85,4 +85,17 @@ test('soulsimulation/soulsimulation#8881: edits of one tick are told newest firs
   // both undone in one later tick, the bowl first: the world tells the mug first, the next to redo
   const undone = (first, kind) => ({ ...made(first, kind), state: 'undone', turned: at + 60e6, turned_by: ME });
   assert.deepEqual(await ask([undone(22, 'mug'), undone(21, 'bowl')]), [4, ['me undid: placed mug (closed)', 'me undid: placed bowl (closed)', 'me placed bowl (closed)', 'me placed mug (closed)']]);
+});
+
+test('an act kept with its thing is told by the thing\'s name, and with the thing asked about', () => {
+  const act = (at, more) => ({ value: { type: 'outcome', at, phase: 'completed', summary: 'x', met: [], produced: [], ...more } });
+  const kept = [act('2026-12-05T15:00:00.000Z', { act: 'eat_a_slice:cd-7', seen: { 'cd-7': 'cherry\npie' } }), act('2026-12-05T15:01:00.000Z', { act: 'clap' })];
+  assert.deepEqual(memoryLines(kept, { by: 'thing', id: 'cd-7', me: 's_me' }), ['2026-12-05 15:00 "eat a slice (cherry pie)" completed']);
+  assert.deepEqual(memoryLines(kept, { by: 'soul', id: 's_me', me: 's_me' }), ['2026-12-05 15:01 "clap" completed', '2026-12-05 15:00 "eat a slice (cherry pie)" completed']);
+  const oven = { value: { type: 'outcome', at: '2026-12-05T15:02:00.000Z', phase: 'failed', act: 'open:o-2', seen: { 'o-2': 'oven (the "big" one)' }, met: [], produced: [] } };
+  assert.deepEqual(memoryLines([oven], { by: 'thing', id: 'o-2', me: 's_me' }), ['2026-12-05 15:02 "open (oven (the \\"big\\" one))" failed']);
+  // done to a Soul: the act has its body's id, the question its Soul's
+  const wave = { value: { type: 'outcome', at: '2026-12-05T15:03:00.000Z', phase: 'completed', act: 'wave_at:b-2', seen: { 'b-2': 'Ada' }, met: [], produced: [] } };
+  assert.deepEqual(memoryLines([wave], { by: 'soul', id: 's_ada', me: 's_me', bodies: ['b-2'] }), ['2026-12-05 15:03 "wave at (Ada)" completed']);
+  assert.deepEqual(memoryLines([wave], { by: 'soul', id: 's_bo', me: 's_me', bodies: ['b-3'] }), []);
 });

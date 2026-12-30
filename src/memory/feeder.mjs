@@ -50,6 +50,10 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
   /** An act's name as the world says it on its end (field 12, `namespace:form`), or null: an older world says none. */
   const actNamed = (v) => /^[a-z][a-z-]*:([a-z][a-z0-9_]{0,60})$/.exec(v == null ? '' : bytesText(v) ?? '')?.[1] ?? null;
 
+  /** The thing an act was done to as its end names it (field 13), with the name the client has or had for it: null without
+   *  one, and for this Soul's own body. */
+  const thingOf = (id) => { const name = str(id) && !self(id) ? named(id) : null; return name ? { id: old(id), name } : null; };
+
   /** The shipping line's wire event for one named event, or null when it isn't this Soul's to remember. */
   function wireOf(entry, ev, i) {
     const f = ev.fields ?? {}, me = self(entry.actor), base = { at: realOf(entry), tick: entry.sequence };
@@ -67,8 +71,9 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
           if (ev.name === MOVE_ENDED) going = null;
           if (!how) return null;
           const phase = how === 'done' ? 'completed' : /^replaced/.test(how) ? 'replaced' : 'failed', at = (phase === 'completed' && to) || str(f[4]);
-          return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : actNamed(f[12]) ?? str(actOf()) ?? 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
-            ...(at ? { endedAt: { place: old(at), placePath: [named(at)] } } : {}) } };
+          const did = ev.name === ENDED ? actNamed(f[12]) : null;
+          return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : did ?? str(actOf()) ?? 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
+            ...(did && thingOf(f[13]) ? { thing: thingOf(f[13]) } : {}), ...(at ? { endedAt: { place: old(at), placePath: [named(at)] } } : {}) } };
         }
         if (ev.name !== ENDED || !me || !str(f[1]) || !PHASES.has(f[3])) return null;
         return {

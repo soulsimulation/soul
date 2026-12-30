@@ -89,3 +89,13 @@ test('#11684: from a low floor into a room it belongs to the room; beside the fl
   assert.deepEqual(await to(61, 32), [{ id: 'seat', of: 'slab', in: 'kitchen', at: [-2, 1], where: 'in kitchen of house' }]);
   assert.deepEqual([await to(10, 0), await to(1, 1)], [[], []]);
 });
+
+test('#11484: a thing moved round a house stays the ground\'s, and one that a room had is given back; one that is partly in it goes in', async () => {
+  const wall = (x, z, w, d) => [x, z, w, d, 0, 0, 2800], round = [wall(-8000, 0, 300, 8000), wall(8000, 0, 300, 8000), wall(0, 8000, 8000, 300)];
+  const to = async (solids, op, more) => (await offFloor([op], { all: town(more), lift: async () => () => 0, called: (id) => id, entryOf: () => ({ geometry: { solids_mm: solids } }) })).things;
+  assert.deepEqual(await to(round, move('chair', 60, 0, 0, STOOD)), []);
+  assert.deepEqual((await to([...round, wall(0, 0, 200, 200)], move('chair', 60, 0, 1, STOOD))).map((t) => t.in), ['kitchen']);
+  const pot = { pot: thing('kitchen', -1, 0, 0) };
+  assert.deepEqual(await to(round, move('pot', -0.5, 0, 0), pot), [{ id: 'pot', of: 'kitchen', in: 'g', at: [60, 0.5], where: 'on the open ground' }]);
+  assert.deepEqual(await to([wall(0, 0, 200, 200)], move('pot', -0.5, 0, 0), pot), []);
+});

@@ -31,7 +31,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, join } from 'node:path';
-import { addressOf, pairAddress } from './address.mjs';
+import { addressOf, markIn, pairAddress } from './address.mjs';
 import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { heldNote, isHeld, moveHeld, readHeld, removeHeld, whileGoing, whileHeld } from '../home/held.mjs';
 import { CREDENTIALS, Refused, readJson, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
@@ -170,13 +170,13 @@ export const CREATOR_WORDS = {
  * A world creator's `god pair <url> --creator <grant>` is the same with `creator` (its grant) and CREATOR_WORDS.
  */
 export async function pairAsk({ home, url, name, label, creator, soul, force = false, look, lookRefused, words = SOUL_WORDS, say = () => {}, now = Date.now }) {
-  const address = await pairAddress(url);
+  const { url: at, mark } = markIn(url), address = await pairAddress(at);
   // #6304 G4: a world creator's request is kept per world, so asking godmode in Eden and then Mars keeps both
   const file = creator ? godFile(address.world) : FILE;
   mustKeep(home); // before the home's own request file, so the refusal names the folder
   // souls#6415: one home serves every chat on the machine, so two pairs at once ask in turn, never both
   const release = asking(home, file);
-  try { return await asked1({ home, address, url, file, name, label, creator, soul, force, look, lookRefused, words, say, now }); } finally { release(); }
+  try { return await asked1({ home, address, url: at, mark, file, name, label, creator, soul, force, look, lookRefused, words, say, now }); } finally { release(); }
 }
 
 /**
@@ -210,7 +210,7 @@ function asking(home, file) {
   }
 }
 
-async function asked1({ home, address, url, file, name, label, creator, soul, force, look, lookRefused, words, say, now }) {
+async function asked1({ home, address, url, mark, file, name, label, creator, soul, force, look, lookRefused, words, say, now }) {
   let held = waitingIn(home, file);
   busy(held);
   const same = held?.secret && held.world === address.world && held.directory === address.directory;
@@ -231,6 +231,8 @@ async function asked1({ home, address, url, file, name, label, creator, soul, fo
   // #6304 A3: asked afresh for the same world, the new request supersedes the old one at the directory (its card says
   // "Replaced"), proved by the old request's secret, which goes only to the directory that issued it.
   const replaces = same ? held.secret : undefined;
+  // soulsimulation/soulsimulation#11909: a request that asks again for the one that ran out is for the same page still
+  mark = creator ? undefined : mark ?? (same ? held.mark : undefined);
   // The same world's young request is given again (the same code); #6304 G2: --force no longer asks afresh.
   if (held && !(young && same && (held.creator ?? null) === (creator ?? null))) held = null;
   if (held) name = held.name ?? undefined;
@@ -242,11 +244,11 @@ async function asked1({ home, address, url, file, name, label, creator, soul, fo
   }
   let asked;
   await pair({
-    home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), ...(soul ? { soul } : {}), ...(look ? { look } : {}), force: !!force, replaces, now, until: now(),
+    home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), ...(soul ? { soul } : {}), ...(look ? { look } : {}), ...(mark ? { mark } : {}), force: !!force, replaces, now, until: now(),
     onAsked: ({ secret, link, code, interval, polled, lookRefused: refused, lookKept }) => {
       const reason = lookRefused ?? refused ?? (look && !lookKept ? 'look-unconfirmed: the directory did not confirm this look' : undefined);
       const receipt = reason ? { look_refused: reason } : lookKept ? { look: 'kept' } : {};
-      keep(home, { ...address, url, label, name: name ?? null, ...(creator ? { creator } : {}), ...(force ? { force: true } : {}), secret, link, code, interval, polled, asked: polled, pid: null, ...receipt }, file);
+      keep(home, { ...address, url, ...(mark ? { mark } : {}), label, name: name ?? null, ...(creator ? { creator } : {}), ...(force ? { force: true } : {}), secret, link, code, interval, polled, asked: polled, pid: null, ...receipt }, file);
       writeFileSync(join(home, LOG), '', { mode: 0o600 });
       log(home, { ok: true, step: 'approve', link, code });
       // souls#7561: the directory kept the look for the Soul's birth, or named why not (the pairing goes on)

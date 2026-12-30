@@ -110,6 +110,9 @@ test('souls#7174: a line that needs a turn carries its command (`try`); news car
   assert.equal(needsTurn(lineOf({ kind: 'answer', sequence: 41, answer: 2, reason: 'claim-taken' }, ctx)), false);
   assert.equal(needsTurn(lineOf({ kind: 'answer', sequence: 40, answer: 4, reason: 'completed' }, ctx)), false);
   assert.equal(needsTurn(lineOf({ kind: 'answer', sequence: 40, answer: 4, reason: 'blocked' }, ctx)), true, 'resolved, not achieved');
+  // Got up, and still on the way to where it will stand: the end of the rise says so.
+  assert.equal(lineOf({ kind: 'answer', sequence: 40, answer: 1 }, { ...ctx, landing: (s) => (s === 40 ? 'getting off: the world is still taking you to where you will stand' : null) }).landing, 'getting off: the world is still taking you to where you will stand');
+  assert.ok(!('landing' in lineOf({ kind: 'answer', sequence: 41, answer: 1 }, ctx)));
   // Every plan hand-back says what it asks; an invitation its answer; the connection's news nothing.
   const plan = (what) => wakeLine({ wakeId: 'w', rule: 'plan:p1', why: 'x', plan: { id: 'p1', status: what === 'finished' ? 'done' : 'paused', what } });
   for (const what of ['refused', 'overdue', 'unconfirmed']) assert.deepEqual([plan(what).kind, plan(what).try], ['plan', 'plan go | plan go --skip | plan stop'], what);

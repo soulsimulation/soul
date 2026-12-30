@@ -68,7 +68,10 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
   const boxOf = (d) => {
     const box = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
     d.obj.updateWorldMatrix?.(true, true);
-    for (const [geometry, ...ms] of shapesOf(d)) grow(box, geometry, ...ms);
+    // many of one shape in one mesh (an orchard's trees): its own place is the land's middle, and each has a place in it
+    const M = c.matrixWorld?.constructor, many = d.inst || !M ? [] : (() => { const out = []; d.obj.traverse((o) => { if (o.isInstancedMesh && o.count > 0) out.push(o); }); return out; })();
+    for (const o of many) { const m = new M(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); grow(box, o.geometry, m, o.matrixWorld); } }
+    for (const [geometry, ...ms] of shapesOf(d)) if (!many.some((o) => o.geometry === geometry)) grow(box, geometry, ...ms);
     return box.hi[0] >= box.lo[0] ? box : null;
   };
   const under = new Map(); for (const n of world.nodes.values()) if (n.parent) (under.get(n.parent) ?? under.set(n.parent, []).get(n.parent)).push(n.id);
@@ -92,17 +95,29 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     if (late) waits.push(id);
     if (box) things.push({ id, ...box }); else if (!late) unseen.push(id);
   }
-  const at = (id) => { const m = world.frame(keyed(id)).elements; return [m[12], m[13], m[14]]; };
+  const within = ([x, z], ring) => { let yes = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, az] = ring[i], [bx, bz] = ring[j]; if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) yes = !yes; } return yes; };
+  const laid = (n, m, x, z) => { const [a, , b, , , , , , d, , e, , px, , pz] = m; return [px + (a * x + d * z) / 1000, pz + (b * x + e * z) / 1000]; };
+  // what is laid over the land (a pond, a path) has its own place at the land's middle: it is where its outline or its line lies
+  const at = (id) => {
+    const n = world.nodes.get(keyed(id)), m = world.frame(keyed(id)).elements, ring = (n?.outline?.length > 2 ? n.outline : n?.line?.length ? n.line : []).map(([x, z]) => laid(n, m, x, z));
+    if (!ring.length) return [m[12], m[13], m[14]];
+    const mid = [0, 1].map((i) => (Math.min(...ring.map((p) => p[i])) + Math.max(...ring.map((p) => p[i]))) / 2), [x, z] = !(n.outline?.length > 2) ? ring[ring.length >> 1] : within(mid, ring) ? mid : ring[0];
+    return [x, /:ground(@|$)/.test(world.nodes.get(n.parent)?.kind ?? '') ? layer.groundAt?.(x, z) ?? m[13] : m[13], z];
+  };
   if (around) { const [x, z, w] = around, y = layer.groundAt?.(x, z) ?? 0, r = w / 2; things.push({ id: `${x},${z}`, lo: [x - r, y - 0.5, z - r], hi: [x + r, y + Math.min(4, r), z + r],
     // land is seen where its ground is: in the middle, and half way to each side
     of: [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, k]) => { const p = [x + (i * r) / 2, 0, z + (k * r) / 2]; p[1] = (layer.groundAt?.(p[0], p[2]) ?? y) + 0.3; return { lo: p, hi: p }; }) }); }
   if ((waits.length && !anyway) || (!things.length && !unseen.length)) return { waits, unseen };
-  // what nothing is drawn for on its own (a hill, a pond, an area) is seen by where it is, from 24 m
+  // what nothing is drawn for on its own (a hill, a pond, an area) is seen by where it is, from 24 m: a box round its spot, no size of its own (`bare`)
   const boxes = things.length ? things : unseen.map((id) => { const p = at(id); return { id, lo: [p[0] - 9, p[1] - 1, p[2] - 9], hi: [p[0] + 9, p[1] + 3, p[2] + 9] }; });
+  const bare = things.length ? {} : { bare: true };
+  // a room is not drawn itself, only what stands in it: how large it is says its floor's outline, in its own frame, so turned or not
+  const asked = ids.length === 1 ? world.nodes.get(keyed(ids[0])) : null, floor = /:room(@|$)/.test(asked?.kind ?? '') && asked.outline?.length > 2 ? asked.outline : null;
+  const area = floor ? { area: [0, 1].map((i) => Math.round((Math.max(...floor.map((p) => p[i])) - Math.min(...floor.map((p) => p[i]))) / 100) / 10) } : {};
   const lo = [0, 1, 2].map((i) => Math.min(...boxes.map((b) => b.lo[i]))), hi = [0, 1, 2].map((i) => Math.max(...boxes.map((b) => b.hi[i])));
   const half = ((c.fov ?? 45) * Math.PI) / 360, others = [];
   const crosses = (b, p, q) => { let t0 = 0, t1 = 1; for (let i = 0; i < 3; i++) { const d = q[i] - p[i]; if (Math.abs(d) < 1e-9) { if (p[i] < b.lo[i] || p[i] > b.hi[i]) return false; continue; } const u = (b.lo[i] - p[i]) / d, w = (b.hi[i] - p[i]) / d; t0 = Math.max(t0, Math.min(u, w)); t1 = Math.min(t1, Math.max(u, w)); if (t0 > t1) return false; } return true; };
-  if (person) return { waits, unseen, count: boxes.length, size: lo.map((v, i) => Math.round((hi[i] - v) * 10) / 10), ...standing() };
+  if (person) return { waits, unseen, ...bare, ...area, count: boxes.length, size: lo.map((v, i) => Math.round((hi[i] - v) * 10) / 10), ...standing() };
   // what else stands round here (`world`: the ground, and what is laid along or over it, a wall by its line, a hedge, scattered plants: not counted), by the box it is drawn in: a roof hides what stands behind it, a bench does not
   const reach = 2.5 * Math.hypot(...lo.map((v, i) => hi[i] - v)) + 30, center = lo.map((v, i) => (v + hi[i]) / 2);
   for (const [key, d] of built) if (!mine.has(key) && !d.world && d.obj?.matrixWorld && others.length < 1_500) {
@@ -174,11 +189,9 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
    */
   function standing() {
     const EYE = 1.6, HIGH = 1.8, KNEE = 0.25, WIDE = 0.25, FEW = 12, mid = lo.map((v, i) => (v + hi[i]) / 2), M = c.matrixWorld?.constructor;
-    const within = ([x, z], ring) => { let yes = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, az] = ring[i], [bx, bz] = ring[j]; if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) yes = !yes; } return yes; };
-    const laid = (n, m, x, z) => { const [a, , b, , , , , , d, , e, , px, , pz] = m; return [px + (a * x + d * z) / 1000, pz + (b * x + e * z) / 1000]; };
     const nameOf = (n) => [n?.placeName, n?.name].find((w) => w && !/^n:[0-9a-f]+$/.test(w)) ?? String(n?.kind ?? 'thing').replace(/@.*$/, '').replace(/^.*:/, '').replace(/_/g, ' ');
     // the world's walked floors, its rooms, and its walls and posts, as it has them
-    const floors = [], rooms = [], walls = [], asked = ids.length === 1 ? world.nodes.get(keyed(ids[0])) : null, ground = [...world.nodes.values()].find((n) => /:ground(@|$)/.test(n.kind))?.id;
+    const floors = [], rooms = [], walls = [], ground = [...world.nodes.values()].find((n) => /:ground(@|$)/.test(n.kind))?.id;
     const near = (x, z, far) => Math.hypot(x - mid[0], z - mid[2]) < far, span = Math.max(hi[0] - lo[0], hi[2] - lo[2]) + 40, at = person.at ? Math.hypot(person.at[0] - mid[0], person.at[1] - mid[2]) : 0;
     for (const n of world.nodes.values()) {
       const surfaces = n.surfaces?.length ? n.surfaces : null, room = /:room(@|$)/.test(n.kind) && n.outline?.length > 2, solids = n.solids?.length ? n.solids : null;
@@ -303,7 +316,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       if (!best) return { blocked: null };
     }
     const inRoom = rooms.find((r) => Math.abs(r.y - best.y) < 0.6 && within([best.x, best.z], r.ring)), turned = ((Math.atan2(best.z - target[2], best.x - target[0]) * 180) / Math.PI + 360) % 360;
-    return { eye: best.eye, target: best.target, metres: Math.round(best.metres * 10) / 10, seen: best.seen, framed: best.framed, stands: { at: [best.x, best.z].map((v) => Math.round(v * 100) / 100), y: Math.round(best.y * 100) / 100, over: Math.round((best.y - (layer.groundAt?.(best.x, best.z) ?? best.y)) * 100) / 100, ...(inRoom ? { room: word(inRoom.id) } : {}), ...(best.of ? { of: word(best.of) } : {}) },
+    return { eye: best.eye, target: best.target, metres: Math.round(best.metres * 10) / 10, seen: best.seen, framed: best.framed, ...(room ? { room: true } : {}), stands: { at: [best.x, best.z].map((v) => Math.round(v * 100) / 100), y: Math.round(best.y * 100) / 100, over: Math.round((best.y - (layer.groundAt?.(best.x, best.z) ?? best.y)) * 100) / 100, ...(inRoom ? { room: word(inRoom.id) } : {}), ...(best.of ? { of: word(best.of) } : {}) },
       ...(best.metres > 0.5 ? { from: ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round(turned / 45) % 8] } : {}), behind: [...best.hides].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => word(id)) };
   }
   const { others: sides, ...whole } = stand(lo, hi, 3, boxes);
@@ -312,7 +325,7 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
   const bulk = (b) => Math.hypot(...b.lo.map((v, i) => b.hi[i] - v)), one = [...of].sort((a, b) => bulk(b) - bulk(a)).find((b) => boxes.length === 1 || bulk(b) < 0.6 * Math.hypot(...lo.map((v, i) => hi[i] - v))) ?? of[0];
   let { others: _none, ...near } = stand(one.lo, one.hi, 1.6, [one]);
   if (boxes.length === 1) { const to = [near.target[0], one.lo[1] + (one.hi[1] - one.lo[1]) * 0.6, near.target[2]]; near = { ...near, target: to, eye: near.eye.map((v, i) => to[i] + (v - near.target[i]) * 0.55), metres: Math.round(near.metres * 5.5) / 10 }; }
-  return { waits, unseen, count: boxes.length, size: lo.map((v, i) => Math.round((hi[i] - v) * 10) / 10), whole, sides, near: { of: one.id, ...near } };
+  return { waits, unseen, ...bare, ...area, count: boxes.length, size: lo.map((v, i) => Math.round((hi[i] - v) * 10) / 10), whole, sides, near: { of: one.id, ...near } };
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -325,6 +338,9 @@ export const besideOf = (out, word) => `${out.slice(0, -extname(out).length)}-${
 
 /** Why `--from` does not go with a Soul's own eyes. */
 export const EYES_OWN = (name) => `${name} is a Soul, and --eyes shows what it sees from where it is: leave --from out, or \`god look <x,z> --from <x,z>\` for a person's view of that spot`;
+
+/** Of a thing the page gives no drawn shape of its own for: a pond, a hill, an area, a boat that moves by itself. */
+const noShape = (what) => `the page does not tell the shape of ${what}: the picture shows the spot where it is, and may not show it`;
 
 /** One thing of the page's own words for the answer: its id and its name, cleaned. */
 const called = ({ id, name }) => ({ ...(id ? { id } : {}), name: cleanName(name, 64) });
@@ -351,11 +367,13 @@ async function byPerson(o, seen, { page, drawn, out, started, notes, spot, ids, 
   const moved = Math.hypot(...stood.eye.map((v, i) => v - seen.eye[i]));
   if (moved > 0.3) notes.push(`the page moved the camera ${Math.round(moved * 10) / 10} m, to keep it over the ground: not quite what a person there sees`);
   const behind = seen.behind.map(called), names = behind.map((b) => nameSaid(b.name)).join(', '), sees = seen.seen >= 0.95 ? 'all' : seen.seen > 0 ? 'part' : 'nothing';
+  const vague = seen.bare && !seen.room; // a room is seen by its floor, whatever is drawn in it
+  if (vague && sees !== 'nothing') notes.push(noShape(what));
   if (sees === 'nothing') notes.push(behind.length ? `${what} is not in the picture: ${names} ${behind.length > 1 ? 'stand' : 'stands'} in between${o.stand ? '; without --from a spot with a clear view is looked for' : ''}` : `${what} is not in the picture from here`);
-  else if (behind.length) notes.push(`part of ${o.around ? 'the ground there' : 'it'} lies behind ${names}`);
-  else if (sees === 'part') notes.push(o.around ? 'not all of the ground there is in the picture' : 'it is too large to be in the picture whole from there');
+  else if (behind.length) notes.push(`part of ${o.around ? 'the ground there' : vague ? 'that spot' : 'it'} lies behind ${names}`);
+  else if (sees === 'part' && !vague) notes.push(o.around ? 'not all of the ground there is in the picture' : 'it is too large to be in the picture whole from there');
   if (drawn.noCard) notes.push(NO_CARD);
-  return { ok: true, picture: out, ...(spot ? { spot } : o.around ? { at_m: o.around.slice(0, 2) } : { made: seen.count }), stands: { at: spotAt.join(','), floor_m: y, on: of ? called(of) : 'the open ground', ...(room ? { room: called(room) } : {}), ...(over > 0.3 ? { over_ground_m: over } : {}) }, ...(seen.from ? { from: seen.from } : {}), far_m: seen.metres, sees, ...(behind.length ? { in_between: behind } : {}), size_m: seen.size,
+  return { ok: true, picture: out, ...(spot ? { spot } : o.around ? { at_m: o.around.slice(0, 2) } : { made: seen.count }), stands: { at: spotAt.join(','), floor_m: y, on: of ? called(of) : 'the open ground', ...(room ? { room: called(room) } : {}), ...(over > 0.3 ? { over_ground_m: over } : {}) }, ...(seen.from ? { from: seen.from } : {}), far_m: seen.metres, ...(vague && sees !== 'nothing' ? {} : { sees }), ...(behind.length ? { in_between: behind } : {}), ...(seen.area ? { room_m: seen.area } : seen.bare ? {} : { size_m: seen.size }),
     camera: { mode: 'person', is: CAMERAS.person, eye: r1(stood.eye), target: r1(stood.target) }, ...(notes.length ? { note: notes.join('; ') } : {}), at, browser: drawn.browser, ms: Date.now() - started };
 }
 
@@ -395,6 +413,7 @@ export async function takeMade(o, { page, drawn, out, started = Date.now(), kept
   if (!seen?.whole || (spot?.role === 'place' && Math.max(...seen.size) > 80)) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
   if (seen.waits.length) notes.push(`${seen.waits.length} of ${ids.length} not drawn yet: look again in a moment`);
   if (drawn.note) notes.push(drawn.note);
+  if (seen.bare && !seen.area) notes.push(noShape(spot ? nameSaid(spot.name) : 'what you made'));
   if (seen.whole.behind) notes.push(around && !ids.length ? `${seen.whole.all ? 'all' : 'part'} of it lies behind something from the ${seen.whole.from}` : `${seen.whole.behind} of ${seen.count} stand behind something from the ${seen.whole.from}`);
   if (seen.whole.inside) notes.push('walls stand round it: seen from inside, so not all of it may be in the picture');
   if (drawn.noCard) notes.push(NO_CARD);
@@ -412,6 +431,6 @@ export async function takeMade(o, { page, drawn, out, started = Date.now(), kept
   // one browser opened for one look: what costs is the opening, so all sides are taken while it is open
   const near = await shot(seen.near, besideOf(out, 'near')), sides = [];
   for (const v of seen.sides) if (await shot(v, besideOf(out, v.from))) sides.push({ from: v.from, picture: besideOf(out, v.from), ...(v.behind ? { behind: v.behind } : {}) });
-  return { ok: true, picture: out, ...(seen.whole.from ? { from: seen.whole.from } : {}), ...(sides.length ? { sides } : {}), ...(near ? { near: besideOf(out, 'near'), near_of: seen.near.of.replace(/\.(\d+)$/, '-$1') } : {}), ...(spot ? { spot } : o.around ? { at_m: o.around.slice(0, 2) } : o.made ? { made: seen.count } : {}), size_m: seen.size, from_m: [seen.whole.metres, seen.near.metres], camera: { mode: o.around ? 'spot' : 'aimed', is: CAMERAS[o.around ? 'spot' : 'aimed'], ...whole.camera },
+  return { ok: true, picture: out, ...(seen.whole.from ? { from: seen.whole.from } : {}), ...(sides.length ? { sides } : {}), ...(near ? { near: besideOf(out, 'near'), near_of: seen.near.of.replace(/\.(\d+)$/, '-$1') } : {}), ...(spot ? { spot } : o.around ? { at_m: o.around.slice(0, 2) } : o.made ? { made: seen.count } : {}), ...(seen.area ? { room_m: seen.area } : seen.bare ? {} : { size_m: seen.size }), from_m: [seen.whole.metres, seen.near.metres], camera: { mode: o.around ? 'spot' : 'aimed', is: CAMERAS[o.around ? 'spot' : 'aimed'], ...whole.camera },
     ...(notes.length ? { note: notes.join('; ') } : {}), at: whole.at, browser: drawn.browser, ms: Date.now() - started };
 }

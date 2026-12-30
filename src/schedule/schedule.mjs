@@ -101,6 +101,8 @@ export function parseTrigger(text) {
   return { real: realTime(t, 'when-not-a-time') };
 }
 
+/** Characters of a wake's why: the whole of what the turn it wakes is told. */
+const WHY_MOST = 200;
 /** The `do` of an entry: `{acts}`, `{wake}` or `{plan}` (its steps' words; each is read when the plan starts). */
 export function parseDo(text) {
   const [verb, ...rest] = text.trim().split(/\s+/);
@@ -114,7 +116,8 @@ export function parseDo(text) {
   }
   if (verb === 'wake') {
     const why = text.trim().slice(4).trim();
-    if (!why || why.length > 200) throw new Refused('do-wake-why', 'wake <why>, one line');
+    if (!why) throw new Refused('do-wake-why', 'wake <why>, one line');
+    if (why.length > WHY_MOST) throw new Refused('do-wake-why', `wake <why>: at most ${WHY_MOST} characters, yours has ${why.length}. Keep what is to be done and said there; leave out the rest`);
     return { wake: why };
   }
   if (verb !== 'act' || rest.length === 0 || rest.length > ACTS_MOST) throw new Refused('do-not-an-act', `act <act> [...] (1 to ${ACTS_MOST}), or wake <why>`);

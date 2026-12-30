@@ -1,11 +1,11 @@
 # god help kinds
 When: plain shapes of your own (a kit).
 
-- `node ~/.souls/soul.mjs god find <words> [--category c] [--has slot:sit]`: kinds that match, best first, each with
-  why. `recommend <what>`: kinds for each need, an example batch.
+- `node ~/.souls/soul.mjs god find <words> [--category c] [--has slot:sit]`: kinds that match, and
+  why. `recommend <what>`: kinds for each need, a batch.
   `catalog [--category c] [--has ...]`: every kind once; `taxonomy`: categories, what kinds offer.
-  Kinds with no shape yet are in `left_out`; `--undrawn` adds them.
-- Nearly right? `help make`. Looked at closely? `help model`: any shape, real surfaces.
+  `left_out`: kinds with no shape yet; `--undrawn` adds them.
+- Nearly right? `help make`. Seen close? `help model`: any shape, real surfaces.
 - **A kit** is a name and shapes in metres, `y` 0 the ground, `+y` up, front `+z`. A boat:
   ```json
   {"name": "boat", "shapes": [
@@ -18,11 +18,12 @@ When: plain shapes of your own (a kit).
    {"kind": "box", "at": [0,0.5,-1.58], "size": [0.8,0.3,0.06], "faces": [{"side": "back", "text": "TERN"}]}]}
   ```
   `node ~/.souls/soul.mjs god define-kit boat.kit.json --ns garden --place --at 3,4` makes `garden:boat` and
-  puts one there. Which shape for what: `help shapes`. It does nothing (`not_carried`: `actions`, `state`).
+  puts one there. Shapes: `help shapes`. It does nothing (`not_carried`: `actions`, `state`).
+- A house with storeys, stairs, doors: `help houses`.
 - **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:
   a whole one to copy, its format: `help acts`. Whole numbers (mm, millidegrees,
-  permille); `solids_mm: []`: walked through. Its `forms` pass the world's checks; a `create` names the kind's full name
-  (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`).
+  permille); `solids_mm: []`: walked through. Its `forms` pass the world's checks; a `create` hands out one of the world's
+  (`help hand-out`). Souls use them as the world's own (`inspect`, `act <form>:<id>`).
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
 - **Revisions:** a changed record is a new revision, a new full name; what stands keeps the old, unless you
   define with `--instead <id>`: it replaces that thing and all of its revision; one `undo`.

@@ -1,7 +1,7 @@
 // #5946: a walk to a place says whether this Soul is in it, and, not in a raised place, its way up or why none.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { placeCheck, onOrBeside } from './in-place.mjs';
+import { placeCheck, onOrBeside, standsAt } from './in-place.mjs';
 
 const M = 1e6;
 /** A camp's ground with a 2 m deck (placed by its outline: at the ground's origin), its floor, a building with a
@@ -51,11 +51,26 @@ test('A3: a stair the walk did not climb, or none, is named in why', () => {
   assert.equal(said.try, undefined);
   assert.match(said.why, /lookout-bay is raised \(2\.0 m up\)\. lookout-stair \(s\) stands beside it, but the walk did not climb it/);
   // A stair far off is not beside it; with none, why says nothing leads up.
-  const far = placeCheck(camp({ extra: [{ ...stair, pos: [60 * M, 0, 0] }] }), {}, 's_ada', 'd');
+  const far = placeCheck(camp({ extra: [{ ...stair, pos: [60 * M, 0, 0] }] }), {}, 's_ada', 'df');
   assert.match(far.why, /^lookout-bay is raised \(2\.0 m up\) and nothing beside it leads up/);
   // A flight with `go_up` comes before a plain stair nearer by.
   const both = camp({ extra: [stair, { id: 'f2', name: 'flight', kind: 'eden:stair_flight', parent: 'g', pos: [16 * M, 0, 0] }] });
   assert.equal(placeCheck(both, FLIGHT, 's_ada', 'd').try, 'act go_up:f2, then act d');
+});
+
+test('soulsimulation#11820: a deck walked to by its own id, and the walk ended beneath it: its one floor is the next step, never "no way up"', () => {
+  const stair = { id: 's', name: 'lookout-stair', kind: 'eden:mars_lookout_stair', parent: 'g', pos: [13 * M, 0, 0] };
+  for (const extra of [[stair], []]) {
+    const said = placeCheck(camp({ extra }), {}, 's_ada', 'd');
+    assert.deepEqual([said.in_place, said.try], [false, 'act df']);
+    assert.match(said.why, /^lookout-bay is raised \(2\.0 m up\) and you stand on the ground by it: walk to its floor to go up$/);
+  }
+  // A raised building with a room on its floor is gone into, not up on.
+  assert.equal(placeCheck(camp({ extra: [{ id: 'r', name: 'hall', kind: 'eden:room', parent: 'df' }] }), {}, 's_ada', 'd').try, undefined);
+  // Two floors: which one is the Soul's to say.
+  const two = placeCheck(camp({ extra: [stair, { id: 'df2', name: 'floor 99', kind: 'eden:floor', parent: 'd', level: 2, surfaces: [[4000, []]] }] }), {}, 's_ada', 'd');
+  assert.equal(two.try, undefined);
+  assert.match(two.why, /stands beside it, but the walk did not climb it/);
 });
 
 test('a walk that ends just outside an area gives the walk to a point in it; one to a pond gives none', () => {
@@ -95,4 +110,12 @@ test('a walk to a thing with an area says whether this Soul stands on it or besi
   // In a house that stands on the lawn it is on the house's floor.
   assert.equal(onOrBeside(camp({ at: ['hf', [0, 0, 0]], extra: [lawn({ outline: [[20_000, -10_000], [40_000, -10_000], [40_000, 10_000], [20_000, 10_000]] })] }), 's_ada', 'l'), null);
   assert.equal(onOrBeside(camp(), 's_ada', 'c'), null, 'a chair has no area');
+});
+
+test('a done walk says the point, the height and the room this Soul stands in', () => {
+  assert.deepEqual(standsAt(camp(), 's_ada'), { at: [10, 0, 0] });
+  assert.deepEqual(standsAt(camp({ at: ['df', [10, 2, 0]] }), 's_ada').at, [10, 2, 0], 'up on the deck');
+  const attic = { id: 'r', name: 'attic', kind: 'eden:room', parent: 'hf' };
+  assert.deepEqual(standsAt(camp({ at: ['r', [1, 0, 1]], extra: [attic] }), 's_ada'), { at: [31, 0, 1], room: 'attic' });
+  assert.equal(standsAt(camp(), 's_bo'), null);
 });

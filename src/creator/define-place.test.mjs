@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { definedAndPlaced, putOf, withoutNotes } from './define-place.mjs';
 import { drawable } from './kit.mjs';
-import { CREATOR_PAGES_DIR, placeAdopted, requestOf, withFix } from './souls-god.mjs';
+import { CREATOR_PAGES_DIR, opsOf, placeAdopted, requestOf, withFix } from './souls-god.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'define-place-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -68,8 +68,12 @@ test('--place takes one place: --at x,z or --near, with --facing', () => {
   for (const no of [['--exact'], ['--instead', '1-7', '--exact']]) assert.throws(() => putOf(no), { code: 'usage' });
   const words = ['loom.json', '--place', '--near', '1-3', '--facing', 'n'];
   assert.deepEqual([putOf(words), words], [{ near: '1-3', facing: 'n' }, ['loom.json']]);
+  const bare = ['hut.kit.json', '--place', '--at', '3,4', '--bare'];
+  assert.deepEqual([putOf(bare), bare], [{ at: [3, 4], bare: true }, ['hut.kit.json']], 'a house without its furniture');
+  assert.throws(() => putOf(['--bare']), { code: 'usage' });
   assert.deepEqual(putOf(['--at', '-3.5,4']), { at: [-3.5, 4] }, 'the place alone says it too');
-  for (const wrong of [['--place'], ['--place', '--at', '3'], ['--place', '--at', '3,'], ['--at', '1,2', '--near', '1-3'], ['--facing', 'n']]) assert.throws(() => putOf(['loom.json', ...wrong]), (e) => /--at x,z/.test(e.message));
+  assert.deepEqual(putOf(['b.json', '--place', '--at', '3,0.4,5']), { at: [3, 0.4, 5] }, 'a bridge at its bank\'s height');
+  for (const wrong of [['--place'], ['--place', '--at', '1,2,3,4'], ['--place', '--at', '3'], ['--place', '--at', '3,'], ['--at', '1,2', '--near', '1-3'], ['--facing', 'n']]) assert.throws(() => putOf(['loom.json', ...wrong]), (e) => /--at x,z/.test(e.message));
   assert.match(refused(['define', file('a.json', TEXT), '--place']).message, /--at x,z/);
 });
 
@@ -124,6 +128,21 @@ test('--place --at takes --yaw, as `place` does; one that cannot be read, or bes
   }
 });
 
+test('--place takes --title, the name Souls see it by, as `place` does; alone or beside --instead it is refused with the way to give one', async () => {
+  const f = file('t.json', TEXT), titled = async (...w) => {
+    const { put, req } = requestOf(['define', f, '--place', ...w]), sent = [];
+    assert.equal(req.ops.length, 1, 'the define goes as it does without');
+    await placeAdopted(`${put.kind}@1a2b`, put.record, put.where, async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: [{ id: '1-1', kind: 'eden:ground@1' }], kinds: {} } : { ok: true, names: { 1: '1-9' } }; }, dir);
+    return sent.at(-1).ops[0].fields;
+  };
+  const asPlace = opsOf('place', ['mine:loom', '--at', '3,4', '--title', 'Ada\'s loom'])[0].fields;
+  assert.deepEqual(await titled('--at', '3,4', '--title', 'Ada\'s loom'), asPlace);
+  assert.deepEqual(await titled('--at', '3,4', '--yaw', '90deg', '--title', 'Ada\'s loom'), asPlace);
+  assert.equal(await titled('--at', '3,4'), undefined);
+  for (const words of [['--title', 'Loom'], ['--instead', '1-7', '--title', 'Loom']]) assert.match(refused(['define', f, ...words]).message, /--title .*about <id> --title/);
+  assert.equal(refused(['define', f, '--place', '--at', '3,4', '--title']).code, 'usage');
+});
+
 test('the thing goes under the claim and the build its kind was defined under, by its full name', async () => {
   const f = file('c.json', TEXT), { put } = requestOf(['define', f, '--place', '--at', '3,4', '--build', 'shop', '--step', 'looms', '--claim', '12']);
   const { req } = requestOf(['define', f, '--build', 'shop', '--step', 'looms', '--claim', '12']);
@@ -151,7 +170,7 @@ test('a word `define` does not know is named, with what does it', () => {
   for (const verb of ['define', 'define-kit']) {
     assert.match(says(verb, 'r.json', '--yaw', '90'), /--place --at x,z.*--yaw 90deg/, 'a turn alone names the place it goes with');
     assert.match(says(verb, 'r.json', '--turn', '90'), /--turn: not a word it knows.*--yaw 90deg.*--facing/);
-    assert.match(says(verb, 'r.json', '--place', '--at', '1,2', '--title', 'Hut'), /--title: not a word it knows.*about <id> --title/);
+    assert.match(says(verb, 'r.json', '--place', '--at', '1,2', '--label', 'Hut'), /--label: not a word it knows.*--title '<name>'.*about <id> --title/); // --title itself is taken now
     assert.match(says(verb), /--instead <id>/);
   }
   assert.match(says('set', '1a-2', '11', '[[0,0]]'), /reshape <id> --area/);
@@ -161,6 +180,7 @@ test('one code of several causes: the way on is that of the cause', () => {
   const fix = (code, detail) => withFix({ ok: false, code, detail }).fix;
   assert.match(fix('place.no-ground', 'this world has no open ground to place it on: use --near <id>'), /--near <id>/);
   assert.match(fix('move.has-contents', '1a-2 holds 1a-3 (eden:door), which cannot be put into the new one. Nothing changed'), /send the same again/);
+  assert.match(fix('move.has-contents', '1a-2 holds 1a-3 (eden:floor), 1a-4 (eden:room), which cannot be put into the new one. Nothing changed'), /select --ids <id> --replace mine:<name> --keep-title --drop-contents/);
   assert.match(fix('select.nothing', 'all 3 are mine:lamp@1f212e34 already; nothing changed'), /nothing is left/);
   assert.match(fix('select.nothing', 'nothing matches; nothing changed'), /widen the filters/);
 });

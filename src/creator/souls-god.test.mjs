@@ -64,6 +64,24 @@ test('soulsimulation/soulsimulation#11484: every record of `help own-things` is 
   assert.ok(creatorPageText('acts').includes('`help own-things`'));
 });
 
+test('soulsimulation/soulsimulation#11831: the records of `help gates`, `shuts`, `by-itself` and `chance` are records as they stand', () => {
+  for (const [page, kinds] of [['gates', ['mine:gate']], ['shuts', ['mine:portcullis']], ['by-itself', ['mine:lamp']], ['chance', ['mine:well']]]) {
+    const records = [...creatorPageText(page).matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]));
+    assert.deepEqual(records.map((r) => r.kind), kinds);
+    for (const r of records) assert.deepEqual(validateEntry(r), [], r.kind);
+    assert.ok(creatorPageText('acts').includes(`\`help ${page}\``));
+  }
+  assert.doesNotMatch(creatorPageText('acts'), /nobody can be kept out|Nothing is drawn by chance/);
+});
+
+test('soulsimulation/soulsimulation#11831: `help number` gives the face that shows a count, whole', () => {
+  const page = creatorPageText('number'), faces = JSON.parse(`{${/`("faces": \[[^`]*\])`/.exec(page)[1]}}`).faces, lamp = JSON.parse(/```json\n([\s\S]*?)```/.exec(page)[1]);
+  const row = faces[0].shows.board.rows[0], counts = (type) => ({ ...lamp, state: { ...lamp.state, [row.field]: { n: 30, type, ...(type === 'int' ? { unit: 'count', min: 0, max: 1000 } : {}), default: type === 'int' ? 0 : false, audience: { rule: 'everyone' } } },
+    looks: { ...lamp.looks, shape: { ...lamp.looks.shape, faces } }, text: { ...lamp.text, [faces[0].shows.board.idle]: 'Tally', [row.says]: 'Struck' } });
+  assert.deepEqual(validateEntry(counts('int')), []);
+  assert.notDeepEqual(validateEntry(counts('bool')), [], 'the check reads the board');
+});
+
 test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is something an undo can do, and does not lead back to it', () => {
   for (const code of ['edit.would-bury', 'edit.would-cut-off', 'edit.in-use']) {
     const no = { ok: false, code, detail: 'held' };

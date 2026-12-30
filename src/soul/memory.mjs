@@ -17,6 +17,7 @@ import { CORRECTION_SIZES, INVITING, addressed, correctionLine, createPeople } f
 import { correctionsOf, readLog, sourceOf } from "./digest.mjs";
 import { isOpen, promisesOf } from "./promises.mjs";
 import { OWNER_LABEL } from "./quoted.mjs";
+import { nameSaid } from "./clean.mjs";
 import { planOf } from "../schedule/schedule.mjs";
 
 const TERMINAL = new Set(["completed", "failed", "replaced"]);
@@ -32,11 +33,13 @@ const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION =
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$/, TRAVELLER = /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const sha = (v) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex");
 const clip = (v, max) => { const t = String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
-/** Words kept whole or not at all: a promise or the owner's correction cut to fit would read as if all of it was kept (#8730). */
-const WORDS_MAX = 300;
-function whole(v, what) {
-  const t = clip(v, Infinity), next = what === "promise" ? "two promises" : "two corrections (the brief shows the newest one, digest and memory both)";
-  if (t.length > WORDS_MAX) throw Object.assign(new Error(`That ${what} is ${t.length} characters, and one holds ${WORDS_MAX}: nothing was kept. Shorten it, or split it into ${next}.`), { code: "words-too-long", length: t.length, limit: WORDS_MAX });
+/** Words kept whole or not at all: a promise, a correction or a note of one's own cut to fit would read as if all of it was kept, and
+ *  what is cut is often its condition ("only after the display lights up"; #8730, soulsimulation/soulsimulation#11814). */
+const WORDS_MAX = 300, SELF_MAX = 200, STEP_MAX = 160;
+const SPLIT = { promise: "Shorten it, or split it into two promises", correction: "Shorten it, or split it into two corrections (the brief shows the newest one, digest and memory both)", "line about yourself": "Shorten it, or split it into two lines, each with its own condition" };
+function whole(v, what, max = WORDS_MAX) {
+  const t = clip(v, Infinity);
+  if (t.length > max) throw Object.assign(new Error(`That ${what} is ${t.length} characters, and one holds ${max}: nothing was kept. ${SPLIT[what] ?? "Say it shorter, its condition first"}.`), { code: "words-too-long", length: t.length, limit: max });
   return t;
 }
 const safeId = (v) => typeof v === "string" && SAFE_ID.test(v);
@@ -224,10 +227,12 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       return [{ id: source, fact, about, source, provenance, untrusted }];
     })).map(({ id, ...f }) => f);
     const end = where(receipt.endedAt?.place), messageId = safeId(presence.openFor?.[receipt.id]) ? presence.openFor[receipt.id] : null;
+    // an act with its thing is kept as `eat:<id>`, and the thing's name with it
+    const verb = clip(receipt.capability, 100) || "act", thing = safeId(receipt.thing?.id) && nameSaid(receipt.thing.name) ? clip(receipt.thing.name, 100) : "", act = thing ? `${verb}:${receipt.thing.id}` : clip(receipt.capability, 160) || "act";
     const build = () => ({
-      type: "outcome", receiptId: worldKey(world, receipt.id), act: clip(receipt.capability, 160) || "act", phase: receipt.phase, summary: clip(out.summary, 160) || `${clip(receipt.capability, 140) || "act"} ${receipt.phase}.`,
+      type: "outcome", receiptId: worldKey(world, receipt.id), act, phase: receipt.phase, summary: clip(out.summary, 160) || clip(`${thing ? `${verb} ${nameSaid(thing)}` : clip(receipt.capability, 140) || "act"} ${receipt.phase}.`, 160),
       untrusted: true, learned, produced, met: metRows, ...(end ? { placeId: end } : {}), ...(messageId ? { messageId } : {}), when,
-      seen: seenOf([...(end ? [[end, nameOf(r, end, receipt.endedAt?.placePath?.[0])]] : []), ...metRows.flatMap((p) => [[p.id, p.name], ...(p.where ? [[p.where, nameOf(r, p.where)]] : [])]), ...produced.flatMap((o) => [[o.id, o.title], ...(o.where ? [[o.where, nameOf(r, o.where)]] : [])]), ...learned.map((f) => [f.about, r.placeName(f.about) ?? f.about.slice(world.length + 1)])]),
+      seen: seenOf([...(thing ? [[receipt.thing.id, thing]] : []), ...(end ? [[end, nameOf(r, end, receipt.endedAt?.placePath?.[0])]] : []), ...metRows.flatMap((p) => [[p.id, p.name], ...(p.where ? [[p.where, nameOf(r, p.where)]] : [])]), ...produced.flatMap((o) => [[o.id, o.title], ...(o.where ? [[o.where, nameOf(r, o.where)]] : [])]), ...learned.map((f) => [f.about, r.placeName(f.about) ?? f.about.slice(world.length + 1)])]),
     });
     let event = build();
     while (bytes(event) > RECORD_BYTES && (produced.length || metRows.length || learned.length)) {   // what fits, rather than nothing
@@ -406,16 +411,18 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       return withRecords((r) => {
         const known = r.known(), value = { id: `judgment:${sha([selector, target, note, at])}`, at, world, when };
         if (selector === "self") {
-          const lines = [...known.self, ...[note].flat().map((l) => clip(l, 200))];
+          // said again after an answer that got lost, a line is one line; and which old ones made room is told, by their words
+          const said = [note].flat().map((l) => whole(l, "line about yourself", SELF_MAX)).filter(Boolean), lines = [...known.self, ...said.filter((l, i) => !known.self.includes(l) && said.indexOf(l) === i)], gone = lines.slice(0, -20);
+          if (lines.length === known.self.length) return { remembered: "self", lines: lines.length, note: "you had this line already" };
           value.self = lines.slice(-20);
           r.remember(value);
-          return { remembered: "self", lines: value.self.length, ...(lines.length > 20 ? { dropped: lines.length - 20 } : {}) };
+          return { remembered: "self", lines: value.self.length, ...(gone.length ? { dropped: gone.length, dropped_lines: gone } : {}) };
         }
         if (selector === "goal") {
           // #2122: one goal, one id. The same note under a new id updates the open goal it repeats; fields not given keep its values.
           const asked = safeId(target) ? target : `goal:${sha(String(target)).slice(0, 32)}`, same = (n) => String(n).trim().toLowerCase().replace(/\s+/g, " ").replace(/[\s.!]+$/, "");
           const had = known.goals.find((g) => g.id === asked) ?? known.goals.find((g) => same(g.note) === same(note));
-          Object.assign(value, { goal: had?.id ?? asked, note: clip(note, 300), horizon: goal.horizon ?? had?.horizon ?? "today", metric: clip(goal.metric ?? had?.metric ?? "Owner-defined progress", 160), next: clip(goal.next ?? had?.next ?? "Choose a next step", 160) });
+          Object.assign(value, { goal: had?.id ?? asked, note: whole(note, "goal"), horizon: goal.horizon ?? had?.horizon ?? "today", metric: whole(goal.metric ?? had?.metric ?? "Owner-defined progress", "measure of a goal", STEP_MAX), next: whole(goal.next ?? had?.next ?? "Choose a next step", "next step", STEP_MAX) });
           r.remember(value);
           return { remembered: "goal", id: value.goal, ...(value.goal !== asked ? { merged: `"${asked}" repeats the open goal "${value.goal}", so it updated that one. Use "${value.goal}".` } : {}) };
         }
@@ -423,14 +430,14 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
         if (selector === "person") {
           const p = people.find(target);
           if (!p) throw new Error(`I have no record of meeting ${target}. Use their id from around or here, once they have been near.`);
-          r.remember({ ...value, person: p.id, of: p.key, seen: seenOf([[p.id, p.name]]), note: clip(note, 300) });
+          r.remember({ ...value, person: p.id, of: p.key, seen: seenOf([[p.id, p.name]]), note: whole(note, "note") });
           return { remembered: "person", id: p.id, key: p.key, name: p.name };
         }
         // Worlds from one template share names, so this world's place comes first.
         const key = worldKey(world, target), called = (x) => x.name.toLowerCase() === lower || x.formerly.some((n) => n.toLowerCase() === lower), mine = (x) => x.id.startsWith(`${world}:`);
         const p = known.places.find((x) => x.id === key || x.id === target) ?? known.places.find((x) => mine(x) && called(x)) ?? known.places.find(called);
         if (!p) throw new Error(`I have no record of being at ${target}. Use a place I have been, by its id or the name I knew it by.`);
-        r.remember({ ...value, place: p.id, seen: seenOf([[p.id, p.name]]), note: clip(note, 300) });
+        r.remember({ ...value, place: p.id, seen: seenOf([[p.id, p.name]]), note: whole(note, "note") });
         return { remembered: "place", id: p.id, name: p.name };
       });
     },

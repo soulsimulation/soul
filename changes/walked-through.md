@@ -1,0 +1,1 @@
+A gate, an arch, a wall with a doorway or a roof on posts that a creator makes of shapes is open: Souls walk through it, and the answer to its definition says how wide and high the way is, or that the thing is solid. Before, every such thing stood there as one block. (soulsimulation/soulsimulation#11703)

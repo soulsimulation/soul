@@ -199,6 +199,15 @@ test('a name is an id, a name or an alias in any case, or the one name holding t
   assert.throws(() => s.gather('bench', 80), (e) => e.code === 'name-ambiguous' && e.choices.map((c) => c.id).join() === 's-3,s-7');
 });
 
+test('soulsimulation/soulsimulation#11544: a thing made larger or smaller covers what it is, its own solids never scaled twice', () => {
+  for (const [size, half] of [[0.5, 0.5], [2, 2]]) {
+    const s = copySpace([{ id: 'g-0', kind: 'eden:ground@1', parent: null }, { id: 'b-1', name: 'bench 1', kind: 'eden:bench@1', parent: 'g-0', pos: [0, 0, 0], scale: size * 1e6, solids: [[0, 0, half * 1000, half * 500, 0, 0, 450]] }]);
+    assert.deepEqual(s.planOf('b-1').half, [half, half / 2]);
+    const at = (x) => blocking(s.gather(`${x},0`, 20), [x, 0], [0.1, 0.1]).length;
+    assert.deepEqual([at(half - 0.1), at(half + 0.2)], [1, 0], `size ${size}`);
+  }
+});
+
 test('where, clear and free from the copy need no browser and no page', async () => {
   const home = mkdtempSync(join(tmpdir(), 'space-')), { ask, asked } = asking();
   const w = await runSpace('where', ['kitchen'], { home, ask, pw: null });

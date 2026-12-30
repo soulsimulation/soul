@@ -100,8 +100,10 @@ export class Habits {
     this.fired = []; // what it did, or was refused, not yet shown in an answer's `changed`
   }
 
+  /** Keeps `rule`. The one that waits for the same and does the same is kept once: it takes the new `every`, and stays what it was. */
   add(rule, now) {
-    const h = parseHabit(rule);
+    const h = parseHabit(rule), its = (r) => JSON.stringify([r.when, r.act, r.within ?? null]), same = this.rules.find((r) => its(r) === its(h));
+    if (same) { same.every = h.every; return same; }
     if (this.rules.length >= HABITS_MOST) throw new Refused('habit-too-many', `${HABITS_MOST} habits at most: rule lists them, rule remove <id> ends one`);
     const r = { id: `h${this.next++}`, ...h, setAt: now, seen: {}, done: 0, left: 0 };
     this.rules.push(r);

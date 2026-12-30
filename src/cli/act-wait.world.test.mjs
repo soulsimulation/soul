@@ -165,3 +165,13 @@ test('soulsimulation/soulsimulation#8310: an act\'s end read after a newer act w
   assert.match(end.note, /was sent after this act: the Soul is not doing this now/);
   for (const l of ends.filter((x) => x.kind === 'act-end' && x.sequence === second.sequence)) assert.equal(l.newer, undefined, JSON.stringify(l));
 });
+
+test('soulsimulation/soulsimulation#11857: told to walk on in the command after the one it gets up by, it goes as soon as it stands', { timeout: 120_000 }, async () => {
+  const chair = named['the west chair'], sat = souls('act', `sit:${chair}`, '--wait').answer;
+  assert.equal(sat.phase, 'done', JSON.stringify(sat));
+  const up = souls('act', 'rise'), on = souls('act', `walk:${named['the square']}`);
+  assert.deepEqual([up.answer.ok, on.answer.ok, on.answer.sent], [true, true, true], JSON.stringify([up.answer, on.answer]));
+  const end = souls('receipt', String(on.answer.sequence), '--wait').answer;
+  assert.deepEqual([end.phase, end.receipt.answers[0].answer], ['done', 'accepted'], JSON.stringify(end));
+  console.log(`up in one command, on in the next: the walk was held ${on.held_s.toFixed(1)} s and went the first time`);
+});

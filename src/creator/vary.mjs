@@ -8,6 +8,9 @@
 //   --toward <dx,dz>  (later) what leans or falls does so about that way (a wind), not each its own
 //   --colors '#..,#..'        each one of these (--part <part>: that part of it)
 //   --shade <from>..<to>      0.1 to 1: each that much darker
+//   --size <from>..<to> (later) 0.2 to 5 times as large as its kind is made (soulsimulation/soulsimulation#11544)
+//   --worn <from>..<to> (later) 0 to 100 per cent: how worn it looks (soulsimulation/soulsimulation#11553)
+//   --overgrown <from>..<to> (later) 0 to 100 per cent: how much grows on it
 //   --seed <words>            another draw; the same seed with smaller numbers is the same picture, milder
 //
 // (later): made and tested here, offered by no command yet (`VARY_LATER`, things.mjs).
@@ -16,19 +19,28 @@
 // counted in the answer: buildings (their rooms and those in them would go along), doors and windows, stairs and decks,
 // what holds other things, what is in a place of another, and what the world refuses to move (somebody uses it or stands
 // there, or no room): `sendVaried` leaves that one as it is and sends the others again. What lies flat (a rug, a lawn, a
-// court) does not lean: half of it would go under the ground. The answer says how many seats and beds fell, and how many
+// court) does not lean: half of it would go under the ground. No foot of what stands is left in the air: a leaning thing is
+// let down into the open ground, and one with a foot wider than a third of its height hardly leans (it turns, shifts or
+// falls), which the answer says. The answer says how many seats and beds fell, and how many
 // tables no longer stand level, on which the world puts nothing down.
 
 import { createHash } from 'node:crypto';
 import { boxOf, shapesOf } from './kind.mjs';
 import { conj, qmul, quatOfYaw, rot, signed, unit } from './named.mjs';
+import { F_SCALE } from './painted.mjs';
 import { F_TINT, tintRows, WHOLE } from './recolor.mjs';
 import { hasSeat } from './space.mjs';
-import { F, framesOf, topsOf, VARY_ACTS } from './things.mjs';
+import { F, F_WEATHERED, framesOf, topsOf, SELECT_LARGE, VARY_ACTS } from './things.mjs';
 
 const Q = 2 ** 30, RAD = Math.PI / 180, no = (detail) => ({ ok: false, code: 'select.flag', detail });
-/** An edge of a leaning thing's foot rises at most this far, mm: a wide one leans less. */
-const LIFT_MOST = 120;
+/** How far a thing leans comes from its own foot, measured along the way it leans, mm: on the open ground it is let down
+ *  until no edge of its foot is free, so its low edge sinks at most this far; on a floor its high edge rises at most
+ *  this far. A foot wider than `NARROW` of its height hardly leans: such a thing is shifted, turned or falls. */
+const SUNK = { narrow: 240, wide: 60 }, RISEN = { narrow: 30, wide: 15 }, NARROW = 1 / 3;
+/** An edge of a foot this far over the ground, µm, still stands on it. */
+const FREE_UM = 15_000;
+/** Ground on which a thing would have to be let down farther than this, µm, is too steep to stand on. */
+const DOWN_MOST = 250_000;
 /** What is higher than this over its floor, µm, and stands on nothing, hangs. */
 const HUNG_UM = 300_000;
 /** A fall is within this of `--toward`, either side, radians. */
@@ -51,6 +63,8 @@ const PLANT = /(^|_)(tree|pine|birch|palm|hedge|bush|shrub|flowers?|plant|reed|c
 const given = (w, k) => w[k] !== undefined && w[k] !== null && w[k] !== false;
 export const varies = (w) => !!w && VARY_ACTS.some((k) => given(w, k));
 const shadeOf = (v) => { const m = /^(\d*\.?\d+)(?:\.\.(\d*\.?\d+))?$/.exec(String(v)), a = Number(m?.[1]), b = Number(m?.[2] ?? m?.[1]); return m && a >= 0.1 && a <= 1 && b >= 0.1 && b <= 1 ? [a, b] : null; };
+const sizeOf = (v) => { const m = /^(\d*\.?\d+)(?:\.\.(\d*\.?\d+))?$/.exec(String(v)), a = Number(m?.[1]), b = Number(m?.[2] ?? m?.[1]); return m && [a, b].every((x) => x >= 0.2 && x <= 5) ? [a, b] : null; };
+const partOf = (v) => { const m = /^(\d{1,3})(?:\.\.(\d{1,3}))?$/.exec(String(v)), a = Number(m?.[1]), b = Number(m?.[2] ?? m?.[1]); return m && a <= 100 && b <= 100 ? [a, b] : null; };
 const coloursOf = (v) => { const l = String(v).split(',').map((c) => c.trim()); return l.length <= 32 && l.every((c) => /^#?[0-9a-f]{6}$/i.test(c)) ? l.map((c) => parseInt(c.replace('#', ''), 16)) : null; };
 const wayOf = (v) => { const p = String(v).split(',').map(Number); return p.length === 2 && p.every(Number.isFinite) && Math.hypot(...p) > 0 ? Math.atan2(p[1], p[0]) : null; };
 
@@ -60,6 +74,8 @@ export function varyRefusal(w) {
     if (given(w, k) && !(String(w[k]).trim() !== '' && Number(w[k]) >= 0 && Number(w[k]) <= most)) return `--${k} is ${what}, not ${w[k]}`;
   }
   if (given(w, 'shade') && !shadeOf(w.shade)) return `--shade <from>..<to>, each 0.1 (nearly black) to 1 (as it is), not ${w.shade}`;
+  if (given(w, 'size') && !sizeOf(w.size)) return `--size <from>..<to>, each 0.2 to 5 times its kind's own size (1), not ${w.size}`;
+  for (const k of ['worn', 'overgrown']) if (given(w, k) && !partOf(w[k])) return `--${k} <from>..<to>, per cent, each 0 (not at all) to 100, not ${w[k]}`;
   if (given(w, 'colors') && !coloursOf(w.colors)) return `--colors '#rrggbb,#rrggbb', at most 32, not ${w.colors}`;
   if (given(w, 'toward') && wayOf(w.toward) === null) return `--toward <dx,dz>, the way they go (1,0 is +x), not ${w.toward}`;
   if (given(w, 'toward') && !given(w, 'lean') && !given(w, 'fall')) return '--toward <dx,dz> goes with --lean or --fall';
@@ -70,11 +86,12 @@ export function varyRefusal(w) {
 /** A thing's draw for `what`, 0 to 1, of the seed and its id. */
 const draw = (seed, id, what) => createHash('sha256').update(JSON.stringify([String(seed), String(id), what])).digest().readUInt32BE(0) / 2 ** 32;
 
-/** The corners of a thing's shapes in its own frame, mm, and the middle of their mass; null when nothing says them. */
-export function cornersOf(entry, fields) {
+/** The corners of a thing's shapes in its own frame, mm, at `size` times its kind's own, and the middle of their mass; null when nothing says them. */
+export function cornersOf(entry, fields, size = 1) {
   let boxes = shapesOf(entry).map(boxOf);
   const b = entry?.geometry?.bounds_mm, rows = fields?.[12];
   if (!boxes.length && Array.isArray(b) && b.length === 3) boxes = [{ lo: [-b[0] / 2, 0, -b[2] / 2], hi: [b[0] / 2, b[1], b[2] / 2] }];
+  boxes = boxes.map((x) => ({ lo: x.lo.map((v) => v * size), hi: x.hi.map((v) => v * size) }));
   if (!boxes.length && Array.isArray(rows)) boxes = rows.map((r) => r.map(Number)).map(([x, z, hx, hz, , y0, y1]) => ({ lo: [x - hx, y0, z - hz], hi: [x + hx, y1, z + hz] }));
   boxes = boxes.filter((x) => [...x.lo, ...x.hi].every(Number.isFinite));
   if (!boxes.length) return null;
@@ -84,6 +101,23 @@ export function cornersOf(entry, fields) {
   return { points: boxes.flatMap(({ lo, hi }) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [n & 1 ? hi[0] : lo[0], n & 2 ? hi[1] : lo[1], n & 4 ? hi[2] : lo[2]])), mid: mid.map((v) => v / all) };
 }
 
+/** The corners of a thing's foot, its own frame, mm, the lowest at 0 where its shapes begin over its origin; about 0.4 m across for a plant (its trunk) and where no shape says it. */
+function footOf(corners, plant) {
+  if (!corners || plant) return [[-200, 0, 0], [200, 0, 0], [0, 0, -200], [0, 0, 200]];
+  const low = Math.min(...corners.points.map((p) => p[1])), over = Math.max(0, low);
+  return corners.points.filter((p) => p[1] - low < 30).map(([x, y, z]) => [x, y - over, z]);
+}
+/** The most a thing `high` mm high leans over `foot` along `dir` ([x, z], its own frame), radians, and whether its foot is wide that way. */
+function leanMost(foot, high, dir, open) {
+  const at = foot.map((p) => p[0] * dir[0] + p[2] * dir[1]), w = Math.max(1, Math.max(...at) - Math.min(...at)), wide = w > NARROW * high, k = wide ? 'wide' : 'narrow';
+  return { wide, most: Math.asin(Math.min(1, open ? SUNK[k] / w : RISEN[k] / Math.max(1, -Math.min(...at)))) };
+}
+/** How far a thing whose origin is at `[x, y, z]` (µm, the open ground's frame) is let down until no edge of `foot` is free, µm; `lift`: the ground's height. */
+function downBy(foot, q, [x, y, z], lift) {
+  const turn = unit(q.map(Number)), own = lift(x, z) ?? y;
+  const free = Math.max(...foot.map((p) => { const [px, py, pz] = rot(turn, p).map((v) => Math.round(v * 1000)); return y + py - (lift(x + px, z + pz) ?? own); }));
+  return free > FREE_UM ? free : 0;
+}
 const highOf = (c) => Math.max(...c.points.map((p) => p[1])), wideOf = (c) => [0, 2].map((k) => Math.max(...c.points.map((p) => p[k])) - Math.min(...c.points.map((p) => p[k])));
 
 /**
@@ -129,22 +163,52 @@ const inOwn = (yaw, way) => { const [x, , z] = rot(conj(unit(quatOfYaw(yaw))), [
 const times = (rgb, f) => [16, 8, 0].reduce((a, s) => a | (Math.round(((rgb >> s) & 255) * f) << s), 0);
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
 
+/** The yes or no of a kind by which a part of it glows while it is yes (its looks' `glow` row says so): `{ n, on }`, its field and what a new one has; or null. */
+export function glowOf(entry) {
+  const row = (entry?.looks?.table ?? []).find((r) => r.do === 'glow' && entry.state?.[r.field]?.type === 'bool' && Number.isInteger(entry.state[r.field].n) && Number(r.at?.true) > Number(r.at?.false));
+  return row ? { n: entry.state[row.field].n, on: entry.state[row.field].default === true } : null;
+}
+/** What a storm leaves lying about, as the finished command for the place `w` picks: about one to 60 square metres, and never so many that it waits for a yes first. */
+export function litterCommand(w, has = () => true) {
+  const kinds = ['eden:leaf_litter', 'eden:fallen_branch', 'eden:rain_puddle', 'eden:debris_pile'].filter(has), size = String(w.area ?? '').split(',').map(Number), r = Number(w.radius);
+  const m2 = size.length === 4 && size.every(Number.isFinite) ? Math.abs((size[2] - size[0]) * (size[3] - size[1])) : r > 0 ? Math.PI * r * r : 1200;
+  const where = w.in !== undefined ? `--in ${/^[\w-]+$/.test(w.in) ? w.in : `'${String(w.in).replace(/'/g, "'\\''")}'`}` : w.area !== undefined ? `--area ${w.area}` : w.near !== undefined && r > 0 ? `--near ${/^[\w.,-]+$/.test(w.near) ? w.near : `'${String(w.near).replace(/'/g, "'\\''")}'`} --radius ${r}` : null;
+  return kinds.length && where ? `place ${kinds.join(',')} --scatter ${Math.max(6, Math.min(SELECT_LARGE, Math.round(m2 / 60)))} --gap 0.3 ${where}` : null;
+}
+/** The sets that make a thing `to` times its kind's size: the number the page draws by, and its own boxes, places and
+ *  floors as large, as an import writes them (the world's `import_eden`: fields 12 to 14 in the thing's frame, mm). */
+function sizeOps(n, to) {
+  const f = to / ownSize(n), mm = (v) => Math.round(Number(v) * f), has = (k) => Array.isArray(n.fields?.[k]) && n.fields[k].length;
+  const rows = (k, cols) => ({ op: 'set', node: n.id, field: k, value: n.fields[k].map((row) => row.map((v, i) => (cols.includes(i) ? mm(v) : v))) });
+  return [{ op: 'set', node: n.id, field: F_SCALE, value: Math.round(to * 1e6) }, ...(has(12) ? [rows(12, [0, 1, 2, 3, 5, 6])] : []), ...(has(13) ? [rows(13, [1, 2, 3])] : []),
+    ...(has(14) ? [{ op: 'set', node: n.id, field: 14, value: n.fields[14].map(([y, line, ...more]) => [mm(y), line.map((p) => p.map(mm)), ...more]) }] : [])];
+}
+const ownSize = (n) => (Number(n.fields?.[F_SCALE] ?? 0) || 1e6) / 1e6;
+
+/** Why these keep their size whatever is asked, for a person (soulsimulation/soulsimulation#11544). */
+const KEEPS_SIZE = {
+  buildings: 'the rooms and what stands in them keep theirs',
+  'doors, windows, stairs and decks': 'they are made to fit the bodies that use them and the wall or floor they belong to',
+  vehicles: 'bodies ride in them',
+  'holding other things': 'what they hold would no longer be in its place',
+  'areas and paths': 'their size is the outline they were drawn with',
+};
 /**
  * The batch that varies `ids` on `nodes` (an export of the copy) as `w` says. `entryOf(kind)`: its record; `rowsFor(kind,
  * rgb)`: the tint rows a whole colour comes to on it, or null; `building(id)`; `ground` and `lift` as for `moveByOps`;
  * `calm`: by id, how often the world refused it (`sendVaried`): a fallen one falls another way,
- * then stands and the next falls for it, then stays; and `why`, the refusal's code.
+ * then stands and the next falls for it, then stays; and `why`, the refusal's code. `indoors`: how many the pick left out.
  * Gives { ops, says, varied, things } or a refusal.
  */
-export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => null, building = () => false, ground, lift, calm = {}, why = {} } = {}) {
+export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => null, building = () => false, ground, lift, calm = {}, why = {}, indoors = 0 } = {}) {
   const bad = varyRefusal(w);
   if (bad) return no(bad);
   const seed = given(w, 'seed') ? String(w.seed) : '1', byId = new Map(nodes.map((n) => [n.id, n])), frame = framesOf(nodes), num = (k) => (given(w, k) ? Number(w[k]) : null);
   const lean = num('lean'), turn = num('turn') ?? 0, shift = num('shift') ?? 0, share = num('fall') ?? 0, moves = ['lean', 'turn', 'shift', 'fall'].some((k) => given(w, k));
-  const colours = given(w, 'colors') ? coloursOf(w.colors) : null, shade = given(w, 'shade') ? shadeOf(w.shade) : null, part = w.part ?? WHOLE;
+  const colours = given(w, 'colors') ? coloursOf(w.colors) : null, shade = given(w, 'shade') ? shadeOf(w.shade) : null, size = given(w, 'size') ? sizeOf(w.size) : null, part = w.part ?? WHOLE;
   const wind = given(w, 'toward') ? wayOf(w.toward) : null, holds = new Set(nodes.flatMap((n) => [n.parent, n.pose?.support?.node]).filter((x) => x && x !== ground));
-  const tops = new Set(topsOf(nodes, ids)), left = {}, stay = (why) => { left[why] = (left[why] ?? 0) + 1; return null; };
-  const count = { leaned: 0, fell: 0, turned: 0, shifted: 0, straightened: 0, coloured: 0, shaded: 0 };
+  const tops = new Set(topsOf(nodes, ids)), left = indoors ? { indoors } : {}, stay = (why) => { left[why] = (left[why] ?? 0) + 1; return null; };
+  const count = { leaned: 0, fell: 0, turned: 0, shifted: 0, straightened: 0, went_out: 0, resized: 0, weathered: 0, coloured: 0, shaded: 0 };
 
   // why a thing keeps its stand whatever is asked, or null
   const fixed = (id) => {
@@ -161,26 +225,55 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
     return e?.vehicle || e?.ride ? 'vehicles' : null;
   };
   const tries = (id) => calm[id] ?? 0;
-  const loose = !moves ? [] : ids.filter((id) => { const held = fixed(id); if (held) stay(held); return !held; });
+  const large = (id) => (size ? size[0] + (size[1] - size[0]) * draw(seed, id, 'size') : ownSize(byId.get(id)));
+  // one in a place of another, or hung up, is not moved, and made larger or smaller where it is
+  const anySize = (held) => size && !moves && (held === 'in a place of another thing' || held === 'hung up');
+  const loose = !moves && !size ? [] : ids.filter((id) => { const held = fixed(id); if (held && !anySize(held)) stay(held); return !held || anySize(held); });
   // those that fall: the first of them in the seed's order, so a smaller share is fewer of the same ones; the next one in
   // the stead of one with no room to fall (refused twice)
   const can = !share ? [] : loose.filter((id) => {
-    const c = cornersOf(entryOf(byId.get(id).kind), byId.get(id).fields);
+    const c = cornersOf(entryOf(byId.get(id).kind), byId.get(id).fields, large(id));
     return c && highOf(c) > 0.4 * Math.min(...wideOf(c));
   });
   const fallen = new Set(can.sort((x, y) => draw(seed, x, 'fall') - draw(seed, y, 'fall') || (x < y ? -1 : 1)).filter((id) => tries(id) < 2).slice(0, can.length ? Math.max(1, Math.round(share * can.length)) : 0));
   const refused = (id) => stay(ITS_OWN.get(why[id]) ?? 'no room for it'), low = new Set(share ? loose.filter((id) => !can.includes(id)) : []);
   const movable = loose.filter((id) => { const kept = tries(id) >= 3 || (tries(id) === 1 && !fallen.has(id)); if (kept) refused(id); return !kept; });
 
+  /** How far `n`, which stands or leans on the open ground, would be let down into it at `size` times its kind's own, µm. */
+  const sinks = (n, size) => { const [x, y, z] = n.pose.at.map(Number); return downBy(footOf(cornersOf(entryOf(n.kind), n.fields, size), PLANT.test(short(n.kind))), n.pose.orientation, [x, lift(x, z) ?? y, z], lift); };
+  /** Whether its whole foot is on the ground now, let down into it by this where it has to be. */
+  const footed = (n) => {
+    const [x, y, z] = n.pose.at.map(Number), g = n.parent === ground && lift && standing(n.pose.orientation).tilt <= Math.PI / 4 ? lift(x, z) : null;
+    return g !== null && y <= g && Math.abs(g - sinks(n, ownSize(n)) - y) < 1000;
+  };
+  /** How high the origin of `n` is over what it lies on, µm, at `size` times its kind's own; under it for one let down into the ground, and 0 for one that stands, and a plant. */
+  const lyingUp = (n, size) => {
+    const { yaw, tilt, way } = standing(n.pose.orientation), c = tilt > Math.PI / 4 && !PLANT.test(short(n.kind)) ? cornersOf(entryOf(n.kind), n.fields, size) : null;
+    return c ? Math.round(toppled(c, inOwn(yaw, Math.atan2(way[1], way[0]))).up * 1000) : footed(n) ? -sinks(n, size) : 0;
+  };
   const ops = [], things = [], lost = { seats: 0, tops: 0 };
-  for (const id of movable) {
+  let wides = 0;
+  if (size) for (const id of movable) {
+    const n = byId.get(id), to = Math.round(large(id) * 1e3) / 1e3, [x, , z] = n.pose.at.map(Number);
+    if (Math.abs(to - ownSize(n)) < 1e-3) continue;
+    ops.push(...sizeOps(n, to)); count.resized++;
+    const dy = moves ? 0 : lyingUp(n, to) - lyingUp(n, ownSize(n)); // one that fell rests on the ground again
+    if (dy) ops.push({ op: 'move', node: id, atUm: [x, Number(n.pose.at[1]) + dy, z], orientation: n.pose.orientation.map(Number), support: supportOf(n.pose.support) });
+    things.push({ id, in: n.parent, at: [x, z] }); // larger, it can be in the way where it stands
+  }
+  if (moves) for (const id of movable) {
     const n = byId.get(id), e = entryOf(n.kind);
     const d = (what) => draw(seed, id, what), was = standing(n.pose.orientation), [x, y, z] = n.pose.at.map(Number), base = frame(byId.get(n.parent)).yaw, open = n.parent === ground && lift;
-    const corners = cornersOf(e, n.fields), plant = PLANT.test(short(n.kind)), falls = fallen.has(id), flat = !!corners && highOf(corners) < FLAT * Math.min(...wideOf(corners));
-    let leaned = null; // what became of its stand: 'fell', 'leaned' or 'straightened'
+    const corners = cornersOf(e, n.fields, large(id)), plant = PLANT.test(short(n.kind)), falls = fallen.has(id), flat = !!corners && highOf(corners) < FLAT * Math.min(...wideOf(corners));
+    let leaned = null, little = false; // what became of its stand: 'fell', 'leaned' or 'straightened'
     // how high it stood before it fell: its foot, not the origin a fall had raised
-    const lying = was.tilt > Math.PI / 4 && corners && !plant, dirWas = Math.atan2(was.way[1], was.way[0]);
-    const foot = y - (lying ? Math.round(toppled(corners, inOwn(was.yaw, dirWas)).up * 1000) : 0);
+    const before = cornersOf(e, n.fields, ownSize(n)), lying = was.tilt > Math.PI / 4 && before && !plant, feet = footOf(corners, plant), dirWas = Math.atan2(was.way[1], was.way[0]);
+    let foot = y - (lying ? Math.round(toppled(before, inOwn(was.yaw, dirWas)).up * 1000) : 0);
+    // one that was let down into the ground by this stood on it before
+    const g0 = open ? lift(x, z) : null;
+    if (footed(n)) foot = g0;
+    // well over the ground (on a step, a stage): it stands on that, as on a floor, and is not let down through it
+    const raised = g0 !== null && foot - g0 > FREE_UM;
     const yaw = was.yaw + (2 * d('turn') - 1) * turn * RAD, far = shift * Math.sqrt(d('far')), to = 2 * Math.PI * d('to');
     let nx = x + Math.round(far * Math.cos(to) * 1e6), nz = z + Math.round(far * Math.sin(to) * 1e6), up = 0, way = 0, angle = 0;
     // the way it goes, in its parent's frame (`put`: a frame turned by yaw)
@@ -201,31 +294,41 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
       }
       leaned = 'fell';
     } else if ((lean !== null && !(flat && lean > 0)) || was.tilt > 1e-3) {
-      if (lean === null || (flat && lean > 0)) { angle = was.tilt; way = dirWas; up = y - foot; } // only turned or shifted: as it leaned
+      if (lean === null || (flat && lean > 0)) { angle = was.tilt; way = dirWas; up = lying ? y - foot : 0; } // only turned or shifted: as it leaned
       else {
-        const [ox, oz] = inOwn(yaw, way), half = corners ? Math.max(...corners.points.filter((p) => p[1] < 300).map((p) => Math.abs(p[0] * ox + p[2] * oz)), 1) : 200;
-        angle = Math.min(lean * (0.35 + 0.65 * d('lean')) * RAD, Math.asin(Math.min(1, LIFT_MOST / half)));
+        const { most, wide } = leanMost(feet, corners ? highOf(corners) : Infinity, inOwn(yaw, way), open && !raised), asked = lean * (0.35 + 0.65 * d('lean')) * RAD;
+        angle = Math.min(asked, most);
+        little = wide && asked > most;
         leaned = angle > 0 ? 'leaned' : was.tilt > 1e-3 ? 'straightened' : null;
       }
     }
     let ny = foot + up;
-    if (open) {
-      const h0 = lift(x, z), h1 = lift(nx, nz);
-      if (h1 === null) { stay('at the edge of the ground'); continue; }
-      ny += h1 - (h0 ?? h1);
-    }
+    // what is asked says nothing of this one: it keeps its stand to the hair, on a slope too
+    const meant = leaned || turn || shift || size;
     const orientation = tilted(yaw, way, angle);
-    if (nx === x && ny === y && nz === z && orientation.every((c, k) => Math.abs(c - Number(n.pose.orientation[k])) < 8)) {
+    if (open && meant) {
+      const over = foot + up - (g0 ?? 0), stands = !falls && !flat && !raised && angle <= Math.PI / 4 && (angle > LEVEL || turn || shift);
+      // its height at a spot, let down until its whole foot is on the ground there; null where the ground ends or is too steep
+      const at = (px, pz) => { const h = lift(px, pz), down = h === null || !stands ? 0 : downBy(feet, orientation, [px, h + over, pz], lift); return h === null || down > DOWN_MOST ? null : h + over - down; };
+      if (lift(nx, nz) === null) { stay('at the edge of the ground'); continue; }
+      const there = at(nx, nz) ?? at(nx = x, nz = z);
+      if (there === null) { stay('on ground too steep to stand on'); continue; }
+      ny = there;
+    }
+    if (!meant || nx === x && ny === y && nz === z && orientation.every((c, k) => Math.abs(c - Number(n.pose.orientation[k])) < 8)) {
       // it stays as it is, and the answer does not say otherwise
       if (tries(id)) refused(id); else if (flat && lean > 0) stay('lying flat'); else if (low.has(id)) stay('too low to fall');
       continue;
     }
     if (leaned) count[leaned]++;
+    if (little) wides++;
     if (turn) count.turned++;
     if (shift) count.shifted++;
     if (falls && hasSeat({ entry: e })) lost.seats++;
     if (angle > LEVEL && e?.points?.top) lost.tops++;
     ops.push({ op: 'move', node: id, atUm: [nx, ny, nz], orientation, support: supportOf(n.pose.support) });
+    const glow = falls ? glowOf(e) : null; // a lamp that has fallen is out
+    if (glow && (n.fields?.[glow.n] ?? glow.on)) { ops.push({ op: 'set', node: id, field: glow.n, value: false }); count.went_out++; }
     things.push({ id, in: n.parent, at: [nx, nz] });
   }
 
@@ -240,12 +343,21 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
     }
     ops.push({ op: 'set', node: id, field: F_TINT, value: rows });
   }
+  const aged = ['worn', 'overgrown'].map((k) => (given(w, k) ? partOf(w[k]) : null));
+  if (aged.some(Boolean)) for (const id of ids) {
+    const held = byId.get(id).fields?.[F_WEATHERED], was = Array.isArray(held) && held.length === 2 ? held.map(Number) : [0, 0];
+    const to = aged.map((r, k) => (r ? Math.round(r[0] + (r[1] - r[0]) * draw(seed, id, k ? 'overgrown' : 'worn')) : was[k]));
+    if (to.every((v, k) => v === was[k])) continue;
+    ops.push({ op: 'set', node: id, field: F_WEATHERED, value: to.some(Boolean) ? to : [] }); count.weathered++;
+  }
   const did = Object.entries(count).filter(([, n]) => n), alone = Object.entries(left);
-  const also = [...(lost.seats ? [`seats and beds among what fell ${lost.seats}`] : []), ...(lost.tops ? [`tables no longer level, on which nothing can be put down, ${lost.tops}`] : [])];
-  if (!ops.length) return { ok: false, code: 'select.nothing', detail: `none of the ${ids.length} is changed by that${alone.length ? `; not moved: ${alone.map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}. Nothing changed` };
+  const also = [...(wides ? [`wide on their feet, so they lean only a little, ${wides}`] : []), ...(lost.seats ? [`seats and beds among what fell ${lost.seats}`] : []), ...(lost.tops ? [`tables no longer level, on which nothing can be put down, ${lost.tops}`] : [])];
+  // what stays is said in the words of the wish: a door asked to be larger was not `not moved`
+  const kept = !alone.length ? '' : `; ${!size ? 'not moved' : moves ? 'not moved, nor made larger or smaller' : 'not made larger or smaller'}: ${alone.map(([k, n]) => `${k} ${n}${size && KEEPS_SIZE[k] ? ` (${KEEPS_SIZE[k]})` : ''}`).join(', ')}`;
+  if (!ops.length) return { ok: false, code: 'select.nothing', detail: `none of the ${ids.length} is changed by that${kept}. Nothing changed` };
   return {
-    ops, things, varied: { seed, ...Object.fromEntries(did), ...(alone.length ? { not_moved: left } : {}), ...(lost.seats ? { seats_fell: lost.seats } : {}), ...(lost.tops ? { tops_not_level: lost.tops } : {}) },
-    says: `${did.map(([k, n]) => `${k} ${n}`).join(', ')} (seed ${seed})${alone.length ? `; not moved: ${alone.map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}${also.length ? `; ${also.join('; ')}` : ''}`,
+    ops, things, varied: { seed, ...Object.fromEntries(did), ...(alone.length ? { [size && !moves ? 'not_resized' : 'not_moved']: left } : {}), ...(wides ? { lean_a_little: wides } : {}), ...(lost.seats ? { seats_fell: lost.seats } : {}), ...(lost.tops ? { tops_not_level: lost.tops } : {}) },
+    says: `${did.map(([k, n]) => `${k.replace('_', ' ')} ${n}`).join(', ')} (seed ${seed})${kept}${also.length ? `; ${also.join('; ')}` : ''}`,
   };
 }
 

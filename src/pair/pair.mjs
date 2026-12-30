@@ -239,7 +239,7 @@ export const ASK_REFUSED = {
  * before any other fetch (#6345). Resolves to `{soul, grant}`, with each later fetch that failed named
  * (`{failed}`); rejects with a `Refused` naming why (and the device, for `soul-connected`).
  */
-export async function pair({ home, directory, world, gateway, device, label, soul, creator, force = false, replaces, onAsk, onAsked, unit = 1000, sleep, onPoll, advert, name, look, resume, until, onKept, now = Date.now }) {
+export async function pair({ home, directory, world, gateway, device, label, soul, creator, force = false, replaces, onAsk, onAsked, unit = 1000, sleep, onPoll, advert, name, look, mark, resume, until, onKept, now = Date.now }) {
   const wait = sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   // The token comes back in the poll's answer: over https, or plain http to this machine only.
   const at = new URL(directory);
@@ -273,6 +273,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     device, label, force, world, ...(creator ? { scope: 'creator', soul: creator } : { scope: 'soul', ...(soul ? { soul } : { new: true, ...(name ? { name } : {}), ...(look ? { look } : {}) }) }),
     // #6304 A3: the request this home waited on before, which this one supersedes (its secret proves the same home)
     ...(replaces ? { replaces } : {}),
+    // soulsimulation/soulsimulation#11909: the mark of the page whose New Soul text brought the agent here: its person gets the card
+    ...(mark ? { for: mark } : {}),
   });
   if (asked.refused) throw new Refused(asked.refused, ASK_REFUSED[asked.refused] ?? 'the directory refused the request');
   let interval = asked.interval ?? 5, polled = resume?.polled ?? now();

@@ -8,8 +8,10 @@ import { idText, posesOf, rowsOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
 import { related } from './browse.mjs';
 import { nearestIds, offersOf, rowOfId } from '../check/offers.mjs';
+import { noLineOf } from '../check/no-line.mjs';
 import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
+import { thingOf as actedOn } from '../soul/digest.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { ownSlotsOf, takeDownLine } from '../together/join.mjs';
@@ -351,7 +353,7 @@ export function thingOf(id) {
 
 /** The one thing `find` gives for `words` on the copy, as an act by name reads it (`oneMatch`): `{words, id, name}`; null
  *  when it finds none, several fit equally or a word had to be dropped. A thing named exactly as it is shown is that one. */
-function oneNamed(words) {
+export function oneNamed(words) {
   const a = String(words ?? '').trim() ? findOne?.(words, null) : null, same = a?.exact ?? [];
   // an act never has this Soul's own body for its thing; to read it, its whole name will do, as its id does, unless another has that name too
   const rows = rowsOf(copy), [own] = exactlyNamed(new Map(mineIn(rows).filter((id) => rows.get(id)?.soul === ME).map((id) => [id, rows.get(id)])), words);
@@ -367,6 +369,20 @@ function oneNamed(words) {
 function awayOf(rows, row) {
   const me = [...rows.values()].find((x) => x.soul === ME), from = me && me.id !== row.id ? metresFrom(rows, me.id, { placed: true }) : null, m = from?.(row);
   return m === undefined ? {} : { metres: Math.round(m * 10) / 10, ...(from.dir(row) ? { dir: from.dir(row) } : {}) };
+}
+
+/** What an act left the thing it acted on in, by the names its kind gives (`{coins: 5, lit: true}`): the look that would come next
+ *  (soulsimulation/soulsimulation#11831). Only for an act (`verb`) that changes something, and only what everyone sees, no words; else null. */
+export function stateAfter(rows, id, verb) {
+  if (privateToOther(rows, id)) return null;
+  const { ok, row, entry, fields } = thingOf(id);
+  if (!ok || row.members || row.scale === 'soul' || !entry?.forms?.[verb]?.effects?.length) return null;
+  const state = Object.entries(shownState(row, entry, fields, rows).state).flatMap(([name, v]) => {
+    const def = entry.state?.[name];
+    if (!def || def.type === 'text' || (def.audience?.rule ?? 'everyone') !== 'everyone' || !['string', 'number', 'boolean'].includes(typeof v)) return [];
+    return [[name, def.type === 'bool' ? Boolean(v) : v]];
+  });
+  return state.length ? Object.fromEntries(state) : null;
 }
 
 /** `inspect <id, or a name one thing here has>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
@@ -386,11 +402,14 @@ export async function inspect(req) {
   const apart = slots && takeDownLine(rows, row, mineIn(rows), { kinds: heldKinds(), entryOf: (r) => (r ? heldKinds()[r.entry ?? r.kind] : null) });
   // soulsimulation#9782: who holds it is said though none of its state was ever written (a band before its first tune)
   const shown = shownState(row, entry, fields, rows);
+  // a bus, a train, a wagon or a stop nothing goes with: why, from the copy's own rows, which hold what a line says
+  const held = rowsOf(copy), line = noLineOf(held.get(row.id), held, heldKinds());
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
     ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...(asleepNow?.(row) ? { doing: asleepNow(row) } : {}), ...activity, ...slots, ...(apart ? { take_down: apart } : {}),
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
+    ...(line ? { line } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)
     ...whatSaid(row), ...(row.uses ? { uses: row.uses } : {}),
@@ -413,6 +432,25 @@ function savedHistory() {
   } catch { return null; }
 }
 
+/** Adds to `names` the things this Soul remembers doing something to that the copy (`rows`) has no more, as one it used up, the latest
+ *  first. What still stands goes by the name it has now. */
+export function rememberedThings(memory, names, rows) {
+  for (const { value: v } of [...memory].reverse()) {
+    const id = v?.type === 'outcome' ? actedOn(v) : '', name = id && cleanName(v.seen?.[id], 100);
+    if (name && !names.has(id) && !rows.has(id)) names.set(id, name);
+  }
+}
+
+/** What `history` is asked about, by the id the world's record has, or undefined. A Soul is there by its Soul's id: this
+ *  one is meant by `me`, by its id in this home (`s_...`) and, as any Soul is, by its body's. */
+export function askedId(by, asked, { rows, names, me, soul }) {
+  const low = asked.toLowerCase(), souls = by === 'soul';
+  if (low === 'me' || (souls && asked === soul)) return me;
+  if (ID.test(asked)) return (souls ? rows.get(asked)?.soul : undefined) ?? asked;
+  const named = [...rows.values()].find((r) => r.name.toLowerCase() === low) ?? [...rows.values()].find((r) => r.called?.some((n) => n.toLowerCase() === low));
+  return (souls ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
+}
+
 /**
  * R16 (#2817): what happened at a place, to a thing or with a Soul. Named from the copy as it is and from memory; a
  * name that is not an id is looked up there. History files come from the world's `history` base, as any viewer's.
@@ -427,9 +465,8 @@ export async function historyAnswer(req) {
   for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, cleanName(v.person.name, 40) || v.person.id);
   // #6062: a joined body is its own node; the world's history and memory name its Soul, so `--soul <name>` asks that.
   for (const r of rows.values()) if (r.soul && r.name && !names.has(r.soul)) names.set(r.soul, r.name);
-  const asked = String(req.at ?? req.thing ?? req.soul), low = asked.toLowerCase(), named = [...rows.values()].find((r) => r.name.toLowerCase() === low) ?? [...rows.values()].find((r) => r.called?.some((n) => n.toLowerCase() === low));
-  const id = ID.test(asked) ? asked : low === 'me' ? ME
-    : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
+  if (by === 'thing') rememberedThings(memory, names, rows);
+  const asked = String(req.at ?? req.thing ?? req.soul), id = askedId(by, asked, { rows, names, me: ME, soul });
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
   const get = async (key) => { const r = await fetchFresh(new URL(key, base), {}, { keep: true }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };

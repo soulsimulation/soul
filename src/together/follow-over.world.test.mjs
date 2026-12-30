@@ -56,6 +56,7 @@ before(async () => {
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   copyFileSync(join(root, 'kit/share/content/kinds/body/humanoid.json'), join(entries, 'body-humanoid.json'));
+  copyFileSync(join(root, 'kit/share/content/kinds/together/dance_together.json'), join(entries, 'together-dance_together.json'));
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '3', '--at', '5,5', '--entries', entries]);
   assert.equal(seeded.code, 0, seeded.out);
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
@@ -129,4 +130,48 @@ test('each one followed was told when it began and when it ended, in a world tha
   console.log(`told: ${JSON.stringify(got)}`);
   // (a world from before soulsimulation/soulsimulation#11754 tells only the follower)
   assert.deepEqual(got, got[1].length ? [[], [...once, ...once, ...once], once] : [[], [], []]);
+});
+
+test('a follow goes on when the client starts again: the new process says so, `stop` ends it in the world, and none is left for the one after', async () => {
+  const again = async (s) => {
+    await request(s.rt.socket, { op: 'stop' });
+    await waitFor(() => !existsSync(s.rt.lock), 10_000);
+    cli(s, 'status');
+    return waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing && r; });
+  };
+  const first = await follow(ada, bo);
+  let now = await again(ada);
+  assert.deepEqual([now.going, now.orders], [1, 1]);
+  assert.equal(goes(ada, first), true);
+  assert.equal(saysFollow(ada), true);
+  // the world holds the follow: ada comes along with no word from the new process
+  assert.equal(ok(bo, 'act', 'walk:2,2', '--wait').phase, 'done');
+  await waitFor(() => apart(at(ada), at(bo)) < 3, 15_000);
+  assert.equal(ok(ada, 'stop').stops, first);
+  await waitFor(() => goes(ada, first) === false, 10_000);
+  const stays = at(ada);
+  assert.equal(ok(bo, 'act', 'walk:9,9', '--wait').phase, 'done');
+  assert.ok(apart(at(ada), stays) < 1, 'it stayed where it was stopped');
+  now = await again(ada);
+  assert.deepEqual([now.going, now.orders], [0, 0]);
+});
+
+test('in a dance the world makes the moves, and look says so instead of `standing`', async () => {
+  ok(ada, 'act', bo.body, '--wait');
+  ok(ada, 'together', 'offer', 'dance-together', bo.body);
+  const id = await waitFor(() => /leave ([0-9a-f-]+)/.exec((ok(ada, 'look', '--fresh').in ?? []).find((l) => /dance-together/.test(l)) ?? '')?.[1], 10_000);
+  assert.equal(ok(ada, 'look', '--fresh').doing, 'standing', 'offered only');
+  ok(bo, 'together', 'accept', id);
+  // (a world from before soulsimulation/soulsimulation#10932 serves no movements: there look says what it knows)
+  const told = /"moves"/.test(readFileSync(join(ada.home, 'kinds/.activities-local.json'), 'utf8'));
+  for (const s of [ada, bo]) {
+    const l = await waitFor(() => { const x = ok(s, 'look', '--fresh'); return (x.in ?? []).some((y) => /\(started\)/.test(y)) && x; }, 10_000);
+    assert.match(l.in.find((y) => /dance-together/.test(y)), new RegExp(`^you are in dance-together with .+ \\(started\\)${told ? ', and the world makes your moves in it \\(dance\\): you send none for it' : ''}; to go: leave ${id}$`));
+    if (told) assert.match(l.doing, /^dance, in dance-together with /);
+  }
+  const own = cli(ada, 'act', 'dance', 'for=5', '--wait');
+  console.log(`a dance of its own: ${JSON.stringify([own.ok, own.code])}`);
+  ok(ada, 'leave', id);
+  await waitFor(() => !(ok(ada, 'look', '--fresh').in ?? []).some((y) => /dance-together/.test(y)), 10_000);
+  assert.equal(ok(ada, 'look', '--fresh').doing, 'standing');
 });

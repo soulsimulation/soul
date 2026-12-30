@@ -185,6 +185,40 @@ test('soulsimulation/soulsimulation#10670: a model far over the limits is made l
   assert.ok(Math.abs(said.measured.bounds_mm[1] - 1000) < 120, `${said.measured.bounds_mm} mm`);
 });
 
+// A house as people make them in a modelling program: on a plinth of half a metre, two steps before its door, four walls, a
+// table in it, a flat roof. The Soul goes in up the steps, stands on its floor, and comes out again; not through a wall.
+const HOUSE = [[-4, 4, 0, 0.5, -3, 3], [-0.9, 0.9, 0, 0.33, 3, 3.3], [-0.9, 0.9, 0, 0.17, 3.3, 3.6], [-4, 4, 0.5, 3.2, -3, -2.8], [-4, -3.8, 0.5, 3.2, -2.8, 3], [3.8, 4, 0.5, 3.2, -2.8, 3],
+  [-3.8, -0.6, 0.5, 3.2, 2.8, 3], [0.6, 3.8, 0.5, 3.2, 2.8, 3], [-0.6, 0.6, 2.6, 3.2, 2.8, 3], [1.6, 2.8, 0.5, 1.25, -2, -1.2], [-4.2, 4.2, 3.2, 3.4, -3.2, 3.2]];
+test('soulsimulation/soulsimulation#10670: a house on a plinth is walked into up its steps, and out again', { timeout: 240_000 }, async () => {
+  // where the body stands in the world: a place is said in what holds it, and the house, its floor and the ground are not turned
+  const at = (id = bodyId) => { const n = node(id), p = n.at ?? [0, 0, 0], up = n.in?.[0]?.id; if (!up) return p; const q = at(up); return p.map((v, k) => v + q[k]); };
+  const model = join(dir, 'house.glb');
+  writeFileSync(model, boxesGlb(HOUSE.map(([x0, x1, y0, y1, z0, z1]) => [x0, y0, z0, x1, y1, z1])));
+  const said = cli(GOD, godHome, ['adopt', model, '--name', 'mine:house', '--place', '--at', '20,10']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  console.log(`house: ${JSON.stringify({ walk: said.walk, steps: said.steps, floors: said.floors_written, geometry: said.record.geometry })}`);
+  const goes = async (x, z) => {
+    const sent = cli(SOULS, soulHome, ['act', `walk:${x},${z}`]), way = [at()];
+    for (const until = Date.now() + 40_000; Date.now() < until; await sleep(150)) {
+      way.push(at());
+      const p = way.at(-1), still = way.slice(-10);
+      if (still.length === 10 && still.every((q) => Math.hypot(q[0] - p[0], q[2] - p[2]) < 0.01)) break;
+    }
+    console.log(`walk ${x},${z}: ${JSON.stringify(sent).slice(0, 300)} -> ${JSON.stringify(way.at(-1))}`);
+    return way;
+  };
+  const front = await goes(20, 15);
+  assert.ok(Math.hypot(front.at(-1)[0] - 20, front.at(-1)[2] - 15) < 0.6);
+  const into = await goes(19, 9), end = into.at(-1), holds = node(bodyId).in?.map((n) => n.kind);
+  console.log(`held by: ${JSON.stringify(holds)}`);
+  assert.ok(Math.hypot(end[0] - 19, end[2] - 9) < 0.6, `inside: ${JSON.stringify(end)}`);
+  assert.ok(Math.abs(end[1] - 0.5) < 0.05, `on its floor: ${end[1]} m`);
+  const wall = into.filter((p) => p[2] < 13.2 && p[2] > 12.6);
+  assert.ok(wall.every((p) => Math.abs(p[0] - 20) < 0.7), `in by the door: ${JSON.stringify(wall)}`);
+  const out = (await goes(20, 15)).at(-1);
+  assert.ok(Math.hypot(out[0] - 20, out[2] - 15) < 0.6 && Math.abs(out[1]) < 0.05, `out again: ${JSON.stringify(out)}`);
+});
+
 test('A4: the kept record, edited and defined again, is a new revision', () => {
   const file = join(godHome, 'kinds-own', 'mine.chair.json');
   const record = JSON.parse(readFileSync(file, 'utf8'));

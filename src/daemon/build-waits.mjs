@@ -42,6 +42,8 @@ const TAKE_DOWN = {
 export const PARTS_OUT = 'member.parts-out';
 /** soulsimulation/soulsimulation#10034: this client's own word for a build with every place filled, which the world writes nowhere: it is over too. */
 const ALL_FILLED = 'build.all-filled';
+/** Waits that are a step of the work: the world names a member, moves it itself, and says that the builders have nothing to do. They call nobody. */
+export const BY_ITSELF = new Set(['member.lets-pass']);
 const isOver = (wait) => wait?.name === PARTS_OUT || wait?.name === ALL_FILLED;
 const UNSAID = 'the world does not say what would clear it', NOT_LOOSE = 'it goes on when that is moved; the world does not say a Soul can carry it away';
 const IDLE = 'the builders have nothing to do';
@@ -66,6 +68,7 @@ const saysMore = ({ name, words }) => Boolean(words) && (waitKey(words, true) !=
 const restOf = (w) => [w.clears, w.says && `the world says: ${w.says}`].filter(Boolean).map((t) => `; ${t}`).join('');
 function ownWords(rows, wait, mine, word) {
   const { name: why, tested, body, thing, loose } = wait;
+  if (BY_ITSELF.has(why)) return { why, waits: `${!body ? 'one of its members lets' : mine.includes(body) ? 'you let' : `${nameSaid(nameIn(rows, body, mine))} lets`} others past first`, clears: 'the world does this by itself: stay in it' };
   if (tested === 'body') {
     if (!body) return { why, waits: 'someone stands in the way', clears: 'it goes on when they move' };
     if (mine.includes(body)) return { why, waits: 'you stand in the way', clears: 'it goes on when you are out of the way', body };
@@ -108,6 +111,7 @@ export function waitLine(rows, row, mine, word = 'build', beside = false) {
 /** What this Soul does where it is itself in the way of the work `row`, or where the world has a next step for its members; null for neither. */
 export function ownWay(rows, row, mine) {
   const wait = waitOn(rows, row, mine);
+  if (BY_ITSELF.has(wait?.name)) return null;
   if (wait && !wait.body && joinedBuild(row, mine) && waitKey(wait.words, true)) return tryOf({ activity: row.id, step: true });
   return wait?.tested === 'body' && mine.includes(wait.body) && joinedBuild(row, mine) ? tryOf({ activity: row.id, who: 'you' }) : null;
 }
@@ -144,7 +148,7 @@ const byStep = (wait) => !wait.body && !wait.thing && waitKey(wait.words, true) 
 /** So many next steps of one build's call within `CALL_AGAIN_MS`: a build tries its places in turn, and each can have another. */
 export const STEPS_CALL = 3;
 /** Whether a wait is one that calls: the world states what is in the way, or says a next step. */
-const canTry = (wait) => Boolean(wait) && (wait.tested !== undefined || waitKey(wait.words, true) !== '');
+const canTry = (wait) => Boolean(wait) && !BY_ITSELF.has(wait.name) && (wait.tested !== undefined || waitKey(wait.words, true) !== '');
 /** The part the build `id` is at: the one place its crews work on (`goal`); null while it has none, or several, as the world does not say which of them waits. */
 function partOf(rows, id) {
   const at = new Set([...rows.values()].filter((r) => r.memberActivity === id && r.goal).map((r) => `${r.goal.bay}/${r.goal.slot}`));

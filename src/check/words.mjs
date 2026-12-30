@@ -241,7 +241,7 @@ const MOVES = {
   'not-seated': 'you are not seated, so there is nothing to rise from',
   'boarding-frame-away': 'what you ride is away from its stop; next: wait until it is back at its stop, then rise',
   'resource-held': 'another Soul\'s act holds it; next: wait until it is free, then send it again',
-  'place-already-held': 'that place is held; next: send it with no place named',
+  'place-already-held': 'you have a place already (`look` says where); next: rise, then send it again',
 };
 
 /** Whether an act of kind entry `entry` makes its link `link` (`needs::makes_link`). */

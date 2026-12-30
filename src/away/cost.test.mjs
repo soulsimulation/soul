@@ -174,7 +174,7 @@ test('Away is labelled the fallback for a closed agent app: status, away on, hel
   assert.deepEqual(s.summary.slice(0, 2), [BETA, FALLBACK]);
   assert.match(FALLBACK, /agent app is closed/);
   assert.match(FALLBACK, /better way/);
-  const on = await awayCommand(['on', '--harness', 'claude'], { ...f, resolveHarness: () => '/bin/claude-stand-in', install: async () => ({ platform: 'test', id: 'x' }), env: { PATH: '' } });
+  const on = await awayCommand(['on', '--harness', 'claude', '--model', 'default'], { ...f, resolveHarness: () => '/bin/claude-stand-in', install: async () => ({ platform: 'test', id: 'x' }), env: { PATH: '' } });
   assert.equal(on.fallback, FALLBACK);
   assert.match(on.say, /as the fallback for when your agent app is closed/);
   const away = help('/nowhere', null, 'away').text;

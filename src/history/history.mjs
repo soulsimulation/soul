@@ -22,6 +22,7 @@
 import { isOperator } from '../account/operator-id.mjs';
 import { CLOSED_NOTE, ownLine, ownRows } from './kept.mjs';
 import { quoted } from '../soul/quoted.mjs';
+import { actSaid, thingOf } from '../soul/digest.mjs';
 import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
 
 /** World time units, µs (T5; V4's split and coarse levels). */
@@ -202,11 +203,11 @@ const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); 
  * all of them; about another Soul, those naming it; about a place or a thing, those at it or naming it. Words only
  * from speech it heard or said, marked UNTRUSTED when someone else said them.
  */
-export function memoryLines(records, { by, id, me, nameOf = (x) => x }) {
+export function memoryLines(records, { by, id, me, nameOf = (x) => x, bodies = [] }) {
   const about = (v) => {
     if (by === 'soul' && id === me) return true;
-    const ids = [v.personId, ...(v.personIds ?? []), v.person?.id, v.placeId, v.endedAt?.place, ...(v.produced ?? []).map((p) => p.id)];
-    return ids.includes(id);
+    const ids = [v.personId, ...(v.personIds ?? []), v.person?.id, v.placeId, v.endedAt?.place, ...(v.produced ?? []).map((p) => p.id), ...(v.type === 'outcome' ? [thingOf(v)] : [])];
+    return ids.includes(id) || bodies.some((b) => ids.includes(b));
   };
   const line = (v) => {
     const t = v.at.slice(0, 16).replace('T', ' ');
@@ -215,7 +216,7 @@ export function memoryLines(records, { by, id, me, nameOf = (x) => x }) {
       case 'told': return `${t} I said: "${clip(v.text, WORDS_MOST)}"`;
       case 'meet': return `${t} met ${whole(v.person?.name, v.person?.id)}`;
       case 'arrival': return `${t} arrived at ${whole(nameOf(v.placeId))}`;
-      case 'outcome': return `${t} ${clip(v.act, 30)} ${v.phase}`;
+      case 'outcome': return `${t} ${quoted(clip(actSaid(v), 80))} ${v.phase}`;
       default: return null;
     }
   };
@@ -236,7 +237,9 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   const own = ownRows(edits ?? []).filter((f) => nodes.has(f.node) || nodes.has(f.parent) || (by === 'soul' && f.actor === id));
   const last = [end, ...own.map((f) => f.at)].filter((at) => at !== null);
   const to = ask.until ?? (last.length ? Math.max(...last) : null);
-  const mine = memoryLines(memory, { by, id, me, nameOf });
+  // an act done to a Soul names its body
+  const bodies = by === 'soul' ? [...rows.values()].filter((r) => r.soul === id).map((r) => r.id) : [];
+  const mine = memoryLines(memory, { by, id, me, nameOf, bodies });
   const out = { ok: true, by, about: nameOf(id), memory: mine, ...(edits ? { closed: CLOSED_NOTE } : {}) };
   if (to == null) return fit({ ...out, span: null, found: 0, lines: [] });
   let from = ask.since ?? to - LOOK_BACK * DAY, beyond = null;

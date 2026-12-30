@@ -117,7 +117,7 @@ test('a kit is as wide as its numbers say and as high as it is drawn, and the dr
 });
 
 test('a looks row that names no part of the thing is told to its maker, and only that', () => {
-  const row = (part, more = {}) => ({ part, field: 'lit', do: 'glow', at: { true: 900, false: 0 }, ...more }), shape = (role) => ({ kind: 'box', at: [0, 0, 0], size: [10, 10, 10], ...(role ? { role } : {}) });
+  const row = (part, more = {}) => ({ part, field: 'lit', do: 'glow', at: { true: 900, false: 0 }, ...more }), shape = (role) => ({ kind: 'box', at: [0, 0, 0], size: [10, 10, 10], ...(role ? { role, glow: 1000 } : {}) });
   const looks = (table, shapes, more = {}) => ({ looks: { table, ...(shapes ? { shape: { shapes } } : {}), ...more } });
   assert.equal(idleRows(looks([row('lamp')], [shape('lamp'), shape()])), null);
   const said = idleRows(looks([row('lamp'), row('Lid'), row('Lid', { do: 'show' })], [shape('lamp'), { ...shape(), tint: 'Lid' }]));
@@ -127,6 +127,11 @@ test('a looks row that names no part of the thing is told to its maker, and only
   for (const e of [{ ...looks([row('lamp')]), geometry: { parts: [shape('lamp')] } }, looks([row('lamp')], null, { model: 'upload:1220aa' })]) assert.match(idleRows(e), /A page moves only shapes written there, no kit's parts/);
   // nothing to say: a sound, a ride's ring, the library's own look, no table at all, or no table that reads
   for (const e of [looks([{ field: 'lit', do: 'sound', sound: 'hum', reach_mm: 4000, at: { true: 500 } }], [shape()]), { ...looks([row('ring')], [shape()]), ride: {} }, looks([row('lid')], null, { model: 'look:kettle' }), { looks: {} }, {}, null, looks('x', []), looks([null, {}], [])]) assert.equal(idleRows(e), null, JSON.stringify(e));
+  // soulsimulation/soulsimulation#11831: a stone whose runes were to glow and stayed dark: a page scales a shape's own glow.
+  const glows = row('light', { do: 'glow', at: { true: 1000, false: 0 } });
+  const dark = { ...shape(), role: 'light' };
+  assert.match(idleRows(looks([glows], [dark])), /light glow, and no shape of that role has a "glow" of its own.*"glow": 1000/);
+  for (const e of [looks([glows], [dark, shape('light')]), looks([glows], [dark], { model: 'look:kettle' }), looks([{ ...glows, part: 'flame' }], [{ ...dark, role: 'flame' }])]) assert.equal(idleRows(e), null, JSON.stringify(e));
   assert.ok(!idleRows(looks([row('a\u001b[31m\nb')], [shape()])).includes('\u001b'), 'a name is printed clean');
 });
 

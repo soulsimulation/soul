@@ -1,11 +1,12 @@
 import { mapView } from './map-app.mjs';
 import { awayModeLine, inboxSummary, pendingNote, reasonWords, settingsLine, tokensLine } from './inbox-review.mjs';
 import { dayView } from './soul-day-app.mjs';
+import { cardsView, spentView } from './cards-app.mjs';
 const token = location.hash.slice(1);
 // Keep the capability out of history/referrers; it is never read from world or log text.
 history.replaceState(null, '', '/');
 // souls#7173: the Log page, every command, answer, word and wake, opened with the same capability.
-{ const a = document.createElement('a'); a.textContent = 'The whole log'; a.href = `/log#${token}`; a.rel = 'noreferrer'; document.querySelector('.toolbar')?.append(a); }
+{ const a = document.createElement('a'); a.textContent = 'The whole log'; a.href = `/log#${token}`; a.rel = 'noreferrer'; document.querySelector('#log')?.append(a); }
 const node = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 const time = (v) => { if (v === null || v === undefined) return 'Time not recorded'; const d = new Date(v); return Number.isFinite(d.getTime()) ? d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Time not recorded'; };
 const key = (soul, id) => `intention-${encodeURIComponent(soul)}-${encodeURIComponent(id)}`;
@@ -131,6 +132,17 @@ function momentsView(root, m) {
   }
   section.append(list);
 }
+// soulsimulation/soulsimulation#11828: the first screen is the cards; the rest of the page stands behind each card's "more" and the
+// home's, drawn when it is opened and kept open over a redraw.
+const opened = new Set();
+function moreOf(key, title, draw) {
+  const box = node('details', undefined, 'more'), inner = node('div');
+  box.append(node('summary', title), inner);
+  const fill = () => { if (box.open && !inner.childNodes.length) draw(inner); };
+  box.open = opened.has(key); fill();
+  box.addEventListener('toggle', () => { if (box.open) opened.add(key); else opened.delete(key); fill(); });
+  return box;
+}
 // #6201: the page fills in by itself: read again every few seconds while it is in view, redrawn only when what it shows
 // changed and nothing the owner clicked is still in flight; the scroll stays where it was.
 let shown = null;
@@ -144,8 +156,7 @@ async function refresh({ quiet = false } = {}) {
     const data = await api('/api/review'), review = data.away, said = JSON.stringify(data);
     if (quiet && said === shown) return;
     shown = said;
-    const line = awayModeLine(review, time), mode = document.querySelector('#mode');
-    mode.textContent = line.text + tokensLine(review.tokens) + settingsLine(review.settings); mode.title = line.code ?? '';
+    const awayLine = awayModeLine(review, time).text + tokensLine(review.tokens) + settingsLine(review.settings);
     const warnings = [];
     if (review.dropped) warnings.push(`${review.dropped} older log rows are no longer retained.`);
     if (review.invalid) warnings.push(`${review.invalid} incomplete or invalid log rows could not be read.`);
@@ -157,16 +168,14 @@ async function refresh({ quiet = false } = {}) {
     let banner = document.querySelector('#unattended');
     if (!banner) { banner = node('p', undefined, 'warning'); banner.id = 'unattended'; banner.setAttribute('role', 'status'); document.querySelector('main').prepend(banner); }
     banner.hidden = !(u?.souls > 0);
-    banner.textContent = u?.souls > 0 ? `Unattended: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${time(u.since)}` : 'never listened to'}.` : '';
-    const root = document.querySelector('#review'), nav = document.querySelector('#souls-nav'); root.replaceChildren(); nav.replaceChildren();
-    const ids = [...new Set([...data.souls.map((s) => s.id), ...review.events.map((e) => e.soul)])];
-    momentsView(root, data.moments);
-    if (!ids.length) root.append(node('p', 'No Souls live in this home yet.', 'empty'));
-    for (const id of ids) {
+    banner.textContent = u?.souls > 0 ? `${plural(u.souls, 'Soul')} of yours ${u.souls === 1 ? 'has' : 'have'} ${plural(u.items, 'thing')} waiting, and no agent listens${u.since ? ` since ${time(u.since)}` : ''}. Open your agent app and say a Soul's name.` : '';
+    const root = document.querySelector('#review'); root.replaceChildren();
+    const cards = data.cards ?? [], others = [...new Set(review.events.map((e) => e.soul))].filter((id) => !cards.some((c) => c.soul === id));
+    if (!cards.length) root.append(node('p', 'No Souls live in this home yet. Ask your agent to bring one.', 'empty'));
+    const soulView = (id, spent = null) => {
       const meta = data.souls.find((s) => s.id === id), snapshot = review.souls.find((s) => s.soul === id), events = review.events.filter((e) => e.soul === id);
       const section = node('section'); section.id = `soul-${encodeURIComponent(id)}`;
-      const link = node('a', meta?.name ?? id); link.href = `#${section.id}`; nav.append(link);
-      section.append(node('h2', meta?.name ?? id), node('p', meta?.world ?? 'Local Soul', 'eyebrow'));
+      if (!meta) section.append(node('h3', id));
       basicsOf(section, (data.basics ?? []).find((b) => b.soul === id), meta, () => dayView(section, (data.days ?? []).find((d) => d.soul === id), node, { soul: id, api, picture, browser: data.browser, again: refresh }));
       if (!snapshot?.available) section.append(node('p', 'Client unavailable. Current intentions and cancellations cannot be verified; this history may be incomplete.', 'warning'));
       else {
@@ -186,9 +195,10 @@ async function refresh({ quiet = false } = {}) {
           }
         }
       }
+      if (spent) spentView(section, spent.days, node);
       section.append(node('h3', 'Kept inbox'));
       for (const row of inboxSummary(snapshot?.inbox, time)) section.append(node('p', row.text, row.style));
-      section.append(node('h3', 'Intentions'));
+      section.append(node('h3', 'Intentions'), node('p', 'Cancelling one prevents future work; an act already sent is unchanged.', 'muted'));
       if (snapshot?.discardedOutcomes || snapshot?.discardedCancellations) section.append(node('p', `${snapshot.discardedOutcomes} older outcomes and ${snapshot.discardedCancellations} older cancellations no longer retained.`, 'warning'));
       const intentions = new Map((snapshot?.intentions ?? []).map((i) => [i.intentionId, i]));
       // Old history is navigable, but is never sufficient authority to enable cancellation.
@@ -235,8 +245,13 @@ async function refresh({ quiet = false } = {}) {
         outcome(card, recorded.length ? recorded : [e]);
         section.append(card);
       }
-      root.append(section);
-    }
+      return section;
+    };
+    cardsView(root, cards, node, (c) => moreOf(c.soul, `More about ${c.name}`, (inner) => inner.append(soulView(c.soul, c.spent))));
+    root.append(moreOf('home', 'More about your home: its moments, and what ran while you were away', (inner) => {
+      inner.append(node('p', awayLine, 'muted')); momentsView(inner, data.moments);
+      for (const id of others) inner.append(soulView(id));
+    }));
     if (quiet) window.scrollTo(0, y);
   } catch (e) { notice.textContent = e.message; }
 }

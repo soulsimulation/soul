@@ -206,7 +206,8 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
   assert.equal(found.line, undefined, 'only the first answer carries the line');
   assert.ok(found.answer.found.length > 0, JSON.stringify(found.answer));
   const acted = await tool(chat.token, 'eden_act', { verbs: ['local:wave'] });
-  assert.equal(acted.answer.ok, true, JSON.stringify(acted.answer));
+  const refused = [false, 'body-unknown', 'Your Soul did not do this.']; // this Soul has no body here: said at once (soulsimulation/soulsimulation#11824)
+  assert.deepEqual([acted.answer.ok, acted.answer.code, acted.answer.say], refused, JSON.stringify(acted.answer));
   const news = await tool(chat.token, 'eden_news');
   assert.deepEqual(news.answer.items.map((i) => i.title), ['A new world opens', 'Client 2.40 is out']);
   assert.equal((await tool(chat.token, 'eden_news')).answer.items.length, 0, 'read once in the session');
@@ -220,7 +221,7 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
   // Served by an act for it, then answered: the act's end closes it by id if the act ran (souls#7290: one refused at
   // its start leaves it open), and the reply closes it or goes under that close; either way none waits after.
   const served = await tool(chat.token, 'eden_act', { verbs: ['local:wave'], for: id });
-  assert.equal(served.answer.ok, true, JSON.stringify(served.answer));
+  assert.deepEqual([served.answer.ok, served.answer.code, served.answer.say], refused, JSON.stringify(served.answer));
   await sleep(1000);
   const answered = await tool(chat.token, 'eden_reply', { id, reply: 'waving', close: 'done' });
   assert.equal(answered.answer.ok, true, JSON.stringify(answered.answer));
@@ -233,9 +234,8 @@ test('soul#209: a chat app says a sentence, spaces and all, with eden_say; an ac
   assert.deepEqual(tools.find((t) => t.name === 'eden_say')?.inputSchema.required, ['words']);
   const words = 'Hello from a chat app, in a whole sentence.';
   const said = await tool(chat.token, 'eden_say', { words });
-  assert.equal(said.answer.ok, true, JSON.stringify(said.answer));
-  assert.equal(said.answer.sent, true);
-  assert.match(said.answer.verb, /:say$/);
+  // refused by this world, and said so in this very answer, not "sent" (soulsimulation/soulsimulation#11824)
+  assert.deepEqual([said.answer.ok, said.answer.code, said.answer.say, said.answer.sent], [false, 'intent.no-body', 'Your Soul did not do this.', undefined], JSON.stringify(said.answer));
   // The world's answer to it, read from the session's own client: one say intent, the sentence whole. This world's
   // connector Soul has no body, so the world refuses it for that (A1 in mcp.test.mjs sees one with a body said).
   const [name] = readdirSync(root).filter((f) => /^[0-9a-f]{16}-\d+$/.test(f)).sort((x, y) => y.split('-')[1] - x.split('-')[1]);

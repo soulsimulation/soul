@@ -33,9 +33,12 @@ export function staysStill(release) {
   return !!m && (Number(m[1]) < STILL_IN[0] || (Number(m[1]) === STILL_IN[0] && Number(m[2]) <= STILL_IN[1]));
 }
 
-/** What the forms do to `field`: `[[form's name, its effect], ...]`; `name` said as an act, or as what a timer brings. */
-const setsOf = (e, field) => Object.entries(obj(e.forms) ?? {}).flatMap(([name, f]) => list(f?.effects).filter((x) => x?.change === 'set' && x.field === field)
-  .map((x) => ({ name: f.starts === 'timer' ? `${tick(name)} (by its timer)` : tick(name), to: x.to, rate: x.rate })));
+/** What sets `field`: `[{ name, to, rate }, ...]`; `name` said as an act, as what a timer brings, or as a reaction. An outcome of a `draw` sets too. */
+const setsOf = (e, field) => {
+  const sets = (effects) => list(effects).flatMap((x) => (x?.change === 'draw' ? list(x.outcomes).flatMap((o) => list(o?.set)) : x?.change === 'set' ? [x] : [])).filter((x) => x?.field === field);
+  return [...Object.entries(obj(e.forms) ?? {}).flatMap(([name, f]) => sets(f?.effects).map((x) => ({ name: f.starts === 'timer' ? `${tick(name)} (by its timer)` : tick(name), to: x.to, rate: x.rate }))),
+    ...Object.entries(obj(e.reactions) ?? {}).flatMap(([name, r]) => sets(r?.do).map((x) => ({ name: `${tick(name)} (by itself)`, to: x.to, rate: x.rate })))];
+};
 
 const VERB = { rotate: 'turning', slide: 'sliding', scale: 'changing size', glow: 'changing light', flame: 'changing flame', tint: 'changing colour', show: 'coming or going' };
 /** How much, in words, for a row's amounts: millidegrees, mm and permille. */

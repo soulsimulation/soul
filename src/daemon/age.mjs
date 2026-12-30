@@ -29,6 +29,8 @@ export const ASLEEP_AFTER_MS = 10_000;
 export const SINCE_CONFIRMED = Symbol('ms since the copy was confirmed');
 /** When the state was sealed that the world answers a compare asked at `askedAt` with, at the earliest. */
 export const sealedBy = (askedAt) => askedAt - FOLLOW_AGAIN_MS;
+/** A steady time (`performance.now()`) as wall-clock milliseconds, for what outlives this process; null for none. */
+export const wallOf = (steady) => (steady == null ? null : Math.floor(Date.now() - (performance.now() - steady)));
 
 /**
  * The age fields of an answer at steady time `now`. `confirmedAt` is when the copy was last confirmed current, `asOf`
@@ -71,7 +73,7 @@ export const BEHIND_BYTES = Buffer.byteLength(JSON.stringify({ behind: BEHIND })
 export const followsAgain = ({ at, owed, again }) => at < owed && again < FOLLOW_AGAIN_MOST;
 
 /** An age in words: `12 seconds`, `1 minute`, `3 hours`, `2 days`. */
-function ageWords(ms) {
+export function ageWords(ms) {
   const s = Math.max(1, Math.round(ms / 1000));
   const [n, unit] = s < 90 ? [s, 'second'] : s < 5400 ? [Math.round(s / 60), 'minute'] : s < 129_600 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day'];
   return `${n} ${unit}${n === 1 ? '' : 's'}`;
@@ -87,6 +89,13 @@ const NOT_CONFIRMED = {
 };
 /** The reasons for which waiting a moment for the world is no use. */
 export const NO_USE_WAITING = new Set(Object.keys(NOT_CONFIRMED));
+
+/** Why a creator's command has no copy of the world to go by, for its answer: `why` as above, else by whether the client is signed in.
+ *  Where asking again is no use, `fix` says what is; else the command's own (`souls-god.mjs`) says to run it again. */
+export function noCopyWords(why, signedIn) {
+  const [because, fix] = NOT_CONFIRMED[why] ?? [signedIn ? 'it is still arriving' : 'the world has not answered since this client started'];
+  return { detail: `no copy of the world yet: ${because}`, ...(fix ? { fix: `nothing was sent. ${fix.replace('`status`', '`god status`')}` } : {}) };
+}
 
 /**
  * soulsimulation#10109: what a read says before anything else while its copy is the one kept from before this client

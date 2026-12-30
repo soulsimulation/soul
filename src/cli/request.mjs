@@ -205,7 +205,10 @@ function takeFlags(argv) {
   let first = 0;
   while (args[first]?.startsWith('--')) first += VALUE_FLAGS.includes(args[first]) ? 2 : 1;
   const op = args[first], asking = op === 'history';
-  const own = ['whatson', 'calendar'].includes(op) ? ['--hours', '--place', '--in'] : op === 'find' ? ['--in', '--verb', '--state'] : op === 'browse' ? ['--kind'] : [];
+  // soulsimulation#11826: `history --soul eva --soul <me>`: the one before the command asks, else the last (a wrapper's, put on every command)
+  const [one, last] = [args.indexOf('--soul'), args.lastIndexOf('--soul')];
+  if (asking && one !== last && !args.includes('--as')) args[one < first ? one : last] = '--as';
+  const own = ['whatson', 'calendar'].includes(op) ? ['--hours', '--place', '--in'] : op === 'find' || op === 'resolve' ? ['--in', '--verb', '--state'] : op === 'browse' ? ['--kind'] : [];
   // calendar add's two lengths are minutes; elsewhere `--in` is a place and `--for` a message
   const numbers = op === 'calendar' && args[first + 1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
   for (const name of [...VALUE_FLAGS.slice(1), ...own]) {
@@ -447,7 +450,7 @@ export function requestOf(argv, env = process.env) {
   if (op === 'find' && rest.includes('--path')) { req.path = true; rest.splice(rest.indexOf('--path'), 1); }
   if (op === 'context') { req.words = rest.join(' '); if (opts.cursor !== undefined) req.cursor = Number(opts.cursor); }
   // souls#7175: `resolve <words>` (`find --ready`): the things meant, each ready to act on
-  if (op === 'resolve') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); }
+  if (op === 'resolve') { req.words = rest.join(' '); for (const k of ['in', 'verb', 'state']) if (opts[k]) req[k] = opts[k]; if (opts.limit) req.limit = Number(opts.limit); }
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
@@ -552,6 +555,7 @@ export function requestOf(argv, env = process.env) {
     if (ends === null) return { refused: 'plan-ends', detail: '--ends <n>s|m|h' };
     const r = words.indexOf('--refused'), onRefused = r >= 0 ? words.splice(r, 2)[1] : undefined;
     if (r >= 0 && (!['skip', 'wake'].includes(onRefused) || !words.length || ['go', 'stop', 'list'].includes(words[0]))) return { refused: 'plan-refused', detail: 'plan \'<step>\' ... --refused skip: go on past a refused act; --refused wake, or left out: a refused act stops the plan and wakes you' };
+    if (words.includes('--tell-end')) words.splice(words.indexOf('--tell-end'), 1); // soulsimulation#11826: a rule's flag; a plan's end is told always
     const [first] = words;
     if (first === undefined || first === 'list') return { req: { op: 'plan', do: 'list' }, soul: opts.soul };
     if (first === 'go' && words.length === (skip ? 2 : 1)) return { req: { op: 'plan', do: 'go', skip }, soul: opts.soul };

@@ -20,8 +20,8 @@ if (existsSync(join(lib, 'replica_bg.wasm'))) {
   decide = r.rules_decide;
 }
 const entry = (path) => JSON.parse(readFileSync(join(KIT, 'share/content/kinds', path), 'utf8'));
-const [carousel, bigWheel, planter, humanoid] = ['rides/carousel.json', 'rides/big_wheel.json', 'garden/planter.json', 'body/humanoid.json'].map(entry);
-const kinds = Object.fromEntries([carousel, bigWheel, planter, humanoid].map((e) => [e.kind, e]));
+const [carousel, cableCar, planter, humanoid] = ['rides/carousel.json', 'rides/cable_car.json', 'garden/planter.json', 'body/humanoid.json'].map(entry);
+const kinds = Object.fromEntries([carousel, cableCar, planter, humanoid].map((e) => [e.kind, e]));
 const NOW = 1_000_000_000;
 const stateOf = (thing) => ({
   actor: 'b1', nodes: { room: { loose: ['b1', 't1'] }, t1: thing, b1: { kind: humanoid.kind, hands: { left: null, right: null }, effector_mm: [0, 1000, 0] } },
@@ -49,7 +49,8 @@ const shipped = {};
 const known = shared.filter((c) => Object.values(c.state.nodes).every((n) => !n.kind || shipped[n.kind]));
 
 test('#8184: the shared cases of a state the world changes in time are answered on the copy as the world answers them', { skip: decide ? false : 'no kit library' }, () => {
-  assert.ok(known.length >= 15, `the shared cases on shipped kinds: ${known.length} of ${shared.length}`);
+  // 15 until kit 2.54: the big wheel may be boarded under way since kit 2.55, so its case is gone (soulsimulation/soulsimulation#11859)
+  assert.ok(known.length >= 14, `the shared cases on shipped kinds: ${known.length} of ${shared.length}`);
   let deferredCases = 0;
   for (const c of known) {
     const t1 = c.state.nodes[c.act.this];
@@ -74,8 +75,8 @@ test('#8184: the shared cases of a state the world changes in time are answered 
 });
 
 test('#8184: with no time the copy knows, a field the world changes in time is the world\'s to answer, never refused here', { skip: decide ? false : 'no kit library' }, () => {
-  const now = withChanges(stateOf({ kind: bigWheel.kind, fields: { under_way: 1 } }), ['t1'], { held: new Map(), coursesOf: () => null, courseAt: null, now: NOW });
-  assert.deepEqual(ask('board', { seat: 'gondola_1' }, now), { verdict: 'unknown', why: 'not-seen:changes-in-time' });
+  const now = withChanges(stateOf({ kind: cableCar.kind, fields: { under_way: 1 } }), ['t1'], { held: new Map(), coursesOf: () => null, courseAt: null, now: NOW });
+  assert.deepEqual(ask('board', { seat: 'red_cabin' }, now), { verdict: 'unknown', why: 'not-seen:changes-in-time' });
   assert.deepEqual(ask('pick', { basket: 'k1' }, stateOf({ kind: planter.kind, fields: { stage: 'sprout' } })), { verdict: 'unknown', why: 'not-seen:changes-in-time' });
 });
 

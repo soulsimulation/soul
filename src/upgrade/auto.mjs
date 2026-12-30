@@ -6,15 +6,17 @@
 // whose process ended is removed and taken) and starts this file as a program, detached, with PATH only: the installer.
 // The background process never installs inside itself: the hand-over stops it.
 //
-// The installer starts only when the home is still: every running process answers `status` with `going: 0` (no act
-// of its Soul still going: a command waiting for an act's end reads the receipt from the process's memory; a standing
-// order counts until cancelled, as the hand-over does not carry the process's knowledge of it). Otherwise it records
-// why it waits and ends, and the next check tries again; so does a site it cannot reach or that drops a file, each
+// The installer starts at once when the home is still: no running process answers `status` with an act of its Soul still
+// going (a command waiting for an act's end reads the receipt from the process's memory). A standing order (a follow) is
+// none: the world holds it, and the next process takes it over (`../daemon/open-orders.mjs`). A process of a client
+// before that says no `orders`, and all it has going counts. Otherwise the installer records why it waits and ends, and the
+// next check tries again. A home whose Souls are never all still at one look waits so for BUSY_MOST_MS, then the client is
+// installed all the same: that cuts nothing, as each Soul's process is stopped between two of its own acts. So does a site it cannot reach or that drops a file, each
 // told by its own cause (`causeOf`); a file of the wrong length again and again waits twice as long each time. Then
 // `upgradeBundle` (checked, whole, put back on any failure, handed over) and one `status` to each Soul handed over: a
 // process that does not answer on the new client puts back the served install it made (served.mjs `revertServed`,
 // never a crossing from today's client, nor a config field it did not write). Each Soul's process is stopped only once
-// it has no act going (#6644); one still acting at the hand-over's (or the revert's) deadline stays on its client, and
+// it has no act going, the first that has none first (#6644); one still acting at the hand-over's (or the revert's) deadline stays on its client, and
 // asks for the installer once it is still (`afterCheck`). It writes `upgrade/auto.json`, `{at, from, to, ok | waiting, reason?}`; a
 // version that failed (a wrong hash or version, a write that failed, a process that did not answer) is not tried
 // again until someone runs `upgrade`, which removes the record. Only a site on https, or on this machine, is installed
@@ -60,11 +62,16 @@ function writeRecord(home, record, { told = false } = {}) {
  */
 const BACKOFF_MAX_MS = 24 * 3600_000;
 export const WAIT_MOST_MS = Math.max(CHECK_EVERY_MS, 10 * 60_000);
+/** How long a home whose Souls are never all still at one look waits for that, ms; its next check after it installs. */
+export const BUSY_MOST_MS = 30 * 60_000;
+/** Since when (ms) the home's Souls were found busy, by its waiting record, whatever version it waited for; null: they were not. */
+const busySince = (was) => (was?.waiting ? Date.parse(was.busySince ?? (was.why === 'busy' ? was.at : '')) || null : null);
 export function waitRecord(home, { from, to, why, reason, now = Date.now() }) {
   const was = readRecord(home), same = was?.waiting && was.to === to;
   const backoff = same && was.tries ? { tries: was.tries, retryAt: was.retryAt } : null;
   const waits = (same ? was.waits ?? 0 : 0) + 1;
-  const spacing = { waits, nextTry: new Date(now + Math.min(CHECK_EVERY_MS * 2 ** (waits - 1), WAIT_MOST_MS)).toISOString() };
+  const since = busySince(was) ?? (why === 'busy' ? now : null);
+  const spacing = { waits, nextTry: new Date(now + Math.min(CHECK_EVERY_MS * 2 ** (waits - 1), WAIT_MOST_MS)).toISOString(), ...(since ? { busySince: new Date(since).toISOString() } : {}) };
   if (same && was.why === why && why !== 'short') { const again = { ...was, ...spacing }; writeRecord(home, again, { told: true }); return again; }
   let r;
   if (why === 'short') {
@@ -72,7 +79,7 @@ export function waitRecord(home, { from, to, why, reason, now = Date.now() }) {
     r = same && was.why === 'short' ? { ...was } : { at: new Date(now).toISOString(), from, to, waiting: true, why,
       reason: tries === 1 ? `${reason}; each time a file comes so again, the next try waits twice as long, up to a day` : reason };
     Object.assign(r, { tries, retryAt: new Date(now + Math.min(CHECK_EVERY_MS * 2 ** (tries - 1), BACKOFF_MAX_MS)).toISOString() });
-    r.waits = waits; r.nextTry = r.retryAt; // its own doubling wait spaces it
+    Object.assign(r, spacing, { nextTry: r.retryAt }); // its own doubling wait spaces it
   } else r = { at: new Date(now).toISOString(), from, to, waiting: true, why, reason, ...backoff, ...spacing };
   writeRecord(home, r, { told: !!backoff });
   return r;
@@ -134,13 +141,15 @@ export function autoInstall(home, to, { env = { PATH: process.env.PATH ?? '' }, 
   } catch { return { started: false, why: 'failed' }; }
 }
 
-/** The Souls whose process runs and has an act still going (`status`'s `going`); a process that does not answer has none. */
+/** How many acts a process's `status` says its end would lose: those going but the standing orders (`orders`), which the next process takes over. */
+const midActs = (s) => (s?.going ?? 0) - (s?.orders ?? 0);
+/** The Souls whose process runs and has such an act going; a process that does not answer has none. */
 export async function busySouls(home, { ask = (soul, req) => request(runtimeOf(home, soul).socket, req, 3000) } = {}) {
   const busy = [];
   for (const soul of soulsWithTokens(home)) {
     let s = null;
     try { s = await ask(soul, { op: 'status', peek: true }); } catch { continue; }
-    if ((s?.going ?? 0) > 0) busy.push(soul);
+    if (midActs(s) > 0) busy.push(soul);
   }
   return busy;
 }
@@ -186,18 +195,21 @@ export function afterCheck(home, version, to, { idle, install = autoInstall } = 
 const STILL_WITHIN_MS = 15 * 60_000, REVERT_STILL_WITHIN_MS = 10 * 60_000, STILL_POLL_MS = 250;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /**
- * #6644: `handOver`'s `still`: each Soul's process is stopped only once it has no act going, so an act started during
- * the download or the hand-over of another Soul is not cut. One deadline for the whole hand-over (under the lock's
- * 30 minutes); a Soul still acting then is left on its process, handed over at a later check.
+ * #6644: `handOver`'s `still`: a Soul's process is stopped only once it has no act going, so an act started during
+ * the download or the hand-over of another Soul is not cut. Of the Souls left it gives the first found so, so that one
+ * that acts for long keeps no other waiting. One deadline for the whole hand-over (under the lock's 30 minutes); a Soul
+ * still acting then is left on its process, handed over at a later check.
  */
 function stillness(home, ask, within) {
   const until = Date.now() + within, lock = join(home, INSTALL_LOCK);
-  return async (soul) => {
+  return async (souls) => {
     for (;;) {
-      let s = null;
-      try { s = await ask(soul, { op: 'status', peek: true }); } catch { return true; } // a process that does not answer has no act to cut
-      if ((s?.going ?? 0) === 0) return true;
-      if (Date.now() >= until) return false;
+      for (const soul of souls) {
+        let s = null;
+        try { s = await ask(soul, { op: 'status', peek: true }); } catch { return soul; } // a process that does not answer has no act to cut
+        if (midActs(s) <= 0) return soul;
+      }
+      if (Date.now() >= until) return null;
       // The lock this installer holds stays fresh while it waits (a lock older than 30 minutes is stale).
       try { if (Number(readFileSync(lock, 'utf8')) === process.pid) { const t = new Date(); utimesSync(lock, t, t); } } catch { /* none held */ }
       await sleep(STILL_POLL_MS);
@@ -236,8 +248,9 @@ export async function installOnce(home, { to = null, version = clientOf(SELF).ve
     return { current: true, handedOver };
   }
   const busy = await busySouls(home, { ask });
-  if (busy.length) {
-    return waitRecord(home, { from, to, why: 'busy', reason: `${busy.length} Soul${busy.length === 1 ? ' has an act' : 's have acts'} still going (${busy.join(', ')}; a standing order counts until it is cancelled)` });
+  const since = busySince(readRecord(home));
+  if (busy.length && !(since && Date.now() - since >= BUSY_MOST_MS)) {
+    return waitRecord(home, { from, to, why: 'busy', reason: `${busy.length} Soul${busy.length === 1 ? ' has an act' : 's have acts'} still going (${busy.join(', ')}); after half an hour of this it is installed all the same, and each Soul moves to it between two acts` });
   }
   let record;
   try {

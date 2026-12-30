@@ -61,6 +61,19 @@ function copyOf(fields, ground = {}) {
   return { roots: () => JSON.stringify({ local: Buffer.from(root).toString('hex') }), record: (h) => records.get(h) ?? null };
 }
 
+test('select --size: how many times as large, in the words people use', () => {
+  const size = (...w) => { const { words } = saidPlainly(['select', '--ids', 'a-1', '--size', ...w]); return words.slice(4).join(' '); };
+  for (const [said, want] of [['1.5', '1.5'], ['1.5..1.5', '1.5..1.5'], ['0.6..0.8', '0.6..0.8'], ['1.5x', '1.5'], ['twice', '2'], ['twice as big', '2'], ['double', '2'], ['half', '0.5'], ['half as big', '0.5'],
+    ['half its size', '0.5'], ['150%', '1.5'], ['50 %', '0.5'], ['1.5 times', '1.5'], ['3 times as large', '3'], ['1.2 to 1.5', '1.2..1.5'], ['80% to 120%', '0.8..1.2'], ['80% to 1.2', '0.8..1.2'], ['80 to 120%', '0.8..1.2'], ['50% bigger', '1.5'], ['20% smaller', '0.8'], ['3 times bigger', '3'], ['twice the size', '2'], ['twice as small', '0.5'], ['4 times as small', '0.25'], ['1.2 to 1.5 as small', '1.2 to 1.5 as small'], ['half the size again', 'half the size again'], ['huge', 'huge']]) {
+    assert.equal(size(...said.split(' ')), want, said); // each word an argument of its own
+    assert.equal(size(said), want, `'${said}'`); // one argument
+  }
+  assert.equal(size('half as big again'), 'half as big again', 'left as it is, and refused: nobody knows which');
+  assert.equal(size('half', 'as', 'big', 'again').endsWith('again'), true);
+  assert.deepEqual(saidPlainly(['select', '--ids', 'a-1', '--size', 'twice', 'as', 'big', '--seed', '4']).words, ['select', '--ids', 'a-1', '--size', '2', '--seed', '4']);
+  assert.deepEqual(saidPlainly(['check', 'select', '--ids', 'a-1', '--size', '1.5']).words, ['check', 'select', '--ids', 'a-1', '--size', '1.5']);
+});
+
 test('a size: both sides, or one number for both', () => {
   const size = (...w) => requestOf(['land', 'lake', '--at', '1,2', '--size', ...w]).req.world.size;
   assert.deepEqual([size('20x10'), size('20m', 'x', '10m'), size('20', 'by', '10'), size('20'), size('20m'), size('20', 'm')], ['20x10', '20x10', '20x10', '20x20', '20x20', '20x20']);
@@ -96,7 +109,7 @@ test('weather in plain words', () => {
   assert.deepEqual(sets({ kind: 'rain' }), ['souls:rain', 90, 60, 30, 3_600_000_000]);
   assert.deepEqual(sets({ kind: 'sunny', minutes: '2h' }), ['souls:clear', 10, 0, 10, 7_200_000_000]);
   assert.deepEqual([sets({ kind: 'rain', rain: '80%' })[2], sets({ rain: '80' })[2], sets({ rain: 'heavy' })[2], sets({ rain: '0.8' })[2], sets({ rain: '1' })[2]], [80, 80, 90, 80, 100]);
-  assert.deepEqual([sets({ rain: '1.5' }), sets({ rain: '300%' }), sets({ kind: 'snow' })], ['weather.level', 'weather.level', 'weather.kind-unknown']);
+  assert.deepEqual([sets({ rain: '1.5' }), sets({ rain: '300%' }), sets({ kind: 'hail' })], ['weather.level', 'weather.level', 'weather.kind-unknown']);
   assert.deepEqual(requestOf(['weather', 'rain', '--minutes', '30']).req.world, { verb: 'weather', kind: 'rain', minutes: '30' });
   assert.deepEqual(requestOf(['time', '2:30', 'pm']).req.world, { verb: 'time', hour: '2:30 pm' });
   assert.deepEqual([requestOf(['ground', 'sand']).req.world.palette, requestOf(['sky', 'sunset']).req.world.palette, requestOf(['arrival']).req.world], ['sand', 'sunset', { verb: 'arrival' }]);

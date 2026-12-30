@@ -108,10 +108,14 @@ export class NextQueue {
   }
 
   /** soulsimulation#9773: the waiting line `said.sequence`, or the first of `key`, was handed another way: it goes. Returns it. */
-  dropSaid({ sequence = null, key = null }) {
+  dropSaid(which) { return this.takeSaid(which)?.said ?? null; }
+  /** The same, as the queue has it: `putBack` puts it in again (soulsimulation#11913). */
+  takeSaid({ sequence = null, key = null }) {
     const k = this.items.findIndex((i) => i.state === 'waiting' && i.said && (sequence !== null ? i.said.sequence === sequence : i.said.key === key));
-    return k < 0 ? null : this.items.splice(k, 1)[0].said;
+    return k < 0 ? null : this.items.splice(k, 1)[0];
   }
+  /** Taken by a reader nobody read: it waits again, where it was, and says that the agent may know it. */
+  putBack(items) { this.items.unshift(...items.filter((x) => !this.items.some((i) => i.id === x.id)).map((i) => ({ ...i, maybe: true }))); }
 
   /** Whether anything would be handed now (`start`: a new listener, which is given what was handed and not taken). */
   ready(now = Date.now(), opts = {}) { this.#expire(now); return this.#dueNow(now, opts).length > 0; }

@@ -180,7 +180,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     // #851: neither done nor refused, and only the world can say: never waited on in silence, and never sent again on a guess
     const unknown = !ENDED(last) && polled?.receipt?.not_known;
     const over = unknown || (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts || kept;
-    if (ENDED(last) || over || message) {
+    // got up, and the world still takes it to where it will stand: the rise is over there, not before
+    const lands = polled?.receipt?.carried === true && now() < until;
+    if ((ENDED(last) && !lands) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const details = polled?.ok === false || polled === null ? null : await read({ part: true });
       if (details?.ok === false && !ENDED(last)) return { ...details, sequence: sent.sequence, receiptUnavailable: true };
@@ -210,6 +212,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(r?.receipt?.away_m != null ? { away_m: r.receipt.away_m } : {}),
           // a walk to a thing with an area (a lawn): on it, or beside it and how far from its edge
           ...(phase === 'done' && r?.receipt?.stands ? { stands: r.receipt.stands } : {}),
+          // where a done walk left this Soul: the point, its height, the room
+          ...(phase === 'done' && r?.receipt?.here ? { here: r.receipt.here } : {}),
           // A2-4: done as near as the crowd allows, the other body nearest its point
           ...(r?.receipt?.held_off_by ? { held_off_by: r.receipt.held_off_by } : {}),
           // #5063: a look or a point at a thing seen beyond its reach, made from afar: the world's words for it
@@ -220,10 +224,14 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(r?.receipt?.rests ? { rests: r.receipt.rests } : {}),
           // an act that moves an amount: what each of the two things holds now, from the copy
           ...(r?.receipt?.amounts ? { amounts: r.receipt.amounts } : {}),
+          // what a done act left the thing it acted on in, as `inspect` would say next
+          ...(phase === 'done' && r?.receipt?.state ? { state: r.receipt.state } : {}),
           // First-day round 4: aboard a balloon, when it takes off (done) or when this Soul can get off (refused).
           ...(r?.receipt?.aboard ? { aboard: r.receipt.aboard } : {}),
           // soulsimulation/soulsimulation#10182: got off a bus: where it stands now, and that the bus goes on
           ...(r?.receipt?.off ? { off: r.receipt.off } : {}),
+          // got up, and not standing where the world takes it yet (this wait ran out)
+          ...(r?.receipt?.landing ? { landing: r.receipt.landing } : {}),
           // #5946: a walk to a place, whether this Soul is in it now
           ...(typeof r?.receipt?.in_place === 'boolean' ? { in_place: r.receipt.in_place } : {}),
           // R1b: refused, one offer of the same thing that would work instead; #5946: not in a raised place, its way up.

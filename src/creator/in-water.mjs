@@ -87,7 +87,7 @@ export function inWater(ops, { ground, lift, entryOf, rowOf, waters }) {
     const entry = entryOf(was.kind);
     if (!entry || ofWater(entry)) continue;
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
-    const bank = bankOf(shore, level, lift), top = Math.max(0, ...boxesOf(entry, fields[F.SOLIDS]).map((b) => b[6])) * (Number(fields[F.SCALE] ?? 1e6) / 1000);
+    const bank = bankOf(shore, level, lift), top = Math.max(0, ...boxesOf(entry, fields[F.SOLIDS], Number(fields[F.SCALE] ?? 1e6) / 1e6).map((b) => b[6])) * 1000;
     out.things.push({ ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), at: [x, z].map((v) => Math.round(v / 1000) / 1000), deep_m: m(level - h), water_m: m(level), ...(bank === null ? {} : { bank_m: m(bank) }), shows_m: Math.max(0, m(y + top - level)) });
   }
   return out;

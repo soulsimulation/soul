@@ -3,8 +3,9 @@
 // it is checked, recorded and refused as any edit is. The world writes E6's weather event and the weather's timer after
 // the batch commits (`worldd` `put_weather`, `sim::edit::weather`); the page draws the sky palette and the strike.
 //
-//   weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]
-//   sky --palette <name>
+//   weather [--kind clear|cloudy|rain|wind|fog|storm|snow] [--clouds 0..1] [--rain 0..1 | --snow 0..1] [--wind 0..1] [--fog 0..1]
+//           [--minutes 5..360 | --until changed] | --clear       the world's own weather again
+//   sky --palette <name>              and colours of its own, as numbers (`mood.mjs`); `ground` has them too
 //   ground --palette <name>           what the whole open ground is made of (souls#8148, `replica::ground_palette`):
 //                                     grass, desert, snow, ...; a named area's own ground cover keeps drawing over it
 //   strike <x,z | id>                 metres on the open ground, or a place or thing (its outline's middle, or its spot)
@@ -19,17 +20,18 @@
 import { allFields, childrenOf, heldRecord, idText } from '../brief/copy.mjs';
 import GROUND_LIST from '../../content/ground/palettes.json' with { type: 'json' };
 import SKY_LIST from '../../content/sky/palettes.json' with { type: 'json' };
+import { F_FOG, F_GROUND_COLOURS, OWN_GROUND, OWN_SKY, colourOf, givesGround, givesSky, groundRows, groundSaid, moodOps, moodSaid } from './mood.mjs';
 import { hourOf, minutesOf } from './said.mjs';
 
 /** E6's fields on the world node (`v2/crates/replica/src/sky.rs`). */
-export const SKY = { DAY_S: 60, ORIGIN: 61, OFFSETS: 62, WEATHER_UNTIL: 65, PALETTE: 89, HOUR: 91, STRIKE: 69, WEATHER: 75, CLOUD: 76, RAIN: 77, WIND: 78 };
+export const SKY = { DAY_S: 60, ORIGIN: 61, OFFSETS: 62, WEATHER_UNTIL: 65, PALETTE: 89, HOUR: 91, STRIKE: 69, WEATHER: 75, CLOUD: 76, RAIN: 77, WIND: 78, WEATHER_NEXT: 79 };
 /** N1's fields on the open ground and its places (`v2/tools/import-eden`): an origin (the facts' id), an outline, a
  *  line, the tile size and the tiles. */
 const ORIGIN = 1, OUTLINE = 11, LINE = 16, TILE_SIZE = 24, TILES = 25;
 /** Where new Souls arrive, on the world's root (`replica::arrival::F_ARRIVAL`): a place's id, or `[]` for none. */
 export const ARRIVAL = 92;
-/** E6's kinds and each one's cloud, rain and wind (`sim::daylight`). */
-export const KINDS = { clear: [10, 0, 10], cloudy: [75, 0, 20], rain: [90, 60, 30], wind: [30, 0, 70], fog: [60, 0, 5], storm: [100, 90, 80] };
+/** E6's kinds and each one's cloud, rain and wind (`sim::daylight`); while it snows the second is how much snow falls. */
+export const KINDS = { clear: [10, 0, 10], cloudy: [75, 0, 20], rain: [90, 60, 30], wind: [30, 0, 70], fog: [60, 0, 5], storm: [100, 90, 80], snow: [85, 60, 10] };
 /** The sky's palettes on offer, stored as `souls:<name>`: those the page draws a sky of their own for (carried from
  *  soulsimulation's `content/sky/palettes.json`, where a test asks that of each; soulsimulation/soulsimulation#11318). */
 export const PALETTES = [...SKY_LIST];
@@ -41,6 +43,10 @@ export const SKY_HOURS = { dawn: '06:00', sunrise: '06:15', morning: '08:00', no
 export const GROUND_PALETTE = 103;
 export const GROUND_PALETTES = [...GROUND_LIST];
 const MINUTE_US = 60_000_000;
+/** The end of a weather that holds until its creator sets another: a world time no world comes to (285 years). */
+export const UNTIL_CHANGED = 9_000_000_000_000_000;
+/** How soon a weather that is given back ends: long enough for the edit to reach the world before it. */
+const CLEAR_US = 15_000_000;
 
 const no = (code, detail) => ({ ok: false, code, detail });
 
@@ -88,7 +94,7 @@ export function worldOf(copy) {
 /** How strong a rain, a wind or a cloud is in words. */
 const STRONG = { none: 0, no: 0, light: 0.3, little: 0.3, some: 0.5, moderate: 0.6, medium: 0.6, heavy: 0.9, strong: 0.9, full: 1 };
 /** Other words for E6's kinds. */
-const LIKE = { rainy: 'rain', raining: 'rain', sunny: 'clear', sun: 'clear', fair: 'clear', clouds: 'cloudy', overcast: 'cloudy', windy: 'wind', foggy: 'fog', mist: 'fog', misty: 'fog', stormy: 'storm', thunder: 'storm', thunderstorm: 'storm' };
+const LIKE = { rainy: 'rain', raining: 'rain', sunny: 'clear', sun: 'clear', fair: 'clear', clouds: 'cloudy', overcast: 'cloudy', windy: 'wind', foggy: 'fog', mist: 'fog', misty: 'fog', stormy: 'storm', thunder: 'storm', thunderstorm: 'storm', snowy: 'snow', snowing: 'snow' };
 const level = (v, name) => {
   if (v === undefined) return undefined;
   // `60%` and `60` are 0.6; between 1 and 2 nothing says which was meant
@@ -101,32 +107,50 @@ const level = (v, name) => {
 export function weatherOps(world, a, now) {
   if (!world) return no('weather.no-sky', 'this world\'s node has no sky');
   if (now === null || now === undefined) return no('weather.no-clock', 'the copy has no clock yet: run status until connected is true');
-  const want = a.kind === undefined ? null : String(a.kind).toLowerCase(), kind = want === null ? String(world.fields.get(SKY.WEATHER) ?? 'souls:clear').replace(/^souls:/, '') : Object.hasOwn(LIKE, want) ? LIKE[want] : want;
-  if (!KINDS[kind]) return no('weather.kind-unknown', `--kind is one of ${Object.keys(KINDS).join(', ')}, not ${kind}`);
-  const given = [level(a.clouds, 'clouds'), level(a.rain, 'rain'), level(a.wind, 'wind')];
-  const bad = given.find((g) => g?.ok === false);
-  if (bad) return bad;
-  if (a.kind === undefined && given.every((g) => g === undefined)) return no('weather.nothing', 'give --kind, --clouds, --rain or --wind');
-  const minutes = a.minutes === undefined ? 60 : minutesOf(a.minutes);
-  if (!(minutes >= 5 && minutes <= 360)) return no('weather.minutes', `--minutes is 5 to 360 world minutes, not ${a.minutes}`);
-  const levels = KINDS[kind].map((l, i) => given[i] ?? l);
-  const until = now + Math.round(minutes * MINUTE_US);
   const set = (field, value) => ({ op: 'set', node: world.id, field, value });
+  if (a.clear) {
+    if (['kind', 'clouds', 'rain', 'snow', 'wind', 'fog', 'minutes', 'until', 'at'].some((k) => a[k] !== undefined)) return no('weather.clear', 'weather --clear gives the world its own weather back: give nothing beside it');
+    if (!(num(world.fields.get(SKY.WEATHER_UNTIL)) > now)) return no('weather.none', 'the weather is the world\'s own already');
+    // a weather ends, it is not taken off (`sim::edit::weather`): what is there now ends at once, and the world's own follows
+    const same = [SKY.WEATHER, SKY.CLOUD, SKY.RAIN, SKY.WIND].map((f) => set(f, num(world.fields.get(f))));
+    return { ops: [...same, set(SKY.WEATHER_UNTIL, now + CLEAR_US)], says: 'the world\'s own weather comes back in a quarter of a minute' };
+  }
+  const want = a.kind === undefined ? null : String(a.kind).toLowerCase(), is = String(world.fields.get(SKY.WEATHER) ?? 'souls:clear').replace(/^souls:/, ''), kind = want === null ? (a.snow !== undefined ? 'snow' : is) : Object.hasOwn(LIKE, want) ? LIKE[want] : want, anew = want !== null || kind !== is;
+  if (!KINDS[kind]) return no('weather.kind-unknown', `--kind is one of ${Object.keys(KINDS).join(', ')}, not ${kind}`);
+  if (a.at !== undefined) return no('weather.whole-world', 'weather is the whole world\'s: it falls on every place alike, and none can have its own yet. Without --at it is set for all');
+  if (kind === 'snow' ? a.rain !== undefined : a.snow !== undefined) return no('weather.snow', kind === 'snow' ? 'while it snows no rain falls: --snow says how much snow, or give --kind rain' : `--snow is how much snow falls: it goes with --kind snow, not with ${kind}`);
+  const given = [level(a.clouds, 'clouds'), kind === 'snow' ? level(a.snow, 'snow') : level(a.rain, 'rain'), level(a.wind, 'wind')];
+  const fog = level(a.fog, 'fog'), bad = [...given, fog].find((g) => g?.ok === false);
+  if (bad) return bad;
+  if (a.kind === undefined && is !== 'snow' && given[1] === 0 && a.snow !== undefined) return no('weather.none', 'it does not snow');
+  if (a.kind === undefined && a.until === undefined && [...given, fog].every((g) => g === undefined)) return no('weather.nothing', 'give --kind, --clouds, --rain, --snow, --wind or --fog');
+  if (a.until !== undefined && (a.until !== 'changed' || a.minutes !== undefined)) return no('weather.until', a.until === 'changed' ? '--minutes or --until changed, not both' : `--until changed holds it until you set another; for a time, --minutes 5..360, not --until ${a.until}`);
+  const minutes = a.minutes === undefined ? 60 : minutesOf(a.minutes);
+  if (!(minutes >= 5 && minutes <= 360)) return no('weather.minutes', `--minutes is 5 to 360 world minutes, not ${a.minutes}; --until changed holds it until you set another`);
+  // what is not named stays: the levels, and the fog, of the weather there is; a kind asked for comes with its own
+  const f = world.fields, stays = !anew ? [SKY.CLOUD, SKY.RAIN, SKY.WIND].map((k) => num(f.get(k))) : [];
+  const levels = KINDS[kind].map((l, i) => given[i] ?? stays[i] ?? l);
+  const until = a.until === 'changed' ? UNTIL_CHANGED : now + Math.round(minutes * MINUTE_US);
+  const [was, end] = f.get(F_FOG) ?? [], held = !anew && num(was) > 0 && num(end) === num(f.get(SKY.WEATHER_NEXT)) ? num(was) : undefined;
+  // every weather that stays has the same end, so a fog that is past would come back with this one: it is taken off
+  const haze = fog ?? held, fogs = haze !== undefined ? [set(F_FOG, [haze, until])] : was === undefined ? [] : [set(F_FOG, [])];
   return {
-    ops: [set(SKY.WEATHER, `souls:${kind}`), set(SKY.CLOUD, levels[0]), set(SKY.RAIN, levels[1]), set(SKY.WIND, levels[2]), set(SKY.WEATHER_UNTIL, until)],
-    says: `${kind}: clouds ${levels[0]}%, rain ${levels[1]}%, wind ${levels[2]}% for ${minutes} world minutes`,
+    ops: [set(SKY.WEATHER, `souls:${kind}`), set(SKY.CLOUD, levels[0]), set(SKY.RAIN, levels[1]), set(SKY.WIND, levels[2]), set(SKY.WEATHER_UNTIL, until), ...fogs],
+    says: `${kind}: clouds ${levels[0]}%, ${kind === 'snow' ? 'snow' : 'rain'} ${levels[1]}%, wind ${levels[2]}%${haze === undefined ? '' : `, fog ${haze}%`} ${a.until === 'changed' ? 'until you change it' : `for ${minutes} world minutes`}`,
   };
 }
 
 /** The set a sky palette makes; or a refusal. */
 export function skyOps(world, a) {
   if (!world) return no('sky.no-sky', 'this world\'s node has no sky');
-  if (a.sun !== undefined) return no('sky.sun-follows-time', 'a palette moves no sun. Which hour the sky and its light are shown at is another command: time <HH:MM> (time 14:00 is day), for everybody who watches; time live gives the world\'s own hour back. World time never stops');
+  if (a.sun !== undefined && colourOf(a.sun) === null) return no('sky.sun-follows-time', 'a palette moves no sun. Which hour the sky and its light are shown at is another command: time <HH:MM> (time 14:00 is day), for everybody who watches; time live gives the world\'s own hour back. World time never stops');
   const p = a.palette === undefined ? undefined : String(a.palette).replace(/^souls:/, '');
-  if (!p) return no('sky.palette', `sky --palette <name>: ${PALETTES.join(', ')}`);
+  const own = givesSky(a) ? moodOps(world, a) : null;
+  if (own?.ok === false || (own && !p)) return own;
+  if (!p) return no('sky.palette', `sky --palette <name>: ${PALETTES.join(', ')}; ${OWN_SKY}${moodSaid(world.fields) ? `. Now of its own: ${moodSaid(world.fields)}` : ''}`);
   if (Object.hasOwn(SKY_HOURS, p)) return no('sky.palette-hour', `${p} is an hour, no colour of the sky: time ${SKY_HOURS[p]} shows the sky at it, for everybody who watches`);
-  if (!PALETTES.includes(p)) return no('sky.palette-unknown', `${p} is not a palette: ${PALETTES.join(', ')}`);
-  return { ops: [{ op: 'set', node: world.id, field: SKY.PALETTE, value: `souls:${p}` }], says: `the sky's palette is ${p}. It moves no sun and lights no night: time 14:00 shows day and time 22:00 night, for everybody who watches` };
+  if (!PALETTES.includes(p)) return no('sky.palette-unknown', `${p} is not a palette: ${PALETTES.join(', ')}; ${OWN_SKY}`);
+  return { ops: [{ op: 'set', node: world.id, field: SKY.PALETTE, value: `souls:${p}` }, ...(own?.ops ?? [])], says: `the sky's palette is ${p}${own ? `, ${own.says}` : ''}. It moves no sun and lights no night: time 14:00 shows day and time 22:00 night, for everybody who watches` };
 }
 
 /** The set a ground palette makes on the open ground, for the whole world (souls#8148); or a refusal. The world checks
@@ -135,9 +159,13 @@ export function groundOps(ground, a) {
   if (!ground) return no('ground.no-ground', 'this world has no open ground (no tiles) to colour');
   const p = a.palette === undefined ? undefined : String(a.palette).replace(/^souls:/, '');
   const now = String(ground.fields.get(GROUND_PALETTE) ?? '').replace(/^souls:/, '') || 'none (the default)';
-  if (!p) return no('ground.palette', `ground --palette <name>: ${GROUND_PALETTES.join(', ')} (now ${now})`);
-  if (!GROUND_PALETTES.includes(p)) return no('ground.palette-unknown', `${p} is not a ground palette: ${GROUND_PALETTES.join(', ')}`);
-  return { ops: [{ op: 'set', node: ground.id, field: GROUND_PALETTE, value: `souls:${p}` }], says: `the ground is ${p}` };
+  const own = givesGround(a) ? groundRows(ground.fields.get(F_GROUND_COLOURS), a) : null;
+  if (own?.ok === false) return own;
+  const colours = own ? [{ op: 'set', node: ground.id, field: F_GROUND_COLOURS, value: own.rows }] : [];
+  if (own && !p) return { ops: colours, says: `the ground has ${own.says}` };
+  if (!p) return no('ground.palette', `ground --palette <name>: ${GROUND_PALETTES.join(', ')} (now ${now}); ${OWN_GROUND}`);
+  if (!GROUND_PALETTES.includes(p)) return no('ground.palette-unknown', `${p} is not a ground palette: ${GROUND_PALETTES.join(', ')}; ${OWN_GROUND}`);
+  return { ops: [{ op: 'set', node: ground.id, field: GROUND_PALETTE, value: `souls:${p}` }, ...colours], says: `the ground is ${p}${own ? `, with ${own.says}` : ''}` };
 }
 
 /** The set a staged hour makes (`replica::sky::F_SKY_HOUR`): µs after local midnight the page draws the sky at, or
@@ -169,8 +197,8 @@ const bare = (v) => String(v ?? '').replace(/^souls:/, '');
 function asItIs(found, w, now) {
   if (Object.keys(w).some((k) => k !== 'verb' && w[k] !== undefined)) return null;
   const { world, ground } = found, f = world?.fields;
-  if (w.verb === 'sky' && f) { const p = bare(f.get(SKY.PALETTE)) || null; return { now: true, palette: p, says: `the sky's palette is ${p ?? 'none (the plain sky)'}. Another: sky <${PALETTES.join('|')}>; its hour: time <HH:MM>` }; }
-  if (w.verb === 'ground' && ground) { const p = bare(ground.fields.get(GROUND_PALETTE)) || null; return { now: true, palette: p, says: `the ground is ${p ?? 'as the world was made'}. Another: ground <${GROUND_PALETTES.join('|')}>` }; }
+  if (w.verb === 'sky' && f) { const p = bare(f.get(SKY.PALETTE)) || null; return { now: true, palette: p, says: `the sky's palette is ${p ?? 'none (the plain sky)'}${moodSaid(f) ? `, and of the world's own: ${moodSaid(f)}` : ''}. Another: sky <${PALETTES.join('|')}>, ${OWN_SKY}; its hour: time <HH:MM>` }; }
+  if (w.verb === 'ground' && ground) { const p = bare(ground.fields.get(GROUND_PALETTE)) || null, own = groundSaid(ground.fields.get(F_GROUND_COLOURS)); return { now: true, palette: p, says: `the ground is ${p ?? 'as the world was made'}${own ? `, with ${own}` : ''}. Another: ground <${GROUND_PALETTES.join('|')}>, ${OWN_GROUND}` }; }
   if (w.verb === 'time' && f) {
     const staged = f.get(SKY.HOUR), shown = typeof staged === 'number' || typeof staged === 'bigint' ? clockSaid(Number(staged)) : null, own = ownHour(world, now);
     return { now: true, ...(shown ? { shown } : {}), ...(own ? { hour: own } : {}), says: `${own ? `it is ${own} in the world` : 'the world\'s clock runs'}; the sky is shown at ${shown ? `${shown}, until time live` : 'that hour'}. Another: time <HH:MM>` };

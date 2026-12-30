@@ -243,9 +243,9 @@ const SOLIDS = 12, PARAMS = 19, SCALE = 23;
  *  round its outline (a square, a pond); null for one that has none of these. */
 function groundUnder(n, frame, entry, pad) {
   const outline = n.fields?.[F.OUTLINE], scale = Number(n.fields?.[SCALE] ?? 1e6) / 1e6;
-  const pts = outline?.length >= 3 ? outline.map(([x, z]) => [Number(x) / 1000, Number(z) / 1000]) : boxesOf(entry, n.fields?.[SOLIDS]).flatMap(([cx, cz, hx, hz, yaw]) => {
+  const pts = outline?.length >= 3 ? outline.map(([x, z]) => [Number(x) / 1000, Number(z) / 1000]) : boxesOf(entry, n.fields?.[SOLIDS], scale).flatMap(([cx, cz, hx, hz, yaw]) => {
     const t = (yaw / 180_000) * Math.PI, c = Math.cos(t), s = Math.sin(t);
-    return box(-hx, -hz, hx, hz).map(([u, k]) => [cx + u * c + k * s, cz - u * s + k * c].map((v) => (v * scale) / 1000));
+    return box(-hx, -hz, hx, hz).map(([u, k]) => [cx + u * c + k * s, cz - u * s + k * c].map((v) => v / 1000));
   });
   if (!pts.length) return null;
   const [xs, zs] = [0, 1].map((k) => pts.map((p) => p[k]));

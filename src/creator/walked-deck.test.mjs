@@ -20,7 +20,7 @@ test('soulsimulation/soulsimulation#11070: an edit says it of the things it lays
     ['b2', { kind: 'way:rope_walk@12', parent: 'g' }], ['f2', laid('b2', [120, 120], BigInt)],
     ['hut', { kind: 'eden:hut@1', parent: 'g' }], ['f3', { parent: 'hut', fields: new Map([[14, planks([0])]]) }],
   ]);
-  assert.deepEqual(walkedIn(rows, ['b1', 'hut']), { walked: [{ id: 'b1', rises_m: 0.3, long_m: 5, step_m: 0.15, say: 'this bridge rises 0.30 m in the middle, and a Soul walks its 5 m with no step on it higher than 15 cm' }] });
+  assert.deepEqual(walkedIn(rows, ['b1', 'hut']), { walked: [{ id: 'b1', rises_m: 0.3, long_m: 5, step_m: 0.15, say: 'this bridge rises 0.30 m in the middle, counted from its end planks, which may lie up to 20 cm over the ground themselves, and a Soul walks its 5 m with no step on it higher than 15 cm' }] });
   assert.equal(walkedIn(rows, ['b2']).walked[0].say, 'this rope walk is level, and a Soul walks its 2 m');
   assert.deepEqual([walkedIn(rows, ['hut']), walkedIn(rows, []), walkedIn(rows, ['gone'])], [{}, {}, {}]);
   // its ends may lie up to 20 cm over the ground: only the steps on it are spoken of

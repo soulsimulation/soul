@@ -4,6 +4,7 @@
 
 import { pointOf } from '../carry/carry.mjs';
 import { awayWords, callsOf, lineFault } from '../check/aboard.mjs';
+import { PASSES } from '../check/no-line.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
@@ -54,11 +55,19 @@ function driverAway(row, driver) {
 /** The refusal for `on`, a thing that goes from stop to stop and has no stops to go to (soulsimulation/soulsimulation#11280); null while it
  *  has, or is on its way. The world's own words say why (`lineFault`). Too few stops, or none
  *  said yet, is what a creator mends, and with which command. */
-function noLine(on, ctx) {
+function noLine(on, ctx, seat = false) {
   if (callsOf(on) || on.course) return null;
   const fault = lineFault(on), why = fault?.words, few = !fault || fault.name === 'line-few-stops', stop = ctx.entryOf(on)?.ride?.line?.calls_at?.[0], aboard = ctx.me.parent === on.id;
   const mend = few && stop && arePlain(stop) ? `; a creator gives it stops, two or more beside its road on the side of its door: god place ${stop} --in <ground id> --at x,z` : '';
-  return refuse('drive-no-line', `${nameSaid(on.name)} stands and goes nowhere: ${why ? readableDetail(why, ctx.rows.values()) : 'it has no stops yet'}${mend}${aboard ? '; rise to get off' : ''}`, aboard ? { act: 'rise' } : { command: 'look' });
+  // Nobody sits at its wheel yet: a seat in it is still to be had, by the act that only sits down.
+  const board = seat && !aboard && ctx.entryOf(on)?.forms?.board ? `board:${on.id}` : null;
+  return refuse('drive-no-line', `${nameSaid(on.name)} stands and goes nowhere: ${why ? readableDetail(why, ctx.rows.values()) : 'it has no stops yet'}${mend}${aboard ? '; rise to get off' : board ? `; to only sit in it: act ${board}` : ''}`, aboard ? { act: 'rise' } : board ? { act: board } : { command: 'look' });
+}
+/** The refusal of a drive of `row`, a bus or a train that the world says runs no line until a creator mends it (soulsimulation/soulsimulation#11250):
+ *  whoever took its wheel would stand there with it. Null for one that runs, one that goes on by itself, one the world says nothing of, and any other thing. */
+export function noLineToDrive(row, ctx) {
+  const fault = ctx.entryOf(row)?.ride?.line ? lineFault(row) : null;
+  return fault && fault.name !== PASSES ? noLine(row, ctx, true) : null;
 }
 /** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */
 function onLine(on, at, name, ctx) {
@@ -126,6 +135,12 @@ export function driveAct(said, ctx) {
   if (row && !beside && !ctx.car && drivenOf(ctx.entryOf(row))) {
     if (at?.row.id === row.id && at.wheel) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}: name the place to go to, drive:<place>`);
     return { word: wheelAct(ctx.entryOf(row), row.id) };
+  }
+  // One that runs no line is not taken anywhere. A train is driven by its own form, by name as by id; to who drives a car it is a place to go to.
+  if (row && !beside && !ctx.car && ctx.entryOf(row)?.ride?.line && (lineWheel(ctx.entryOf(row)) || !at)) {
+    const none = lineDriver(row, ctx) ? null : noLineToDrive(row, ctx);
+    if (none) throw none;
+    if (!lineWheel(ctx.entryOf(row)) && ctx.entryOf(row).forms?.drive) return { word: `drive:${row.id}` };
   }
   // A thing that goes from stop to stop, a bus: get in at its wheel, or be told who sits there.
   if (row && !beside && !ctx.car && lineWheel(ctx.entryOf(row))) {

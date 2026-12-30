@@ -43,9 +43,12 @@ function town() {
  * `replays`: an act the world says at once, as a client signs in, that it is too old to answer again.
  * `ends`: an act the world says twice that it has done, as soon as it is asked about both this one and the next, which it
  * refuses after that; `late`: the gateway's own bare word for the first one comes before.
+ * `brings()`: the acts the world says it has done, each once, at every sign-in, asked or not.
+ * `tells`: the newest number the gateway says it sent for this Soul, as the client signs in.
  * `past`: the newest number the world has answered of this Soul's before; at or below it, it keeps no answer any more.
  */
-function world(roots, how, { old = false, past = 0, replays, ends, late: lateFirst } = {}) {
+function world(roots, how, { old = false, past = 0, tells, replays, brings, ends, late: lateFirst } = {}) {
+  if (tells) roots.tells = tells;
   const w = { paid: 0, asked: [], slow: { ms: 700 } }, answers = new Map(), open = new Map();
   const say = (bytes) => { try { roots.push(bytes); } catch { /* the socket is gone: the answer is lost */ } };
   const frame = (a) => encode(new Map([[1, [new Uint8Array(16), at(1), 1, roots.now.version]], [2, map(a)]]));
@@ -53,6 +56,7 @@ function world(roots, how, { old = false, past = 0, replays, ends, late: lateFir
   const refusal = (actor, n, reason, words) => ({ 1: actor, 2: n, 3: 2, 4: reason, 5: [new Uint8Array(16), at(1), 1, 1], ...(words ? { 8: Buffer.from(words) } : {}) });
   const no = (...x) => frame(refusal(...x)), own = (...x) => encode(new Map([[2, map(refusal(...x))]])); // a gateway's own has no version (engine `gatewayd/src/socket.rs`)
   if (lateFirst) roots.signedIn = () => say(own(at(90), ends, 'act.timed-out'));
+  if (brings) roots.signedIn = () => { for (const n of brings()) say(done(at(90), n)); };
   if (replays) roots.signedIn = () => say(no(at(90), replays, 'intent.stale-seq'));
   roots.sent = { push(bytes) {
     const m = decode(bytes);
@@ -154,6 +158,19 @@ test('a home with no notes of a Soul that has acted before: its first act is don
   assert.equal(c.w.paid, 1);
 });
 
+test('a home with no notes, told a low number at sign-in (the gateway had started again and was sent a few too old since): its first act is done, and the next', async (t) => {
+  const c = await wren(t, () => 'fine', { past: 5000, tells: 3 }), told = [...await c.pays(1), ...await c.pays(1)];
+  assert.deepEqual(told.map((a) => [a.phase, a.code]), [['done', undefined], ['done', undefined]], said(told));
+  assert.equal(c.w.paid, 2);
+});
+
+test('the same after a start that sent nothing: a told number is no act of its own', async (t) => {
+  const c = await wren(t, () => 'fine', { past: 5000, tells: 3 });
+  await c.again();
+  const [a] = await c.pays(1);
+  assert.deepEqual([a.phase, a.code, c.w.paid], ['done', undefined, 1], said([a]));
+});
+
 const byClock = () => Math.floor(Date.now() / 1000);
 for (const [what, past, most] of [['by the clock', () => byClock(), 2], ['a day ahead of this one\'s clock', () => byClock() + 86_400, 3], ['a step ahead', () => byClock() + 1e9, 3]]) {
   test(`notes older than what another computer numbered since, ${what}: an act is refused in plain words, and soon one is done`, async (t) => {
@@ -189,6 +206,30 @@ for (const late of [false, true]) {
     assert.deepEqual((await c.ask('status')).unanswered, []);
   });
 }
+
+// Of the numbers that are not its own a client keeps 64 spans. Here 42, under which its act 41 went, has fallen out of them.
+test('an end the world says once more long after is not that of the act that has its number, and that act is still asked about', async (t) => {
+  const c = await wren(t, () => 'lost', { brings: () => [42], notes: { cursor: null, sequence: 43, sent: 43, unanswered: [42], alias: { 43: 42 }, foreign: [[41, 41]] } });
+  const heard = await c.until('the end of 42', async () => (await c.ask('events', { since: 0 })).events.find((x) => x.sequence === 42));
+  assert.deepEqual([heard.answer, heard.reason, c.w.asked], [2, 'act.not-done', [43]], JSON.stringify(heard));
+  assert.deepEqual((await c.ask('status')).unanswered, []);
+});
+
+test('two acts of its own, the number of one the one the other went under: each is told its own end, also after a restart, and so is the next', async (t) => {
+  let brought = [];
+  const c = await wren(t, (n) => (n <= 43 ? 'quiet' : 'fine'), { brings: () => brought, notes: { cursor: null, sequence: 43, sent: 43, unanswered: [41, 42], alias: { 42: 41, 43: 42 }, foreign: [[41, 41]] } });
+  assert.deepEqual((await c.ask('status')).unanswered, [41, 42]);
+  brought = [42, 43];
+  await c.again();
+  const heard = await c.until('both ends', async () => { const e = (await c.ask('events', { since: 0 })).events.filter((x) => x.sequence === 41 || x.sequence === 42); return e.length > 1 && e; });
+  assert.deepEqual(heard.map((x) => [x.sequence, x.answer]), [[41, 1], [42, 1]], JSON.stringify(heard));
+  const next = await c.pay();
+  assert.deepEqual([next.phase, next.sequence], ['done', 44], JSON.stringify(next));
+  brought = [];
+  await c.again();
+  assert.equal((await c.pay()).phase, 'done', 'and after another restart');
+  assert.deepEqual((await c.ask('status')).unanswered, []);
+});
 
 test('an act that never came is said not to be done, and only then is it done again', async (t) => {
   const c = await wren(t, first('lost')), told = await c.pays();

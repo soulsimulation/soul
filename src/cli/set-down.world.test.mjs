@@ -132,6 +132,14 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   if (reach) assert.ok(stood(area.walked) || /^3[3-7](\.\d+)?,-[0-4](\.\d+)?$/.test(area.walked?.to ?? ''), JSON.stringify(area.walked));
   if (reach) assert.equal(whole.sequence - first.sequence > 0 && whole.walked.sequence < whole.sequence, true);
 
+  // soulsimulation#11826: the same as a step of a plan, both by name, from as far: it walks once, puts it down, and says what comes next
+  takeFar();
+  assert.equal(soul('plan', 'set-down candle in Spot', 'say "there it stands"').ok, true);
+  await waitFor(() => { const { plan } = soul('plan'); assert.notEqual(plan.status, 'paused', JSON.stringify(plan)); return plan.status === 'done'; });
+  assert.equal(held(), false, 'put down by its plan');
+  // with nothing in its hands, a set-down alone says so
+  assert.match(soul('set-down').detail, /nothing in your hands/);
+
   // With a key, from afar: put down once; the same command again sends nothing, also with the thing back in the hand.
   takeFar();
   const keyed = ['set-down', candle, 'next_to', chair, '--wait', '--key', 'k1'], once = soul(...keyed);

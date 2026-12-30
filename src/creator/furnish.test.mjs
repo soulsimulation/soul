@@ -1,10 +1,10 @@
 // A creator's furnish (#3728): today's recipes on an export of the copy, with no daemon and no world. The served
 // proof (a full-Eden townhouse emptied and furnished again through `node eden.mjs god furnish`) is in the pull request.
 import { strict as assert } from 'node:assert';
-import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asSent, bareHouses, bareSaid, checkedFurnish, furnishOps, kindFor, putSaid, roomKindOf, styleOf } from './furnish.mjs';
 import { requestOf } from './souls-god.mjs';
+import { library, pinnedOf, putDown } from '../../test/houses.mjs';
 
 const S = '0'.repeat(32);
 const hex = (t) => ({ hex: Buffer.from(t).toString('hex') });
@@ -173,32 +173,10 @@ test('#5006 row 22: a piece turned east or west is checked by its own footprint 
   assert.notEqual(free.ops[0].orientation[2], Q90);
 });
 
-/** The library's records by kind, as the kit has them. */
-const library = () => {
-  const dir = new URL('../../kit/share/content/kinds/', import.meta.url);
-  return Object.fromEntries(readdirSync(dir).flatMap((d) => readdirSync(new URL(`${d}/`, dir)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(`${d}/${f}`, dir), 'utf8')))).map((e) => [e.kind, e]));
-};
-/** The rows of one `eden:<kind>` as the world puts it down: a floor a level, its rooms, their doorways, its stairs. */
-function putDown(kind, all) {
-  const b = all[`eden:${kind}`].building, id = (n) => `${S}-${n}`, ids = Object.fromEntries(b.rooms.map((r, i) => [r.id, id(10 + i)]));
-  const turned = (mdeg) => { const a = (mdeg / 1000) * (Math.PI / 360); return [Math.round(Math.cos(a) * 2 ** 30), 0, Math.round(Math.sin(a) * 2 ** 30), 0]; };
-  return [
-    { id: id(1), kind: 'eden:ground@1', parent: null, fields: {} },
-    { id: id(2), kind: `eden:${kind}@1`, parent: id(1), fields: { 2: hex(b.def) }, pose: pose(id(1)) },
-    ...[...new Set(b.rooms.map((r) => r.floor))].map((level) => ({ id: id(50 + level), kind: 'eden:floor@1', parent: id(2), pose: pose(id(2)),
-      fields: { 5: level, 14: b.floors.filter((f) => f.level === level).map((f) => [f.y, f.polygon]), 21: (b.stairs ?? []).filter((s) => s.from === level).map((s, i) => [{ id: id(200 + i) }, 'eden:stairs', s.to, s.width, s.y0, s.y1, s.path]) } })),
-    ...b.rooms.map((r) => {
-      const doors = b.openings.map((o, i) => ({ ...o, link: id(100 + i) })).filter((o) => o.kind === 'door' && o.from === r.id);
-      return { id: ids[r.id], kind: 'eden:room@1', parent: id(50 + r.floor), pose: { ...pose(id(50 + r.floor), r.pose.slice(0, 3).map((v) => v * 1000)), orientation: turned(r.pose[3]) },
-        fields: { 1: hex(`e_1/${r.id}`), 11: r.polygon, 22: doors.map((o) => [{ id: o.link }, 'eden:door', ...o.at, o.yaw, o.width, o.height]) },
-        links: doors.map((o) => ({ id: o.link, type: 'eden:doorway', ends: [ids[r.id], ids[o.to] ?? id(1)], owner: 0 })) };
-    }),
-  ];
-}
 /** What `furnish` puts in a new `kind` of the library, whole. */
 function furnished(kind, all) {
-  const pinned = Object.fromEntries([...Object.keys(all), 'eden:room'].map((k) => [`${k}@1`, { owner: k === 'eden:room' ? 'room' : 'thing', admits: k === 'eden:room' ? ['thing'] : [], slots: {} }]));
-  const out = furnishOps(putDown(kind, all), `${S}-2`, { kinds: pinned, entries: all });
+  const pinned = pinnedOf(all);
+  const out = furnishOps(putDown(all[`eden:${kind}`].building, `eden:${kind}`), `${S}-2`, { kinds: pinned, entries: all });
   assert.equal(out.ok, undefined, JSON.stringify(out));
   assert.equal(out.notes?.length ?? 0, 0, `${kind} has a recipe of its own`);
   return out;

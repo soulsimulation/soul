@@ -318,6 +318,10 @@ test('S01: a second run sends nothing: each placed thing is found by its name, a
   const second = planOf({ ops: [{ op: 'place', name: 'showcase-mug-2', kind: 'eden:mug', on: 'showcase-jukebox' }] }, w, flat, KINDS)[0];
   assert.equal(second.status, 'no-free-slot');
   assert.deepEqual(second.tried, [{ slot: 0, not: 'admits body' }, { slot: 1, not: 'admits eden:record' }, { slot: 2, not: 'held' }]);
+  // by the home's record that slot takes two (soulsimulation/soulsimulation#11484)
+  const kinds = { 'eden:jukebox@1220aa': { slots: { 1: ['body'], 2: ['thing'] } } }, records = (most) => ({ 'eden:jukebox': { slots: { seat: { admits: 'body' }, top: { admits: 'thing', most } } } });
+  const third = (most) => planOf({ ops: [{ op: 'place', name: 'showcase-mug-2', kind: 'eden:mug', on: 'showcase-jukebox' }] }, w, flat, kinds, undefined, undefined, most && records(most))[0];
+  assert.deepEqual([third(2).status, third(2).ops[0].slot, third(1).status, third(undefined).status], ['ready', 2, 'no-free-slot', 'no-free-slot']);
   // two things of one name: never guessed
   w.nodes.push({ ...w.nodes.find((n) => n.id === id(102)), id: id(199) });
   assert.equal(planOf(PLACES, w, flat, KINDS)[2].status, 'ambiguous');
