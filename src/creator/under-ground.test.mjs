@@ -42,10 +42,12 @@ test('a thing any part of which can be seen is not named', () => {
   assert.deepEqual(found([place([200, -3, 14])], { lift: (x) => (x > 100 * M ? null : 0) }), [], 'off the ground');
 });
 
-test('its shape is its own solids, scaled, before its kind\'s bounds; with neither, nothing is said', () => {
+test('its shape is its own solids, as large as it is, before its kind\'s bounds at its size; with neither, nothing is said', () => {
   const mast = [[0, 0, 100, 100, 0, 0, 5000, 7, 0]];
   assert.deepEqual(found([move([14, -3, 14])], { row: { fields: { 12: mast } } }), [], 'its mast stands 2 m out of the ground');
-  assert.equal(found([move([14, -3, 14])], { row: { fields: { 12: mast, 23: 500_000 } } }).length, 1, 'at half size it does not');
+  const half = mast.map((r) => r.map((v, k) => ([0, 1, 2, 3, 5, 6].includes(k) ? v / 2 : v)));
+  assert.equal(found([move([14, -3, 14])], { row: { fields: { 12: half, 23: 500_000 } } }).length, 1, 'at half size it does not, its solids written so');
+  assert.deepEqual(found([move([14, -3, 14])], { row: { fields: { 12: mast, 23: 500_000 } } }), [], 'they are never made smaller twice');
   assert.deepEqual(found([place([14, -3, 14], { kind: 'eden:note' })]), []);
   assert.deepEqual(found([place([14, -3, 14], { kind: 'eden:unknown' })]), []);
 });

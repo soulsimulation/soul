@@ -32,7 +32,7 @@ test('away off cannot complete ahead of an in-flight installation then leave a j
   const ready = new Promise((r) => { entered = r; }), held = new Promise((r) => { resume = r; }); let installed = false;
   const options = { home: h, souls: [], script: 'stand-in', env: {}, resolveHarness: () => process.execPath,
     install: async () => { entered(); await held; installed = true; return { platform: 'darwin' }; }, remove: async () => { installed = false; return { removed: true }; } };
-  const on = awayCommand(['on', '--harness', 'codex'], options); await ready;
+  const on = awayCommand(['on', '--harness', 'codex', '--model', 'default'], options); await ready;
   let offReturned = false; const off = awayCommand(['off'], options).then((v) => { offReturned = true; return v; });
   await pause(30); const premature = offReturned; resume(); await on; const result = await off;
   assert.equal(premature, false); assert.equal(result.ok, true); assert.equal(installed, false); assert.equal(readState(h).enabled, false);
@@ -179,7 +179,7 @@ test('off cannot report success while a process group remains after cleanup', as
 test('off leaves no saved agent PATH, harness or command behind', async (t) => {
   const h = home(t), options = { home: h, souls: [], env: { PATH: '/usr/bin' }, script: 'stand-in', resolveHarness: () => process.execPath,
     install: async () => ({ platform: 'darwin' }), remove: async () => ({ removed: true }) };
-  await awayCommand(['on', '--harness', 'codex'], options);
+  await awayCommand(['on', '--harness', 'codex', '--model', 'default'], options);
   assert.equal(readState(h).path, '/usr/bin');
   assert.equal((await awayCommand(['off'], options)).ok, true);
   const state = readState(h);

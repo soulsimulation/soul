@@ -132,6 +132,10 @@ test('souls#8006: a line one guest says to the party wakes the other guest once;
   const lines = heard.lines.filter((l) => l.kind === 'heard');
   assert.deepEqual(lines.map((l) => [l.words, l.gathering]), [["Hello, I'm here for the party", party]], JSON.stringify(heard.lines));
   assert.match(lines[0].try, /say "<reply>"/);
+  // who said it: the body's id, and the name the world gives that body
+  const speaker = cli(GOD, god.home, ['describe']).nodes.find((n) => n.id === lines[0].from);
+  assert.ok(speaker?.name, `the speaker's body has a name: ${JSON.stringify(speaker)}`);
+  assert.equal(lines[0].name, speaker.name);
   assert.ok(heard.at - said >= GATHERING_WAKE_MS - 500, `woken ${heard.at - said} ms after`);
   assert.equal((await listen(b, 6)).lines.length, 0, 'and not again');
 

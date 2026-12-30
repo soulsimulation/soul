@@ -77,7 +77,7 @@ export function shapeOps(kind, a, ground) {
   if (!s) return no('shape.flag', 'give --path, --area, --rect or --circle');
   if (s.ok === false) return s;
   const parent = a.in ?? ground;
-  if (!parent) return no('shape.no-ground', 'this world has no open ground: name a parent with --in');
+  if (!parent) return no('shape.no-ground', 'this world names no open ground of its own: say where with --in <id>, the ground (`describe` lists it, a kind that ends in :ground) or a floor');
   const fields = { ...(a.fields ?? {}) };
   if (s.line) Object.assign(fields, { [F.LINE]: mm(s.line), [F.LINE_WIDTH]: Math.round(s.width * 1000), [F.OUTLINE]: mm(ribbon(s.line, s.width)) });
   else fields[F.OUTLINE] = mm(s.area);

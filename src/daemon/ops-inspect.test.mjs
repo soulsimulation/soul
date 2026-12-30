@@ -11,7 +11,7 @@ import { KIT } from '../../tools/kit.mjs';
 import { thingParts } from '../find/find.mjs';
 import { actsOf, bind as bindIntents } from './intents.mjs';
 import { waitsForRise } from './moves.mjs';
-import { bind, inspect, suggestionFor } from './ops-inspect.mjs';
+import { askedId, bind, inspect, rememberedThings, suggestionFor } from './ops-inspect.mjs';
 import { bind as bindTogether } from './ops-together.mjs';
 
 const kindAt = (f) => JSON.parse(readFileSync(join(KIT, 'share/content/kinds', f), 'utf8'));
@@ -508,4 +508,19 @@ test('soulsimulation#11484: a place asked for by name is never changed for anoth
   assert.deepEqual([again.act, again.other], [`sit:${id(3)} seat=back_1`, true]);
   // whoever named no place asked for any: no place of its own to keep to
   assert.equal(step().other, undefined);
+});
+
+test('history finds a Soul by any id it goes by: this one by its home\'s id too; a thing and a place by theirs', () => {
+  const rows = new Map([[id(1), { id: id(1), name: 'Wren', soul: id(101) }], [id(2), { id: id(2), name: 'Ada', soul: id(102) }], [id(3), { id: id(3), name: 'the table' }]]);
+  const of = (by, asked) => askedId(by, asked, { rows, names: new Map([['s_bo', 'Bo']]), me: id(101), soul: 's_wren' });
+  for (const w of ['me', 's_wren', 'Wren', id(1), id(101)]) assert.equal(of('soul', w), id(101), w);
+  for (const w of ['ada', id(2), id(102)]) assert.equal(of('soul', w), id(102), w);
+  assert.deepEqual([of('soul', 'Bo'), of('soul', 's_other'), of('thing', 'the table'), of('thing', id(2)), of('place', id(3))], ['s_bo', undefined, id(3), id(2), id(3)]);
+});
+
+test('history finds a thing by the name memory has for it once it is gone: the latest of that name', () => {
+  const act = (thing, name) => ({ value: { type: 'outcome', act: `eat:${thing}`, seen: { [thing]: name } } }), names = new Map();
+  rememberedThings([act(id(7), 'cherry-pie'), act(id(8), 'cherry-pie'), { value: { type: 'outcome', act: 'clap', seen: {} } }, { value: { type: 'speech', seen: { x: 'cherry-pie' } } }, act(id(9), 'red bench')], names, new Map([[id(9), { id: id(9), name: 'blue bench' }]]));
+  assert.deepEqual([...names.keys()], [id(8), id(7)], 'what still stands goes by the name it has now');
+  assert.equal(askedId('thing', 'Cherry-Pie', { rows: new Map(), names, me: id(101), soul: 's_wren' }), id(8));
 });

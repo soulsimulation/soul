@@ -34,6 +34,19 @@ test('find ranks by name, synonym, tag and card, every word matching, with why',
   assert.deepEqual(search(ENTRIES, 'zzzq'), []);
 });
 
+test('find names the kinds a creator made here too, marked as its own, by their name or what was said of them', () => {
+  const own = (name, more = {}) => ({ format: 'souls-entry/1', kind: `mine:${name}`, owner: 'thing', geometry: { bounds_mm: [8000, 6000, 6000], parts: [{ kind: 'box', size: [1, 1, 1] }] }, text: { name, ...more } });
+  const made = [own('garden_house', { description: 'A house with a glazed porch.' }), own('garden_house'), own('camp_chair')], said = (...words) => answer('find', words, ENTRIES, { own: made });
+  const [house, ...more] = said('garden house').matches;
+  assert.deepEqual([house.kind, house.yours, house.drawn, more.length], ['mine:garden_house', true, undefined, 0], 'once, though it was defined twice; a kit is drawn by its parts');
+  assert.equal(said('porch').matches[0]?.kind, 'mine:garden_house', 'the newest of the two is told');
+  assert.deepEqual(said('chair').matches.map((r) => [r.kind, r.yours]), [['eden:camp_chair', undefined], ['mine:camp_chair', true]]);
+  assert.match(said('garden house', '--lines'), /mine:garden_house .*\(yours\)/);
+  assert.equal(said('garden house').your_own, undefined, 'nobody has to make what is there');
+  assert.equal(answer('find', ['bench'], ENTRIES).own_kinds, undefined);
+  assert.match(answer('find', ['garden house'], ENTRIES, { own: null }).own_kinds, /not looked at/, 'where they could not be read it is said');
+});
+
 test('catalog filters by category and by what a kind offers', () => {
   assert.equal(catalog(ENTRIES).count, 4);
   assert.deepEqual(catalog(ENTRIES, { category: 'camp' }).rows.map((r) => r.name), ['camp_chair', 'campfire']);

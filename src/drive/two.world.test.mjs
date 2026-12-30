@@ -151,3 +151,16 @@ test('#4932: a drive to a point beside a thing ends on that point, also from rig
   }
   assert.ok((await act(who, 'rise')).done);
 });
+
+test('a plan that gets in and drives on at once, by the place\'s id and to a point, is never stopped as not aboard', { timeout: 900_000 }, async () => {
+  const [who] = souls, bike = await idOf(who, 'red bicycle'), hut = await idOf(who, 'the north hut'), wrong = [];
+  for (let k = 0; k < 8; k++) {
+    const set = await soul(who, 'plan', `act ride:${bike}`, `act drive:${k % 2 ? `${28 + k},${20 - k}` : hut}`, 'act rise');
+    assert.ok(set.ok, JSON.stringify(set));
+    let { plan } = set;
+    for (let n = 0; plan?.status === 'running' && n < 180; n++) { await sleep(500); ({ plan } = await soul(who, 'plan')); }
+    console.log(`plan ${k + 1}, to ${k % 2 ? 'a point' : 'an id'}: ${JSON.stringify(plan).slice(0, 600)}`);
+    if (plan?.status !== 'done') { wrong.push(`${k + 1}: ${plan?.status} at step ${plan?.step}: ${plan?.reason}`); await soul(who, 'plan', 'stop'); await act(who, 'rise'); }
+  }
+  assert.deepEqual(wrong, []);
+});

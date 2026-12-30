@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
-import { INDEX_KEEP_MS, INDEX_SLICE, SPREAD_MIN_M, find, findLimit, fold, indexKept, whenIndexGoes, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
+import { INDEX_KEEP_MS, INDEX_SLICE, SPREAD_MIN_M, counted, find, findLimit, fold, indexKept, whenIndexGoes, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -78,6 +78,17 @@ test('a place by its names, never the copy\'s nameless kind-and-number ones', ()
   assert.equal(placeName(['place 0', 'ground 1']), 'ground 1, place 0');
 });
 
+test('soulsimulation/soulsimulation#11650: a second bath, named "bath 2" by its house, is a level of a path; a room only the copy names is not', () => {
+  const up = [{ id: 'w-9', name: 'inn', scale: 'building', by: 'tree' }];
+  const rows2 = new Map([{ id: 'w-9', name: 'inn', kind: 'mine:inn', scale: 'building', parent: null, path: [], children: 1 }, { id: 'w-10', name: 'floor 10', kind: 'eden:floor', parent: 'w-9', path: ['inn'], up, children: 5 },
+    ...[['w-11', 'bath 2', 0], ['w-12', 'room 12', 5000]].map(([id, name, x]) => Object.defineProperty({ id, name, kind: 'eden:room', scale: 'place', parent: 'w-10', path: ['inn', 'floor 10'], up, pos: [x * 1000, 0, 0], children: 0 }, 'outline', { value: [[0, 0], [4000, 0], [4000, 4000], [0, 4000]] })),
+    ...[['w-13', 'mug', 2], ['w-14', 'jug', 7]].map(([id, name, x]) => ({ id, name, kind: `eden:${name}`, scale: 'thing', parent: 'w-10', path: ['inn', 'floor 10'], up, pos: [x * 1e6, 0, 2e6], children: 0 })),
+  ].map((r) => [r.id, r]));
+  assert.equal(find(rows2, 'mug', { path: true }).found[0].path, 'inn / bath 2 / mug');
+  assert.equal(find(rows2, 'jug', { path: true }).found[0].path, 'inn / jug');
+  assert.deepEqual([{ id: 'w-2', name: 'bath 2' }, { id: 'w-3', name: 'bath 2' }, { name: 'floor 8' }, { id: 'w-8', name: 'Bath' }].map(counted), [true, false, true, false]);
+});
+
 test('a kind entry\'s category, synonyms and forms find its things, below every name', () => {
   const piano = { card: { category: 'instrument', synonyms: ['keys'] }, text: { keys: 'keyboard' }, forms: { play: {} } };
   assert.deepEqual(kindWordsOf(piano), ['instrument', 'keyboard', 'play']);
@@ -100,6 +111,32 @@ test('a thing is found by what its acts give, with the act: coffee by the counte
   const shelf = { 'eden:binding_bench': {}, 'eden:bookcase': { forms: { take: { who: 'anyone', starts: 'act', effects: [{ change: 'create', kind: 'eden:book', into: 'actor_hand' }] } } } };
   assert.deepEqual(find([row('b', 'bookbinding bench 1', 'eden:bookbinding_bench'), row('k', 'bookcase 2', 'eden:bookcase')], 'book', { kinds: shelf }).found.map((x) => x.id), ['k', 'b']);
   assert.deepEqual(find([counter], 'tray', { kinds }).found, [], 'what only the world makes is no act of a Soul');
+});
+
+test('asked with --verb, a thing gives only what that act of it gives now, by both bounds of its counts; what another of its acts gives comes after', () => {
+  const made = (kind, ...needs) => ({ who: 'anyone', starts: 'act', needs: needs.map(([least, most]) => ({ need: 'state', field: 'left', ...(least ? { at_least: least } : {}), ...(most ? { at_most: most } : {}) })), effects: [{ change: 'create', kind, into: 'actor_hand' }] });
+  const kinds = { 'mine:bush': { state: { left: { n: 31, type: 'int', default: 0 } }, forms: { pluck: made('mine:plum', [2]), pluck_last: made('mine:plum', [1, 1]), prune: { who: 'anyone', starts: 'act' } } }, 'mine:plum': { card: { text: 'card' }, text: { card: 'A plum: eat it.' } } };
+  const bushes = (near, far) => new Map(Array.from({ length: 9 }, (_, i) => [`b${i}`, { ...row(`b${i}`, `Row ${i}`, 'mine:bush'), m: i + 1, fields: new Map([[31, i < 8 ? near : far]]) }]));
+  const ask = (rows, words, verb) => find(rows, words, { kinds, verb, metres: (r) => r.m }).found.map((f) => [f.id, f.why.find((w) => w.startsWith('gives:'))]);
+  assert.deepEqual(ask(bushes(1, 2), 'plum', 'pluck').slice(0, 2), [['b8', 'gives: plum (pluck)'], ['b0', 'gives: plum (pluck_last)']], 'one left on each near one, which is not for this act');
+  assert.deepEqual(ask(bushes(2, 1), 'plum', 'pluck_last').slice(0, 2), [['b8', 'gives: plum (pluck_last)'], ['b0', 'gives: plum (pluck)']]);
+  assert.deepEqual(ask(bushes(1, 2), 'plum', 'pluck_last')[0], ['b0', 'gives: plum (pluck_last)']);
+  assert.deepEqual(ask(bushes(1, 2), 'plum')[0], ['b0', 'gives: plum (pluck_last)'], 'with no act asked for, the nearest that gives it by any');
+  assert.deepEqual(ask(bushes(2, 2), 'plum')[0], ['b0', 'gives: plum (pluck)'], 'named by the act that can be done now');
+  // asked for by what it is for, the same
+  assert.deepEqual(ask(bushes(2, 1), 'something to eat', 'pluck_last')[0], ['b8', 'gives: plum (pluck_last)']);
+  assert.deepEqual(ask(bushes(1, 2), 'something to eat', 'pluck')[0], ['b8', 'gives: plum (pluck)']);
+  // one that gives it by another act stands in the answer: it is not said besides that nothing here does
+  for (const verb of ['pluck', 'prune']) {
+    const { found, note } = find(bushes(1, 1), 'something to eat', { kinds, verb, metres: (r) => r.m });
+    assert.deepEqual([found[0].why[0], note?.includes('gives you something to eat now') ?? false], ['gives: plum (pluck_last)', false], verb);
+  }
+  assert.match(find(bushes(0, 0), 'something to eat', { kinds, verb: 'pluck', metres: (r) => r.m }).note, /^Nothing here gives you something to eat now: Row 0 \(1 m\) has run out/);
+  // an act that gives nothing: the bush with plums on it is still found by them
+  assert.deepEqual(ask(bushes(2, 0), 'plum', 'prune')[0], ['b0', 'gives: plum (pluck)']);
+  // too many for the only act that gives it is not said to be none
+  const last = { ...kinds, 'mine:bush': { ...kinds['mine:bush'], forms: { pluck_last: kinds['mine:bush'].forms.pluck_last } } };
+  assert.deepEqual(find(bushes(3, 0), 'plum', { kinds: last, limit: 9, metres: (r) => r.m }).found.map((f) => f.why[0]).filter((w, k, all) => all.indexOf(w) === k), ['gives: plum (pluck_last), not now', 'gives: plum (pluck_last), none left now']);
 });
 
 test('soulsimulation/soulsimulation#11592: something to eat, to wear: what gives it now, then what has run out or only speaks of it; no kind is named in it', () => {
@@ -831,6 +868,21 @@ test('#6452 A1: a path of names gives the one under that chain first, where loos
     assert.equal(find(rows, 'a/v room').found[0].id, 'av', 'a name holding "/" is no path');
     assert.equal(find(rows, 'counter').found[0].path, undefined, 'no path unless asked');
     assert.equal(find(rows, 'counter', { path: true, metres: metresOf }).found[0].path, 'Eden / Commons / Bakery / counter', '--path');
+  }
+});
+
+test('a path\'s last part is said by the thing itself, not only by what lies round the place the path names', () => {
+  const desert = { id: 'd', name: 'Desert', aliases: ['creosote scrub'] }, camp = { id: 'c', name: 'Camp' };
+  const row = (id, name, up) => ({ id, name, kind: 'eden:thing', up, path: up.map((u) => u.name), pos: [0, 0, 0] });
+  const rows = [row('b', 'creosote bushes', [desert]), row('l', 'Library Stairs', [camp, desert]), row('t', 'tent by the scrub', [camp, desert])];
+  for (const given of [rows, new Map(rows.map((r) => [r.id, r]))]) {
+    assert.deepEqual(find(given, 'Camp / creosote scrub').found.map((r) => r.id), ['t'], 'one word its own, one of the place round it');
+    const f = find(given.slice?.(0, 2) ?? new Map([...given].slice(0, 2)), 'Camp / creosote scrub');
+    assert.deepEqual([f.found, f.unmatched, f.near.map((r) => r.id)], [[], ['Camp'], ['b']]);
+    assert.match(f.note, /no "creosote scrub" is in anything called "Camp"\. Nearest: "Desert \/ creosote bushes"/);
+    assert.deepEqual(find(given, 'Desert / creosote scrub').found.map((r) => r.id).sort(), ['b', 't']);
+    const long = { ...row(`${'ab'.repeat(16)}-7`, 'Library Stairs', [camp, desert]) };
+    assert.deepEqual(find(given.set ? new Map([...given, [long.id, long]]) : [...given, long], `Camp / ${long.id}`).found.map((r) => r.id), [long.id], 'its id is its own too');
   }
 });
 

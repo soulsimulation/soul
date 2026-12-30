@@ -76,6 +76,7 @@ import { byPiece, eldestFirst, isFull } from './revisions.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
+import { F_WEATHERED } from './things.mjs';
 
 export const SCENE_SCHEMA = 'souls-scene/1';
 /** The scenes that ship with the client. */
@@ -337,11 +338,12 @@ export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries 
 
 // --- souls#6580: a god's own scene, saved from the copy ------------------------------------------------------------
 
-/** What a saved thing keeps of its own look: its colours (field 145), and its size when it is not its kind's (field 23). A thing of a
+/** What a saved thing keeps of its own look: its colours (field 145), how worn and overgrown it is (175), and its size when it is not its kind's (field 23). A thing of a
  *  kind the creator made (`own`) keeps no size: a size goes in with a thing that says where it came from, and such a thing the page
  *  draws from the library, not from its creator's definition: a plain box in place of theirs. */
 const keptFields = (f, own) => ({
   ...(Array.isArray(f?.[F_TINT]) && f[F_TINT].length ? { [F_TINT]: f[F_TINT] } : {}),
+  ...(Array.isArray(f?.[F_WEATHERED]) && f[F_WEATHERED].length === 2 ? { [F_WEATHERED]: f[F_WEATHERED] } : {}),
   ...(!own && sized(f) ? { [F_SCALE]: f[F_SCALE] } : {}),
 });
 function sized(f) { return Number.isSafeInteger(f?.[F_SCALE]) && f[F_SCALE] > 0 && f[F_SCALE] !== 1e6; }
@@ -401,7 +403,7 @@ export function sceneNodes(space, nodes, asked) {
  * souls#6580: the scene of the named things (`ids`) on the copy (`nodes`, the daemon's `space` answer): a checked
  * souls-scene/1, its things' poses from the middle of their plan box, the footprint that box. `words` gives each
  * node's words by field number (the daemon's `fields` answer): its title, aliases, description and uses; `fields` its
- * fields, of which its colours and its size are kept (`keptFields`); `own`: the ids of things of a creator's own kinds. `full`: the full name of each thing of a creator's own
+ * fields, of which its colours, its wear and its size are kept (`keptFields`); `own`: the ids of things of a creator's own kinds. `full`: the full name of each thing of a creator's own
  * kind, by its id, kept in place of the plain one (a pack carries that very kind: soulsimulation/soulsimulation#10890).
  */
 export function saveScene(nodes, ids, { name, what, words = new Map(), fields = new Map(), own = new Set(), full = new Map() }) {

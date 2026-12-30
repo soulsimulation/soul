@@ -85,6 +85,8 @@ test('every local refusal reason reads as words: fixes, waits, links, slots and 
     assert.equal(can.can, 'no');
     assert.ok(words(can.detail) && !can.detail.includes('move.'), `${v.reason}: ${can.detail}`);
   }
+  // soulsimulation/soulsimulation#12048: it is the asker's own place, not somebody else's; to name none doesn't help
+  assert.equal(refusalWords({ reason: 'place-already-held' }), 'you have a place already (`look` says where); next: rise, then send it again');
   // A reason the client has no words for is still words: the reason and its detail spelled out, or the form's.
   assert.equal(refusalWords({ reason: 'too_far', need: 0, detail: { metres: 4 } }), 'too far: metres 4');
   assert.equal(refusalWords({ reason: 'not_now' }), 'the form: not now');

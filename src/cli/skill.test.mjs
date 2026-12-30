@@ -282,7 +282,7 @@ const courseAt = (_, t) => (Number(t) % (180 * S) < 60 * S ? [0n, 0n, 0n, 0n, 0n
 const MET = {
   // fly: `act ride:<the balloon>` while it is aloft, and again; a rise aboard it is refused the same way
   'boarding-frame-away': () => [
-    awayNext(nextReturn(courseRowOf(new Map([['b-1', balloon], ['s-1', { id: 's-1', parent: 'b-1' }]]), 's-1'), { courseAt, now: 100 * S }), 'ride:b-1'),
+    awayNext(nextReturn(courseRowOf(new Map([['b-1', balloon], ['s-1', { id: 's-1', parent: 'b-1' }]]), 's-1'), { courseAt, now: 100 * S }), 'ride:b-1', { walk: '-20.0,30.0', real: Date.parse('2026-12-29T10:00:00.400Z') }),
     awayNext(nextReturn(balloon, { courseAt, now: 59.5 * S }), 'eden:rise'),
     awayNext(nextReturn({ id: 'b-1', name: 'eden-balloon' }, { courseAt, now: 0 }), 'ride:b-1'),
   ],
@@ -291,7 +291,7 @@ const words = (line) => [...line.matchAll(/'([^']*)'|(\S+)/g)].map((m) => m[1] ?
 
 test('a refusal a live agent met says what to do next: a try that runs as written, or stop and who can change it', () => {
   const [aloft, leaving, lost] = MET['boarding-frame-away']();
-  assert.deepEqual([aloft, leaving], [{ try: "plan 'wait 82s' 'act ride:b-1'" }, { try: "plan 'wait 123s' 'act eden:rise'" }], 'back at its stop, then the act again');
+  assert.deepEqual([aloft, leaving], [{ try: "plan 'act walk:-20.0,30.0' 'wait until 2026-12-29T10:01:22Z' 'act ride:b-1'" }, { try: "plan 'wait 123s' 'act eden:rise'" }], 'there first, then back at its stop, then the act again; aboard already, only the wait');
   assert.deepEqual([lost.stop, /creator/.test(lost.why), lost.try], [true, true, undefined]);
   for (const [code, fixture] of Object.entries(MET)) {
     for (const answer of fixture()) {
@@ -330,7 +330,7 @@ test('help with no topic lists the index and the commands; a page prints its tex
 test('#5887: the away teaching is in help away and its two pages; the listening offer is in `listening`\'s own answer', () => {
   assert.match(pages.awake.trimEnd().split('\n').at(-1), /`help away`/, 'help awake names help away (souls#6426)');
   for (const words of ['up to 4 turns an hour', 'Only when your owner asks for turns while no chat is open', 'tokens per away turn']) assert.ok(pages.away.includes(words), words);
-  for (const words of ['A waking turn starts with `pending`', 'Times and deadlines']) assert.ok(pages['away-turn'].includes(words), words);
+  for (const words of ['A waking turn starts with `pending`', 'Times and deadlines', 'Then end the turn: they answer in their time', 'what they say after waits for the next turn']) assert.ok(pages['away-turn'].includes(words), words);
   assert.ok(pages['away-setup'].includes('away bell'));
   assert.match(LISTENING_OFFER, /^May I keep a live listener running in this chat/);
 });

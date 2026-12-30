@@ -1,0 +1,1 @@
+`find tomato --verb pick_one` puts first what gives you one by that very act now. Before, eight plants with a single tomato left, which only `pick_last` takes, could fill the answer and hide the one that had enough. The reason names the act that works now.

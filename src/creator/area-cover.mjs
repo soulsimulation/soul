@@ -7,9 +7,10 @@
 //
 // Read from an export of the copy (`{ id, kind, parent, fields }`, outlines in mm on the open ground).
 
-import { removeOps } from './things.mjs';
+import { plainWords, removeOps } from './things.mjs';
 import { shapeOps } from './shapes.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
+import { F_GROUND_COLOURS, groundRows } from './mood.mjs';
 
 const ORIGIN = 1, OUTLINE = 11, SOLIDS = 12, LINE = 16, WATER = 18, PLACE_OF = 20;
 /** What each kind is as ground cover, from the world's own fact (soulsimulation#8371): a kind's entry says it (section
@@ -41,8 +42,9 @@ export const KEEPS_MOST = 6;
 const no = (code, detail) => ({ ok: false, code, detail });
 const bare = (k) => String(k ?? '').split('@')[0].split(':').pop();
 const textOf = (v) => (v && typeof v === 'object' && v.hex !== undefined ? Buffer.from(v.hex, 'hex').toString() : typeof v === 'string' ? v : '');
-/** A node's name: the one `names` gives it (the copy's rows: a title, an import name), else its origin, else its id. */
-const named = (names) => (n) => names?.get(n.id) || cleanName(textOf(n.fields?.[ORIGIN])) || n.id;
+/** A node's name: the one `names` gives it (the copy's rows: a title, an import name; of a list, the first: the others
+ *  are what it is called besides), else its origin, else its id. */
+const named = (names) => (n) => [names?.get(n.id)].flat()[0] || cleanName(textOf(n.fields?.[ORIGIN])) || n.id;
 const ringOf = (n) => {
   const r = n.fields?.[OUTLINE];
   return Array.isArray(r) && r.length >= 3 && !n.fields?.[LINE] ? r.map((p) => [Number(p[0]), Number(p[1])]) : null;
@@ -71,18 +73,29 @@ export function coversOf(nodes, ground, kinds) {
 }
 /** The named places on the open ground with an outline: `{ node, ring }`. */
 const placesOf = (nodes, ground) => nodes.filter((n) => n.parent === ground && n.fields?.[PLACE_OF] !== undefined).map((node) => ({ node, ring: ringOf(node) })).filter((p) => p.ring);
+/** The other outlines on the open ground that are no cover, nothing built and no water: an old Eden's zones. */
+const zonesOf = (nodes, ground, covers) => {
+  const cover = new Set(covers.map((c) => c.node.id));
+  return nodes.filter((n) => n.parent === ground && !cover.has(n.id) && ![SOLIDS, WATER, PLACE_OF].some((f) => n.fields?.[f] !== undefined)).map((node) => ({ node, ring: ringOf(node) })).filter((p) => p.ring);
+};
 
-/** The area `want` names: an id, a name as it is, else the one named place whose name ends with it as a word. */
+/** The area `want` names: an id, a name as it is, else the one named place called so (its title or another of its names, any
+ *  case, as `select --in` reads one), else the one whose name ends with it as a word. */
 export function areaOf(nodes, ground, want, names, kinds) {
   const nameOf = named(names);
   const w = String(want ?? '').trim();
   if (!w) return no('ground.area', 'ground --palette <name> --area <place>: a place\'s id or name, as search <words> gives it');
-  const places = placesOf(nodes, ground), all = [...places, ...coversOf(nodes, ground, kinds)];
+  const covers = coversOf(nodes, ground, kinds), places = placesOf(nodes, ground), zones = zonesOf(nodes, ground, covers), all = [...places, ...zones, ...covers];
   const exact = all.find((a) => a.node.id === w) ?? all.find((a) => nameOf(a.node) === w);
   if (exact) return exact;
-  const word = w.toLowerCase(), ends = places.filter((a) => new RegExp(`(^|[-_ ])${word.replace(/[^a-z0-9]/g, '\\$&')}$`).test(nameOf(a.node).toLowerCase()));
+  // a zone counts where no place answers: a world of an old Eden has its areas as zones, beside a place or without one
+  const answers = (is) => [places, zones].map((of) => of.filter(is)).find((of) => of.length) ?? [];
+  const called = answers((a) => [names?.get(a.node.id) ?? []].flat().some((n) => plainWords(n) === plainWords(w)));
+  if (called.length === 1) return called[0];
+  const word = plainWords(w), at = (a) => plainWords(nameOf(a.node));
+  const ends = called.length ? called : answers((a) => ` ${at(a)}`.endsWith(` ${word}`));
   if (ends.length === 1) return ends[0];
-  const some = (ends.length ? ends : places.filter((a) => nameOf(a.node).toLowerCase().includes(word))).slice(0, 8).map((a) => `${nameSaid(nameOf(a.node))} (${a.node.id})`);
+  const some = (ends.length ? ends : answers((a) => at(a).includes(word))).slice(0, 8).map((a) => `${nameSaid(nameOf(a.node))} (${a.node.id})`);
   return ends.length
     ? { ...no('ground.area-ambiguous', `${w} names ${ends.length} places: ${some.join(', ')}`), choices: some }
     : { ...no('ground.area-unknown', `${w} is not a place of this world with an outline${some.length ? `; places with it in their names: ${some.join(', ')}` : ''}`), choices: some };
@@ -92,7 +105,7 @@ export function areaOf(nodes, ground, want, names, kinds) {
  * `ground --palette <p> --area <place>`: the batch that removes the cover laid in the area (each cover thing whose
  * outline's middle is inside it, the area itself if it is one) and lays the palette's ground over its outline, as one
  * edit; or a refusal by name. `kinds`: the world's kinds by full name, with what each is as cover (`describe`'s
- * `kinds`); `names`: each node's name by id.
+ * `kinds`); `names`: each node's name by id, or a list of all it is called.
  */
 export function areaCoverOps(nodes, ground, a, kinds, names) {
   const nameOf = named(names);
@@ -111,6 +124,24 @@ export function areaCoverOps(nodes, ground, a, kinds, names) {
   if (ops.length > 256) return no('edit.too-many-operations', `${gone.length} cover things in ${nameSaid(nameOf(area.node))}: at most 255 an edit`);
   const was = [...new Set(gone.map((c) => bare(c.node.kind)))];
   return { ops, says: `${nameSaid(nameOf(area.node))} is ${p}: ${bare(kind)} over its outline${gone.length ? `, its ${gone.length} cover things removed (${was.join(', ')})` : ''}` };
+}
+
+/** `ground --area <place>` with colours of its own (soulsimulation#11569), and with a palette's ground laid there when it
+ *  names one, as one edit: the colours are the place's, so they lie on whatever ground it has, now and later. */
+export function areaColourOps(nodes, ground, a, kinds, names) {
+  if (!ground) return no('ground.no-ground', 'this world has no open ground (no tiles) to colour');
+  const area = areaOf(nodes, ground, a.area, names, kinds);
+  if (area.ok === false) return area;
+  const own = groundRows(area.node.fields?.[F_GROUND_COLOURS], a), of = nameSaid(named(names)(area.node));
+  if (own.ok === false) return own;
+  const set = { op: 'set', node: area.node.id, field: F_GROUND_COLOURS, value: own.rows };
+  if (a.palette === undefined) return { ops: [set], says: `${of} has ${own.says}` };
+  const laid = areaCoverOps(nodes, ground, a, kinds, names);
+  if (laid.ok === false) return laid;
+  // the area itself may be a cover that the palette's ground takes the place of: then the new one has the colours
+  const gone = laid.ops.some((o) => o.op === 'remove' && o.node === area.node.id);
+  const ops = gone ? laid.ops.map((o) => (o.op === 'place' ? { ...o, fields: { ...o.fields, [F_GROUND_COLOURS]: own.rows } } : o)) : [...laid.ops, set];
+  return ops.length > 256 ? no('edit.too-many-operations', `${ops.length} operations: at most 256 an edit`) : { ops, says: `${laid.says}, with ${own.says}` };
 }
 
 /** What the whole-world answer adds: the areas that keep their own cover over palette `p`, each named by the smallest

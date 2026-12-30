@@ -75,6 +75,14 @@ export function newestOf(hits, { own, boot, made, lineage }) {
   return inOrder(hits, made, lineage)?.at(-1) ?? null;
 }
 
+/** Of several pins of one plain name (`hits`), the one that is a thing, where all others are places: a world pins `eden:window` as a part
+ *  of its rooms and as the library's own, and only the second is one a creator places. Null for two things: those are for it to choose from. */
+export function thingOf(hits, kinds) {
+  if (new Set(hits.map(baseOf)).size !== 1) return null;
+  const things = hits.filter((n) => kinds[n]?.owner === 'thing');
+  return things.length === 1 && hits.every((n) => n === things[0] || kinds[n]?.owner === 'place') ? things[0] : null;
+}
+
 /** What `describe` says of a thing of the creator's kind `full`: `{ revision, newer? }`, both short. */
 export function revisionOf(full, facts) {
   const names = [...facts.own], same = names.filter((n) => baseOf(n) === baseOf(full));

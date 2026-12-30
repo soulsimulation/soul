@@ -40,6 +40,15 @@ test('a box of its own that is turned counts as it lies; its own boxes stand for
   assert.equal(said([10, 0.5, -5.7], { kind: 'a:other', fields }), `on "Long table" (${TABLE}), 0.70 m N of its middle, 0.30 m from its N end`);
 });
 
+test('on a sill: as wide and as high as the thing itself says, where it has no other top', () => {
+  const sill = new Map([[8, 1000], [10, 900]]), at = (x, y, z, more = {}) => said([x, y, z], { kind: 'a:window', fields: sill, kinds: { 'a:window': {} }, ...more });
+  assert.equal(at(10.2, 0.9, -5), `on "Long table" (${TABLE}), 0.20 m E of its middle, 0.30 m from its E end`);
+  assert.equal(at(10, 0.9, -5.2, { turn: 90 }), `on "Long table" (${TABLE}), 0.20 m N of its middle, 0.30 m from its N end`);
+  for (const [x, y, z] of [[10.6, 0.9, -5], [10, 0.9, -4.7], [10, 0, -5]]) assert.equal(at(x, y, z), null);
+  assert.equal(at(10, 0.9, -5, { fields: new Map([[8, 1000]]) }), null, 'no height said');
+  assert.equal(at(10, 0.9, -5, { kind: 'a:long', kinds: KINDS }), null, 'it has a top, and the thing is not on that');
+});
+
 test('nothing is said where the copy does not show it on a top', () => {
   assert.equal(said([10, 0, -5]), null, 'under it');
   assert.equal(said([12, 0.76, -5]), null, 'beside it');

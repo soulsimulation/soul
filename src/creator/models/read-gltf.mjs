@@ -5,9 +5,11 @@ import { readFileSync } from 'node:fs';
 import { DATA, lastOf, PICTURE } from './beside.mjs';
 import { describedIn, numbers as read, openGlb, partsOf, Room } from './glb.mjs';
 import { READS } from './limits.mjs';
+import { DULL, unsaid } from './mend.mjs';
 import { IDENTITY, moved, place, plainMaterial, times } from './model.mjs';
 import { pictureOf as pictureFrom } from './pictures.mjs';
 import { circleIn, finding, nameOf, problem, reading, stoodIn, tooMuch } from './problem.mjs';
+import { ofShine } from './surfaces.mjs';
 
 const PACKED = { KHR_draco_mesh_compression: 'draco', EXT_meshopt_compression: 'meshopt', KHR_meshopt_compression: 'meshopt' };
 
@@ -35,25 +37,6 @@ const inside = (uri, what, beside, kinds) => {
 const number = (x, otherwise) => (Number.isFinite(x) ? x : otherwise);
 /** `otherwise`, with the finite numbers of `x` in it. */
 const numbersOf = (x, otherwise) => otherwise.map((o, i) => number(x?.[i], o));
-
-/** Colour and roughness of the old shine material (KHR_materials_pbrSpecularGlossiness), as Khronos converts it. */
-export function fromShine(diffuse, specular, gloss) {
-  const bright = (c) => Math.sqrt(0.299 * c[0] ** 2 + 0.587 * c[1] ** 2 + 0.114 * c[2] ** 2),
-    D = 0.04,
-    most = Math.max(...specular),
-    d = bright(diffuse),
-    s = bright(specular);
-  let metal = 0;
-  if (s >= D) {
-    const a = D, b = d * (1 - most) / (1 - D) + s - 2 * D, c = D - s;
-    metal = Math.min(Math.max((-b + Math.sqrt(Math.max(b * b - 4 * a * c, 0))) / (2 * a), 0), 1);
-  }
-  const fromD = diffuse.map((x) => x * (1 - most) / (1 - D) / Math.max(1 - metal, 1e-4)),
-    fromS = specular.map((x) => (x - D * (1 - metal)) / Math.max(metal, 1e-4));
-  // Half a metal is no surface: shiny paint read as one goes grey. Below the middle it is paint.
-  if (metal < 0.6) return { colour: diffuse.map((x) => Math.min(x, 1)), metal: 0, rough: 1 - gloss };
-  return { colour: fromD.map((x, i) => Math.min(Math.max(x + (fromS[i] - x) * metal * metal, 0), 1)), metal, rough: 1 - gloss };
-}
 
 /** `beside`: the files that may be read with it (a glTF), or null for one that is whole in itself (a GLB). */
 export function readGltf(path, beside = null) {
@@ -167,20 +150,17 @@ export function modelOf(json, bin, beside = null) {
           shade: m.occlusionTexture,
         };
       if (old) {
-        const x = fromShine(numbersOf(old.diffuseFactor, [1, 1, 1]), numbersOf(old.specularFactor, [1, 1, 1]), number(old.glossinessFactor, 1));
-        Object.assign(o, x, { colour: [...x.colour, number(old.diffuseFactor?.[3], 1)] });
-        // The shine picture itself is not read: its colours are the diffuse picture's, and its gloss is taken as a whole.
-        if (old.specularGlossinessTexture) {
-          o.metal = 0;
-          o.rough = Math.max(o.rough, 0.5);
-          o.colour = numbersOf(old.diffuseFactor, [1, 1, 1, 1]);
-        }
+        Object.assign(o, ofShine(old));
         notes.push(finding('material.old-shine', 1, { where: o.name }));
       } else {Object.assign(o, {
           colour: numbersOf(p.baseColorFactor, [1, 1, 1, 1]),
           metal: number(p.metallicFactor, 1),
           rough: number(p.roughnessFactor, 1),
-        });}
+        });
+        if (unsaid(m)) {
+          Object.assign(o, DULL);
+          notes.push(finding('material.unsaid', 1, { where: o.name }));
+        }}
       const strong = number(ext.KHR_materials_emissive_strength?.emissiveStrength, 1);
       o.glow = numbersOf(m.emissiveFactor, [0, 0, 0]).map((x) => x * strong);
       o.see = m.alphaMode === 'MASK' ? 'cut' : m.alphaMode === 'BLEND' ? 'through' : 'solid';

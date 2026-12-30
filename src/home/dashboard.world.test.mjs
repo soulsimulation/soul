@@ -73,6 +73,10 @@ test('the dashboard lists the meeting naming both; one click turns recordings on
   browser = await pw.chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
   await page.goto(url);
+  // soulsimulation/soulsimulation#11828: a card for each first; the home's moments stand behind its "more"
+  await page.locator('.card').filter({ hasText: 'Mira' }).getByText('Last words').waitFor({ timeout: 60_000 });
+  assert.match(await page.locator('.card').filter({ hasText: 'Mira' }).innerText(), /Hello Bo, likewise!/);
+  await page.getByText('More about your home').click();
   const row = page.locator('#moments li.moment').filter({ hasText: /Mira and Bo|Bo and Mira/ }).first();
   await row.waitFor({ timeout: 60_000 });
   const link = await row.getByRole('link', { name: 'Watch on the world\'s page' }).getAttribute('href');

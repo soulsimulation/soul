@@ -21,18 +21,19 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
 | `loft` | `polygon` the foot, `top` as many corners, `h` |
 | `sweep` | `path` [[x, y, z], ...], `r`, or `profile` [[across, up], ...] |
 
-- Each also takes `yaw` (about the upright), `pitch`, `roll`; there is no `rot`. `scale` [x, y, z].
+- Each also takes `yaw` (about the upright), `pitch`, `roll`; no `rot`. `scale` [x, y, z].
 - Colour: `color` "#rrggbb", or `tint`, a name in the kit's `palette`, so that `recolor --part` finds it.
 - `material`: wood, stone, plaster, brick, glass, metal, fabric, thatch, tile, ceramic, grass, water, sand, gravel,
   asphalt, cobble, dirt, rock, moss, mud, snow, leaf, bark, fur, feather, paint, plastic, paper, rubber, emissive;
   never a colour's name. `glow` 0 to 1.
-- `segments` 3 to 32; 2 to 64 points; at most 512 shapes. No `mirror` or `$params`.
+- `segments` 3 to 32; 2 to 64 points; at most 512 shapes (96 before 0.203). No `mirror` or `$params`.
 - Many of one (stones, pickets, columns, spokes, steps): `repeat`, `help repeat`.
 - A gap (a window, a ring, a grate): `holes`; `pitch` -1.5708 stands an extrude up.
 - One outline growing into another (a hull, a hopper): `loft`.
-- Boards, blocks, tiles (a deck, a wall, a roof): one shape with `pattern` planks, ashlar, shingles, marble or stripes.
-- A name, a sign: `faces` [{"side": "front", "text": "OPEN"}] on a box.
-- Half a dome, a bay: `arc`. A gutter, a moulding: `profile`.
+- Boards, tiles: one shape with `pattern` planks, ashlar, shingles, marble or stripes.
+- Sign: `faces` [{"side": "front", "text": "OPEN"}] on a box.
+- Half: `arc`. A gutter: `profile`.
+- A gate, a porch: Souls walk through 0.6 x 1.8 m; the answer's `walk` tells.
 - Over water (a bridge): `place` with the bank's height, `--at x,y,z`; `--at x,z` stands it on the bed.
 - `check define-kit <file> --ns mine` says what a page would not draw, and sends nothing. `look <file>` draws it from
-  four sides: open the picture before you define it.
+  four sides: open it before you define.

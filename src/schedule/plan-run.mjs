@@ -12,6 +12,10 @@
 //   rise(keep, {refused})        async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
 //                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null.
 //                                `refused`: the world has just refused them as held (soul#196), so no local check asks
+//   read(words)                  soulsimulation#11826: a command's words as the request it is, or throws its refusal by name
+//   command(words)               async: that command, sent as a turn's own is; its answer (`{ok, sequence}`, `{ok: false, code, detail}`)
+//   near(sequence)               async: the walk a command refused as out of reach asks for first (`walk:<...>`), or null
+//   ended(sequence)              the final answer already come to one of this Soul's intents, `{answer, reason, detail}`, or null
 //   numbers()                    `{sequence, next, sent, unanswered}`: the newest numbered, the one the next act takes
 //                                (else one more), the newest handed to a socket, and those sent and not yet answered
 //   achieved(answer, reason)     whether a final answer is the act done
@@ -31,7 +35,7 @@
 
 import { matches } from '../match/match.mjs';
 import { ON_TIME_MS } from './schedule.mjs';
-import { STEPS_MOST, advance, go, handBack, mayPass, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
+import { STEPS_MOST, advance, does, go, handBack, mayPass, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
 import { Refused } from '../match/match.mjs';
 import { stoppedWords } from '../check/words.mjs';
 import { whyShown } from '../soul/clean.mjs';
@@ -117,11 +121,25 @@ export function planRunner(file, self, deps) {
       return true;
     }
     // An act.
+    // soulsimulation#11826: the walk a command's refusal asks for (`near`) runs as an act of the same step; then the command again
+    const walking = cur.walk !== undefined && !cur.walked, asAct = s.kind === 'act' || walking;
     if (cur.answer) {
+      if (cur.answer.ok && walking) {
+        p.current = { n: cur.n, startedAt: cur.startedAt, walk: cur.walk, walked: true };
+        save();
+        return true;
+      }
+      const walk = cur.answer.ok || asAct || cur.walked ? null : await deps.near?.(cur.sequence);
+      if (plan !== p || p.status !== 'running' || p.current !== cur) return false; // changed meanwhile
+      if (walk) {
+        p.current = { n: cur.n, startedAt: cur.startedAt, walk };
+        save();
+        return true;
+      }
       if (cur.answer.ok) { advance(p, now, cur.resolved ? { resolved: cur.resolved } : {}); save(); return true; }
       // soul#196: a step the world refused as held, sent with no rise before it (the local check saw nothing to rise
       // from), rises first and goes once more if the Soul sits or lies; else the refusal is handed back as it came
-      if (!HELD.includes(cur.answer.reason) || cur.rise || cur.held) {
+      if (!asAct || !HELD.includes(cur.answer.reason) || cur.rise || cur.held) {
         refused({ reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
         return false;
       }
@@ -133,6 +151,7 @@ export function planRunner(file, self, deps) {
       if (now >= overdueAt(cur)) back('overdue', {}, now);
       return false;
     }
+    if (!asAct) return command(p, s, cur, now);
     // soul#194: a step the world would refuse while the Soul sits or lies rises first, as `act --wait` does: the rise
     // is sent and waited for, then the step is checked and sent
     if (cur.rise && !cur.rise.answer) {
@@ -149,7 +168,7 @@ export function planRunner(file, self, deps) {
     // souls#6651: a step that names its thing is read as `act` reads it; one it cannot read (two at the top, nothing
     // found) is handed back with the choices, never guessed
     let checked = null, wrong = null;
-    try { checked = await deps.check(s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
+    try { checked = await deps.check(walking ? [cur.walk] : s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined) return false; // changed while checked
     if (wrong) {
       const named = { detail: whyShown(wrong.message), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) };
@@ -212,6 +231,35 @@ export function planRunner(file, self, deps) {
     return false;
   }
 
+  /**
+   * soulsimulation#11826: a step that is a command of the client's (`set-down`, `say`): run as a turn runs it, its intent waited
+   * for as an act's is. `asked` is written before it goes: started again with that and no number, it is not known whether
+   * it went, and it is handed back. True when it is done already.
+   */
+  async function command(p, s, cur, now) {
+    if (cur.asked) { back('unconfirmed', {}, now); return false; }
+    cur.asked = now;
+    save();
+    let out;
+    try { out = await deps.command(s.words); } catch (e) { out = { ok: false, code: e.code ?? 'refused', detail: e.message }; }
+    if (plan !== p || p.current !== cur) return false; // another plan, or this step skipped, meanwhile
+    delete cur.asked;
+    if (out?.sequence !== undefined && out.ok !== false) {
+      Object.assign(cur, { sequence: out.sequence, sentAt: deps.now() });
+      const end = deps.ended?.(out.sequence);
+      if (end) cur.answer = { ok: deps.achieved(end.answer, end.reason), ...end };
+      save();
+      deps.log(`plan ${p.id}: step ${p.step + 1} (${s.words[0]}) sent as ${out.sequence}`);
+      return p.status === 'running' && cur.answer !== undefined;
+    }
+    save();
+    if (p.status !== 'running') return false; // paused meanwhile: it goes again, or on, with the plan
+    if (out?.ok === false) { refused({ reason: out.code ?? out.reason ?? 'refused', ...(out.detail ? { detail: whyShown(out.detail) } : {}), ...(out.try ? { try: out.try } : {}) }, now); return false; }
+    advance(p, now);
+    save();
+    return true;
+  }
+
   /** Runs what can run now: steps that end at once (a passed time, a held condition) follow each other. */
   async function tick() {
     if (busy) { again = true; return; }
@@ -232,7 +280,7 @@ export function planRunner(file, self, deps) {
     // A rise sent and not answered, or answered while off: dropped, and the step's own check asks again (a Soul that
     // rose is not asked to rise again)
     if (cur?.rise && !cur.rise.answer && !deps.numbers().unanswered.includes(cur.rise.sequence)) { delete cur.rise; save(); }
-    if (!cur || s?.kind !== 'act' || cur.sequence === undefined || cur.answer) return;
+    if (!cur || !does(s) || cur.sequence === undefined || cur.answer) return;
     if (plan.status !== 'running' && plan.status !== 'paused') return;
     const n = deps.numbers();
     if (cur.sequence > n.sequence || (n.sent ?? 0) < cur.sequence) {
@@ -290,6 +338,9 @@ export function planRunner(file, self, deps) {
       if (req.do === 'set') {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
         const next = newPlan(req.steps, now, { ...(req.endsMs ? { endsMs: req.endsMs } : {}), asSet: !req.routine, ...(req.refused !== undefined ? { refused: req.refused } : {}) });
+        next.steps.forEach((s, k) => {
+          try { if (s.kind === 'do') deps.read?.(s.words); } catch (e) { throw new Refused(e.code ?? 'plan-step-command', `step ${k + 1}: ${e.message}`); }
+        });
         if (req.routine) next.routine = req.routine;
         if (req.by) next.by = req.by; // #8804: `owner`, or `me` (the Soul, in an away turn)
         if (old) deps.over?.({ id: old, status: 'stopped' });

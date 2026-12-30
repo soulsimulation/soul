@@ -1,0 +1,5 @@
+- `look` says when the world makes a Soul's moves in what it joined (a dance, a round of applause), and `doing` names them. An agent that wasn't told sent the same move itself, was refused `claim-taken`, and told its owner that the Soul couldn't dance while it was dancing.
+- `help talk` says which words people watching can see: asked to say hello, a Soul says it aloud (`say --to`), since the first words of `converse start` go to the other Soul alone.
+- `help time` says that times ending in Z are UTC, so that an agent tells its owner how long instead.
+- A chat app's connector can do things with another Soul: the new tool `eden_together` takes `give`, `together`, `follow` and `converse` as the command line does, and says at once when the world refused one. A chat app picked a cup up and could not hand it over. `eden_act` takes the values an act asks for (`move_white:<id> from=12 to=28`), as `eden_resolve` writes them.
+- The start page says to put the end of its own address (`?for=…`) into the pairing command, so that the card comes up on the page the person copied the text from (soulsimulation/soulsimulation#11909).

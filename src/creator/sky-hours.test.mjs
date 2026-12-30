@@ -3,6 +3,7 @@
 //   node --test src/creator/sky-hours.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { OWN_SKY } from './mood.mjs';
 import { PALETTES, SKY_HOURS, hourOps, skyOps } from './world.mjs';
 
 const world = { id: 'w-0', fields: new Map() };
@@ -10,7 +11,7 @@ const world = { id: 'w-0', fields: new Map() };
 test('each palette on offer is set; the list is what a creator reads', () => {
   assert.ok(PALETTES.length > 1);
   for (const palette of PALETTES) assert.deepEqual(skyOps(world, { palette }).ops, [{ op: 'set', node: 'w-0', field: 89, value: `souls:${palette}` }]);
-  assert.equal(skyOps(world, {}).detail, `sky --palette <name>: ${PALETTES.join(', ')}`);
+  assert.equal(skyOps(world, {}).detail, `sky --palette <name>: ${PALETTES.join(', ')}; ${OWN_SKY}`);
   assert.equal(skyOps(world, { palette: 'lm-garden' }).code, 'sky.palette-unknown', 'one that drew the plain sky');
 });
 

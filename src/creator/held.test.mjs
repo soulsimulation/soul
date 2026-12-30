@@ -8,12 +8,15 @@ import { test } from 'node:test';
 import { boxesOf, Held, inTheWay } from './held.mjs';
 import { requestOf } from './souls-god.mjs';
 
-test('--when-clear [--within m] on place, move, remove and batch; held, held cancel <n>, held --done', () => {
+test('--when-clear [--within m] on place, move, remove, batch and select; held, held cancel <n>, held --done', () => {
   assert.deepEqual(requestOf(['place', 'eden:table', '--in', 'g-1', '--at', '5,0,5', '--when-clear']).req.whenClear, {});
   assert.deepEqual(requestOf(['remove', 'a-1', '--when-clear', '--within', '1']).req, { op: 'edit', ops: [{ op: 'remove', node: 'a-1' }], taking: { owned: false, waits: true }, whenClear: { within: 1 } });
   assert.deepEqual(requestOf(['move', 'a-1', '--at', '1,0,1', '--when-clear', '--within', '60']).req.whenClear, { within: 60 });
   assert.deepEqual(requestOf(['batch', '--when-clear', '[{"op":"remove","node":"a-1"}]']).req.whenClear, {});
   assert.equal(requestOf(['move', 'a-1', '--by', '2,0', '--when-clear']).req.world.verb, 'move');
+  assert.deepEqual([requestOf(['select', '--kind', 'eden:table', '--remove', '--when-clear', '--within', '5']).req].map((r) => [r.world.verb, r.world.waits, r.whenClear]), [['select', true, { within: 5 }]]);
+  // the rest of what select does to its choice would find the things anew when it goes
+  for (const change of [['--by', '5,0'], ['--recolor', '#ff0000'], ['--set', 'lit=true'], ['--replace', 'eden:chair'], []]) assert.throws(() => requestOf(['select', '--kind', 'eden:table', ...change, '--when-clear']), /select takes --when-clear with --remove alone/, change[0]);
   assert.equal(requestOf(['place', 'eden:table', '--in', 'g-1', '--at', '5,0,5']).req.whenClear, undefined);
   for (const bad of [['place', 'eden:table', '--in', 'g-1', '--when-clear', '--within', '61'], ['remove', 'a-1', '--when-clear', '--within', '0'],
     ['remove', 'a-1', '--within', '5'], ['check', 'remove', 'a-1', '--when-clear'], ['set', 'a-1', 'lit', 'true', '--when-clear'],

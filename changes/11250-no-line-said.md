@@ -1,0 +1,1 @@
+A bus or a train that runs no line says why wherever you meet it: when you find it, look around near it, sit in one of its wagons or stand at its stop. Until a creator mends it, driving it is refused with the same reason and the act that only takes a seat.

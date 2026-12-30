@@ -112,6 +112,7 @@ test('the file: entries added, listed and removed; a line that does not parse is
   assert.equal(addEntry(f, { when: 'at 20', does: 'act walk:x' }, now).world, '20:00');
   assert.throws(() => addEntry(f, { when: '2026-11-19T09:00:00Z', does: 'act x' }, now), { code: 'when-passed' });
   assert.throws(() => addEntry(f, { when: 'in 1m', does: 'dance' }, now), { code: 'do-not-an-act' });
+  assert.throws(() => addEntry(f, { when: 'in 1m', does: `wake ${'x'.repeat(201)}` }, now), (e) => e.code === 'do-wake-why' && /at most 200 characters, yours has 201/.test(e.detail ?? e.message));
   appendFileSync(f, '- s9 · next tuesday · act x\nA note of the owner.\n');
   const read = readSchedule(f);
   assert.deepEqual(read.entries.map((e) => e.id), ['s1', 's2', 's3']);

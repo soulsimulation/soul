@@ -19,6 +19,7 @@ import { into, on } from './off-top.mjs';
 import { paletteOf } from './kind.mjs';
 import { F_TINT, WHOLE } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
+import { F_WEATHERED } from './things.mjs';
 import { anotherMeasure, definedAgain, measuresOther } from './part-again.mjs';
 import { boxesOf, ON_UM } from './under-ground.mjs';
 
@@ -36,7 +37,7 @@ const refused = (code, detail) => Object.assign(new Error(detail), { code });
 const some = (list) => `${list.slice(0, 3).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`;
 
 /** The tops a kind's thing has: its solids, or the box of its bounds where it names none. */
-const topsOf = (entry) => { const g = entry?.geometry ?? {}; return boxesOf(g.solids_mm?.length ? { geometry: { solids_mm: g.solids_mm } } : entry); };
+const topsOf = (entry, size = 1) => { const g = entry?.geometry ?? {}; return boxesOf(g.solids_mm?.length ? { geometry: { solids_mm: g.solids_mm } } : entry, undefined, size); };
 
 /**
  * What the pass is on `world` (an export of the copy): `plan(leave, kind)` gives `{ ops, of, things, contents }` for the
@@ -65,15 +66,15 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
     ...(finer ? nodes.filter((n) => plainOf(n.kind) === record.kind && n.kind !== old).map((n) => ({ id: n.id, why: 'of another revision' })) : [])];
   const numbers = new Set(Object.values(record.state ?? {}).map((s) => s?.n)), parts = new Set(Object.keys(paletteOf(record)));
 
-  const before = topsOf(was), now = topsOf(record), sizeOf = (n) => Number(n.fields?.[F_SCALE] ?? 1e6) / 1e6;
+  const sizeOf = (n) => Number(n.fields?.[F_SCALE] ?? 1e6) / 1e6, before = (n) => topsOf(was, sizeOf(n)), now = topsOf(record);
   /** The height, µm, of the new one's top under `p`, the nearest to it of those nothing lies on; null where it has none. */
   const topUnder = (p) => {
-    const there = now.filter((b) => on([b], 1, [p[0], b[6] * 1000, p[2]]));
+    const there = now.filter((b) => on([b], [p[0], b[6] * 1000, p[2]]));
     const open = there.filter((b) => !there.some((c) => c[6] > b[6] && (c[5] - b[6]) * 1000 <= ON_UM)).map((b) => b[6] * 1000);
     return open.length ? open.reduce((a, y) => (Math.abs(y - p[1]) < Math.abs(a - p[1]) ? y : a)) : null;
   };
   /** Where `x`, in `n`, is in the new one: on its top, when it was on one of the old. */
-  const spotIn = (x, n) => { const p = x.pose.at.map(Number), y = x.pose.slot === undefined && on(before, sizeOf(n), p) ? topUnder(p) : null; return y === null ? p : [p[0], Math.round(y), p[2]]; };
+  const spotIn = (x, n) => { const p = x.pose.at.map(Number), y = x.pose.slot === undefined && on(before(n), p) ? topUnder(p) : null; return y === null ? p : [p[0], Math.round(y), p[2]]; };
 
   let taken = new Set(); // what goes out in this edit
   /** The operation that puts `n` again, as `kind`, in `parent` (a name of the batch, or its own parent by id). */
@@ -91,6 +92,8 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
       if (rows.length) fields[F_TINT] = rows.map((r) => [r[0], Number(r[1]?.int ?? r[1])]);
       if (rows.length < n.fields[F_TINT].length) lost.push('a colour of a part the new one has not');
     }
+    // how worn and overgrown it is belongs to the thing, not to its kind (soulsimulation/soulsimulation#11831)
+    if (Array.isArray(n.fields?.[F_WEATHERED]) && n.fields[F_WEATHERED].length === 2) fields[F_WEATHERED] = n.fields[F_WEATHERED].map(Number);
     // a state the new record does not have is no state of the new thing
     if (!own) for (const f of Object.keys(fields).map(Number)) if (f >= STATE[0] && f <= STATE[1] && !numbers.has(f)) { delete fields[f]; lost.push(`state ${f}`); }
     const { support, fields: _, ...rest } = place, gone = support?.node !== undefined && out.has(support.node);
@@ -137,7 +140,7 @@ export function passOf(id, record, world, entries = {}, entry = JSON.stringify(r
       for (const n of nodes) {
         if (!n.pose || (n.parent !== g && !(n.parent === host.parent && n.pose.support?.node === g)) || n.pose.slot !== undefined) continue;
         const p = n.parent === g ? n.pose.at.map(Number) : into(f, n.pose.at.map(Number));
-        if (!on(before, sizeOf(host), p)) continue;
+        if (!on(before(host), p)) continue;
         const y = topUnder(p);
         if (y === null || (n.parent !== g && Math.abs(y - p[1]) > ON_UM)) out.push(n.id);
       }

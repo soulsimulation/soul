@@ -119,7 +119,7 @@ export function gatherSpace([asked, reach]) {
     if (s?.role !== 'place' && near([p[0], p[2]])) things.push({ id: n.id, name, p: [p[0], p[2]], soul: s?.role === 'soul' });
     if (s?.role === 'soul') continue;
     if (n.solids?.length && n.at === null) {
-      const f = w.frame(n.id), mm = 1e-3 * ((n.scale ?? 1_000_000) / 1_000_000);
+      const f = w.frame(n.id), mm = 1e-3; // a thing's own solids are as large as it is
       for (const [cx, cz, hx, hz, yaw] of n.solids) {
         const c = ap(f, cx * mm, 0, cz * mm);
         if (!near([c[0], c[2]]) && Math.hypot(hx, hz) * mm < reach) continue;
@@ -253,7 +253,7 @@ export function copySpace(nodes) {
     planOf(id) {
       const n = byId.get(String(id));
       if (!n) return null;
-      const f = frame(String(n.id)), mm = 1e-3 * ((n.scale ?? 1_000_000) / 1_000_000);
+      const f = frame(String(n.id)), mm = 1e-3; // its own solids are as large as it is
       const outline = outlineOf(n), line = lineOf(n);
       let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], off = 0;
       for (const [cx, cz, hx, hz, y] of n.solids ?? []) {
@@ -269,7 +269,7 @@ export function copySpace(nodes) {
       return {
         id: String(n.id), name: n.name, kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
         centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
-        half, scale: (n.scale ?? 1_000_000) / 1_000_000, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
+        half, size: (n.scale ?? 1_000_000) / 1_000_000, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
       };
     },
     /** The middle of a place as births take it (soulsimulation's `replica::arrival::middle`): of the box round its outline, or its
@@ -280,7 +280,7 @@ export function copySpace(nodes) {
       const [x, z] = [0, 1].map((k) => { const v = ring.map((p) => p[k]); return (Math.min(...v) + Math.max(...v)) / 2000; });
       return inWorld(String(n.id), [x, 0, z]);
     },
-    /** A point in `id`'s own frame (mm, scaled as its solids are) on the world's plan: [x, z] m. */
+    /** A point of its kind's record (mm, at the size of `id`) on the world's plan: [x, z] m. */
     pointOf(id, [x, y, z]) {
       const n = byId.get(String(id)), mm = 1e-3 * ((n?.scale ?? 1_000_000) / 1_000_000);
       return inWorld(String(id), [x * mm, y * mm, z * mm]);
@@ -310,6 +310,18 @@ export function copySpace(nodes) {
       }
       return out;
     },
+    /** Where the ways of the storey `floor` end, in the plan, m: `[a, b]`, a doorway's end on either side of it, or a stair's foot or head. */
+    endsOf(floor) {
+      const at = byId.get(String(floor)), building = at?.parent, out = [];
+      if (building == null) return out;
+      const point = ([x, z]) => this.pointOf(building, [x, 0, z]);
+      for (const n of nodes) if (String(n.parent) === String(floor)) for (const [x, z, yaw, width] of n.doors ?? []) {
+        const turn = (yaw / 1000) * (Math.PI / 180), co = Math.cos(turn), si = Math.sin(turn), w = Math.max(width / 2 - WALK_CLEAR_M * 1000, 0);
+        for (const k of [-DOOR_END_M * 1000, DOOR_END_M * 1000]) out.push([-w, w].map((u) => point([x + u * co + k * si, z - u * si + k * co])));
+      }
+      for (const n of under.get(String(building)) ?? []) for (const [to, , path] of n.stairs ?? []) if (n === at || (at.level !== undefined && to === at.level)) { const e = point(path.at(n === at ? 0 : -1)); out.push([e, e]); }
+      return out;
+    },
     /** The things drawn over an outline (a court, a pitch, a garden plot) within `reach` m of `[x, z]`: `[{ id, name }]`.
      *  Their nodes stand at the world's middle, so `gather` gives them as areas, not among its things. */
     outlinedNear([x, z], reach) {
@@ -334,7 +346,7 @@ export function copySpace(nodes) {
     },
     /** The plan of a node of `kind` (a plain name) that has solids: what a thing of that kind covers. */
     sampleOf(kind) {
-      const want = plainKind(kind), n = nodes.find((m) => m.solids?.length && [plainKind(m.kind), plainKind(m.kind).split(':')[1]].includes(want));
+      const want = plainKind(kind), those = nodes.filter((m) => m.solids?.length && [plainKind(m.kind), plainKind(m.kind).split(':')[1]].includes(want)), n = those.find((m) => (m.scale ?? 1_000_000) === 1_000_000) ?? those[0];
       return n ? this.planOf(n.id) : null;
     },
     /** The ids under `id`, at any depth. */
@@ -369,7 +381,7 @@ export function copySpace(nodes) {
         if (!drawn && near(p)) things.push({ id, name: n.name, p, ...(soul ? { soul: true } : {}) });
         if (soul) continue;
         if (n.solids?.length) {
-          const mm = 1e-3 * ((n.scale ?? 1_000_000) / 1_000_000);
+          const mm = 1e-3;
           for (const [cx, cz, hx, hz, yaw] of n.solids) {
             const c = inWorld(id, [cx * mm, 0, cz * mm]);
             if (!near(c) && Math.hypot(hx, hz) * mm < reach) continue;
@@ -546,6 +558,9 @@ export const DOOR_KEEP_M = 0.8, STAIR_KEEP_M = 0.9;
 export const WALK_CLEAR_M = 0.34;
 /** How far round a stand point nothing placed stands, m: room for the body there and for one walking up to it. */
 export const STAND_KEEP_M = 2 * WALK_CLEAR_M;
+/** Nobody stops within PASSAGE_M of a doorway's end, which lies DOOR_END_M before its line, or of a stair's (the engine's `sim::spots`
+ *  CLEAR and `sim::ground` PASSAGE_REACH): the world moves a place to stand from there to the nearest floor within MOVED_MOST_M. */
+const PASSAGE_M = 0.7, DOOR_END_M = WALK_CLEAR_M + 0.15, MOVED_MOST_M = 1.2;
 /** The relations chosen here. */
 export const SOLVED = ['near', 'inside', 'against', 'along', 'between'];
 
@@ -629,6 +644,23 @@ export function standsOf(entry) {
   return out;
 }
 
+/** The ground kept clear round a stand at `at`, as a fill of thing `id`. */
+const keptRound = (id, name, stand, at) => { const [x, z] = at, k = STAND_KEEP_M; return { id, name, stand, at, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] }; };
+/**
+ * Where the world has a Soul stand for a stand at `at` that lies where nobody stops, by one of `ends` (`endsOf`): the nearest point off
+ * them, in the room `outline`, clear of `fills`, or null: it stays where it is, or there is none within MOVED_MOST_M.
+ */
+export function movedStand(at, { ends, outline, fills }) {
+  const near = ends.filter((e) => offLine(e, at) < PASSAGE_M + MOVED_MOST_M), passage = (p) => near.some((e) => offLine(e, p) < PASSAGE_M);
+  if (!passage(at)) return null;
+  const input = { fills, rooms: NO_ROOMS, named: null }, size = [2 * WALK_CLEAR_M, 2 * WALK_CLEAR_M];
+  for (let r = 0.1; r <= MOVED_MOST_M + 1e-9; r += 0.1) for (let i = 0; i < 32; i++) {
+    const p = [at[0] + r * Math.cos((i * Math.PI) / 16), at[1] + r * Math.sin((i * Math.PI) / 16)];
+    if (!passage(p) && inside(outline, p) && offLine([...outline, outline[0]], p) >= WALK_CLEAR_M && !blocking(input, p, size).length) return p;
+  }
+  return null;
+}
+
 function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
   // a point in the world stands for a thing without a size, in the room it lies in, else on the open ground (#11607)
   const spotAt = (p) => { const room = space.roomAt([p.x, p.z]); return { id: `${p.x},${p.z}`, kind: 'point', parent: room ?? ground, spot: true, centre: [p.x, p.z], half: [0, 0], yaw: 0, outline: null }; };
@@ -637,7 +669,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
   const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
   const facts = factsOf(self ? self.kind : what.kind), bounds = facts.entry?.geometry?.bounds_mm;
-  const made = Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : null, own = self ? (made && !self.solid ? made : self.reach.map((v, i) => Math.max(v, made?.[i] ?? 0))) : made ?? space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
+  const made = Array.isArray(bounds) ? [0, 2].map((k) => (bounds[k] / 2000) * (self?.size ?? 1)) : null, own = self ? (made && !self.solid ? made : self.reach.map((v, i) => Math.max(v, made?.[i] ?? 0))) : made ?? space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
   /** Its half sizes at a spot `at` (`{ in, into }`). A record can hold less than is drawn (an armchair's: its back only, 0.3 m behind its middle), so one moved is as
    *  large as its record or its kind's entry says, whichever reaches further; one that goes into another parent is placed there anew, as its entry says. */
   let half = own;
@@ -650,11 +682,21 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
     if (t.soul || moving.has(String(t.id))) return [];
     const o = space.planOf(t.id), entry = o ? factsOf(o.kind).entry : null;
     return standsOf(entry).map((st) => {
-      const [x, z] = space.standAt(t.id, entry, st), k = STAND_KEEP_M;
-      return { id: String(t.id), name: t.name, stand: { point: st.point, slots: st.slots }, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] };
+      return keptRound(String(t.id), t.name, { point: st.point, slots: st.slots }, space.standAt(t.id, entry, st));
     });
   });
-  const around = (p) => { const g = space.gather(`${p[0].toFixed(6)},${p[1].toFixed(6)}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))); return { ...g, named: null, fills: [...fills, ...standFills([...g.things, ...space.outlinedNear(p, GATHER_M)])] }; };
+  // where the world has a Soul stand instead, for a stand by a doorway or a stair (`edit.free-place-blocked` is said of that one)
+  const ends = new Map(), movedStands = (stands, fills) => stands.flatMap((s) => {
+    const room = space.planOf(space.aboveOf(s.id, 'eden:room')), floor = room?.outline && space.aboveOf(room.id, 'eden:floor');
+    if (!floor) return [];
+    if (!ends.has(floor)) ends.set(floor, space.endsOf(floor));
+    const at = movedStand(s.at, { ends: ends.get(floor), outline: room.outline, fills: fills.filter((f) => f.poly && space.aboveOf(f.id, 'eden:floor') === floor) });
+    return at ? [keptRound(s.id, s.name, s.stand, at)] : [];
+  });
+  const around = (p) => {
+    const g = space.gather(`${p[0].toFixed(6)},${p[1].toFixed(6)}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))), stands = standFills([...g.things, ...space.outlinedNear(p, GATHER_M)]);
+    return { ...g, named: null, fills: [...fills, ...stands, ...movedStands(stands, fills), ...(rel.clear ?? []).map((c) => keptRound(c.floor, null, { point: 'stand', slots: [] }, c.at))] };
+  };
   const turn = (yaw) => yaw ?? self?.yaw ?? 0;
   const plan = (p, yaw) => planAt(p, half, turn(yaw));
   const free = (input, p, yaw) => (!input.room || lies(plan(p, yaw), input.room.outline)) && !blockingPlan(input, plan(p, yaw)).filter((b) => keep || !b.stand).length && may(p, sizeOf(half, turn(yaw)));

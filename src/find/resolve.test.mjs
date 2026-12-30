@@ -45,6 +45,14 @@ test('a seat is a ready sit, and its state says how many places are free', () =>
   assert.ok(b.state?.some((s) => /^free/.test(s)), JSON.stringify(b.state));
 });
 
+test('soulsimulation#11820: to a raised deck, up onto its floor comes first, then the walk that ends beneath it', () => {
+  const deck = [{ id: 'd-1', name: 'lookout-bay', kind: 'eden:deck', scale: 'thing', parent: null }, { id: 'd-2', name: 'floor 98', kind: 'eden:floor', scale: 'place', parent: 'd-1', surfaces: [[2000, []]] }];
+  assert.deepEqual(ready('lookout-bay', deck).found[0].acts, ['act d-2', 'act d-1']);
+  assert.equal(meantOf(ready('lookout-bay', deck).found, 'visit the lookout-bay')[0].act, 'act d-2 --wait');
+  const low = [deck[0], { ...deck[1], surfaces: [[100, []]] }];
+  assert.deepEqual(ready('lookout-bay', low).found[0].acts, ['act d-1']);
+});
+
 test('a named part: its state and the act that uses it', () => {
   const [p] = ready('the left seat of the window bench').found;
   assert.equal(p.id, 'c-4/left');

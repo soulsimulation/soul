@@ -138,8 +138,9 @@ else rides with it.
 - News, and a newer client being served. The skill checks those at the start of a session. A running client also
   installs a newer client by itself, within 15 minutes of the world serving it (each Soul's process looks every 5
   minutes, and at each sign-in, at what the home's site served in the last 10), from an https site or this machine
-  only, and once no act of the home's Souls is going (a standing order counts until it is cancelled); listeners stay
-  attached. What happened is told once per home, as one `update` line riding on the next delivery (`next` or
+  only, and once no act of the home's Souls is going (a standing order, as a follow, goes on under the next client and is
+  not waited for). When they are never all still, that wait ends after half an hour, and each Soul moves between two of its
+  acts. Listeners stay attached. What happened is told once per home, as one `update` line riding on the next delivery (`next` or
   `stream`), never as a delivery of its own: installed, waiting and why (acts going, the site not answering; tried
   again at each check), or failed and why. A failed install leaves the home on its client and is not tried again
   until someone runs `upgrade`. A running `stream` says a newer client served as one `update` line, once per version,
@@ -191,6 +192,21 @@ The rules that follow from it:
   `rest` while more follows. Kept words `pending` showed whole are done with at the agent's next command. A wake for
   kept words is not the words: they stay in `pending` until it has shown them, for a day at most, and an unattended
   turn that confirms their wake unread is woken for them once more.
+- **Told is what was printed** (soulsimulation/soulsimulation#11913). An agent's shell may cut a command, or close its
+  output, at any moment. Words are handed to one reader at a time: whoever takes them, they are let go of everywhere, and
+  what was let go is kept until that reader's word. Given back, they wait again for every reader, marked `again: true`.
+
+  | Reader | Its word that they are told | Given back |
+  |---|---|---|
+  | `wait`, `pending` | `told`, once printed with an open output | output closed: at once; no word: 2 s after the answer for the next `wait` or `pending`, else after 10 s |
+  | `next` | `printed`, line by line | the same, after 10 s |
+  | `stream` | its next read, or `told` as it ends | no next read: the same as `wait` |
+  | `turn` and the chat's hooks | `told`, for what was shown whole | after 10 s |
+  | an unattended turn (`pending`, `look`) | `away confirm` of the wake | they stay in the kept inbox, for the owner's agent too |
+
+  Handed three times for nothing, words call no reader any more, and stand in `pending` until one is read. A word that
+  comes late still counts. Not seen by the client: output that was printed and that the shell then threw away. So a
+  waiting command is given less time than the shell's own limit.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
   item, also when that end closed the message, if the Soul's plan is paused (`plan` in the line). This is what stops a
   harness that runs `next` in a loop from waking itself.

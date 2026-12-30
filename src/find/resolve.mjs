@@ -8,6 +8,8 @@
 import { offersOf } from '../check/offers.mjs';
 import { unreachedForms } from '../check/no-reach.mjs';
 import { nameArg } from '../cli/command-names.mjs';
+import { counted } from './find.mjs';
+import { topFloor } from '../view/in-place.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 /** The answers `resolve` gives, by default and at most: each carries its place, contents, state and acts. */
@@ -23,7 +25,7 @@ const plain = (k) => String(k ?? '').replace(/@.*$/, '');
 /** Whether row `r` is a thing (not a room, a floor, a building, a region or a Soul). */
 const isThing = (r) => Boolean(r) && !r.soul && !r.members && (r.scale === 'thing' || (!r.scale && !GROUND.test(plain(r.kind))));
 /** Whether row `r` names itself: not a kind and a number the copy gave a nameless node (`floor 844`). */
-const named = (r) => Boolean(r?.name) && !/^[a-z_]+ \d+$/.test(r.name);
+const named = (r) => Boolean(r?.name) && !counted(r);
 
 /**
  * The find answer `answer` (its `found` given with `path`) made ready: each found row with `on` (the thing it is on or
@@ -65,7 +67,9 @@ function readied(f, { rows, kinds, kids, self, unreached }) {
   const holds = inside.length ? { things: inside.slice(0, HOLDS_SHOWN).map((r) => ({ id: r.id, name: r.name })), ...(inside.length > HOLDS_SHOWN ? { more: inside.length - HOLDS_SHOWN } : {}) } : null;
   const state = [...new Set(stateWordsOf(stateOf(row, stateDefsOf(entry), rows)).map((s) => s.said))];
   const offers = offersOf(row.id, entry, { moving: Boolean(row.moving), part: plain(row.kind) === 'eden:part', unreached: unreachedForms(unreached, row.id) }).filter((o) => !o.act.startsWith('carrier:'));
-  const acts = [...new Set(offers.map((o) => o.usage ?? `act ${o.act}`))];
+  // soulsimulation/soulsimulation#11820: to a deck or a lookout is up on it, by its floor; the walk that ends beneath it comes next
+  const top = topFloor([...(kids?.(row.id) ?? [])].filter((r) => plain(r.kind).endsWith(':floor')), kids ?? (() => []));
+  const acts = [...new Set([...(top ? [`act ${top.id}`] : []), ...offers.map((o) => o.usage ?? `act ${o.act}`)])];
   return { ...base, ...(on ? { on } : {}), ...(holds ? { holds } : {}), ...(state.length ? { state } : {}),
     acts: acts.slice(0, ACTS_SHOWN), ...(acts.length > ACTS_SHOWN ? { more_acts: `inspect ${row.id}` } : {}) };
 }

@@ -298,10 +298,11 @@ import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
 import { BRIEF_BYTES, TURN_MOST, direct, directArgs, dropWoken, frontOf, keepWoken, newlyApart, readWoken, severalSouls, turnOf, wokenShown } from '../wake/turn.mjs';
 import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { valuesApart } from './command-flags.mjs';
-import { MOVED, ruleLocal } from './rule.mjs';
+import { MOVED, ruleLocal, ruleOf } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
+import { randomUUID } from 'node:crypto';
 import { ifRead, printWhole } from './whole.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 import { askOf, cleanLine, refusalSaid, refusedBy } from '../soul/clean.mjs';
@@ -348,9 +349,12 @@ export function nextArgs(words) {
  * (`<soul> next`, `--soul`) is taken from whoever listens for it (souls#6438). An owner who said no or stop is not
  * listened to (4).
  */
-export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
+export async function nextCommand(home, words, chars = null, { write = null, signal = null } = {}) {
+  // soulsimulation#11913: whether what it printed was read: with its output closed nothing is told as printed, so it is handed again
+  let read = true;
+  write ??= (text) => { if (!printWhole(text)) read = false; };
   const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
-  const flushed = () => (signal ? null : new Promise((ok, no) => process.stdout.write('', (e) => (e ? no(e) : ok()))));
+  const flushed = async () => { if (signal) return true; let out = false; await ifRead(read, () => { out = true; }); return read = out; };
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -400,7 +404,7 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const written = async () => { if (lines.length) write(fitLines(lines.splice(0), chars)); await flushed(); };
+  const written = async () => { if (lines.length) write(fitLines(lines.splice(0), chars)); return flushed(); };
   const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), { ...opts, flush: written });
   await written();
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
@@ -985,10 +989,33 @@ function scheduleWords(home, soul, does) {
 /** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
 async function rule(home, named, asked, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
+  if (asked.do === 'day') return { soul, ...await ruleDay(home, soul, asked, env) };
   const bound = await scheduleWords(home, soul, asked.does);
   if (bound.error) return bound.error;
   const answer = ruleLocal({ ...asked, does: bound.does }, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
   return { ok: true, soul, ...answer, ...bound.summary, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
+}
+
+/** `rule day` (soulsimulation/soulsimulation#11830): a day from one sentence, by the same ways as `rule add`. */
+async function ruleDay(home, soul, asked, env) {
+  const { giveDay } = await import('../schedule/day.mjs'), file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
+  const ask = (req) => call(home, soul, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
+  const a = await giveDay(asked, {
+    away: addingAs(env) !== 'owner',
+    places: async () => { const s = await ask({ op: 'status', peek: true, map: true }).catch(() => null); return (s?.map?.places ?? []).map((p) => cleanLine(String(p.name ?? ''))); },
+    bind: async (act) => {
+      const b = await scheduleWords(home, soul, `act ${act}`);
+      if (b.error) return { error: b.error };
+      const bound = b.does.slice('act '.length), can = b.summary ? await ask({ op: 'can', acts: [bound] }).catch(() => null) : null;
+      return can?.can === 'no' && can.reason === 'form-unknown' ? { error: { code: 'form-unknown', detail: `there is no ${act.split(':')[0]} at ${act.split(':').slice(1).join(':')}` } } : { act: bound };
+    },
+    entries: async () => readSchedule(file).entries,
+    add: async ({ when, steps, name }) => addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, name, by: addingAs(env) }, Date.now(), { home }),
+    remove: async (name) => removeEntry(file, name, { as: addingAs(env), home }),
+    habit: async (words) => { const r = ruleOf(['add', ...words, '--yes'], {}, env); return r.req ? ask({ ...r.req }) : { ok: false, code: r.refused, detail: r.detail }; },
+    habits: async () => ruleLocal({ do: 'list' }, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env }).rules.filter((r) => r.do === 'habit'),
+  });
+  return a.kept === true ? { ...a, ...await runsIt(home, soul, a.then) } : a;
 }
 
 const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] | routine add <name> --item <calendar id> \'<step>\' ... | routine | routine remove <name>';
@@ -1347,6 +1374,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // soulsimulation#9773: with a character budget the answer may be cut: the daemon is told after which words were shown whole;
       // `listen` prints that kept words wait, not the words
       if (fitChars && ['pending', 'wait', 'look'].includes(req.op)) req.tell = true;
+      // soulsimulation#11913: what `wait` and `pending` hand is the agent's once it was printed and read: a cut command says no word
+      if (req.op === 'wait' || (req.op === 'pending' && req.list)) req.hand = randomUUID();
       if (req.op === 'listen') { await listen(untilQuit((r, within) => ask({ ...r, tell: 'never' }, within), quitSince(home, soul)), (v) => { out(v); if (unread) process.exit(0); }, { follow: req.follow === true }); process.exit(0); }
       if (req.op === 'stream-stop') {
         // #5921: the owner said stop: every stream of this Soul ends, and the answer is kept as no (D2).
@@ -1369,7 +1398,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const carried = globalThis[STREAM_CARRY] ?? null;
         delete globalThis[STREAM_CARRY];
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
-        const code = await stream(untilQuit(ask, quitSince(home, soul)), (l) => process.stdout.write(cleanLine(JSON.stringify(l)) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
+        const code = await stream(untilQuit(ask, quitSince(home, soul)), (l) => { if (!printWhole(cleanLine(JSON.stringify(l)) + '\n')) process.exit(1); }, { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
           update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }).then((r) => ({ ...r, update: r.update && gaveUp(home, r.update.to) ? r.update : null })) : null,
           moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {
@@ -1468,7 +1497,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         process.exitCode = answer.due ? 0 : 1;
       } else {
         const text = out(answer);
-        if (req.tell) await ifRead(!unread, () => ask({ op: 'told', whole: shownWhole(answer, JSON.parse(text)) }, DAEMON_PATIENCE_MS).catch(() => null));
+        if (req.tell || req.hand) {
+          let read = false;
+          await ifRead(!unread, () => { read = true; });
+          await ask({ op: 'told', hand: req.hand, ...(read ? { whole: shownWhole(JSON.parse(cleanLine(JSON.stringify(answer))), JSON.parse(text)) } : { unread: true }) }, DAEMON_PATIENCE_MS).catch(() => null);
+        }
       }
     }
   } catch (e) {

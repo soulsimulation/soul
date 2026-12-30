@@ -628,16 +628,16 @@ test('soulsimulation/soulsimulation#9634: a street whose copy runs off the groun
 // soulsimulation/soulsimulation#10890: a saved thing keeps its look
 test('a saved scene keeps each thing\'s colours and size, placed alone and along a street: a size goes as a set in the edit that places its thing', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'scenes-home-')), 'scenes'), entries = library(), base = askOf(mine());
-  const FIELDS = { 't-1': { 23: 1_500_000, 145: [['tint:whole', 0xcc2211]], 144: 1 }, 't-4': { 23: 1_000_000 } };
+  const FIELDS = { 't-1': { 23: 1_500_000, 145: [['tint:whole', 0xcc2211]], 175: [60, 20], 144: 1 }, 't-4': { 23: 1_000_000, 175: [] } };
   const saved = await runScene({ act: 'save', name: 'big-tea', around: ['t-1', 't-4'], what: 'A large red table.' }, async (r) => (r.op === 'describe' ? { ok: true, nodes: [], kinds: {} } : r.op === 'fields' ? { ...await base(r), fields: FIELDS[r.node] ?? {} } : base(r)), { mine: dir });
   assert.equal(saved.ok, true, JSON.stringify(saved));
   const scene = loadScene('big-tea', [dir, SCENES_DIR]), of = (k) => scene.ops.find((o) => o.name === k).fields;
-  assert.deepEqual([of('table-1'), of('chair-1')], [{ 23: 1_500_000, 145: [['tint:whole', 0xcc2211]] }, undefined], 'its colours and its size, no owner\'s mark; a kind\'s own size is not said');
+  assert.deepEqual([of('table-1'), of('chair-1')], [{ 23: 1_500_000, 145: [['tint:whole', 0xcc2211]], 175: [60, 20] }, undefined], 'its colours, its wear and its size, no owner\'s mark; a kind\'s own size is not said');
   const sent = [], one = await runScene({ act: 'place', scene: 'big-tea', at: [-20, 12] }, askOf(copied(), sent), { entries, mine: dir, suffix: 'cd34' });
   assert.equal(one.ok, true, JSON.stringify(one));
   const ops = sent.at(-1).ops, table = ops.find((o) => o.kind === 'eden:table');
   assert.deepEqual(ops.filter((o) => o.op === 'set'), [{ op: 'set', node: table.name, field: 23, value: 1_500_000 }]);
-  assert.deepEqual([table.fields[23], table.fields[145]], [undefined, [['tint:whole', 0xcc2211]]]);
+  assert.deepEqual([table.fields[23], table.fields[145], table.fields[175]], [undefined, [['tint:whole', 0xcc2211]], [60, 20]]);
   assert.match(Buffer.from(table.fields[1].hex, 'hex').toString(), /^e_[0-9a-f]{8}$/, 'it says it was brought');
   assert.deepEqual(Object.keys(one.things), scene.ops.map((o) => o.name), 'the answer names the things, not the sets');
   sent.length = 0;
@@ -656,5 +656,5 @@ test('a saved scene keeps each thing\'s colours and size, placed alone and along
     return { ok: true, nodes: of2 };
   }, { mine: dir });
   assert.deepEqual([own.ok, own.without_size], [true, ['"Oak table"']], JSON.stringify(own));
-  assert.deepEqual(loadScene('own-tea', [dir, SCENES_DIR]).ops[0].fields, { 145: [['tint:whole', 0xcc2211]] }, 'its colours alone');
+  assert.deepEqual(loadScene('own-tea', [dir, SCENES_DIR]).ops[0].fields, { 145: [['tint:whole', 0xcc2211]], 175: [60, 20] }, 'its colours and its wear, no size');
 });

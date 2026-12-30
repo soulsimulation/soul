@@ -135,3 +135,14 @@ test('a list of commands goes on past a record that is there, names its line, an
   const only = await runLines([{ ...lines[0] }], { requestOf, resolve: (r) => r, verb: 'edit', more: {}, world: async () => ({ nodes: [], space: [], entries: {}, ground: '1-1' }), ask: (r) => askedPastThere(r, world(['mine:lamp']).ask) });
   assert.deepEqual([only.ok, only.made, only.edits, only.already], [true, 0, 0, [{ line: 1, kind: 'mine:lamp@1220ab' }]]);
 });
+
+test('a create of a kind of the world by its plain name is written in full and sent again; any other refusal stands', async () => {
+  const full = 'eden:loaf@1220cd', record = { format: 'souls-entry/1', kind: 'mine:stall', forms: { take: { effects: [{ change: 'create', kind: 'eden:loaf', into: 'actor_hand' }, { change: 'create', kind: 'eden:cup', into: 'actor_hand' }] } } }, asks = [];
+  const ask = async (r) => { asks.push(r); const c = JSON.parse(r.ops[0].entry).forms.take.effects.find((e) => !e.kind.includes('@')); return c ? { ok: false, code: 'kind.effects', op: 0, detail: `take: creates ${c.kind}: write the full name, ${c.kind}@1220cd` } : { ok: true, defines: ['mine:stall@1220ef'] }; };
+  const ops = [{ op: 'define', name: 1, entry: JSON.stringify(record) }], a = await askedPastThere({ op: 'edit', ops }, ask);
+  assert.deepEqual([a.ok, asks.length], [true, 3]);
+  assert.deepEqual(JSON.parse(asks.at(-1).ops[0].entry).forms.take.effects.map((e) => e.kind), [full, 'eden:cup@1220cd']);
+  assert.equal(JSON.parse(ops[0].entry).forms.take.effects[0].kind, 'eden:loaf', 'what was asked is not written over');
+  const no = { ok: false, code: 'kind.effects', op: 0, detail: 'take: creates eden:loaf into hand, a slot that does not admit it' };
+  assert.deepEqual(await askedPastThere({ op: 'edit', ops }, async () => no), no);
+});

@@ -141,12 +141,12 @@ mars:stair_flight level-0
 /** Kinds the whole colour does not change: only their parts, or nothing. */
 const NOT_WHOLE = new Set(['eden:garment', 'eden:shore']);
 
-/** Field 23, a thing's scale. The world goes by it (how high a seat is, what is in the way) and the page draws a thing placed
- *  here at its kind's own size, so a new one is refused. An import keeps the one its things came with: a thing that says
- *  where it came from (field 1) is drawn at its size, so the edit that places it may set it (`bringsSize`). */
+/** Field 23, a thing's scale, parts per million of its kind's own size: the page draws it so, and the world scales by it what it reads in
+ *  the kind's record. The thing's own boxes and places are written as large beside it (`vary.mjs` `sizeOps`), so it is not set alone. An import
+ *  keeps the one its things came with, their boxes too (`bringsSize`: field 1, where a thing came from). */
 export const F_SCALE = 23;
 const F_ORIGIN = 1;
-export const NO_SIZE = 'field 23 is a thing\'s size, and the page draws a new one on nothing placed here, and on an imported thing only once it is opened again: the world would go by a size that nobody sees. Nothing changed';
+export const NO_SIZE = 'field 23 alone leaves a thing\'s boxes and its seats as they were: `god make --name mine:<name> --like <id> --height <metres> --instead <id>` makes it that high, all of it together. Nothing changed';
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
 const refused = (code, detail, more = {}) => ({ ok: false, code, detail, ...more });
 
@@ -168,10 +168,10 @@ const bringsSize = (ops, node) => ops.some((o) => o?.op === 'place' && o.name !=
 
 /** `ops` with every colour set on a part made one the page paints: `{ ops }`, or the refusal of the first that is none.
  *  `kindOf(node)`: a thing's kind; `storeysOf(node)`: how many floors it has in the copy; `heldOf(node)`: the tint it has now, whose rows are not asked about again; `entryOf(kind)`:
- *  its record, when held here. A new size is refused whole (`set.size`), except on what this very edit brings from another world. Only sets are read:
+ *  its record, when held here. A new size is refused whole (`set.size`), except on what this very edit brings from another world, and in an edit that `resizes` (`vary.mjs` `--size`). Only sets are read:
  *  a place or a copy brings what the thing had. A refusal's `op` is the one it is for: of a thing this edit places, its place. */
-export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null }) {
-  const sized = Array.isArray(ops) ? ops.findIndex((o) => o?.op === 'set' && Number(o.field) === F_SCALE && !bringsSize(ops, o.node)) : -1;
+export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null, resizes = false }) {
+  const sized = !resizes && Array.isArray(ops) ? ops.findIndex((o) => o?.op === 'set' && Number(o.field) === F_SCALE && !bringsSize(ops, o.node)) : -1;
   if (sized >= 0) return refused('set.size', NO_SIZE, { op: sized });
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'set' && Number(o.field) === F_TINT && Array.isArray(o.value))) return { ops };
   const out = [];

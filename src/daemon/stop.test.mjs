@@ -143,6 +143,25 @@ test('a lock left by a process that ended is taken over and the log says whose; 
   assert.match(said(), /the lock was gone before this process ended/);
 });
 
+test('`stop` of an act from before the client started: sent, only held, or not known, the same after every restart', async () => {
+  const says = async (rt, sequence) => { const r = await request(rt.socket, { op: 'halt', sequence }); assert.deepEqual([r.ok, r.code, r.sent], [false, 'nothing-to-stop', false], JSON.stringify(r)); return r.detail; };
+  // 9 acts numbered and 7 of them sent, by a client that keeps what it never sent, and by one from before that
+  for (const [name, unsent, seven] of [['kept', { unknown: 0, spans: [] }, /^7 was sent before this client started/], ['older', undefined, /^7 is from before this client started .* not known whether/]]) {
+    const home = makeHome(name), rt = runtimeOf(home, SOUL);
+    mkdirSync(rt.dir, { recursive: true });
+    writeFileSync(rt.state, JSON.stringify({ cursor: null, sequence: 9, sent: 7, unanswered: [], foreign: [], alias: {}, ...(unsent ? { unsent } : {}) }));
+    for (let n = 1; n <= 3; n++) {
+      const pid = await started(home);
+      assert.match(await says(rt, 7), seven, `${name}, start ${n}`);
+      assert.match(await says(rt, 8), /^no act of yours is going as 8: it never reached the world\. Seated or lying: act rise\./, `${name}, start ${n}`);
+      assert.match(await says(rt, 12), /^no act of yours is going as 12\. /);
+      assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
+      await ended(pid);
+      assert.equal(JSON.parse(readFileSync(rt.state, 'utf8')).sent, 9, 'the number alone no longer tells');
+    }
+  }
+});
+
 test('the client\'s stop returns once the Soul\'s folder is free, and the home is removed at once (souls#7567)', async () => {
   const home = makeHome('client-stop');
   const pid = await started(home);

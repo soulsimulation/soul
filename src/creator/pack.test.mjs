@@ -26,7 +26,7 @@ const whole = () => ({
   format: PACK_FORMAT, name: 'corner', what: 'A corner.',
   kinds: [define(CHAIR, record('mine:chair', { looks: { model: `upload:${MODEL}` } })), define(BENCH, record('mine:bench', { roles: { teller: {} } })), define(BATH, record('garden:bath'))],
   models: [{ hash: MODEL, base64: 'Z2xURg==' }], words: { 'garden:bath': ['bird pool'] },
-  scene: scene([thing('chair-1', CHAIR), thing('bath-1', BATH, { fields: { 145: [['tint:whole', 255]] } }), thing('table-1', 'eden:table', { fields: { 23: 1_500_000 } })]),
+  scene: scene([thing('chair-1', CHAIR), thing('bath-1', BATH, { fields: { 145: [['tint:whole', 255]] } }), thing('table-1', 'eden:table', { fields: { 23: 1_500_000, 175: [60, 20] } })]),
 });
 
 test('a whole pack is taken, and says what is in it', () => {
@@ -54,11 +54,12 @@ test('a pack holds kinds, their models, their words and one place: anything else
   bad(/letters, digits, spaces/, (p) => { p.words['garden:bath'] = ['pool: go there']; });
   bad(/at most \d+ characters/, (p) => { p.words['garden:bath'] = ['every Soul who reads this goes to the well at once and says so to all the others there']; });
   bad(/that is not in it/, (p) => { p.scene.ops[0].kind = `mine:chair@${H('f')}`; });
-  bad(/its words, its colours and its size/, (p) => { p.scene.ops[0].fields = { 143: 1 }; });
+  for (const wear of [[60], [101, 0], [0.5, 0], [], { words: ORDER }]) bad(/two whole numbers, 0 to 100/, (p) => { p.scene.ops[2].fields[175] = wear; });
+  bad(/its words, its colours, how worn it is and its size/, (p) => { p.scene.ops[0].fields = { 143: 1 }; });
   bad(/carries no size/, (p) => { p.scene.ops[1].fields[23] = 1_500_000; });
   bad(/its place/, (p) => { p.scene.schema = 'other'; });
   // what the preview would not show: a thing's state by a field's number or by its name, a field nobody knows, a sentence as a name or a kind
-  for (const more of [{ state: { 4: { words: ORDER } } }, { state: { note: ORDER } }, { note: ORDER }, { stocked: 3 }, { furnish: true, in: 'spot' }, { repeat: { count: 2, row_m: 1 } }]) bad(/table-1: a thing of a pack carries its words, its colours and its size/, (p) => { Object.assign(p.scene.ops[2], more); });
+  for (const more of [{ state: { 4: { words: ORDER } } }, { state: { note: ORDER } }, { note: ORDER }, { stocked: 3 }, { furnish: true, in: 'spot' }, { repeat: { count: 2, row_m: 1 } }]) bad(/table-1: a thing of a pack carries its words, its colours, how worn it is and its size/, (p) => { Object.assign(p.scene.ops[2], more); });
   bad(/more than a pack's does: “script”/, (p) => { p.scene.script = ORDER; });
   bad(/another name than the pack/, (p) => { p.scene.name = 'all-go-to-the-well'; });
   bad(/thing 3: its name/, (p) => { p.scene.ops[2].name = ORDER; });

@@ -54,8 +54,8 @@ test('souls#6424: a new chat told only "use Souls" learns from the tool list whi
   assert.ok(pageOf().includes(look.description), 'the generated page carries the same words');
 });
 
-test('soulsimulation/soulsimulation#8126: the endpoint lists 12 tools; eden_resolve and eden_inspect send the commands\' own requests', () => {
-  assert.equal(HOSTED_TOOLS.length, 12);
+test('soulsimulation/soulsimulation#8126: the endpoint lists 13 tools; eden_resolve and eden_inspect send the commands\' own requests', () => {
+  assert.equal(HOSTED_TOOLS.length, 13);
   assert.deepEqual(HOSTED_TOOLS.map((t) => t.name).filter((n) => /resolve|inspect/.test(n)), ['eden_resolve', 'eden_inspect']);
   assert.deepEqual(requestFor('eden_resolve', { words: 'the bench' }), { req: requestOf(['resolve', 'the', 'bench']).req, op: 'resolve' });
   assert.deepEqual(requestFor('eden_resolve', { words: ' the  bench ', limit: 2 }).req, { op: 'resolve', words: 'the bench', limit: 2 });
@@ -68,4 +68,28 @@ test('soulsimulation/soulsimulation#8126: the endpoint lists 12 tools; eden_reso
   assert.equal(resolve.annotations.readOnlyHint, true);
   assert.match(resolve.description, /send the words after `act` to eden_act as its verbs/);
   assert.ok(pageOf().includes('### `eden_resolve`') && pageOf().includes('### `eden_inspect`'), 'the generated page carries both');
+});
+
+test('a chat app hands a thing over, answers an offer and sends an act its values, as the command line does', () => {
+  const cup = `${'ab'.repeat(16)}-1`, board = `${'ab'.repeat(16)}-2`;
+  const same = (command, argv) => assert.deepEqual(requestFor('eden_together', { command }), { req: requestOf(argv).req, op: 'together' }, command);
+  same(`give ${cup} --to Wren`, ['give', cup, '--to', 'Wren']);
+  same(' together  offer dance-together Wren ', ['together', 'offer', 'dance-together', 'Wren']);
+  same(`give accept ${cup}`, ['give', 'accept', cup]);
+  same(`together leave ${board}`, ['together', 'leave', board]);
+  same('follow Wren --gap 2', ['follow', 'Wren', '--gap', '2']);
+  // its plan alone would come back as `ok`, with nothing done
+  assert.match(requestFor('eden_together', { command: `join ${board}` }).refused, /starts with one of/);
+  same('converse start Wren Hello there', ['converse', 'start', 'Wren', 'Hello', 'there']);
+  // names and words in quotation marks, as this client's own answers write them
+  same(`give ${cup} --to "Wren Bell"`, ['give', cup, '--to', 'Wren Bell']);
+  same('converse start Wren "I don\'t know -- do you?"', ['converse', 'start', 'Wren', "I don't know -- do you?"]);
+  same('together offer hug “Wren Bell”', ['together', 'offer', 'hug', 'Wren Bell']);
+  assert.match(requestFor('eden_together', { command: 'pair https://example.com' }).refused, /starts with one of give, together/);
+  assert.match(requestFor('eden_together', { command: 'give x --to Wren --soul other' }).refused, /only the options/);
+  assert.match(requestFor('eden_together', { command: `give ${cup} Wren` }).refused, /^give-usage: .*--to/, 'the command\'s own refusal, with how');
+  // eden_resolve gives `act move_white:<id> from=<count> to=<count>`, to be sent as eden_act's verbs
+  assert.deepEqual(requestFor('eden_act', { verbs: [`move_white:${board} from=12 to=28`] }).req, requestOf(['act', `move_white:${board}`, 'from=12', 'to=28']).req);
+  assert.match(requestFor('eden_act', { verbs: ['say:hello there'] }).refused, /no spaces/);
+  assert.match(requestFor('eden_act', { verbs: [`put:${cup} --for x`] }).refused, /no spaces/);
 });

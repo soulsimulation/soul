@@ -18,7 +18,7 @@ import { request } from '../daemon/client.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
-import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, busySouls, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite } from './auto.mjs';
+import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, busySouls, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite, waitRecord } from './auto.mjs';
 import { dropInstallLock, firstInstall, readConfig, revertServed, rollback, takeInstallLock, upgradeBundle } from './served.mjs';
 import { Refused } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -513,6 +513,78 @@ test('#6644: an act started during the install delays that Soul\'s hand-over; on
   assert.deepEqual([full.ok, full.unsaved], [true, [{ soul: 's_still', ...p.unsaved[0] }]], JSON.stringify(full));
   assert.match(claimNotice(h3).say, /^The client moved from 1\.0\.0 to 1\.1\.0 by itself; not saved as the old process stopped: daemon\.json of s_still \(ENOSPC\): what changed since its last save may be lost\. Tell your owner/);
   p.close();
+});
+
+/** A home of `souls` on 1.0.0 with a stand-in process each; `going(soul)` its acts as `status` gives them: `{ going, orders }`. */
+async function homeOfSeveral(name, souls, going) {
+  const h = await homeOn1(name);
+  writeFileSync(join(h, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(souls.map((s) => [s, { test: { token: 'x' } }])) }), { mode: 0o600 });
+  const p = {};
+  for (const s of souls) p[s] = await standIn(h, s);
+  serving = served.v2;
+  return { h, p, ask: async (s) => ({ ok: true, ...going(s), daemonClient: { version: p[s].stops.length ? '1.1.0' : '1.0.0' } }), close: () => souls.forEach((s) => p[s].close()) };
+}
+
+test('a Soul that follows somebody for good does not keep its home on the old client: the next process takes the follow over', { skip, timeout: 60_000 }, async () => {
+  const { h, p, ask, close } = await homeOfSeveral('follows', ['s_follows'], () => ({ going: 1, orders: 1 }));
+  assert.deepEqual(await busySouls(h, { ask }), []);
+  const r = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask });
+  assert.deepEqual([r.ok, r.to, r.behind], [true, '1.1.0', undefined], JSON.stringify(r));
+  assert.equal(p.s_follows.stops.length, 1, 'handed over while it follows');
+  // An act beside the follow is waited for; and a client from before this names no orders: all it has going counts.
+  assert.deepEqual(await busySouls(h, { ask: async () => ({ ok: true, going: 2, orders: 1 }) }), ['s_follows']);
+  assert.deepEqual(await busySouls(h, { ask: async () => ({ ok: true, going: 1 }) }), ['s_follows']);
+  close();
+});
+
+test('three Souls that never pause at the same time: the wait for all of them ends after half an hour, and each is handed over between two of its own acts', { skip, timeout: 60_000 }, async () => {
+  // At each moment one of the three pauses, for 0.3 s: at no look are all three still.
+  const souls = ['s_one', 's_two', 's_three'], pauses = () => souls[Math.floor(Date.now() / 300) % 3];
+  let cut = 0;
+  const { h, p, ask, close } = await homeOfSeveral('never-still', souls, (s) => ({ going: pauses() === s ? 0 : 1, orders: 0 }));
+  const stopped = () => souls.filter((s) => p[s].stops.length);
+  const first = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask });
+  assert.deepEqual([first.waiting, first.why, first.waits], [true, 'busy', 1], JSON.stringify(first));
+  assert.match(claimNotice(h).say, /2 Souls have acts still going .*after half an hour of this it is installed all the same/);
+  // A site that did not answer in between, or a newer client served meanwhile, does not begin the half hour again.
+  const record = (more) => writeFileSync(join(h, AUTO_RECORD), JSON.stringify({ ...readRecord(h), ...more }) + '\n');
+  const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
+  record({ busySince: ago(29) });
+  waitRecord(h, { from: '1.0.0', to: '1.1.0', why: 'network', reason: 'the site did not answer' });
+  waitRecord(h, { from: '1.0.0', to: '1.1.1', why: 'network', reason: 'the site did not answer' });
+  const again = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask });
+  assert.equal(again.waiting, true, 'not yet at 29 minutes');
+  assert.ok(Date.now() - Date.parse(again.busySince) > 28 * 60_000, JSON.stringify(again));
+  assert.deepEqual(stopped(), [], 'nobody was handed over while it waited');
+  record({ busySince: ago(31) });
+  const seen = async (s) => { const was = p[s].stops.length, st = await ask(s); if (!was && p[s].stops.length && st.going) cut++; return st; };
+  const done = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: seen });
+  assert.deepEqual([done.ok, done.to, done.behind], [true, '1.1.0', undefined], JSON.stringify(done));
+  assert.deepEqual(stopped(), souls);
+  assert.equal(cut, 0);
+  for (const s of souls) assert.ok([0, 1].some((late) => souls[Math.floor((p[s].stops[0] - late * 100) / 300) % 3] === s), `${s} was stopped in its own pause`);
+  close();
+});
+
+test('a Soul that acts for long keeps none of the others waiting for their hand-over', { skip, timeout: 60_000 }, async () => {
+  let started = false;
+  const { h, p, ask, close } = await homeOfSeveral('one-long', ['s_long', 's_short'], (s) => ({ going: started && s === 's_long' ? 1 : 0, orders: 0 }));
+  onFile = () => { started = true; };
+  const t0 = Date.now(), r = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask, stillWithin: 3000 });
+  onFile = null;
+  assert.deepEqual(r.behind, ['s_long'], JSON.stringify(r));
+  assert.ok(p.s_short.stops[0] - t0 < 2900, 'the other was not kept until the long one\'s deadline');
+  assert.equal(p.s_long.stops.length, 0, 'its act was not cut');
+  close();
+});
+
+test('an `upgrade` by hand leaves no record that the home still waits for the client it now runs', { skip, timeout: 60_000 }, async () => {
+  const { h, ask, close } = await homeOfSeveral('by-hand', ['s_busy'], () => ({ going: 1 }));
+  assert.equal((await installOnce(h, { to: '1.1.0', version: '1.0.0', ask })).waiting, true);
+  assert.equal((await upgradeBundle({ home: h, version: '1.0.0' })).upgraded.to, '1.1.0');
+  assert.equal(readRecord(h), null);
+  assert.equal(claimNotice(h), null);
+  close();
 });
 
 test('#6644: a Soul acting through a revert stays on the version put back until its act ends, then is handed back', { skip, timeout: 60_000 }, async () => {

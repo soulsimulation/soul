@@ -282,7 +282,7 @@ test('a thing placed at a point on a pier stands in the pier\'s own deck, on its
   const deck = await waitFor(() => god('describe').nodes.find((n) => n.parent === pier && n.kind.startsWith('eden:floor')), 10_000);
   for (const words of [['--at', '-20,70'], ['--in', ground, '--at', '-18,72'], ['--at', '-22,74', '--facing', 'e']]) {
     const a = quiet(god('place', 'eden:bench', ...words)), id = placed(a), thing = god('describe', id);
-    assert.deepEqual(a.stands_in, [{ id, in: deck.id, on: pier, where: 'on the deck of "the long pier"' }]);
+    assert.deepEqual(a.stands_in, [{ id, in: deck.id, on: pier, where: 'on the deck of "the long pier"', ...(words.includes('--in') ? { not_in: ground } : {}) }]);
     assert.equal(thing.in[0].id, deck.id);
     assert.ok(thing.at[1] > 0.05 && thing.at[1] < 0.6, `on the planks: ${thing.at}`);
   }
@@ -527,14 +527,17 @@ test('a thing put at a point in a room is the room\'s, whichever way the point w
   assert.equal(god('about', low.id, '--title', 'Kitchen').ok, true);
   assert.equal(god('about', house(low), '--title', 'The Townhouse').ok, true);
   await waitFor(() => { const all = god('describe').nodes; return [low.id, house(low)].every((id) => /Kitchen|Townhouse/.test(all.find((n) => n.id === id).name)); }, 10_000);
-  const [x, z] = spot(low, 0.6), at = `${x.toFixed(2)},${z.toFixed(2)}`, inKitchen = (a, id) => {
-    assert.deepEqual(a.stands_in, [{ id, in: low.id, on: house(low), where: 'in Kitchen of "The Townhouse"' }], JSON.stringify(a));
+  const [x, z] = spot(low, 0.6), at = `${x.toFixed(2)},${z.toFixed(2)}`, inKitchen = (a, id, named = false) => {
+    assert.deepEqual(a.stands_in, [{ id, in: low.id, on: house(low), where: 'in Kitchen of "The Townhouse"', ...(named ? { not_in: ground } : {}) }], JSON.stringify(a));
     assert.equal(god('describe', id).in[0].id, low.id);
   };
   assert.equal(god('check', 'place', 'eden:cup', '--in', ground, '--at', at).stands_in?.[0]?.where, 'in Kitchen of "The Townhouse"', 'a check says it first');
   for (const words of [['--at', at], ['--in', ground, '--at', at]]) {
-    const a = quiet(god('place', 'eden:cup', ...words));
-    inKitchen(a, placed(a));
+    // one said to be in the open ground is told so (`not-on-the-open-ground`)
+    const a = god('place', 'eden:cup', ...words), named = words.includes('--in');
+    assert.deepEqual([a.ok, a.under_ground, a.warning === undefined], [true, undefined, !named], JSON.stringify(a));
+    if (named) assert.match(a.warning, /not on the open ground: the point given lies in that house/);
+    inKitchen(a, placed(a), named);
     assert.equal(god('undo').ok, true);
   }
   const bench = god('make', '--name', 'mine:short_bench', '--like', 'eden:bench', '--width', '1', '--place', '--at', at);

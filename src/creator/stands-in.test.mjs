@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { standsIn, sunkSaid, withParents } from './stands-in.mjs';
+import { notThereSaid, solidsOn, standsIn, sunkSaid, withParents } from './stands-in.mjs';
 import { opsOf, requestOf, resolve, worldVerbOf } from './souls-god.mjs';
+import { reparentOps } from './state.mjs';
 
 // The open ground, a pier the world laid a deck on (0.15 m over the ground, a step of 0.12 m at its end), and a house
 // turned a quarter, with two storeys of one room each and a bare strip of floor beside the room.
@@ -64,9 +65,13 @@ test('the ground named at a point in a house: the thing goes in the room, an are
   const names = { hall: 'Kitchen', loft: 'room 2', house: '"The Townhouse"', pier: '"Long Pier"' };
   const run = (ops) => withParents(ops, { ground: 'g', nodes: () => nodes, called: (id) => names[id] });
   const place = (o) => ({ op: 'place', kind: 'eden:stool', name: 1, in: 'g', at: [101_000, 0, 2000], on_ground: true, ...o });
-  assert.deepEqual(run([place()]), { ops: [{ op: 'place', kind: 'eden:stool', name: 1, in: 'hall', at: [-2000, 0, 1000] }], stands: [{ name: 1, in: 'hall', on: 'house', where: 'in Kitchen of "The Townhouse"' }] });
+  assert.deepEqual(run([place()]), { ops: [{ op: 'place', kind: 'eden:stool', name: 1, in: 'hall', at: [-2000, 0, 1000] }], stands: [{ name: 1, in: 'hall', on: 'house', where: 'in Kitchen of "The Townhouse"', not_in: 'g' }] });
   assert.equal(run([place({ in: undefined })]).stands[0].where, 'in Kitchen of "The Townhouse"', 'said for one with no parent given too');
   assert.equal(run([place({ at: [101_000, 3000, 2000], on_ground: undefined })]).stands[0].where, 'in room 2 of "The Townhouse", 1 floor up');
+  assert.deepEqual([3000, 100].map((y) => run([place({ at: [101_000, y, 2000], on_ground: undefined })]).stands[0].not_in), [undefined, 'g'], 'a height that names a storey says where it is meant');
+  // the same house 3 m down a hill: its upper floor lies at 0, and is no less another storey
+  const hill = nodes.map((n) => (n.id === 'house' ? { ...n, pose: pose(100, -3, 0, Math.PI / 2) } : n)), at0 = (y) => withParents([place({ at: [101_000, y, 2000], on_ground: undefined })], { ground: 'g', nodes: () => hill, called: (id) => names[id] }).stands[0];
+  assert.deepEqual([at0(0).where, at0(0).not_in], ['in room 2 of "The Townhouse", 1 floor up', undefined]);
   assert.equal(run([place({ at: [101_000, 0, -2000] })]).stands[0].where, 'on the floor of "The Townhouse"');
   assert.equal(run([place({ at: [2000, 0, 10_000] })]).stands[0].where, 'on the deck of "Long Pier"');
   assert.deepEqual(run([place({ at: [101_000, 1200, 2000] })]).ops[0].at, [-2000, 1200, 1000], 'a height over the ground is one over the floor');
@@ -75,8 +80,29 @@ test('the ground named at a point in a house: the thing goes in the room, an are
   for (const ops of [[place({ fields: { 11: ring(-1, -1, 1, 1) } })], [place({ fields: { 16: [[0, 0], [1, 1]] } })], [place(), { op: 'place', kind: 'eden:floor', name: 2, in: 1, at: [0, 0, 0], fields: { 14: [[0, ring(-1, -1, 1, 1)]] } }]]) {
     assert.deepEqual(run(ops), { ops, stands: [] });
   }
+  // and a house of a kind whose record has the floors: the world writes them, so its batch is the one line (soulsimulation/soulsimulation#11540)
+  const house = { entryOf: () => ({ building: { floors: [{ level: 0 }] } }) }, still = { ground: 'g', nodes: () => nodes, ...house };
+  assert.deepEqual(withParents([place()], still), { ops: [place()], stands: [] }, 'one house is not put in another');
+  assert.equal(withParents([{ ...place(), in: undefined }], still).ops[0].in, 'g', 'nor where no parent is named');
   const table = [place(), { op: 'place', kind: 'eden:cup', name: 2, in: 1, slot: 1 }];
   assert.deepEqual(run(table).ops.map((o) => o.in), ['hall', 1], 'a table with a cup on it goes in');
+});
+
+test('a thing put in the open ground by name that stands in a house is told so, with the command that puts it outside; nothing for one that stands as asked', () => {
+  const names = { hall: 'Kitchen', loft: 'room 2', house: '"The Townhouse"', pier: '"Long Pier"' };
+  const run = (...points) => withParents(points.map(([x, z, into = 'g'], i) => ({ op: 'place', kind: 'eden:car', name: i + 1, ...(into ? { in: into } : {}), at: [x, 0, z], on_ground: true })), { ground: 'g', nodes: () => nodes, called: (id) => names[id] }).stands;
+  const near = (s) => { assert.equal(s.in, 'hall'); return { at: [107.5, 2], distance: 6.5 }; }, deck = (id) => id === 'deck', say = (stands, ids = { 1: '1-9' }, more = { near }) => notThereSaid(stands, { names: ids, deck, ...more });
+  const inside = [101_000, 2000], lawn = [50_000, 0], where = 'in Kitchen of "The Townhouse" (house), not on the open ground: the point given lies in that house. If it is meant to be outside, ';
+  assert.equal(say(run(inside)), `it stands ${where}clear ground is 6.5 m away: \`god move 1-9 --in g --at 107.5,2\``);
+  assert.equal(say(run(inside), null), `it would stand ${where}clear ground is 6.5 m away: \`--at 107.5,2\``, 'a check');
+  assert.equal(say(run(inside), { 1: '1-9' }, {}), `it stands ${where}give a point outside: \`god move 1-9 --in g --at x,z\``, 'no clear ground known');
+  assert.match(say(run(lawn, inside, [101_000, 2100]), { 1: '1-7', 2: '1-8', 3: '1-9' }), /^2 things stand in a house; the first stands in Kitchen of .*god move 1-8 --in g --at/);
+  // one moved out of its room into the open ground is placed there anew, by the same line; `move` with no parent named says where it went itself (`moved`)
+  const moved = (at, into) => withParents(reparentOps({ node: 'cup', into, at, on_ground: true }, { nodes: [...nodes, { id: 'cup', kind: 'eden:cup', parent: 'loft', fields: {}, pose: pose(0, 0, 0) }] }).ops, { ground: 'g', nodes: () => nodes, called: (id) => names[id] }).stands;
+  assert.match(say(moved([101_000, 0, 2000], 'g')), /^it stands in Kitchen of "The Townhouse" \(house\), not on the open ground: .*`god move 1-9 --in g --at 107\.5,2`$/);
+  assert.deepEqual([say(moved([50_000, 0, 0], 'g')), say(moved([-2000, 0, 1000], 'hall'))], [null, null]);
+  // as asked: on the open ground, at a point with no parent named, in the room by its id, on a deck
+  for (const p of [lawn, [...inside, null], [-2000, 1000, 'hall'], [2000, 10_000]]) assert.equal(say(run(p), { 1: '1-9' }, {}), null, String(p));
 });
 
 test('a place that names no parent gets one, and one in the ground over a deck gets the deck; the rest stay as they are', () => {
@@ -152,4 +178,32 @@ test('the words: a refusal says what is missing; a line takes a title; a thing m
   const to = requestOf(['move', 'b', '--in', 'deck', '--facing', 'c']);
   assert.throws(() => resolve(to.req, to.relation, known), /cannot face c from here/);
   assert.throws(() => requestOf(['move', 'b', '--in', 'deck', '--beside', 'c']), /no other relation/);
+});
+
+test('#11484: what goes round a house stands on the ground; with any part of it on the floor it is the house\'s; with no solids, or upstairs, as by its point', () => {
+  // the house's floor is 8 m square round 100,0; a wall is `[x, z, half x, half z, turn, low, high]`, mm
+  const wall = (x, z, w, d, low = 0, high = 2800) => [x, z, w, d, 0, low, high], round = [wall(-7000, 0, 300, 7000), wall(7000, 0, 300, 7000), wall(0, 7000, 7000, 300)];
+  const run = (solids, o = {}) => {
+    const { ops: [at], stands } = withParents([{ op: 'place', kind: 'mine:teapot', name: 1, in: 'g', at: [98_000, 0, 2000], on_ground: true, ...o }], { ground: 'g', nodes: () => nodes, entryOf: (k) => (k === 'mine:teapot' ? { geometry: { bounds_mm: [15_000, 9000, 15_000], solids_mm: solids } } : undefined) });
+    return [at.in, stands.length];
+  };
+  const middle = { at: [100_000, 0, -1000] };
+  assert.deepEqual(run(round, middle), ['g', 0]);
+  assert.deepEqual(run(round, { ...middle, in: undefined, on_ground: undefined }), ['g', 0], 'with no parent named, and the ground\'s height given');
+  assert.deepEqual(run([...round, wall(0, 0, 9000, 9000, 2300, 9000)], middle), ['g', 0], 'its lid is over everybody\'s head');
+  assert.deepEqual(run([wall(0, 0, 200, 200), ...round], middle), ['low', 1], 'a post of it in the house: Souls there have to walk round it');
+  assert.deepEqual(run([wall(0, 0, 6000, 200)]), ['hall', 1], 'a bench through the open door');
+  assert.deepEqual(run([wall(9000, 0, 200, 200)]), ['g', 0], 'its origin alone is in the house');
+  assert.deepEqual(run([]), ['hall', 1], 'a rug');
+  assert.deepEqual(run([wall(9000, 0, 200, 200, 2300, 2600)]), ['hall', 1], 'a lamp on a long arm, over everybody\'s head');
+  assert.deepEqual(run(round, { ...middle, at: [100_000, 3000, -1000], on_ground: undefined }), ['up', 1], 'a height that says the storey is not made the ground');
+  assert.deepEqual(run(round, { ...middle, in: 'hall' }), ['hall', 0], 'a room named is kept');
+  // so the answer to one put on the ground by name has no "it stands in", but for the one with a post there
+  const said = (solids) => notThereSaid(withParents([{ op: 'place', kind: 'mine:teapot', name: 1, in: 'g', at: [98_000, 0, 2000], on_ground: true }], { ground: 'g', nodes: () => nodes, called: (id) => id, entryOf: () => ({ geometry: { solids_mm: solids } }) }).stands, { names: { 1: '1-9' } });
+  assert.equal(said([wall(9000, 0, 200, 200)]), null);
+  assert.match(said([wall(9000, 0, 200, 200), wall(0, 0, 200, 200)]), /^it stands in hall of house \(house\), not on the open ground: .*`god move 1-9 --in g --at x,z`$/);
+  // turned and at half its size it is read as it stands: the wall's middle 3.5 m to the south
+  const [s] = solidsOn({ geometry: { solids_mm: [wall(7000, 0, 300, 7000)] } }, { 23: 500_000 }, [100e6, 0, 0], [Math.SQRT1_2, 0, Math.SQRT1_2, 0]);
+  assert.deepEqual([s.plan.map((p) => p.map((v) => Math.round(v / 1000))), s.high], [[[96_500, -3350], [96_500, -3650], [103_500, -3650], [103_500, -3350]], 1_400_000]);
+  assert.equal(run([wall(7000, 0, 300, 7000)], { ...middle, fields: { 23: 500_000 } })[0], 'low', 'made half as large it stands in the house');
 });

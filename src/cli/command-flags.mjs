@@ -57,7 +57,7 @@ export const FLAGS = rows({
   part: '--wait',
   'part put': '--joins --wait',
   pending: '--check',
-  plan: '--ends --for --refused',
+  plan: '--ends --for --refused --tell-end',
   'plan go': '--skip',
   'plan list': '',
   'plan stop': '',
@@ -70,12 +70,13 @@ export const FLAGS = rows({
   reflex: '',
   'reflex add': '--yes --hours --max',
   remember: '--person --place --goal --self --horizon --metric --next --promise --by --replaces --kept --evidence --correct --closed',
-  resolve: `--limit ${READ}`,
+  resolve: `--in --verb --state --limit ${READ}`,
   routine: '',
   'routine add': '--item --tell-end --until --missed',
   rule: '',
   'rule add': '--name --tell-end --refused --every --until --missed --hours --max --yes',
   'rule try': '--every',
+  'rule day': '--yes',
   say: `--to --gesture --for --shout ${WRITE}`,
   scene: '',
   'scene end': '--good --tokens-from',
@@ -122,7 +123,7 @@ export function valuesApart(words) {
 }
 /** The commands that cannot say a `--now` line beside what they do: it was lost. */
 const NO_NOW = new Set(['consolidate', 'digest', 'first', 'help', 'listening', 'look set', 'memory', 'pending', 'plan', 'plan go', 'plan list', 'plan stop', 'reflex', 'reflex add',
-  'remember', 'routine', 'routine add', 'rule', 'rule add', 'rule try', 'schedule', 'schedule add', 'stream', 'wake', 'wake budget']);
+  'remember', 'routine', 'routine add', 'rule', 'rule add', 'rule try', 'rule day', 'schedule', 'schedule add', 'stream', 'wake', 'wake budget']);
 
 /** The flags that may stand before a command's second word with a value of their own: the value is not that word. */
 const BEFORE = new Set(['--on', '--from', '--out', '--go', '--joins', '--via', '--ends', '--hours', '--max', '--day']);
@@ -240,7 +241,7 @@ export const WORDS = {
   schedule: null,
   'schedule list': [1, 'schedule list'],
   'schedule remove': [2, 'schedule remove <id>'],
-  'set-down': [3, 'set-down <held id> [here|on|next_to] [<thing id>]', 'for one end of a long top, first walk to that end, as in walk 1 m E of <thing id>'],
+  'set-down': [3, 'set-down [<held thing> [here|on|next_to] [<thing>]]', 'for one end of a long top, first walk to that end, as in walk 1 m E of <thing id>'],
   shout: null,
   start: [0, 'start [--within <seconds>]', ONE_SOUL],
   stats: [0, 'stats'],

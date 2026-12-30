@@ -79,8 +79,7 @@ test('what nobody read is not told as shown; what was read is', async () => {
   // It went after the last of it was printed: seen only by asking once more, as always on Windows.
   const later = await read(script("printWhole('x'.repeat(2_000_000)); await ifRead(true, () => printWhole('told', process.stderr)); process.exitCode = 3;"), { most: 1 });
   assert.deepEqual([later.err, later.code], ['', 3]);
-  const tells = readFileSync(path('./souls.mjs'), 'utf8').split('\n').filter((l) => /if \(req\.tell\)/.test(l));
-  assert.deepEqual([tells.length, tells.every((l) => l.includes('await ifRead(!unread, () => ask({ op: \'told\''))], [1, true], 'an owner\'s words count as shown only when they were read');
+  assert.match(readFileSync(path('./souls.mjs'), 'utf8'), /await ifRead\(!unread, \(\) => \{ read = true; \}\);\n\s+await ask\(\{ op: 'told', hand: req\.hand, \.\.\.\(read \? /, 'words count as shown only when they were read');
 });
 
 test('what stands in line before it goes first; any other fault is told', () => {

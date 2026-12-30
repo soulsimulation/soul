@@ -43,7 +43,7 @@ and `god describe`.
 Let something stand within half a minute: no other page, no long plan first.
 
 **1. Its rough masses, true in size, where it belongs.** A free spot near `0,0` or the place they named, then two to six
-plain shapes in one command. A radio telescope:
+plain shapes in one command:
 
     node ~/.souls/soul.mjs god free 14x14 --near 0,0
     node ~/.souls/soul.mjs god define-kit '{"name":"radio_dish","shapes":[
@@ -52,18 +52,16 @@ plain shapes in one command. A radio telescope:
 
 `--at`: the spot `free` answered. The world has a kind of it (`find <words>`: house, bench, footpath)? `place` it, or
 `make --name mine:<name> --like <kind> --height 9 --place --at x,z`: Souls can use it. Many things? A `batch`, largest first.
-Does it go with something there? `free 14x14 --near <its id>`: the nearest free spot. Nothing between them?
+Beside something there: `free 14x14 --near <its id>`.
 
 **2. Look once** (`look <id>`): size, spot, front.
 
 **3. Two or three passes**, each one seen: what makes it what it is (the dish's ribs, a mast, a ladder); colour, material,
 detail (`help shapes`, `help model`); what it does (`help acts`). Send the whole kit again, finer, same name, with
 `--instead <id>` for `--place`: it stands where the rough one stood (`now`: its id).
-Seen close up, a model with surfaces often looks better: `help model`.
 
-**4. The ground around it** is part of the wish: as if it had always stood there. What leads to it, lies at its foot,
-what grows there, what has it changed? The telescope: a track to its door, a fence, spare panels in the grass. A few
-things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: does it belong?
+**4. The ground around it** is part of the wish: the radio dish has a track to its door, a fence, spare panels in the
+grass. A few things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: does it belong?
 
 **After each, one short sentence:** what stands now, what comes next. At the end, what you left out or could not try.
 
@@ -78,19 +76,19 @@ things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: 
 
 | Verb | |
 |---|---|
-| `describe [<id> or <kind>]` · `map` | what is there; one in full; the world at a glance |
+| `describe [<id> or <kind>]` · `map` | what is there; one in full; at a glance |
 | `find <words>` | kinds that match |
 | `batch '<commands>'` | many, a command a line: one edit, one `undo` |
 | `place <kind> --at x,z [--in <id>] [--title '<name>']` | on what lies there (`stands_in`: which room), or `--beside <id>`; `names["1"]`: its id |
 | `place footpath --path '[[x,z],[x,z]]'` | a way as a line; so a road, hedge, wall (`help furnish`) |
 | `move <id> --at x,z` · `remove <id>` | elsewhere; into a room, onto a deck or `--in <id>`: a new id; it and all in it |
-| `about <id> --title '<name>'` | its name; words Souls find it by: `help places-and-parts` |
+| `about <id> --title '<name>'` | its name (`help places-and-parts`) |
 | `scene place <name> --at x,z` | a whole place (`rack-bay`; `help scenes`) |
-| `time 18:30` · `weather --kind rain` | the light and weather all see (`help scenes`, `help grow`) |
-| `check <verb> ...` | the same, on your copy: nothing sent |
+| `time 18:30` · `weather --kind rain` | for all who watch (`help mood`) |
+| `check <verb> ...` | on your copy: nothing sent |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list` |
 
-`god` alone prints every verb and flag. An answer with `"ok": false` changed nothing: do what its
+`god` alone prints every verb and flag. `"ok": false` changed nothing: do what its
 `fix` says, then resend (`help refusals`).
 
 ## Pages
@@ -99,22 +97,30 @@ things of the world do (`place`; `--scatter`: `help many`). Then `look x,z,40`: 
 
 - `places-and-parts`: names and words of places, parts, things.
 - `make`: a kind in another size or colour.
-- `model`: any shape, written by code.
+- `model`: any shape, by code.
 - `kinds`: plain shapes of your own (a kit).
+- `houses`: a house of your own, with storeys.
 - `shapes`: every shape and its fields.
 - `repeat`: one shape in rows, rings.
 - `acts`: what moves, glows, does something.
-- `own-things`: a fan, a platform, a stand to copy.
+- `own-things`: a fan, platform, stand to copy.
+- `hand-out`: a stall one takes from.
+- `gates`: a gate that keeps people out.
+- `shuts`: a portcullis, a lid, a drawbridge.
+- `by-itself`: begins when somebody comes, at dusk.
+- `chance`: an outcome nobody chose: a well, dice.
+- `ways`: up on a thing, into it.
 - `activities`: from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.
-- `scenes`: whole places; `time 18:30`: evening; events.
-- `packs`: a thing of yours from another world.
+- `scenes`: whole places; saving your own; events.
+- `packs`: your thing from another world.
 - `assets`: your models, pictures, tints.
 - `export`: a world to a file; a naming pass.
 - `import`: an export into a world.
 - `furnish`: buildings, roads, placing beside, on, in rows.
-- `grow`: ground, water, weather, sky, hours, owners, arrival, customs.
+- `grow`: ground, water, hours, owners, arrival, customs.
+- `mood`: weather, fog, night, colours of sky and ground.
 - `builds-and-helpers`: steps, held edits.
 - `owner`: messages, prayers.
 - `many`: swap, line up, place many.

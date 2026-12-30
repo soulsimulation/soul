@@ -9,7 +9,8 @@ import { soulsWithTokens } from '../home/home.mjs';
 
 export const TURN_MINUTES = 20, TURN_MOST = 60, COST_MOST = 1_000_000_000;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,99}$/;
+/** A model's name as an agent app takes it. */
+export const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,99}$/;
 const HARNESSES = ['claude', 'codex'];
 
 /** The settings as status and the home page show them, defaults filled in. */
@@ -21,11 +22,18 @@ export function settingsView(state) {
     turnLimitMin: state.turnLimitMin ?? TURN_MINUTES,
     models: state.models ?? {},
     skip: state.skip ?? [],
+    answers: state.answers !== false, // whether words said to a Soul start a turn, and are answered in one
   };
 }
 
+/** The owner's choice of a model for `harness`, as the state keeps it: a name, or `default`, the app's own usual one (`usualModel`: chosen, not merely unset). */
+export function modelChosen(state, harness, name) {
+  const { [harness]: _old, ...others } = state.models ?? {}, usual = (state.usualModel ?? []).filter((h) => h !== harness);
+  return name === 'default' ? { models: others, usualModel: [...usual, harness] } : { models: { ...others, [harness]: name }, usualModel: usual };
+}
+
 const refuse = (code, say) => ({ ok: false, code, say });
-const USAGE = 'away budget <per hour> <per day> | away budget default | away cost <tokens a day> | away cost off | away quiet <HH:MM-HH:MM> | away quiet off | away limit <minutes>|default | away model <name>|default [--harness claude|codex] | away skip --soul <id> | away skip off --soul <id>';
+const USAGE = 'away answers on|off | away budget <per hour> <per day> | away budget default | away cost <tokens a day> | away cost off | away quiet <HH:MM-HH:MM> | away quiet off | away limit <minutes>|default | away model <name>|default [--harness claude|codex] | away skip --soul <id> | away skip off --soul <id>';
 
 /** `away budget|quiet|limit|model|skip ...`: one setting changed, kept across away off and on. */
 export async function settingsCommand(sub, args, { home, souls, env = process.env }) {
@@ -68,7 +76,10 @@ export async function settingsCommand(sub, args, { home, souls, env = process.en
     const harness = harnessNamed ?? readState(home).harness;
     if (!HARNESSES.includes(harness)) return refuse('away-model-harness', 'Name the harness: away model <name> --harness claude|codex.');
     if (rest.length !== 1 || (rest[0] !== 'default' && !MODEL.test(rest[0]))) return refuse('away-model-usage', 'away model <name>|default [--harness claude|codex]: a model name your harness accepts.');
-    change = (s) => { const { [harness]: _old, ...others } = s.models ?? {}; s.models = rest[0] === 'default' ? others : { ...others, [harness]: rest[0] }; };
+    change = (s) => { Object.assign(s, modelChosen(s, harness, rest[0])); };
+  } else if (sub === 'answers') {
+    if (rest.length !== 1 || !['on', 'off'].includes(rest[0])) return refuse('away-answers-usage', 'away answers off: words said to your Souls start no turn and are answered by none; they wait for you, a day at most. away answers on: the default.');
+    change = (s) => { if (rest[0] === 'off') s.answers = false; else delete s.answers; };
   } else if (sub === 'skip') {
     const off = rest.length === 1 && rest[0] === 'off';
     if ((rest.length && !off) || !soul) return refuse('away-skip-usage', 'away skip --soul <id> leaves that Soul out of away turns; away skip off --soul <id> brings it back.');

@@ -642,3 +642,19 @@ test('a fence by a thing: its own side first, the far side only when there is no
   const wall = { ...close, solids: [[-1700, 0, 1400, 4000, 0], [0, 2300, 270, 2000, 0], [0, -2300, 270, 2000, 0]] };
   assert.ok(spot({ near: 'i-15' }, inn(wall)).at[0] > 110.36, 'beyond it when nothing else is free');
 });
+
+// soulsimulation/soulsimulation#11650: a bedroom 2.2 m wide with its bunk across from the door and a dresser beside it. Nobody stops in a
+// doorway's clearance, so the world has a Soul stand for the bunk north of it, where the bunk's record says nothing: at (-2.32, -2.31) and
+// (-2.37, -2.25) in two worlds. A lamp chosen there was refused (`edit.free-place-blocked`), though the check had said yes.
+test('#11650: a spot inside a room is never over the place a Soul gets into a bed from, also where the world moved that out of a doorway', () => {
+  const entries = { ...WORLD.entries, ...Object.fromEntries(['rest/bunk', 'storage/dresser'].map(kindOf).map((e) => [e.kind, e])) }, turned = { rot: [0, 0, Q, 0] };
+  const thing = (id, name, x, z, more) => ({ id, name, kind: `eden:${name}@1`, parent: 'r-4', ...put(x, z), solids: [[0, 0, ...[0, 2].map((k) => entries[`eden:${name}`].geometry.bounds_mm[k] / 2), 0]], ...more });
+  const lampIn = (north) => relationSpots({ inside: 'r-4' }, { kind: 'eden:lamp_post' }, { entries, ground: 'g-1', space: copySpace([
+    { id: 'g-1', kind: 'eden:ground@1', parent: null }, { id: 'b-2', kind: 'eden:building@1', parent: 'g-1', ...put(0, 0) }, { id: 'f-3', kind: 'eden:floor@1', parent: 'b-2', ...put(0, 0) },
+    { id: 'r-4', name: 'bedroom', kind: 'eden:room@1', parent: 'f-3', ...put(0, 0), outline: sq(-3.78, north, -1.55, -0.06), doors: [[-1490, -1445, 90000, 1200]] },
+    thing('t-5', 'bunk', -3.235, -1.42), thing('t-6', 'dresser', -2.075, -0.352, turned),
+  ]) })[0].at;
+  assert.throws(() => lampIn(-2.78), (e) => e.code === 'place.blocks-stand' && e.blocks.some((b) => b.id === 't-5'));
+  const lamp = lampIn(-3.78); // with a metre more there is room for both
+  for (const stand of [[-2.32, -2.31], [-2.37, -2.25]]) assert.ok(Math.max(...[0, 1].map((k) => Math.abs(lamp[k] - stand[k]))) >= 0.15 + 0.34, `the lamp at ${lamp} is over ${stand}`);
+});

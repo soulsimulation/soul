@@ -63,7 +63,7 @@ test('the same Soul at most once in an hour, others in between; what it caused i
   // kept with the Soul's state, as the daemon keeps it: a restart forgets nobody
   const back = Object.assign(new Habits(ME), JSON.parse(JSON.stringify({ rules: t.rules, next: t.next })));
   assert.equal(back.onEvent(event(ARRIVED, ADA), T0 + 2 * HOUR - 1).length, 0);
-  assert.equal(back.add(wave, T0).id, 'h2');
+  assert.equal(back.add({ ...wave, act: 'nod:them' }, T0).id, 'h2');
 });
 
 /**
@@ -133,10 +133,19 @@ test('a refusal is told once and rests the habit; a no of the world\'s own rule 
   assert.deepEqual(t.changed(), []);
 });
 
+test('the same habit is kept once: said again it takes the new --every and stays what it was; one that differs is another', () => {
+  const t = new Habits(ME), h = t.add(wave, T0);
+  t.did(h, { who: ADA, name: 'Ada', sequence: 5, now: T0 });
+  const again = t.add({ ...wave, every: '3h' }, T0 + HOUR);
+  assert.deepEqual([t.rules.length, again.id, again.done, again.every], [1, h.id, 1, 3 * HOUR]);
+  assert.deepEqual([{ ...wave, act: 'nod:them' }, { ...wave, within: 3 }, { when: { event: 'souls:said' }, act: 'wave:them' }].map((r) => t.add(r, T0).id), ['h2', 'h3', 'h4']);
+});
+
 test('ten at most; one is ended by its id', () => {
   const t = new Habits(ME);
-  for (let k = 0; k < HABITS_MOST; k++) t.add(wave, T0);
-  assert.throws(() => t.add(wave, T0), code('habit-too-many'));
+  const other = (k) => ({ when: { event: 'souls:said', fields: { 1: `word ${k}` } }, act: 'nod:them' });
+  for (let k = 0; k < HABITS_MOST; k++) t.add(other(k), T0);
+  assert.throws(() => t.add(other('more'), T0), code('habit-too-many'));
   assert.equal(t.remove('h3').id, 'h3');
   assert.throws(() => t.remove('h3'), code('habit-not-found'));
 });

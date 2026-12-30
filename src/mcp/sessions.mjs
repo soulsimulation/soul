@@ -31,7 +31,30 @@ const OPEN_WITHIN = 20_000, ACTS_KEPT = 64, NEWS_MOST = 10;
 /** souls#7892: how many tokens this service remembers having told who and where their Soul is (the oldest forgotten),
  *  and how long the first answer waits for a Soul that has just joined to have its body in its copy. */
 export const TOLD_KEPT = 10_000, WHERE_WITHIN_MS = 4000;
+/** The requests that send an intent, whose answer waits for that word. */
+const HEARD = new Set(['act', 'say', 'give', 'together', 'follow', 'converse']);
+/** soulsimulation/soulsimulation#11824: how long an act's answer waits for the world's first word on it. */
+export const HEARD_WITHIN_MS = 1500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The answer to an act, after the world's first word on it: a chat reads this one, and may never read the next. Refused
+ * by then, the act is not said to be sent but not done, with the world's reason. Taken, or no word in time: `sent` as it
+ * is. `ask(req)` asks the Soul's daemon.
+ */
+export async function heardAtOnce(ask, sent, { within = HEARD_WITHIN_MS, every = 50 } = {}) {
+  // what is done with another Soul lists each intent it sent; the hand-over's or the offer's own is `sequence`, else the first
+  const listed = Array.isArray(sent?.sent), sequence = sent?.sequence ?? (listed ? sent.sent.find((x) => Number.isInteger(x?.sequence))?.sequence : undefined);
+  if (sent?.ok !== true || !(listed || sent.sent === true) || !Number.isInteger(sequence)) return sent;
+  for (const until = Date.now() + within; Date.now() < until; await sleep(every)) {
+    const word = (await ask({ op: 'receipt', sequence, quiet: true }).catch(() => null))?.receipt?.answers?.at(-1);
+    if (!word) continue;
+    if (word.answer !== 'refused') return sent;
+    const old = word.reason === 'intent.stale-seq';
+    return { ok: false, code: word.reason ?? 'refused', sequence, say: `Your Soul did not do this.${old ? ' Send it again.' : ''}`, ...(word.detail && !old ? { detail: word.detail } : {}), ...(word.step ? { step: word.step } : {}) };
+  }
+  return sent;
+}
 
 /** A refusal the endpoint answers by name, with its HTTP status. */
 export class SessionRefused extends Error {
@@ -165,7 +188,8 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
       if (actKey && s.acts.has(actKey)) { s.last = Date.now(); return s.acts.get(actKey); }
       s.busy++;
       try {
-        const pending = request(s.rt.socket, req, req.op === 'wait' ? (req.seconds ?? 30) * 1000 + 5000 : 5000);
+        const asked = request(s.rt.socket, req, req.op === 'wait' ? (req.seconds ?? 30) * 1000 + 5000 : 5000);
+        const pending = HEARD.has(req.op) ? asked.then((sent) => heardAtOnce((q) => request(s.rt.socket, q, 5000), sent)) : asked;
         if (actKey) { s.acts.set(actKey, pending); if (s.acts.size > ACTS_KEPT) s.acts.delete(s.acts.keys().next().value); }
         const answer = await pending;
         if (req.op === 'stop') close(s, 'stopped');

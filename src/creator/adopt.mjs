@@ -13,8 +13,8 @@
 //   owner has seen what was changed. What only the owner knows stops it (`model.ask`: its size, a movement that
 //   can't be kept, a picture that can't be read), and the last five words answer. The owner's file is never changed.
 // - **Uploaded**, as `upload` does; a held upload is `adopt.held` (kept, nothing defined: the world's host releases it).
-// - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
-//   them (`geometry.solids_mm`), so the thing is solid; the world's measured walkable tops as floors (`withTops`,
+// - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; what of it is
+//   in a walker's way are its walk boxes (`geometry.solids_mm`, models/walk-boxes.mjs), so that one goes in by its door; the world's measured walkable tops as floors (`withTops`,
 //   souls#6468). Without `--like` it is solid scenery with a card.
 // - **`--like <kind>`** borrows that kind's forms, state, links, how it is driven, its look's tags and what `find` knows it by, from the home's library, and fits its
 //   slots and points to the model by what they are, never by the kind's name: each slot a body sits or lies in goes on
@@ -37,6 +37,8 @@ import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { circleIn, nameOf } from './models/problem.mjs';
 import { glowsIn, lightsOf } from './models/lights.mjs';
+import { MOST, walked } from './models/walk-boxes.mjs';
+import { tell } from './models/words.mjs';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -70,7 +72,7 @@ export function adoptOf(words) {
   noMore(args, 1, HOW);
   if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
-  if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
+  if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.split(':').pop().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
   if (NOT_OWN.has(m[1])) throw refused('adopt.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
   if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
   if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
@@ -120,6 +122,8 @@ export function imageSize(b) {
  * base-centred as the world fits it: x and z about the box's middle, y from its base), read from its float positions;
  * `lights` is what of it shines on its surroundings (models/lights.mjs), with `averages` (models/glow-pictures.mjs) also
  * through a picture.
+ * `solids` is what of it is in a walker's way (models/walk-boxes.mjs), null where that is not known: then it is one closed box;
+ * `levels` what one gets up onto (models/steps.mjs).
  * `measured` is false for a model packed so they cannot be read here (then `tops` is empty). The file may be a stranger's:
  * nodes that hold each other in a circle are refused (`adopt.circle`), and so is a model whose parts, each counted in every
  * place it stands in, are more than READS allows (`adopt.too-many-places`): a small file can name one part a million times.
@@ -162,6 +166,7 @@ export function glbFacts(buf, averages = null) {
     throw refused('adopt.too-many-places', `the model's parts, counted in every place they stand in, come to ${placed.toLocaleString('en')} triangles; at most ${READS.triangles.toLocaleString('en')} are looked at: bring it in as smaller models`, { limit: READS.triangles, yours: placed });
   }
   const glowOf = placed <= LIMITS.triangles ? glowsIn(json, averages?.((image) => viewBytes(json.images[image].bufferView))) : () => null, shining = [];   // every triangle that shines, for the record's lights: only of a model a world takes
+  const near = placed <= LIMITS.triangles ? [] : null;   // every corner in its scene, for the walk boxes: only of a model a world takes
   const seen = new Set();   // a node stands once: branches that meet again would be walked without end
   const visit = (i, parent, depth) => {
     const n = json.nodes?.[i];
@@ -185,6 +190,7 @@ export function glbFacts(buf, averages = null) {
       for (let t = 0; t + 2 < count; t += 3) {
         const a = vert(t), b = vert(t + 1), c = vert(t + 2);
         if (glow) shining.push({ at: [...a, ...b, ...c], glow });
+        near?.push(...a, ...b, ...c);
         const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         const nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0], len = Math.hypot(nx, ny, nz);
         if (!(len > 0) || ny / len < 0.97) continue;
@@ -204,6 +210,7 @@ export function glbFacts(buf, averages = null) {
   const mm = (v) => Math.round(v * 1000), cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2, bounds = [0, 1, 2].map((k) => mm(hi[k] - lo[k]));
   // A file's box and its corners can say two things. A light outside the box, or nowhere, is none: the world would refuse the whole record.
   const lights = lightsOf(shining.map((t) => ({ ...t, at: t.at.map((x, i) => x - [cx, lo[1], cz][i % 3]) }))).filter(({ at: [x, y, z] }) => Math.abs(x) <= bounds[0] / 2 + 1 && y >= -1 && y <= bounds[1] + 1 && Math.abs(z) <= bounds[2] / 2 + 1);
+  const { solids = null, levels = [] } = measured && near?.length ? walked(Float32Array.from(near, (x, i) => (x - [cx, lo[1], cz][i % 3]) * 1000), bounds) : {};
   const tops = measured ? [...ups.entries()].map(([y, g]) => ({
     top_mm: mm(y / 100 - lo[1]), area_mm2: Math.round(g.area * 1e6), size_mm: [mm(g.hi[0] - g.lo[0]), mm(g.hi[1] - g.lo[1])],
     at_mm: [mm((g.lo[0] + g.hi[0]) / 2 - cx), mm((g.lo[1] + g.hi[1]) / 2 - cz)],
@@ -211,7 +218,7 @@ export function glbFacts(buf, averages = null) {
   // The page plays one clip of a model, on and on: the one called Idle, else Swim or Fly, else the first (gen-mesh/gltf-assets.ts, `pick`).
   const clips = (json.animations ?? []).map((a) => ({ name: nameOf(a?.name, ''), parts: a?.channels?.length ?? 0 })),
     plays = ['idle', 'swim', 'fly'].map((n) => clips.find((c) => c.name.toLowerCase() === n)).find(Boolean) ?? clips[0];
-  return { bytes: buf.length, triangles, textures, moves: plays?.parts ? { clips: clips.length, plays: plays.name } : null, bounds_mm: bounds, tops, lights, measured };
+  return { bytes: buf.length, triangles, textures, moves: plays?.parts ? { clips: clips.length, plays: plays.name } : null, bounds_mm: bounds, tops, solids, levels, lights, measured };
 }
 
 /** The first of the world's limits the model is over, as a refusal with the limit and its own number; else null. */
@@ -236,9 +243,9 @@ export function fitRecord({ kind, facts, like = null, about, model = 'upload:pen
   const [w, h, d] = facts.bounds_mm, hw = round(w / 2), hd = round(d / 2);
   const name = kind.split(':')[1].replaceAll('_', ' ');
   const cm = (v) => (v < 95 ? `${round(v) / 10}` : `${round(v / 10)}`), can = Object.keys(like?.forms ?? {}).map((f) => f.replaceAll('_', ' '));
-  const card = about ?? `${/^[aeiou]/.test(name) ? 'An' : 'A'} ${name}, ${cm(w)} cm wide, ${cm(h)} cm high and ${cm(d)} cm deep${like ? '' : ': solid, to look at'}.${can.length ? ` What one can do with it: ${can.join(', ')}.` : ''}`;
+  const card = about ?? `${/^[aeiou]/.test(name) ? 'An' : 'A'} ${name}, ${cm(w)} cm wide, ${cm(h)} cm high and ${cm(d)} cm deep${like ? '' : facts.solids?.length > 1 ? ': to look at and walk round, between its parts too' : ': solid, to look at'}.${can.length ? ` What one can do with it: ${can.join(', ')}.` : ''}`;
   const record = { format: 'souls-entry/1', kind, owner: 'thing',
-    geometry: { bounds_mm: [w, h, d], solids_mm: [[0, 0, hw, hd, 0, 0, h]] }, looks: { model, ...(facts.lights?.length ? { lights: facts.lights } : {}) } };
+    geometry: { bounds_mm: [w, h, d], solids_mm: facts.solids ?? [[0, 0, hw, hd, 0, 0, h]] }, looks: { model, ...(facts.lights?.length ? { lights: facts.lights } : {}) } };
   if (!like) {
     return { record: { ...record, text: { card, scenery: 'scenery' }, card: { text: 'card', category: 'scenery' } }, fitted: { like: null } };
   }
@@ -356,6 +363,36 @@ function wroteIn(file, model) {
 const lightsSaid = (lights, kept) => (lights?.length ? { lights: `${lights.length === 1 ? 'one place in it glows: the record names it as a light' : `${lights.length} places in it glow: the record names them as lights`} on what is near (\`looks.lights\`${kept ? ', kept from the record before' : ''}), seen where the page draws such lights. Tell your owner; for none write [] there and \`define\` it` }
   : kept ? { lights: 'none, as the record before says (`looks.lights`: [])' } : {});
 
+/**
+ * `record` with the model's `levels` written in, and the measured `tops` (the world's answer) that are left for `withTops`, pure. A level the world measured too is one floor with
+ * its stairs, in place of the world's rows for it: the world joins no two floors of a thing, and a round deck comes in dozens. A
+ * level it did not measure (nobody has headroom there) is boxes.
+ */
+export function withLevels(record, levels, tops) {
+  const g = record.geometry, floors = [], stairs = [], solids = [...g.solids_mm];
+  let left = tops?.floors || tops?.higher ? { ...tops, floors: tops.floors ?? [], higher: tops.higher ?? [] } : null;
+  for (const { row, stairs: flights, lo, hi, boxes } of levels) {
+    const its = (r) => Math.abs(r.top_mm - row.top_mm) <= 20 && [0, 1].every((k) => (r.at_mm?.[k] ?? 0) > lo[k] && (r.at_mm?.[k] ?? 0) < hi[k]), seen = left ? [...left.floors, ...left.higher].filter(its).length : 0;
+    if (!seen) solids.push(...boxes);
+    else if (flights.length || seen > 1) {
+      floors.push(row);
+      stairs.push(...flights);
+      left = { ...left, floors: left.floors.filter((r) => !its(r)), higher: left.higher.filter((r) => !its(r)) };
+    }
+  }
+  return { record: { ...record, geometry: { ...g, solids_mm: solids.slice(0, 64), ...(floors.length ? { floors } : {}) } }, stairs, left: left ?? tops };
+}
+
+/** What of it is in a walker's way, in a line; nothing for a thing that fills its box. */
+const wayOf = ({ geometry: { solids_mm: boxes, bounds_mm: [w, , d], stairs = [] } }) => {
+  const up = stairs.length ? { steps: `Its steps are stairs: one goes up them to its floor at ${[...new Set(stairs.map((s) => s.top_mm / 1000))].join(' and ')} m.` } : {};
+  if (boxes.length < 2 && !boxes.some(([cx, cz]) => cx || cz)) return up;
+  const side = Math.max(w, d), stand = boxes.length === 1 ? 'one box stands' : `${boxes.length} boxes stand`;
+  // Over 60 m a side the cells it is told in are coarser than a body's margin.
+  const gaps = side > 60_000 ? `In a model this wide a gap is surely open from ${Math.ceil(side / 160 * 3 / 100) / 10} m.` : 'A gap lets everyone in from 0.95 m, most from 0.7 m.';
+  const left = boxes.length >= MOST ? ' It has very many parts: the smallest may be left out, and one walks through them.' : '';
+  return { walk: `Its walls are walls and its gaps are open: ${stand} in a walker's way (\`geometry.solids_mm\` of the record), nothing above 1.8 m does. ${gaps}${left}`, ...up };
+};
 /** What a model that moves does in the world, in one line: only what fits as it is keeps its movement (models/, `movement.dropped`). */
 const movementOf = ({ moves }) => {
   if (!moves) return {};
@@ -395,6 +432,19 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     if (done.stop) return done.stop;
     ({ file, made } = done);
   }
+  // A file that goes as it is keeps its shapes and pictures to the byte; only a material the page would show wrong is set right.
+  let surfaces = {};
+  if (!made && !shown) {
+    const { mended } = await import('./models/mend.mjs'), { bytes, findings } = mended(readFileSync(file));
+    if (findings.length) {
+      mkdirSync(folder, { recursive: true });
+      const to = join(folder, 'mended.glb');
+      // Never over the owner's own file, should they have taken it out of that very folder.
+      file = existsSync(to) && realpathSync(to) === realpathSync(file) ? join(folder, 'mended-again.glb') : to;
+      writeFileSync(file, bytes);
+      surfaces = { mended: tell(findings) };
+    }
+  }
   const bytes = readFileSync(file), lit = bytes.includes('"emissiveTexture"') ? await import('./models/glow-pictures.mjs') : null;
   const facts = glbFacts(bytes, lit?.averages);
   const over = overLimit(facts);
@@ -421,9 +471,12 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   record.looks.model = `upload:${up.hash}`;
   let floors = { floors_written: 0 };
   try {
-    const t = withTops(record, up);
-    Object.assign(record, t.record);
-    floors = { floors_written: t.written, ...(t.too_high.length ? { not_written: t.too_high } : {}) };
+    const own = withLevels(record, facts.levels, up.tops);
+    record.geometry = own.record.geometry;
+    // The stairs come last: they lead to these floors, not to every other top of the model.
+    const t = withTops(record, { ...up, tops: own.left });
+    Object.assign(record, t.record, own.stairs.length ? { geometry: { ...t.record.geometry, stairs: own.stairs } } : {});
+    floors = { floors_written: t.record.geometry.floors?.length ?? 0, ...(t.too_high.length ? { not_written: t.too_high } : {}) };
   } catch (e) { floors = { floors_written: 0, tops: e.code ?? 'not measured' }; }
 
   const recordFile = ownRecord(home, a.kind), { off, lights } = wroteIn(recordFile, record.looks.model);
@@ -441,7 +494,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     defined = await define();
   }
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
-    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, ...floors,
+    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), ...wayOf(record), ...surfaces, fitted, ...floors,
     ...(off.length ? { gives_off: `kept from the record before (${off.length}): see that it still comes from the right spot` } : {}), ...lightsSaid(record.looks.lights, lights),
     ...(still ? { still } : {}), defined, record, edit: `edit ${ownRecord(home, a.kind)}, then \`define\` it: a new revision`,
     ...advice(a, record) };

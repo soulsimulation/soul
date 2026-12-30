@@ -16,6 +16,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { copySpace } from './space.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +31,7 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 const dir = mkdtempSync(join(tmpdir(), 'souls-6804-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json'], ['storage-chest.json', 'storage/chest.json'], ['storage-book.json', 'storage/book.json'], ['calendar-entry.json', 'calendar/entry.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -164,4 +165,55 @@ test('a name two things share: an edit takes the one said with its place, and of
   assert.deepEqual(tables(), [outdoors], 'the one in the room is gone, the other stays');
   assert.equal(cli(GOD, godHome, ['remove', 'oak table']).ok, true, 'of one, the name is enough');
   assert.deepEqual(tables(), []);
+});
+
+// soulsimulation/soulsimulation#11484: a chest takes ten things in its one slot, and `--in` said "held" of the second.
+test('two books put --in a chest, with no slot named, are both in it', () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const chest = placed(cli(GOD, godHome, ['place', 'eden:chest', '--in', ground.id, '--at', '50,0,50']));
+  const books = [1, 2].map(() => placed(cli(GOD, godHome, ['place', 'eden:book', '--in', chest])));
+  assert.deepEqual(books.map(parentOf), [chest, chest]);
+  const [one, two] = books.map((id) => cli(GOD, godHome, ['describe', id]).at);
+  assert.ok(one && two, 'both say where they are');
+  assert.notDeepEqual(one, two, 'beside or on each other, not in one spot');
+});
+
+// soulsimulation/soulsimulation#11484: an event without `--at` was refused where a thing stands at the ground's own 0,0.
+test('an event given no spot is held on the ground also where a thing stands at 0,0, and the answer says where', () => {
+  const { nodes } = cli(GOD, godHome, ['describe']), ground = nodes.find((n) => /:ground$/.test(n.kind));
+  const floors = new Set(nodes.filter((n) => /:floor(@|$)/.test(n.kind)).map((n) => n.id)), room = nodes.find((n) => floors.has(n.parent) && /:room(@|$)/.test(n.kind));
+  for (const into of [ground.id, room.id]) {
+    // refused too, 0,0 is taken: by what stood there before
+    cli(GOD, godHome, ['place', 'eden:table', '--in', into, '--at', '0,0,0', '--exact']);
+    const said = cli(GOD, godHome, ['event', into, 'a reading', '--when', '99999999999999us', '--for', '30']);
+    assert.equal(said.ok, true, JSON.stringify(said));
+    assert.equal(parentOf(placed(said)), into);
+    assert.match(said.says, /, and 0,0 of \S+ is taken: the notice stands at \S+ there /, into);
+  }
+});
+
+// soulsimulation/soulsimulation#11484: in a house that stands turned, a kind of one's own put down as it was defined lay turned as the
+// open ground does, and the same kind placed at that point as the room does: a free spot said for the one was none for the other.
+test('a kind put down as it is defined, and one placed at the same point of a turned house, stand in the same room, turned alike', async () => {
+  const plan = async (id) => copySpace((await request(daemons[1].socket, { op: 'space', now: true })).nodes).planOf(id);
+  const { nodes } = cli(GOD, godHome, ['describe']), floors = new Set(nodes.filter((n) => /:floor(@|$)/.test(n.kind)).map((n) => n.id));
+  let spot;
+  for (const r of nodes.filter((n) => floors.has(n.parent) && /:room(@|$)/.test(n.kind))) {
+    const a = cli(GOD, godHome, ['place', 'eden:table', '--inside', r.id]);
+    if (!a.ok) continue;
+    const id = placed(a);
+    spot = { room: r.id, at: (await plan(id)).centre.map((v) => v.toFixed(2)).join(',') };
+    assert.equal(cli(GOD, godHome, ['remove', id]).ok, true);
+    break;
+  }
+  assert.ok(spot, 'a room with space for a table');
+  const stands = async (id) => { const { yaw } = await plan(id); assert.equal(typeof yaw, 'number'); return [parentOf(id), ((Math.round((yaw * 180) / Math.PI) % 360) + 360) % 360]; };
+  const put = placed(cli(GOD, godHome, ['place', 'eden:table', '--at', spot.at])), as = await stands(put);
+  assert.equal(as[0], spot.room);
+  assert.equal(cli(GOD, godHome, ['remove', put]).ok, true);
+  const file = join(dir, 'own-table.json'), record = JSON.parse(readFileSync(resolve(v2, 'kit/share/content/kinds/furniture/table.json'), 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...record, kind: 'mine:own_table' }));
+  const own = cli(GOD, godHome, ['define', file, '--place', '--at', spot.at]);
+  assert.equal(own.ok, true, JSON.stringify(own));
+  assert.deepEqual(await stands(own.thing), as);
 });

@@ -106,6 +106,34 @@ test('the command: object <frame> climb to <place> names the offer by the place 
   assert.equal(h.split('climb to').length - 1, 1, 'climb to, once');
 });
 
+test('a thing with a deck of its own offers the climb to it, from whichever side its ladder or stair stands; one with no way up offers none', () => {
+  const ship = (geometry) => {
+    const entry = { kind: 'my:ship', geometry: { bounds_mm: [9000, 6000, 4000], floors: [{ top_mm: 3000, size_mm: [5000, 4000], at_mm: [-2000, 0] }], ...geometry } }, rows = bay();
+    rows.set('w-20', { id: 'w-20', name: 'ship', kind: entry.kind, parent: 'g-1', path: [], children: 0, pos: [0, 0, 0], rot: [ONE, 0, 0, 0] });
+    // the world's floors under it: the ladder's foot on the ground first, then the deck
+    rows.set('w-21', { id: 'w-21', name: 'floor 21', kind: 'eden:floor', parent: 'w-20', path: [], children: 0, level: 0 });
+    rows.set('w-22', { id: 'w-22', name: 'floor 22', kind: 'eden:floor', parent: 'w-20', path: [], children: 0, level: 1, surfaces: rect(3000, [-2000, 0], [5000, 4000]) });
+    return waysOf(rows, rows.get('w-20'), entry);
+  };
+  const climb = [{ name: 'climb to deck of ship', act: 'walk:w-22', place: 'w-22', usage: 'act w-22' }];
+  for (const face of ['front', 'back']) {
+    const w = ship({ ladders: [{ face, at_mm: -2000, bottom_mm: 0, top_mm: 3000 }] });
+    assert.deepEqual(w.ways, [{ name: `ladder up ship's ${face} face, to deck of ship`, kind: 'ladder', to: 'w-22' }]);
+    assert.deepEqual(climbOffers(w), climb);
+    assert.equal(nothingToStandOn(w, 'w-20'), null);
+  }
+  assert.deepEqual(climbOffers(ship({ stairs: [{ from_mm: [-6000, 0], to_mm: [-4600, 0], bottom_mm: 0, top_mm: 3000 }] })).map((o) => o.place), ['w-22']);
+  assert.deepEqual(climbOffers(ship({})), []);
+  // Named, never offered, where the world joins the way's top to no floor: it is carried 1 m on at most, clear of the floor's edge.
+  const ladder = { face: 'front', at_mm: -2000, bottom_mm: 0, top_mm: 3000 }, back = (mm) => ship({ bounds_mm: [9000, 6000, 4000 + 2 * mm], ladders: [ladder] });
+  assert.deepEqual(climbOffers(back(659)), climb);
+  for (const [what, w] of [['760 mm behind', back(760)], ['a ladder beside its deck', ship({ ladders: [{ ...ladder, at_mm: 3000 }] })]]) {
+    assert.deepEqual([w.places.map((p) => p.id), w.ways.map((x) => x.to), climbOffers(w)], [['w-22'], ['w-22'], []], what);
+  }
+  const rows = bay();
+  assert.deepEqual(climbOffers(waysOf(rows, rows.get('t-12'), FLIGHT)), [], 'a flight\'s own top is too small to stand on');
+});
+
 // N14: the 12 ft frame as its kind now declares it, ladders only (no standing place of its own), in a deck bay whose
 // sheet is seated as deck_bay's s1 (1.991 m, its top 2.01 m up).
 const FRAME_N14 = { kind: 'mars:rack_upright_12ft', geometry: { bounds_mm: [1219, 3658, 76], ladders: [{ face: 'back', bottom_mm: 0, top_mm: 1800, width_mm: 900, run_mm: 330 }, { face: 'front', bottom_mm: 0, top_mm: 1800, width_mm: 900, run_mm: 330 }] } };

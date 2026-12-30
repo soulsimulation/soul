@@ -34,8 +34,8 @@ const slab = (ring, y, f) => {
   return { plan: pts.map((c) => [c[0], c[2]]), y0: Math.min(...ys), y1: Math.max(...ys), flat: true };
 };
 /** `boxes` of a thing standing at `f` on the ground's plan; one tilted by the box round all its corners. */
-const solidsOf = (boxes, scale, f) => boxes.map(([cx, cz, hx, hz, yaw, y0, y1]) => {
-  const um = 1000 * scale, side = (y) => [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([x, z]) => plus(f.at, turn(f.q, plus([cx * um, y * um, cz * um], turn(yawQ(yaw), [x * um, 0, z * um])))));
+const solidsOf = (boxes, f) => boxes.map(([cx, cz, hx, hz, yaw, y0, y1]) => {
+  const um = 1000, side = (y) => [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([x, z]) => plus(f.at, turn(f.q, plus([cx * um, y * um, cz * um], turn(yawQ(yaw), [x * um, 0, z * um])))));
   const low = side(y0), all = [...low, ...side(y1)], span = (k) => [Math.min(...all.map((c) => c[k])), Math.max(...all.map((c) => c[k]))], [a, h, b] = [0, 1, 2].map(span);
   return { plan: tilted(f.q) ? [[a[0], b[0]], [a[1], b[0]], [a[1], b[1]], [a[0], b[1]]] : low.map((c) => [c[0], c[2]]), y0: h[0], y1: h[1] };
 });
@@ -61,8 +61,8 @@ const meet = (p, q) => inside(p[0], q) || inside(q[0], p) || p.some((a, i) => q.
 const apart = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], l = d[0] ** 2 + d[1] ** 2, t = l ? Math.min(1, Math.max(0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0; return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]); };
 
 /** Whether the point `p` (µm, the boxes' frame) is on a top of `boxes`, or, with `anywhere`, on or in any of them. */
-export const on = (boxes, scale, p, anywhere) => boxes.some(([cx, cz, hx, hz, yaw, y0, y1]) => {
-  const um = 1000 * scale, [a, , b] = into({ at: [cx * um, 0, cz * um], q: yawQ(yaw) }, [p[0], 0, p[2]]);
+export const on = (boxes, p, anywhere) => boxes.some(([cx, cz, hx, hz, yaw, y0, y1]) => {
+  const um = 1000, [a, , b] = into({ at: [cx * um, 0, cz * um], q: yawQ(yaw) }, [p[0], 0, p[2]]);
   return Math.abs(a) <= hx * um + ON_UM && Math.abs(b) <= hz * um + ON_UM && p[1] <= y1 * um + ON_UM && p[1] >= (anywhere ? y0 : y1) * um - ON_UM;
 });
 
@@ -92,12 +92,12 @@ export async function offTop(ops, { all, entryOf, lift }) {
     const t = yawQ(s[4]);
     return { at: plus([Number(s[1]) * 1000, Number(s[2]) * 1000, Number(s[3]) * 1000], turn(t, at)), q: times(t, q) };
   };
-  const shape = (r) => boxesOf(entryOf(r.kind), r.fields[F.SOLIDS]), scale = (r) => Number(r.fields[F.SCALE] ?? 1e6) / 1e6;
+  const shape = (r) => boxesOf(entryOf(r.kind), r.fields[F.SOLIDS], Number(r.fields[F.SCALE] ?? 1e6) / 1e6);
   const off = ops.filter((o) => {
     const r = row(o.node), h = r && host(r);
     if (!h || h.fields[F.TILES] !== undefined) return false;
     const boxes = shape(h), was = boxes.length ? local(r) : null;
-    return was && on(boxes, scale(h), was.at) && !on(boxes, scale(h), o.at.map(Number), true);
+    return was && on(boxes, was.at) && !on(boxes, o.at.map(Number), true);
   });
   if (!off.length) return out;
 
@@ -120,8 +120,8 @@ export async function offTop(ops, { all, entryOf, lift }) {
     const own = shape(r), flights = flightsOf(r.fields[F.STAIRS]), boxes = [...own, ...flights], floors = rows(r.fields[F.SURFACES]);
     if (!boxes.length && !floors.length) return [];
     // how far in plan any of it is from its origin; one tilted reaches as far as its height too
-    const far = Math.max(...boxes.map(([cx, cz, hx, hz, , y0, y1]) => (Math.hypot(cx, cz) + Math.hypot(hx, hz) + (tilted(f.q) ? Math.max(Math.abs(y0), Math.abs(y1)) : 0)) * 1000 * scale(r)), ...floors.flatMap(([, ring]) => rows(ring).map(([x, z]) => Math.hypot(Number(x), Number(z)) * 1000)));
-    return [{ id, f, far, get solids() { return (this.made ??= [...solidsOf(own, scale(r), f), ...solidsOf(flights, 1, f).map((b) => ({ ...b, flight: true })), ...floors.map(([y, ring]) => slab(rows(ring).map((c) => c.map(Number)), y, f))]); } }];
+    const far = Math.max(...boxes.map(([cx, cz, hx, hz, , y0, y1]) => (Math.hypot(cx, cz) + Math.hypot(hx, hz) + (tilted(f.q) ? Math.max(Math.abs(y0), Math.abs(y1)) : 0)) * 1000), ...floors.flatMap(([, ring]) => rows(ring).map(([x, z]) => Math.hypot(Number(x), Number(z)) * 1000)));
+    return [{ id, f, far, get solids() { return (this.made ??= [...solidsOf(own, f), ...solidsOf(flights, f).map((b) => ({ ...b, flight: true })), ...floors.map(([y, ring]) => slab(rows(ring).map((c) => c.map(Number)), y, f))]); } }];
   });
   const waters = placed.filter(({ r }) => r.fields[F.WATER] !== undefined);
   const kids = new Map();
@@ -166,7 +166,7 @@ export async function offTop(ops, { all, entryOf, lift }) {
       }
       const floors = rows(r.fields[F.SURFACES]), boxes = shape(r);
       if (!floors.length && !boxes.length) return null; // no shape known: nothing to say of what is under it
-      const tops = (floors.length ? floors.map(([y, c]) => slab(rows(c).map((v) => v.map(Number)), y, f)) : solidsOf(boxes, scale(r), f)).filter((b) => b.y1 <= p[1] + ON_UM && points.every((c) => inside(c, b.plan)));
+      const tops = (floors.length ? floors.map(([y, c]) => slab(rows(c).map((v) => v.map(Number)), y, f)) : solidsOf(boxes, f)).filter((b) => b.y1 <= p[1] + ON_UM && points.every((c) => inside(c, b.plan)));
       const top = tops.length ? Math.max(...tops.map((b) => b.y1)) : null;
       if (top !== null) return to(top, [q[0], top - f.at[1], q[2]]);
       if (floors.length) return null;
@@ -179,7 +179,7 @@ export async function offTop(ops, { all, entryOf, lift }) {
     if (!f || !heights) continue;
     const above = upFrom(id).slice(1);
     if (above.some((k) => row(k).fields[F.COURSE] !== undefined || row(k).soul)) continue; // under way: what is below it changes
-    const at = [f.at[0], f.at[2]], own = withHeld(id).flatMap((n) => { const b = shape(n.r); return b.length ? solidsOf(b, scale(n.r), n.f) : [{ plan: square([n.f.at[0], n.f.at[2]]), y0: n.f.at[1] }]; }), plans = own.map((b) => b.plan);
+    const at = [f.at[0], f.at[2]], own = withHeld(id).flatMap((n) => { const b = shape(n.r); return b.length ? solidsOf(b, n.f) : [{ plan: square([n.f.at[0], n.f.at[2]]), y0: n.f.at[1] }]; }), plans = own.map((b) => b.plan);
     // points all over the thing and what it holds in plan, a hair inside their sides
     const points = [at, ...plans.flatMap(spread)].map((c) => c.map((v, k) => v + Math.sign(at[k] - v) * Math.min(1000, Math.abs(at[k] - v))));
     const high = points.map(([x, z]) => heights(Math.round(x), Math.round(z))), h = high[0];
@@ -198,7 +198,7 @@ export async function offTop(ops, { all, entryOf, lift }) {
  *  many more), with the words: each row's `fix`, and one `warning` after any there is. */
 export function withOffTop(answer, creator) {
   const all = answer?.off_top;
-  if (!Array.isArray(all) || !all.length) return answer;
+  if (!Array.isArray(all) || !all.length || all.some((r) => typeof r !== 'object')) return answer; // bare ids: `--instead`'s own list
   const said = all.map(({ in: to, at, ...r }) => ({ ...r, fix: `${commandPrefix()} god move ${r.id} --in ${to} --at ${at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
   const n = all.length + (answer.off_top_more ?? 0);
   const words = `${n === 1 ? 'nothing is under it' : `nothing is under ${n} things`} there, beside what ${n === 1 ? 'it' : 'each'} stood on, ${all[0].over.toFixed(2)} m up; \`${said[0].fix}\` sets it down below${n > 1 ? `, and ${n > all.length ? `the first ${all.length} have` : 'each has'} a fix` : ''}`;

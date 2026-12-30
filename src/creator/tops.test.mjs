@@ -102,3 +102,13 @@ test('define --tops is refused define.no-solids and define.no-tops by the comman
   assert.match(b.detail, /upload it again from here/);
   assert.equal(existsSync(join(home, 'souls', id, 'runtime')), false, 'no daemon was started: nothing was sent');
 });
+
+test('a model with no level top is told so; one with a top is not (soulsimulation/soulsimulation#11722)', () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-tops-none-'));
+  try {
+    const said = (tops) => { keepUpload(home, { ...ANSWER, tops: { ...ANSWER.tops, ...tops } }); return withKeptTops({ op: 'define', name: 1, entry: JSON.stringify(record()) }, home).say; };
+    assert.match(said({ floors: [], higher: [] }).tops, /^no level top was found in the model.*god help ways/);
+    assert.equal(said({}).tops, undefined);
+    assert.equal(said({ floors: [] }).tops, undefined, 'a high one is there, and listed as not written');
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

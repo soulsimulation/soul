@@ -1,0 +1,1 @@
+An act no thing here goes by is answered by what it means: `act laugh` names cheering and waving, `act swim` the nearest boat and water, `act eat` the nearest food you can eat, how far it is and the command; a misspelt act names the one meant, and any other word is said to be nothing a Soul can do here yet.

@@ -30,6 +30,7 @@ import { ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { heightOf, kindNamed, namesKind, painted, paletteOf, roundOf, shapesOf, shownAtFirst, topOf, writtenBox } from './kind.mjs';
 import { asDrawn, drawable } from './kit.mjs';
+import { walkedThrough } from './walked-through.mjs';
 import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 
@@ -73,6 +74,7 @@ export function makeOf(words) {
     return { kind: name, at: n.slice(0, 3).map((v) => Math.round(v * 1000)), yaw: Math.round((n[3] ?? 0) * 1000) };
   });
   const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), dry = flag('--dry-run') >= 0;
+  if (args.length && kind && like) throw usage(`make does not take ${args[0]}${/^--(facing|yaw|turn)$/.test(args[0]) ? ', and nothing was made: leave it out, and once it stands `move <id> --facing <id|n|e|s|w>` turns it' : ''}. ${HOW}`);
   if (args.length || !kind || !like) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('make.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/^.*:/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'bench'}`);
@@ -400,9 +402,9 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
   }
   if (!like) throw unknown(a.like, near);
   const { kinds, nodes } = await ask({ op: 'describe' }), { size_m, record: written, left_out, added } = makeRecord(a, like, { other, tint, near });
-  const record = withFullNames(written, Object.keys(kinds ?? {}));
+  const { record, walk } = walkedThrough(withFullNames(written, Object.keys(kinds ?? {})));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
-  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(added ? { added } : {}), ...(left_out.length ? { left_out } : {}) };
+  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(added ? { added } : {}), ...(left_out.length ? { left_out } : {}), ...(walk ? { walk } : {}) };
   if (a.instead && Array.isArray(nodes)) {
     const slots = Object.values(record.slots ?? {}), old = other(nodes.find((x) => String(x.id) === String(a.instead))?.kind ?? '')?.geometry?.bounds_mm?.[1], no = notNow(a.instead, nodes, old ? record.geometry.bounds_mm[1] / old : 1, slots.every((x) => x?.admits === 'thing') ? slots.length : 0);
     if (no) throw no;

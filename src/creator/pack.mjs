@@ -50,6 +50,7 @@ import { checkScene, leftOf, madeIn, ownThings, sceneEdit, sceneNodes, saveScene
 import { sameName } from './same-name.mjs';
 import { notYetDrawn } from './whole-kit.mjs';
 import { copySpace } from './space.mjs';
+import { F_WEATHERED } from './things.mjs';
 import { bringModels, uploadHash } from './uploads.mjs';
 
 export const PACK_FORMAT = 'souls-pack/1';
@@ -152,10 +153,11 @@ export function checkPack(p, label = 'the pack') {
     if (p.scene.name !== p.name) bad('its place has another name than the pack');
     for (const [i, o] of p.scene.ops.entries()) {
       if (!THING_NAME.test(o.name)) bad(`thing ${i + 1}: its name is its kind's word and a number, as pack save writes it`);
-      const has = others(o, THING_HAS), fields = o.fields ?? {}, tint = fields[F_TINT], scale = fields[F_SCALE];
+      const has = others(o, THING_HAS), fields = o.fields ?? {}, tint = fields[F_TINT], scale = fields[F_SCALE], wear = fields[F_WEATHERED];
       if (!(own.has(o.kind) || KIND_NAME.test(o.kind))) bad(o.kind.includes('@') ? `${o.name}: a kind of ${said(o.kind)} that is not in it` : `${o.name}: its kind is no namespace:name`);
-      if (has || Object.keys(fields).some((k) => ![String(F_TINT), String(F_SCALE)].includes(k))) bad(`${o.name}: a thing of a pack carries its words, its colours and its size${has ? `, not ${has}` : ''}`);
+      if (has || Object.keys(fields).some((k) => ![F_TINT, F_SCALE, F_WEATHERED].map(String).includes(k))) bad(`${o.name}: a thing of a pack carries its words, its colours, how worn it is and its size${has ? `, not ${has}` : ''}`);
       if (tint !== undefined && !(Array.isArray(tint) && tint.every((t) => Array.isArray(t) && t.length === 2 && typeof t[0] === 'string' && Number.isInteger(t[1])))) bad(`${o.name}: its colours are [part, colour] pairs`);
+      if (wear !== undefined && !(Array.isArray(wear) && wear.length === 2 && wear.every((v) => Number.isInteger(v) && v >= 0 && v <= 100))) bad(`${o.name}: how worn and overgrown it is are two whole numbers, 0 to 100`);
       if (scale !== undefined && !Number.isSafeInteger(scale)) bad(`${o.name}: its size is a whole number`);
       if (own.has(o.kind) && scale !== undefined) bad(`${o.name}: a thing of a creator's own kind carries no size`);
     }

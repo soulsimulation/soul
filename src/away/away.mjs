@@ -11,7 +11,9 @@ import { stopOwnedChild, unproven } from './process.mjs';
 import { call } from '../daemon/client.mjs';
 import { soulsWithTokens } from '../home/home.mjs';
 import { BELL_HOW, bellUrl, bellView } from './bell.mjs';
-import { settingsCommand } from './settings.mjs';
+import { MODEL, modelChosen, settingsCommand, settingsView } from './settings.mjs';
+import { priceFirst } from './price.mjs';
+import { readRows } from './log.mjs';
 import { awayRefusal, unattended } from './owner.mjs';
 export async function awayCommand(args, options) {
   // soulsimulation/soulsimulation#8804: only the owner turns Away on or off or changes it. An away turn reads its status; nothing else here is its own.
@@ -21,22 +23,31 @@ export async function awayCommand(args, options) {
   const [sub = 'status', ...rest] = args;
   if (sub === 'status') return awayStatus(options);
   if (sub === 'bell') return bellCommand(rest, options);
-  if (['budget', 'cost', 'quiet', 'limit', 'model', 'skip'].includes(sub)) return settingsCommand(sub, rest, options);
+  if (['answers', 'budget', 'cost', 'quiet', 'limit', 'model', 'skip'].includes(sub)) return settingsCommand(sub, rest, options);
   if (sub === 'on') {
     const k = rest.indexOf('--harness'), custom = k >= 0 && rest[k + 1] === 'custom' ? parseTemplate(rest[k + 2]) : null;
     // #5890: a custom harness is the owner's own program and template; claude and codex as before.
     const harness = custom ? 'custom' : detectHarness(env, k >= 0 ? rest[k + 1] : undefined);
+    // soulsimulation/soulsimulation#11829: the price before the yes. The model is chosen once, here or by `away model`; a custom program names its own.
+    const m = rest.indexOf('--model'), model = m >= 0 ? rest[m + 1] : undefined, had = custom ? {} : readState(home);
+    if (m >= 0 && !MODEL.test(model ?? '')) return { ok: false, code: 'away-model-usage', say: 'away on --model <name>|default: a model name your agent app accepts, or its own usual one.' };
+    // and `away on` again, the way to mend a job that stopped, asks nothing twice
+    if (!custom && model === undefined && !had.enabled && !had.models?.[harness] && !had.usualModel?.includes(harness)) {
+      let rows = []; try { rows = readRows(home).rows; } catch { /* a log that cannot be read holds no price */ }
+      return priceFirst({ harness, budget: settingsView(had).budget, rows });
+    }
+    const chosen = custom || model === undefined ? {} : modelChosen(had, harness, model);
     const command = custom ? (options.resolveProgram ?? resolveProgram)(custom.program, env) : (options.resolveHarness ?? harnessCommand)(harness, env);
     // OS install starts immediately, so enable first, with the launch details in the same write. A failed install
     // always restores the off barrier and uninstalls. The scheduler starts jobs with a minimal PATH; the turn gets
     // the PATH the owner's harness runs with now.
-    const mode = await setMode(options, true, { harness, command, ...(custom ? { template: custom.args } : {}), path: env.PATH ?? null });
+    const mode = await setMode(options, true, { harness, command, ...(custom ? { template: custom.args } : {}), ...chosen, path: env.PATH ?? null });
     if (!mode.ok) { await setMode(options, false); return { ...mode, ok: false, enabled: false, code: 'away-daemon-barrier', say: mode.failures.every((f) => f.code === TAKEN) ? mode.failures[0].say : 'A Soul did not accept away mode. Nothing was installed; retry when its client is connected.' }; }
     let job;
     try { job = await (options.install ?? installJob)({ ...options, script }); }
     catch (e) { await setMode(options, false); throw e; }
     writeState(home, { ...readState(home), job });
-    return { ok: true, enabled: true, harness, job: { platform: job.platform, installed: true }, budget: { hour: 4, day: 24 },
+    return { ok: true, enabled: true, harness, ...(custom ? {} : { model: readState(home).models?.[harness] ?? 'default' }), job: { platform: job.platform, installed: true }, budget: { hour: 4, day: 24 },
       fallback: FALLBACK, say: 'Away is on for every Soul in this home, as the fallback for when your agent app is closed. One background job checks each minute and starts one agent turn only when work waits. Default wake budget: 4 an hour, 24 a day; owner messages are outside it. Your computer must stay awake. Run away off to remove the job.' + (mode.taken ? ` Not for ${mode.taken.map((s) => s.name ?? s.soul).join(', ')}: ${mode.taken[0].say}` : ''), ...(mode.taken ? { taken: mode.taken.map(({ soul, name }) => ({ soul, ...(name ? { name } : {}) })) } : {}), approval: job.approval };
   }
   if (sub === 'off') {
@@ -54,7 +65,7 @@ export async function awayCommand(args, options) {
     const state = readState(home);
     return dispatch({ ...options, run: options.run ?? ((turn) => runAgent({ home, script, command: state.command, harness: state.harness, template: state.template, env, turn, spawnAgent: options.spawnAgent, model: state.models?.[state.harness], ...(state.turnLimitMin ? { limitMs: state.turnLimitMin * 60_000 } : {}) })) });
   }
-  throw Object.assign(new Error('away on [--harness claude|codex | --harness custom "<program> <args with {prompt}, and {cli} or {mcp}>"] | away off | away status | away bell <https url>|off --soul <id> | away budget|quiet|limit|model|skip ... | away dispatch | away cancel <intentionId> --soul <id> | away confirm <wakeId> [--receipt <sequence>] [--outcome <line>] --soul <id>'), { code: 'away-usage' });
+  throw Object.assign(new Error('away on [--harness claude|codex] [--model <name>|default] | away on --harness custom "<program> <args with {prompt}, and {cli} or {mcp}>" | away off | away status | away bell <https url>|off --soul <id> | away budget|quiet|limit|model|skip ... | away dispatch | away cancel <intentionId> --soul <id> | away confirm <wakeId> [--receipt <sequence>] [--outcome <line>] --soul <id>'), { code: 'away-usage' });
 }
 /** #5923: what `away off` removed: the scheduler's job and each file that was there. */
 function removedOf(r) {

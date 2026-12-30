@@ -18,9 +18,11 @@ import { readGltf } from './read-gltf.mjs';
 const MINUTES = 5;
 /** Where Blender is on this computer, or null. `SOULS_BLENDER` names it outright. Only whole paths: never a program in the folder one happens to stand in. */
 export function blenderHere(env = process.env, os = process.platform) {
-  const is = (p) => isAbsolute(p) && !!statSync(p, { throwIfNoEntry: false })?.isFile();
+  // A folder this program may not look into, as in an agent's sandbox, holds no Blender; it is no reason to stop.
+  const quiet = (look, otherwise) => { try { return look(); } catch { return otherwise; } };
+  const is = (p) => isAbsolute(p) && quiet(() => statSync(p).isFile(), false);
   if (env.SOULS_BLENDER !== undefined) return is(env.SOULS_BLENDER) ? env.SOULS_BLENDER : null;
-  const list = (d) => (existsSync(d) ? readdirSync(d) : []), places = [];
+  const list = (d) => quiet(() => readdirSync(d), []), places = [];
   if (os === 'darwin') {
     for (const d of ['/Applications', join(homedir(), 'Applications')]) {
       places.push(...list(d).filter((n) => /^Blender[\w .-]*\.app$/.test(n)).sort().map((n) => join(d, n, 'Contents/MacOS/Blender')));
