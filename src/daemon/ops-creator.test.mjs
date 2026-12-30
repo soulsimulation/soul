@@ -371,7 +371,7 @@ function shedCopy() {
   const room = put(new Map([[1, id(5)], [2, 'eden:room@1220cc'], [3, id(4)], [6, new Map([[1, words('e_1/shed')], [11, [[-1280, -1080], [1280, -1080], [1280, 1080], [-1280, 1080]]]])], [7, pose(0, 0)]]));
   const floor = put(new Map([[1, id(4)], [2, 'eden:floor@1220cd'], [3, id(3)], [6, new Map([[5, 0]])], [7, pose(0, 0)], [10, [room]]]));
   const shed = put(new Map([[1, id(3)], [2, 'eden:shed@1220ce'], [3, id(2)], [6, new Map([[2, words('core-shed@3')]])], [7, pose(4e6, 4e6)], [10, [floor]]]));
-  const alone = ['workbench', 'stool'].map((k, i) => put(new Map([[1, id(8 + i)], [2, `eden:${k}@1220cf`], [3, id(2)], [7, pose(9e6, 9e6 + i * 2e6)]])));
+  const alone = ['workbench', 'stool', 'crate', 'toolbox'].map((k, i) => put(new Map([[1, id(8 + i)], [2, `eden:${k}@1220cf`], [3, id(2)], [7, pose(9e6, 9e6 + i * 2e6)]])));
   const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [10, [shed, ...alone]]]));
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
   return { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
@@ -382,13 +382,13 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   const world = (more = {}) => {
     const w = oneList(t, { names: true, copy: shedCopy(), placed: names, ...more });
     mkdirSync(join(w.home, 'kinds'), { recursive: true });
-    for (const [k, bounds_mm, rest] of [['shed', [3000, 4500, 2600], { building: { rooms: [{ id: 'shed', pose: [0, 100, 0, 0] }] } }], ['workbench', [1770, 1500, 795]], ['stool', [360, 675, 360]]]) writeFileSync(join(w.home, 'kinds', `eden.${k}.json`), JSON.stringify({ format: 'souls-entry/1', kind: `eden:${k}`, geometry: { bounds_mm }, ...rest }));
+    for (const [k, bounds_mm, rest] of [['shed', [3000, 4500, 2600], { building: { rooms: [{ id: 'shed', pose: [0, 100, 0, 0] }] } }], ['workbench', [1770, 1500, 795]], ['stool', [360, 675, 360]], ['crate', [570, 570, 470]], ['toolbox', [500, 362, 220]]]) writeFileSync(join(w.home, 'kinds', `eden.${k}.json`), JSON.stringify({ format: 'souls-entry/1', kind: `eden:${k}`, geometry: { bounds_mm }, ...rest }));
     return w;
   };
   const shed = { op: 'place', name: 1, kind: 'eden:shed@1220ce', in: text(2), at: [4000, 0, 4000] };
   let w = world(), a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
   assert.deepEqual([a.ok, a.names, a.furnish, w.stands()], [true, { 1: text(3) }, undefined, ['shed', 'workbench']], JSON.stringify(a));
-  assert.equal(a.furnished, 'its rooms got 2 things: workbench, stool; one undo takes back house and furniture; `--bare` places a house empty');
+  assert.equal(a.furnished, 'its rooms got 4 things: workbench, stool, crate, toolbox; one undo takes back house and furniture; `--bare` places a house empty');
   a = await creatorOp({ op: 'undo' });
   assert.deepEqual([a.ok, a.undone, a.what, w.stands(), w.undos], [true, true, 'placed workbench; placed shed', [], 2], JSON.stringify(a));
   a = await creatorOp({ op: 'redo' });
@@ -410,11 +410,11 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []]);
   assert.deepEqual([(await creatorOp({ op: 'redo' })).ok, w.stands()], [true, ['shed', 'workbench']]);
   // by its short name the same, and one asked for without furniture stays empty and says how to fill it
-  const pinned = { editKinds: () => JSON.stringify({ [`eden:shed@1220${'c'.repeat(64)}`]: {}, [`eden:workbench@1220${'d'.repeat(64)}`]: {}, [`eden:stool@1220${'e'.repeat(64)}`]: {} }), definedKinds: () => '{}' };
+  const pinned = { editKinds: () => JSON.stringify({ [`eden:shed@1220${'c'.repeat(64)}`]: {}, [`eden:workbench@1220${'d'.repeat(64)}`]: {}, [`eden:stool@1220${'e'.repeat(64)}`]: {}, [`eden:crate@1220${'a'.repeat(64)}`]: {}, [`eden:toolbox@1220${'b'.repeat(64)}`]: {} }), definedKinds: () => '{}' };
   for (const kind of ['shed', 'eden:shed']) {
     w = world({ pins: pinned }); writeFileSync(join(w.home, 'kinds', 'local.kinds'), 'x');
     a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind }], furnish: true });
-    assert.deepEqual([a.ok, w.stands(), /^its rooms got 2 things/.test(a.furnished)], [true, ['shed', 'workbench'], true], `${kind}: ${JSON.stringify(a)}`);
+    assert.deepEqual([a.ok, w.stands(), /^its rooms got 4 things/.test(a.furnished)], [true, ['shed', 'workbench'], true], `${kind}: ${JSON.stringify(a)}`);
     assert.deepEqual([(await creatorOp({ op: 'undo' })).ok, w.stands()], [true, []], kind);
     a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind }] });
     assert.deepEqual([w.stands(), a.furnished, a.furnish], [['shed'], undefined, `its rooms are empty: \`furnish ${text(3)}\` puts in what belongs there`], `${kind}, --bare`);
@@ -448,7 +448,7 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   const through = (code, kind) => (ops) => { const op = ops.findIndex((o) => o.kind.startsWith(`eden:${kind}@`)); return op < 0 ? null : { kind: 'answer', answer: 2, reason: code, op, detail: 'its stand point lies in a doorway' }; };
   w = world(); w.blocks = through('edit.place-in-passage', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
   assert.deepEqual([w.stands(), a.furnish], [['shed', 'stool'], undefined], JSON.stringify(a));
-  assert.match(a.furnished, /^its rooms got 1 thing: stool; one undo takes back house and furniture; /);
+  assert.match(a.furnished, /^its rooms got 3 things: stool, crate, toolbox; one undo takes back house and furniture; /);
   assert.match((await creatorOp({ op: 'edit', world: { verb: 'furnish', ref: text(3) } })).did, /1 dropped; dropped: e_1\/shed-workbench \(edit\.place-in-passage\)/);
   // the same where the world names the piece in its words alone, as it does of a seat
   w = world(); w.blocks = (ops) => { const o = ops.find((x) => x.kind.startsWith('eden:workbench@')); return o ? { kind: 'answer', answer: 2, reason: 'edit.place-in-passage', detail: `slot 1 of the thing this edit places as ${o.name}: its stand point (-3.89, 3.33) m on floor 4 (${text(4)}) lies in a doorway's or a stair's clearance` } : null; };
