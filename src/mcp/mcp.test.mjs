@@ -126,7 +126,7 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
   const note = await http({ jsonrpc: '2.0', method: 'notifications/initialized' });
   assert.equal(note.status, 202);
   const { tools } = await rpc('tools/list');
-  assert.deepEqual(tools.map((t) => t.name), ['eden_status', 'eden_look', 'eden_find', 'eden_act', 'eden_wait', 'eden_stop', 'eden_resolve', 'eden_inspect', 'eden_say', 'eden_messages', 'eden_reply', 'eden_news']);
+  assert.deepEqual(tools.map((t) => t.name), ['eden_status', 'eden_look', 'eden_find', 'eden_act', 'eden_wait', 'eden_stop', 'eden_resolve', 'eden_inspect', 'eden_say', 'eden_together', 'eden_messages', 'eden_reply', 'eden_news']);
   const status = await tool('eden_status');
   assert.equal(status.ok, true);
   assert.equal(status.connected, true);
@@ -135,11 +135,11 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
   const found = await tool('eden_find', { words: `item ${FIRST_ITEM + 7}` });
   assert.equal(found.found[0].name, `item ${FIRST_ITEM + 7}`);
   const act = await tool('eden_act', { verbs: ['eden:sit', 'eden:sit'] });
-  assert.equal(act.ok, true);
-  assert.equal(act.sent, true);
+  // soulsimulation/soulsimulation#11824: this world has no seat of that form and refuses it, and the act's own answer says so.
+  assert.deepEqual([act.ok, act.code, act.say, act.sent], [false, 'intent.not-a-form-on-a-node', 'Your Soul did not do this.', undefined], JSON.stringify(act));
   // soul#209: a sentence, spaces and all, said by the Soul's body; the world takes it.
   const said = await tool('eden_say', { words: 'Hello from a host, in a whole sentence.' });
-  assert.equal(said.ok, true, JSON.stringify(said));
+  assert.deepEqual([said.ok, said.sent], [true, true], JSON.stringify(said));
   const receipt = await waitFor(async () => { const r = await request(session().rt.socket, { op: 'receipt', sequence: said.sequence }); return r.receipt?.answers?.length ? r.receipt : null; });
   assert.ok(receipt.answers.every((a) => a.answer !== 'refused'), JSON.stringify(receipt));
   const wait = await tool('eden_wait', { seconds: 2 });
@@ -191,13 +191,15 @@ test('A2: over 50 scripted calls, each tool\'s answer equals the thin command\'s
         : pick.op === 'wait' ? { seconds: 0 } : {};
     const viaMcp = await tool(pick.name, args);
     const viaThin = thin(pick.argv(args));
+    if (pick.op === 'act') { // refused by this world: the chat hears it at once (#11824), the command line from the receipt
+      assert.equal(viaThin.sequence, viaMcp.sequence + 1, 'each act is its own intent');
+      const heard = await waitFor(async () => (await request(session().rt.socket, { op: 'receipt', sequence: viaThin.sequence })).receipt?.answers?.at(-1));
+      assert.deepEqual([viaMcp.ok, viaMcp.code], [false, heard.reason], JSON.stringify([viaMcp, heard]));
+      counts[pick.name] = (counts[pick.name] ?? 0) + 1;
+      continue;
+    }
     assert.equal(viaMcp.ok, true, JSON.stringify(viaMcp));
     if ('at' in viaMcp) assert.equal(viaThin.at, viaMcp.at, 'the same version');
-    if (pick.op === 'act') {
-      assert.equal(viaThin.sequence, viaMcp.sequence + 1, 'each act is its own intent');
-      delete viaThin.sequence;
-      delete viaMcp.sequence;
-    }
     assert.deepEqual(steady(viaThin), steady(viaMcp), `${pick.name} ${JSON.stringify(args)}`);
     counts[pick.name] = (counts[pick.name] ?? 0) + 1;
   }

@@ -15,7 +15,7 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { BuildWaits, ownWay, PARTS_OUT, waitLine, waitsNow, waitWords } from './build-waits.mjs';
+import { buildLine, BuildWaits, ownWay, PARTS_OUT, waitLine, waitsNow, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { overItem } from './mail-over.mjs';
 import { NextQueue } from './next-queue.mjs';
@@ -71,6 +71,19 @@ test('soulsimulation#10180: a build that has too few says how many more it needs
   assert.deepEqual(notes(2, 1000), []);
   assert.match(notes(1, 2000)[0], /needs 1 more Soul/);
   assert.deepEqual(waits.calls(rowsWith(wait(1)), mine, 3000), [], 'nobody is called to a turn for it');
+});
+
+test('a member who lets others past is a step of the work: said, and nobody is called or told to leave for it', () => {
+  const lets = (who) => ({ name: 'member.lets-pass', tested: 'body', body: who });
+  const line = (who) => waitLine(rowsWith(lets(who)), rowsWith(lets(who)).get(BUILD), mine, 'take-down');
+  assert.equal(line(BO), 'this take-down is waiting: Bo lets others past first; the world does this by itself: stay in it (member.lets-pass)');
+  assert.match(line(ME), /: you let others past first; /);
+  for (const who of [BO, ME]) {
+    const rows = rowsWith(lets(who)), w = new BuildWaits(null, () => 'take-down');
+    assert.equal(ownWay(rows, rows.get(BUILD), mine), null, 'one who lets others past is not sent out of the build');
+    const notes = w.notes(rows, mine, 0);
+    assert.deepEqual([notes.length, notes[0].act, buildLine(notes[0]).try, w.calls(rows, mine, 90_000)], [1, undefined, undefined, []]);
+  }
 });
 
 test('soulsimulation#7793: every member hears why the work waits, also when the world writes it on one crew of it', () => {
@@ -613,18 +626,25 @@ test('a `wait` by hand says how to stop only when it ran out with nothing to tel
   await joined((l) => l.length === 1);
   const wait = (seconds) => ask({ op: 'wait', seconds });
   await wait(0);
+  // a step the world takes by itself ends none: told at the next reading
+  const quiet = wait(2);
+  roots.now = building(2, [[2, Buffer.from('member.lets-pass')], [4, 1], [5, [SCOPE, 4]]], entries);
+  const passed = await quiet;
+  assert.deepEqual([passed.timedOut, passed.events.filter((e) => e.kind === 'build').map((e) => [e.what, e.why])], [true, [['waiting', 'member.lets-pass']]], JSON.stringify(passed));
+  assert.match(passed.next, /^this build is waiting: you let others past first; .*: end your turn, with no more `wait`; .* and when it is over; if your owner wants the end told in this same turn, run `next --within 9m`/);
+  await wait(0);
   const held = wait(20);
-  roots.now = building(2, [[2, Buffer.from('part.way-blocked')], [4, 1], [5, [SCOPE, 4]]], entries);
+  roots.now = building(3, [[2, Buffer.from('part.way-blocked')], [4, 1], [5, [SCOPE, 4]]], entries);
   const told = await held;
   assert.deepEqual([told.timedOut, told.next, told.events.filter((e) => e.kind === 'build').map((e) => e.who)], [undefined, undefined, ['you']], JSON.stringify(told));
   assert.match((await wait(0.2)).next, new RegExp(`^this build is waiting: you stand in the way; .*: \`leave ${BUILD}\`, walk out of the way, then \`join ${BUILD}\` again$`));
-  roots.now = building(3, [[2, Buffer.from('member.crew-missing')]], entries);
+  roots.now = building(4, [[2, Buffer.from('member.crew-missing')]], entries);
   await joined((l) => l[1]?.includes('crew-missing'));
   await wait(0);
   const few = await wait(0.2);
   assert.equal(few.timedOut, true);
   assert.match(few.next, /^this build is waiting: it has too few free members .*: end your turn, with no more `wait`; .* wakes you for what is in the way or missing/);
-  roots.now = building(4, undefined, entries, { left: true });
+  roots.now = building(5, undefined, entries, { left: true });
   await joined((l) => l.length === 0);
   await until('in anything else, from the third', async () => (/^\d+ waits in a row, each a turn of yours: end your turn; .* wakes you for what needs you$/.test((await wait(0.2)).next) ? true : null));
 });

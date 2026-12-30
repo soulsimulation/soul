@@ -192,13 +192,14 @@ export function cutOut(poly, cut) {
 }
 
 export const rows = (v) => (Array.isArray(v) ? v : []);
+/** The box `r` of a kind's record at `size` times the kind's own: all but its turn. */
+export const large = (r, size) => (size === 1 ? r : r.map((v, k) => (k === 4 ? v : v * size)));
 /** A thing's boxes, `[cx, cz, hx, hz, yaw mdeg, y0, y1]` mm in its own frame: its own solids, else its kind's, and the
- *  box its kind's bounds give, standing on its origin. */
-export function boxesOf(entry, own) {
-  const g = entry?.geometry ?? {}, b = g.bounds_mm;
-  const solids = rows(own).length ? own : rows(g.solids_mm);
-  const boxes = solids.filter((r) => Array.isArray(r) && r.length >= 7).map((r) => r.slice(0, 7).map(Number));
-  if (Array.isArray(b) && b.length === 3) boxes.push([0, 0, Number(b[0]) / 2, Number(b[2]) / 2, 0, 0, Number(b[1])]);
+ *  box its kind's bounds give, standing on its origin. Its own are as large as it is; its kind's are `size` times what the record says. */
+export function boxesOf(entry, own, size = 1) {
+  const g = entry?.geometry ?? {}, b = g.bounds_mm, its = rows(own).length > 0;
+  const boxes = (its ? own : rows(g.solids_mm)).filter((r) => Array.isArray(r) && r.length >= 7).map((r) => r.slice(0, 7).map(Number)).map((r) => (its ? r : large(r, size)));
+  if (Array.isArray(b) && b.length === 3) boxes.push(large([0, 0, Number(b[0]) / 2, Number(b[2]) / 2, 0, 0, Number(b[1])], size));
   // the tallest first: a thing that shows is known by it soonest
   return boxes.filter((r) => r.every(Number.isFinite)).sort((p, q) => q[6] - p[6]);
 }

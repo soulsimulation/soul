@@ -222,8 +222,9 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
 });
 
 test('an add-on: made and run at home, handed in as its folder, judged line by line, and never by itself in a world', () => {
-  assert.match(pages.own, /weather by a rule, `develop guide addon`/);
+  assert.match(pages.own, /weather or pace by a rule, `develop guide addon`/);
   assert.ok(pages.judge.includes('`develop guide addon`') && pages.addon.includes('`develop guide submit`'));
+  for (const [ask, copied, checked] of [['weather', 'evening-rain', 'days'], ['pace', 'rain-hurry', 'paces']]) assert.match(pages.addon, new RegExp(`\`${copied}\` \\(${ask};[^\\n)]*\`${checked}\\.json\``)); // both in the engine since kit 2.54
   assert.match(pages.addon, /no permission to run in anybody's world/);
   assert.match(pages.addon, /never check it out or build it/);
   assert.match(pages.addon, /echo 'v2\/addons\/<name>\/' >> \.git\/info\/exclude`, or the next start builds the engine/); // an own folder in v2/ is another engine to run.sh

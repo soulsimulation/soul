@@ -1,8 +1,9 @@
 # god help model
-When: any shape, written by code.
+When: any shape, by code.
 
 The library's kind is right? Place it. Nearly? `help make`. Plain blocks in flat colours do? A kit (`help kinds`).
-What people will look at (a statue, a full stall, a boat, a ruin): write a script, 20 to 150 lines, with
+A world may take no models (`upload.off`): a kit.
+What people will look at (a statue, a stall, a ruin): write a script, 20 to 150 lines, with
 surfaces.
 
 1. `node ~/.souls/soul.mjs god model dragon_statue` writes a script (a well):

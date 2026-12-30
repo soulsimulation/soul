@@ -49,9 +49,10 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
   let over = false, stopChecks;
   const quit = new Promise((ok) => { stopChecks = ok; });
-  const finish = async (code) => {
+  const finish = async (code, printedAll = false) => {
     over = true; stopChecks();
     clearInterval(renewing); clearInterval(beating);
+    if (turns && printedAll) await ask({ op: 'told', hand: `stream ${id}`, whole: [] }, patienceMs).catch(() => {}); // soulsimulation#11913: it reads no more, and printed all it had
     if (hold) await ask({ op: 'presence', do: 'release', sessionId: session }, patienceMs).catch(() => {});
     return code;
   };
@@ -128,8 +129,8 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
       line(l); batch++;
     }
     if (to && !got.stopped) return movedOn(to);
-    if (got.stopped) { line({ kind: 'stopped', say: 'stream stop: this listener ended; it starts again only when your owner asks' }); return finish(0); }
-    if (next && batch > 0) return finish(0);
+    if (got.stopped) { line({ kind: 'stopped', say: 'stream stop: this listener ended; it starts again only when your owner asks' }); return finish(0, true); }
+    if (next && batch > 0) return finish(0, true);
   }
 }
 
@@ -306,16 +307,16 @@ export async function next(souls, print, { within = null, now = false, chars = n
         if (shown.some((l) => l.kind !== 'cut')) turns.set(r.soul, [...(turns.get(r.soul) ?? []), ...shown]);
         if (ofSeveral()) several.woken?.(r.soul, shown); // before its client is told: a run killed here loses none
         const { ask } = all.find((s) => s.soul === r.soul), quiet = (req) => ask(req, patienceMs).catch(() => null);
-        said.push(async () => {
-          if (tell === true) await quiet({ op: 'told', whole: shownWhole({ items: r.lines }, { items: shown }) });
+        said.push(async (read = true) => { // soulsimulation#11913: `read` false: its output was closed, nobody saw them
+          if (tell === true) await quiet({ op: 'told', whole: read ? shownWhole({ items: r.lines }, { items: shown }) : [] });
           // An older client (its update waits for an act's end) asks for no word, and would take it for a command of the turn.
-          if (r.confirm) await quiet({ op: 'printed', listener, lines: places });
+          if (r.confirm) await quiet({ op: 'printed', listener, ...(read ? { lines: places } : { unread: true }) });
         });
       }
       if (Object.keys(left).length) print({ v: 1, ...cutLine(chars, left), clientNowUtc: at() });
       if (later) { later.push(...said); continue; }
-      await flush();
-      await Promise.all(said.map((f) => f()));
+      const read = await flush() !== false;
+      await Promise.all(said.map((f) => f(read)));
     }
   };
   await deliver(results.filter((r) => r.lines));

@@ -68,6 +68,7 @@ test('upstairs a person stands on the floor there, in the room, not on the groun
   assert.deepEqual([v.stands.room.name, v.stands.of.name, v.stands.over, v.behind], ['bedroom', 'the cottage', 3.1, []]);
   const room = person('r-1');
   near(room.eye[1], 4.7);
+  assert.equal(room.room, true, 'seen by its floor: what is seen of it is known');
   assert.ok(Math.abs(room.eye[0]) < 3.6 && Math.abs(room.eye[2]) < 2.6 && room.framed > 0.4, `the room, from in it: ${room.eye}`);
 });
 
@@ -134,6 +135,23 @@ test('walls laid along or over the land stand where the world has them, whatever
   }
 });
 
+test('many of one shape drawn as one thing are seen where they stand, not at the middle of the world', () => {
+  const spots = [[60, 0, 40], [66, 0, 40], [60, 0, 48]], put = spots.map((p) => { const m = new M(); m.elements.splice(12, 3, ...p); return m; });
+  pageOf({ 'o.1': { name: 'the orchard', outline: ring(58, 38, 68, 50), boxes: [[-1, 0, -1, 1, 3, 1]], look: { isInstancedMesh: true, count: spots.length, getMatrixAt: (i, m) => { m.elements = [...put[i].elements]; } } } });
+  const v = person('o-1'), plain = viewsOf([['o-1']]);
+  assert.deepEqual([v.size, v.target[0], v.target[2], v.bare], [[8, 3, 10], 63, 44, undefined]);
+  assert.deepEqual([plain.size, plain.whole.target], [[8, 3, 10], [63, 1.5, 44]]);
+});
+
+test('a thing the page tells no shape of is looked for where its outline or its line lies, on the land there', () => {
+  const land = (x) => (x > 50 ? 7 : 0), bent = [[60, 0], [90, 0], [90, 30], [89, 30], [89, 1], [60, 1]].map((p) => p.map((v) => v * 1000));
+  for (const [more, x, z] of [[{ outline: ring(70, 20, 90, 40) }, 80, 30], [{ line: [[60000, 5000], [70000, 9000], [95000, 9000]] }, 70, 9], [{ outline: bent }, 60, 0], [{ at: [100, 7, 3] }, 100, 3], [{ at: [100, 7, 3], outline: ring(-4, -4, 4, 4) }, 100, 3]]) {
+    pageOf({ 'p.1': { name: 'the pond', ...more } }, land);
+    for (const v of [person('p-1'), viewsOf([['p-1']])]) { const { target } = v.whole ?? v; assert.deepEqual([target[0], target[2], v.bare], [x, z, true], JSON.stringify(more)); }
+    near(viewsOf([['p-1']]).whole.target[1], 8);
+  }
+});
+
 test('in a hut whose floor is a little over the land a person stands on the floor', () => {
   pageOf({ 'h.1': { name: 'the hut' }, 'f.1': { kind: 'eden:floor@1', parent: 'h.1', at: [0, 0.2, 0], surfaces: [[0, ring(-2, -2, 2, 2)]] }, 't.1': { name: 'tree 1', boxes: [[9, 0, -0.5, 10, 4, 0.5]] } });
   const v = person('t-1', { at: [0, 0] });
@@ -159,6 +177,28 @@ test('the answer says where the person stands, how far it is and what is in betw
   const free = await look();
   assert.deepEqual([free.ok, free.picture, free.spot.id, free.camera.mode, free.sees, free.in_between, free.stands.on], [true, '/nowhere/a.png', 's.1', 'person', 'all', undefined, 'the open ground']);
   assert.deepEqual(put.at(-1)[0].map((v) => Math.round(v * 10) / 10), free.camera.eye);
+  // what the page tells no shape of (a pond, a hill, an area): neither its size nor whether all of it is seen is known
+  pageOf({ 'q.1': { name: 'the pond', outline: ring(60, 40, 80, 60) }, 's.1': bench });
+  for (const eyes of [true, false]) {
+    const pond = await look({ name: 'the pond', eyes });
+    assert.deepEqual([pond.ok, pond.sees, pond.size_m, pond.note], [true, undefined, undefined, 'the page does not tell the shape of "the pond": the picture shows the spot where it is, and may not show it']);
+  }
+  for (const [x0, sees, note] of [[30, 'nothing', /^"the pond" is not in the picture: "the old wall" stands in between; without --from[^;]*$/], [51, undefined, /^the page does not tell the shape of "the pond": [^;]*; part of that spot lies behind "the old wall"$/]]) {
+    pageOf({ 'q.1': { name: 'the pond', outline: ring(40, 40, 60, 60) }, 'w.1': { name: 'the old wall', boxes: [[x0, 0, 64, 70, 9, 64.2]] } });
+    const pond = await look({ name: 'the pond', stand: [50, 70] });
+    assert.equal(pond.sees, sees); assert.match(pond.note, note);
+  }
+  const { 'b.1': _bed, ...empty } = house;
+  pageOf(empty);
+  const bedroom = await look({ name: 'bedroom' });
+  assert.ok(['all', 'part'].includes(bedroom.sees) && !/shape/.test(bedroom.note ?? '') && bedroom.size_m === undefined, JSON.stringify(bedroom));
+  // a room's size is its floor's, whatever stands in it, seen by a person or not
+  for (const of of [empty, house]) for (const eyes of [true, false]) {
+    pageOf(of);
+    const seen = await look({ name: 'bedroom', eyes });
+    assert.deepEqual([seen.ok, seen.room_m, seen.size_m, /shape/.test(seen.note ?? '')], [true, [7.6, 5.6], undefined, false], JSON.stringify(seen));
+  }
+  pageOf({ 's.1': bench, 'w.1': { name: 'the old\nwall', boxes: [[-6, 0, 2, 6, 3, 2.2]] }, 'p.1': { name: 'Ada', soul: 's1' } });
   const hidden = await look({ stand: [0, 5] });
   assert.deepEqual([hidden.stands.at, hidden.far_m, hidden.sees, hidden.in_between], ['0,5', 5, 'nothing', [{ id: 'w-1', name: 'the old wall' }]]);
   assert.match(hidden.note, /bench 1 is not in the picture: "the old wall" stands in between/);

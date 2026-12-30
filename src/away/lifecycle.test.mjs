@@ -195,7 +195,7 @@ test('queue disappearance alone never completes a review; authoritative confirma
 });
 test('a scheduler-launched turn finds node and the owner PATH saved at away on, not the scheduler minimal PATH', async (t) => {
   const f = fixture(t);
-  const on = await awayCommand(['on', '--harness', 'codex'], { ...f, script: 'cli.mjs', env: { PATH: ['/owner/tools', '/usr/bin'].join(delimiter) }, resolveHarness: () => '/owner/tools/codex', install: async () => ({ platform: 'darwin' }) });
+  const on = await awayCommand(['on', '--harness', 'codex', '--model', 'default'], { ...f, script: 'cli.mjs', env: { PATH: ['/owner/tools', '/usr/bin'].join(delimiter) }, resolveHarness: () => '/owner/tools/codex', install: async () => ({ platform: 'darwin' }) });
   assert.equal(on.ok, true);
   let seen;
   const spawnAgent = (_file, _args, opts) => { seen = opts.env; const c = new EventEmitter(); setImmediate(() => { c.emit('spawn'); c.emit('exit', 0); }); return c; };

@@ -465,7 +465,10 @@ function walkOf(copy) {
 
 /** The full names of the creator's own kinds (#3697) the copy holds: field 1 of each `souls:kind` node at a root. */
 export function definedNames(copy, read = (h) => { const bytes = copy.record(h); return bytes ? decode(bytes) : null; }) {
-  const out = new Set();
+  return new Set([...definedKinds(copy, read)].map(([full]) => full));
+}
+/** Those kinds as they come: `[full name, its node's fields]`. */
+function* definedKinds(copy, read) {
   for (const h of Object.values(JSON.parse(copy.roots()))) {
     const root = read(h);
     if (!root) continue;
@@ -473,10 +476,21 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
       const m = read(c);
       if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
       const f = fieldsButGround(copy, m), full = f.get(1) ?? f.get(1n);
-      if (typeof full === 'string' && plainWord(full) === full) out.add(full);
+      if (typeof full === 'string' && plainWord(full) === full) yield [full, f];
     }
   }
-  return out;
+}
+// The kinds of a creator whose rooms' names were read, by copy: a full name is one record for good.
+const ROOMS_READ = new WeakMap();
+/** soulsimulation/soulsimulation#11540: a house of a creator's own kind has rooms, whose records hold their names by hash alone.
+ *  The world tells only the names it was seeded with, so these are read where the creator said them, in the kind's record. */
+function namesOfRooms(copy, full, fields) {
+  const read = ROOMS_READ.get(copy) ?? new Set(), record = fields.get(2) ?? fields.get(2n);
+  if (read.has(full) || !(record instanceof Uint8Array)) return;
+  ROOMS_READ.set(copy, read.add(full));
+  try {
+    nameRooms(copy, JSON.parse(new TextDecoder().decode(record)));
+  } catch { /* a record this client cannot read names nothing */ }
 }
 
 /** Tells the copy the names of the rooms of a house of the kind that `record` describes, by their hashes, which is all a room's own
@@ -540,7 +554,9 @@ export function rowsOf(copy) {
     if (!d) { const bytes = copy.record(hash); if (!bytes) return null; fresh.set(hash, (d = decodedOf(decode(bytes, { kept: true })))); }
     return d;
   };
-  const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');
+  const own = new Set();
+  for (const [full, fields] of definedKinds(copy, (h) => read(h)?.m ?? null)) { own.add(full); namesOfRooms(copy, full, fields); }
+  const ownKey = [...own].sort().join(' ');
   // a kind defined or undone changes only the rows of its own things (`nodeOf`'s entry): a scene that brings one kept Eden's daemon reading for 0.2 s
   const same = !was || was.ownKey === ownKey, owned = (n) => { const full = String(n.d.m.get(2)); return own.has(full) === was.own.has(full); };
   const walk = (renames, prev) => {
@@ -831,6 +847,13 @@ export const posesOf = byRoots((copy) => {
   for (const n of ROWS.get(copy).nodes.values()) out.set(n.row.id, (n.place ??= placeOf(n.d.m)));
   return out;
 });
+/** How fast body `id` moves, µm/s, as the last motion the world wrote for it says (its record's field 8, whose 6 is its
+ *  velocity): 0 for one that stands or has none. */
+export function speedOf(copy, id) {
+  rowsOf(copy);
+  for (const n of ROWS.get(copy).nodes.values()) if (n.row.id === id) { const v = n.d.m.get(8)?.get?.(6); return Array.isArray(v) ? Math.hypot(...v.map(Number)) : 0; }
+  return 0;
+}
 function placeOf(m) {
   const still = m.get(7) instanceof Map, p = (still ? m.get(7) : poseOf(m))?.get(2);
   return {

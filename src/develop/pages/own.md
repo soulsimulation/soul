@@ -26,4 +26,4 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
   `<bin>` is what `node v2/tools/dev/engine-build.mjs --env`, in the sources, prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
 - **To another world at home, or a friend's:** `develop guide bench`. To soul.game: `develop guide yours`.
 
-**With code:** weather by a rule, `develop guide addon`; another gravity: `develop guide engine`.
+**With code:** weather or pace by a rule, `develop guide addon`; another gravity: `develop guide engine`.

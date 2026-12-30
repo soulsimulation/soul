@@ -135,6 +135,8 @@ test('A3: the first command is the pairing call, alone; the one fetch follows it
   // every command's shape is src/cli/shape.test.mjs's check, on this page too; the stamps add none (A2 above)
   const blocks = [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map((m) => m[1].trim());
   assert.deepEqual(blocks, [`${SHAPE} pair <world> --name "<Name>" --wait`]);
+  // soulsimulation/soulsimulation#11909: the page's mark goes with the call, in quotes (a shell reads a bare `?`)
+  assert.ok(page.includes('- This page\'s address ends in `?for=…`: write `pair "<world>?for=…"`'), 'the mark of the page the text came from');
   assert.ok(page.includes(`\`${FETCH}\``), 'the one fetch, once on a computer');
   assert.ok(page.indexOf(FETCH) > page.indexOf(blocks[0]), 'the fetch comes after the call, for a computer with no client');
   assert.deepEqual([...page.matchAll(/\bnode\s+(\S+)/g)].map((m) => m[1]).filter((f) => f !== '~/.souls/soul.mjs'), [], 'one program, one place');

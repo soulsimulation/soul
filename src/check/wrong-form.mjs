@@ -11,7 +11,7 @@
 import { askable, cardWordsOf, givesOf, hit, tokensOf, verbsOf } from '../find/find.mjs';
 import { oneOfName } from '../find/exact.mjs';
 import { saidId } from '../find/said-id.mjs';
-import { nearActs, offersOf } from './offers.mjs';
+import { CARRIER_VERBS, nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { calledWithPlace, namedOn } from './named-on.mjs';
 import { eachGround, isArea, notOpen } from './area-named.mjs';
@@ -373,9 +373,10 @@ function matched(verb, words, ctx) {
   // Named by these words is another thing than the one found for this act: that thing, or nothing (`needsAnId` says why)
   const named = form === 'walk' || !a?.found?.length ? [] : namedInstead(verb, words, a.found[0], ctx), theOne = named.filter((r) => r.can);
   if (named.length && theOne.length !== 1) return null;
-  // of several the words fit equally, the one alone that can be carried ("grab a cup" beside a cup's picture)
+  // of several the words fit equally, the one alone that can be carried ("grab a cup" beside a cup's picture); and the nearest where
+  // the act is what gives it (find's `act`): a cup of coffee is the same from any counter (soulsimulation/soulsimulation#12044)
   const able = onAny && a?.tied && a.tied <= a.found.length ? a.found.slice(0, a.tied).filter((r) => canBeDone(form, r, ctx)) : [];
-  const row = theOne[0] ?? (form === 'walk' ? ownBefore(words, a, nearestOf(a)) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0]);
+  const row = theOne[0] ?? (form === 'walk' ? ownBefore(words, a, nearestOf(a)) : a?.tied ? (able.length === 1 ? able[0] : a.found[0].act?.startsWith(`${form}:`) ? a.found[0] : null) : a?.found?.[0]);
   if (!row || (!theOne.length && a.unmatched?.length) || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   // "walk-north-avenue-tree-3" is a path here, and no walk goes to one by its name: the tree beside it is another thing. What stands in the one named is meant with it.
@@ -613,7 +614,8 @@ function notThere(verb, words, rows, too = '') {
 function namedCannot(verb, words, named, ctx) {
   const can = named.filter((r) => r.can).slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres, dir: r.dir }));
   if (can.length) return Object.assign(helped('act-needs-an-id', `${verb}:${words} names ${can.length} things, so nothing was sent; send one: ${line(can)}`, can, 'intent.not-a-form-on-a-node'), { named: true });
-  const [{ id, name }] = named, row = ctx.rows.get(id), entry = ctx.kinds[row?.entry ?? row?.kind];
+  const [{ id, name }] = named, row = ctx.rows.get(id), entry = ctx.kinds[row?.entry ?? row?.kind], ridden = ridersAct(snakeOf(verb), id, ctx);
+  if (ridden) return Object.assign(ridden, { message: `nothing was sent: ${ridden.message}`, named: true });
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const its = tokensOf(words), other = offeringIt(words, snakeOf(verb), ctx).find((r) => r.soul === undefined && (ctx.rows.get(r.id)?.parent === id || its.every((w) => hit(w, tokensOf(r.name)))));
   const also = other ? [{ act: `${verb}:${other.id}`, name: other.name }] : [];
@@ -661,6 +663,20 @@ export function missingColon(verb, rest, ctx) {
   return helped('act-missing-colon', `${verb} and its thing are one word, ${one}, with an id, not "${words.join(' ')}"${said(acts)}`, acts);
 }
 
+/** Whether what `row` is goes on a course: a boat, a balloon, a train. */
+const goes = (row, entry) => Boolean(row?.moving || entry?.vehicle || entry?.ride);
+/** soulsimulation/soulsimulation#12049: `stop`, `steer` or `land` of a thing that goes: its own act for whoever rides in it (`carrier:stop:<id>`), and the act
+ *  that takes a seat in it first for one who does not. Null for any other act, or where nobody aboard has it (a train on its line). */
+function ridersAct(form, id, ctx) {
+  const row = ctx.rows.get(id), entry = ctx.kinds[row?.entry ?? row?.kind], name = row?.name ?? id;
+  if (!CARRIER_VERBS.includes(form) || !goes(row, entry)) return null;
+  const all = offersOf(id, entry, { moving: true, unreached: unreachedForms(ctx.unreached, id) }), its = all.find((o) => o.name === form && o.act.startsWith('carrier:'));
+  if (!its) return null;
+  const board = ctx.me?.parent === id ? null : all.find((o) => (entry?.forms?.[o.form]?.effects ?? []).some((x) => x?.change === 'reparent' && x.what === 'actor')) ?? all.find((o) => o.name === 'sit');
+  const act = its.usage.replace(/^act /, ''), acts = [...(board ? [{ act: board.act, name }] : []), { act, name }];
+  return helped('act-not-offered', `to ${form} ${nameSaid(name)} is for whoever rides in it${row.moving ? '' : ', once it goes'}: ${act}${board ? `; to get in first, ${board.act}` : ''}`, acts, 'bad_input');
+}
+
 /** `<form>:<id>` whose thing offers no such form: the thing's own acts near it (souls#8884, `nearActs`: a lamp's
  *  `turn_off` for `switch_off`), then the nearest things that do offer it. With neither there is no "try": the thing's
  *  other offers are named as what it offers, never as the act that was meant (soulsimulation#9749); and a Soul with no
@@ -678,7 +694,10 @@ export function notOffered(form, id, ctx) {
       code: 'act-not-offered', reason: 'bad_input', try: { command: cmds[0], name }, ...(acts.length > 1 ? { choices: acts } : {}) });
   }
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
-  const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
+  const ridden = ridersAct(form, id, ctx);
+  if (ridden) return ridden;
+  // to stop a train is not to stop a piano: of a thing that goes, no other thing is meant
+  const elsewhere = CARRIER_VERBS.includes(form) && goes(row, entry) ? [] : actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
   const near = nearActs(own, form, entry, ctx.kinds), offers = offersNo(name, form, own);
   const mine = (o) => ({ act: o.act, name });
   const acts = [...near.map(mine), ...elsewhere, ...own.filter((o) => !near.includes(o)).map(mine)].slice(0, CHOICES_MOST);

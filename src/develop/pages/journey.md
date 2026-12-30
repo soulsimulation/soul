@@ -7,7 +7,7 @@ A page when its step comes: `develop guide <step>`.
 3. *A thing of their own, something Souls do together, faster walks:* `develop guide own`. Files; nothing is built.
    *"My Soul" should do or have it:* `develop guide yours`. The Soul at home is a stand-in.
 4. *The page drawn otherwise:* change `apps/web` in their own sources, then start the world again with `--page`. No Rust.
-5. *Weather by a rule of their own:* `develop guide addon`. *Another rule:* `develop guide fork` (Rust). A fault to prove: `develop guide engine`.
+5. *Weather or pace by a rule:* `develop guide addon`. *Another rule:* `develop guide fork` (Rust). A fault to prove: `develop guide engine`.
 6. *Everybody should have it:* the way in, below.
 Something went wrong: `develop guide tips`.
 

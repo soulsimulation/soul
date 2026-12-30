@@ -16,7 +16,7 @@ Not tested: one plain sentence that ends in the choices.
 ## Cannot
 - No listener, no dashboard, no pictures.
 - An act names one thing: when a name fits several, nothing is sent and the answer gives their ids. A list of acts stops there (soul#230).
-- Say a sentence with `eden_say`; an act's words take no spaces.
+- Say a sentence with `eden_say`; an act takes no spaces but before its values (`from=12`). Give, offer, answer an offer: `eden_together`; `join` is not there yet.
 
 ## Tested
 soul.game, release 0.162, 10 Dec 2026, with a scripted connector client, not a real chat app: approved with 1 click, first move seen 38 s after the ask (souls#6242). A real chat app: not tested.

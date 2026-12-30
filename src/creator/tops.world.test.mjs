@@ -3,7 +3,7 @@
 // The creator uploads a model built here from boxes (a 3 m deck 0.3 m high and a block whose top is 0.9 m up), defines
 // a kind of it with `define --tops` and places one: the god is told the block's top is too high, and the seeded Soul
 // walks onto the deck's floor and stands on its top. The same record defined without --tops (as today) gives its thing
-// no floor. Set aside in tools/test.mjs (AWAY) while the world gives a god-defined kind's floors no floor node. Run as places.world.test.mjs is run (the kit's world programs and assets-check, or
+// no floor. Run as places.world.test.mjs is run (the kit's world programs and assets-check, or
 // WORLDD, GATEWAYD, TESTWORLD, ASSETS_CHECK and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder under
 // the OS temp dir.
 
@@ -151,5 +151,7 @@ test('A1, A2: a model uploaded and defined with --tops: its 0.9 m top is told to
   const on = await waitFor(() => { const p = cli(GOD, godHome, ['describe', bodyId]).at; return Math.abs(p[1] - 0.3) <= 0.02 ? p : null; }, 10_000)
     .catch(() => assert.fail(`the Soul stands at ${cli(GOD, godHome, ['describe', bodyId]).at}, not on the deck's top (0.3 m)`));
   console.log(`the Soul stands on the deck at ${on} m`);
-  assert.ok(Math.abs(on[0] - (12 + DECK_X)) <= 1.5 && Math.abs(on[2] - 6) <= 1.5, `on the deck: ${on}`);
+  // a body on a floor gives its place in the frame of the thing that holds the floor
+  assert.ok(cli(GOD, godHome, ['describe', bodyId]).in.some((p) => p.id === deck), 'on the deck\'s own floor');
+  assert.ok(Math.abs(on[0] - DECK_X) <= 1.5 && Math.abs(on[2]) <= 1.5, `on the deck: ${on}`);
 });

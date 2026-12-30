@@ -100,6 +100,16 @@ test('groups: a group stands, turns and repeats as one, groups in groups; a part
   assert.deepEqual(parts(box({ at: [0.5, 1, 0], role: 'door', pivot: [0, 1, 0], repeat: { n: 2, step: [4, 0, 0] } })).map((s) => s.pivot), [[0, 1000, 0], [4000, 1000, 0]]);
 });
 
+test('a kind in a selector is sent without its revision, by which the world finds nothing, and the answer says so', () => {
+  const record = (kind) => ({ format: 'souls-entry/1', kind: 'mine:rack', owner: 'thing', forms: { hang: { takes: { lantern: { type: 'thing', select: { of: 'things', kind, in: 'held' } } } } } });
+  const { entry, said: words } = definitionOf('define', [JSON.stringify(record('mine:lantern@12204215'))]);
+  assert.deepEqual(JSON.parse(entry), record('mine:lantern'));
+  assert.match(words, /read as mine:lantern, without the part after @/);
+  assert.equal(definitionOf('define', [JSON.stringify(record('mine:lantern'))]).said, undefined);
+  const two = definitionOf('define', [JSON.stringify(record(['mine:lantern@12204215', 'eden:lamp']))]);
+  assert.deepEqual([JSON.parse(two.entry), /read as mine:lantern, without/.test(two.said)], [record(['mine:lantern', 'eden:lamp']), true], 'and in a list of kinds');
+});
+
 test('a record repeats in its own units; what has no repeat is sent byte for byte; the answer says how many were written out', () => {
   const shapes = [{ kind: 'box', at: [0, 1000, 0], size: [150, 100, 100], tint: 'a', repeat: { n: 24, ring: 600, about: 'z', start: 90_000 } }, { kind: 'box', at: [0, 0, 0], size: [100, 100, 100] }];
   const record = { format: 'souls-entry/1', kind: 'mine:wheel', owner: 'thing', geometry: { bounds_mm: [1500, 1800, 200] }, looks: { shape: { shapes } } }, text = JSON.stringify(record);

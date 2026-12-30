@@ -1,5 +1,5 @@
 # god help own-things
-When: a fan, a platform, a stand to copy.
+When: a fan, platform, stand to copy.
 
 Each is whole and was run as it stands: save it, `node ~/.souls/soul.mjs god define fan.json --place --at 3,4`. A larger one,
 its seat and every word of it: `help acts`. Lengths are whole mm, `y` 0 the ground, `+z` the front.
@@ -38,7 +38,7 @@ it turning yet.
 
 A body goes up `stairs` (from the foot to the top, `[x, z]`) onto a `floors` at the same height, and keeps 0.35 m from its
 edge. What is drawn is not walked on by itself, and the steps are drawn too. `solids_mm` ends just under the floor.
-On open ground a floor up to 0.44 m needs no stairs.
+A floor up to 0.43 m needs no stairs. Ladders: `help ways`.
 A Soul goes up by the floor's id: its own `find` names it `top of <the thing>`, then `act walk:<that id>`. By the thing's id
 it ends beside it.
 

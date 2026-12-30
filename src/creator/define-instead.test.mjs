@@ -77,6 +77,11 @@ test('one that stands on another of them, both changed: put again on no thing th
   assert.deepEqual([sent[0].ops[4].atUm, sent[0].ops[4].support], [[0, 1e6, 0], undefined]);
 });
 
+test('how worn and overgrown it is stays with the thing', async () => {
+  const { said, sent } = await run('1-7', [thing('1-7', OLD, '1-1', at(0, 0, 0), { 175: [40, 60] }), defined(1000)]);
+  assert.deepEqual([said.ok, sent[0].ops[2].fields[175], said.not_kept], [true, [40, 60], undefined]);
+});
+
 test('something changed since the export: read and planned again, never placed twice; what it did by itself is said', async () => {
   const table = thing('1-7', OLD, '1-1', at(0, 0, 0), { 114: { map: [[3, 1]] } }), cup = thing('1-20', 'eden:cup@1', '1-7', at(0, 1, 0)), reads = [[table, cup], [table]];
   let k = 0;

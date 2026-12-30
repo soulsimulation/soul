@@ -70,11 +70,13 @@ test('into a new world: the root and the one ground are matched, their differing
     node(`${S}-4`, 'eden:chair@1', `${S}-3`, { 9: [{ id: `${S}-2` }, 1] }),
   ]);
   file.nodes[0].fields[89] = 'souls:dusk';
+  file.nodes[0].fields[176] = [['mood:horizon', 0xff9ab0]]; // soulsimulation/soulsimulation#11569: a world's own colours go with it
   file.nodes[1].fields[25] = [[0, 0, { hex: '02' }, { hex: '01' }]];
+  file.nodes[1].fields[177] = [['ground:base', 0x9c3b22]];
   const plan = importOf(file, world(T));
   const edits = drain(plan);
   // The palette and the tiles (sets), then one edit per level: house, floor, chair.
-  assert.deepEqual(edits[0].map((o) => [o.op, o.node, o.field]), [['set', `${T}-0`, 89], ['set', `${T}-1`, 25]]);
+  assert.deepEqual(edits[0].map((o) => [o.op, o.node, o.field]), [['set', `${T}-0`, 89], ['set', `${T}-0`, 176], ['set', `${T}-1`, 25], ['set', `${T}-1`, 177]]);
   assert.deepEqual(edits.slice(1).map((ops) => ops.map((o) => o.op)), [['place'], ['place', 'set'], ['place']]);
   const [house, floor, chair] = edits.slice(1).map((ops) => ops[0]);
   assert.equal(house.in, `${T}-1`);

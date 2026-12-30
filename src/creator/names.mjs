@@ -239,7 +239,7 @@ export function resolvedRows(batch, plan) {
  * read only): nothing is sent to the world. Each break and each op that resolved to nothing is a line given to `print`;
  * → the summary: counts and bytes, `ok: false` on an error.
  */
-export async function namesCheck({ file = null }, ask, print) {
+export async function namesCheck({ file = null }, ask, print, records = {}) {
   let rows = null, unresolved = [];
   if (file) {
     const { SCHEMA, liftOf, planOf } = await import('./named.mjs');
@@ -261,7 +261,7 @@ export async function namesCheck({ file = null }, ask, print) {
       if (d.ok === false) return d;
       kinds = d.kinds ?? {};
     }
-    ({ rows, unresolved } = resolvedRows(batch, planOf(batch, world, lift, kinds)));
+    ({ rows, unresolved } = resolvedRows(batch, planOf(batch, world, lift, kinds, undefined, undefined, records)));
   }
   const said = await ask({ op: 'names', ...(rows ? { rows } : {}) });
   if (!Array.isArray(said.breaks)) return said;

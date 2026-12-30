@@ -71,12 +71,20 @@ test('A2: over a limit is refused here, with the limit and the file\'s own numbe
   assert.equal(overLimit(glbFacts(sayingGlb({ triangles: 80_000, side: 2048 }))), null, 'at the limit is within it');
 });
 
-test('without --like: solid scenery with a card, its box the model\'s', () => {
+test('without --like: solid scenery with a card, its walk box what stands in the way', () => {
   const { record } = fitRecord({ kind: 'mine:post', facts: glbFacts(boxesGlb(LAMP)) });
-  assert.deepEqual(record.geometry, { bounds_mm: [300, 1500, 300], solids_mm: [[0, 0, 150, 150, 0, 0, 1500]] });
+  assert.deepEqual(record.geometry, { bounds_mm: [300, 1500, 300], solids_mm: [[0, 0, 20, 20, 0, 0, 1500]] }, 'its pole: one steps over its foot');
   assert.equal(record.card.text, 'card');
   assert.match(record.text.card, /post/);
   assert.equal(record.forms, undefined);
+});
+
+test('one walks through an arch of one\'s own: its record has two posts, not one closed box', () => {
+  const facts = glbFacts(boxesGlb([[-2, 0, -0.4, -1.2, 3, 0.4], [1.2, 0, -0.4, 2, 3, 0.4], [-2, 2.6, -0.4, 2, 3.4, 0.4]])), { record } = fitRecord({ kind: 'mine:arch', facts });
+  assert.deepEqual(record.geometry.solids_mm.sort((a, b) => a[0] - b[0]), [[-1600, 0, 400, 400, 0, 0, 3400], [1600, 0, 400, 400, 0, 0, 3400]]);
+  assert.match(record.text.card, /between its parts too\.$/);
+  // what the client can't read inside stays closed
+  assert.equal(fitRecord({ kind: 'mine:arch', facts: { ...facts, solids: null } }).record.geometry.solids_mm.length, 1);
 });
 
 test('--like a chair: its forms and state, the seat at the model\'s own height, its stand point out in front', () => {
@@ -288,6 +296,36 @@ test('a model that moves and fits is told to go on moving, and which of its move
   assert.match(await adopted(['Walk', 'idle', 'Run']), /plays "idle" over and over, one of its 3: the one called "Idle", else "Swim" or "Fly", else the first\.$/);
   assert.match(await adopted(['Walk', 'Run']), /plays "Walk" /);
   assert.match(await adopted(['Walk', 'Fly']), /plays "Fly" /, 'the page takes these two for a rest');
+});
+
+test('a house on a plinth: its steps are written as a stair and its level as one floor, where the world measured one; other tops are told too high', async () => {
+  const home = join(dir, 'plinth', '.souls'), file = join(dir, 'house.glb'); mkdirSync(home, { recursive: true });
+  // A plinth of 0.51 m with two steps before it, one post and a roof on it.
+  writeFileSync(file, boxesGlb([[-5, 0, -4.3, 5, 0.51, 3.7], [-0.9, 0, 3.7, 0.9, 0.34, 4], [-0.9, 0, 4, 0.9, 0.17, 4.3], [-4, 0.51, -4, -3.8, 3, -3.8], [-5, 3, -4.3, 5, 3.2, 3.7]]));
+  const row = (top_mm, size_mm, at_mm) => ({ top_mm, size_mm, at_mm }), roof = row(3200, [9900, 7800], [0, -300]);
+  const adopted = async (floors, higher) => runAdopt({ file, kind: 'mine:house' }, { home, ask: standIn({ ok: true, hash: HASH, state: 'allowed', format: 'glb', tops: { version: 1, floors, higher } }).ask, library: [], keepUpload, withTops });
+  const stair = { from_mm: [0, 4300], to_mm: [0, 3700], bottom_mm: 0, top_mm: 510, width_mm: 1800 }, floor = row(510, [10_000, 8000], [0, -300]);
+  // As the world measures it: in one piece, or a strip at a time.
+  for (const its of [[row(510, [9900, 7800], [0, -300])], [row(510, [4950, 7800], [-2475, -300]), row(510, [4950, 7800], [2475, -300])]]) {
+    const said = await adopted([], [...its, roof]), g = said.record.geometry;
+    assert.deepEqual([g.floors, g.stairs, said.floors_written], [[floor], [stair], 1]);
+    assert.deepEqual(said.not_written.map((r) => [r.code, r.top]), [['walk.top-too-high', 3.2]], 'the stair leads to its floor, not to the roof');
+    assert.ok(!g.solids_mm.some((b) => b[1] + b[3] > 3800), 'and no box stands on it');
+    assert.match(said.steps, /one goes up them to its floor at 0\.51 m/);
+  }
+  // Without steps the same level stays too high, and one of 0.3 m is one floor, whatever strips it comes in.
+  const level = (top) => boxesGlb([[-5, 0, -4, 5, top, 4], [-4, top, -3.6, -3.8, 3, -3.4]]);
+  writeFileSync(join(dir, 'high.glb'), level(0.51));
+  writeFileSync(join(dir, 'low.glb'), level(0.3));
+  const bare = async (name, floors, higher) => (await runAdopt({ file: join(dir, `${name}.glb`), kind: `mine:${name}` }, { home, ask: standIn({ ok: true, hash: HASH, state: 'allowed', format: 'glb', tops: { version: 1, floors, higher } }).ask, library: [], keepUpload, withTops }));
+  const high = await bare('high', [], [row(510, [9900, 7800], [0, 0])]);
+  assert.deepEqual([high.record.geometry.floors, high.record.geometry.stairs, high.not_written.map((r) => r.top), high.steps], [undefined, undefined, [0.51], undefined]);
+  const low = await bare('low', Array.from({ length: 10 }, (_, i) => row(300, [900, 7000], [-4500 + i * 1000, 0])), []);
+  assert.deepEqual([low.record.geometry.floors, low.record.geometry.stairs, low.floors_written], [[row(300, [10_000, 8000], [0, 0])], undefined, 1]);
+  // Nobody has headroom there, says the world: then its steps are what they were, a box.
+  const none = await adopted([], [roof]);
+  assert.deepEqual([none.record.geometry.floors, none.record.geometry.stairs, none.steps], [undefined, undefined, undefined]);
+  assert.ok(none.record.geometry.solids_mm.some((b) => b[0] === 0 && b[1] === 3850 && b[6] === 340));
 });
 
 test('A2, A3 at the command: refused before anything is sent or saved', () => {

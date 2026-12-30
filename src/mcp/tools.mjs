@@ -15,7 +15,14 @@ import { RESOLVE_LIMIT, RESOLVE_MOST } from '../find/resolve.mjs';
 
 /** `wait` is capped as today's endpoint caps it: a host's HTTP call should end inside a minute. */
 export const WAIT_MOST_S = 55;
-const VERB = /^(?!--)\S{1,100}$/;
+/** One verb of a list: `<verb>:<thing>`, and after it the values its offer asks for, each `<name>=<value>`. */
+const VERB = /^(?!--)\S{1,100}(\s+[a-z][a-z0-9_]*=\S+)*$/i;
+/** A command's words as a shell reads them: a part in quotation marks that starts a word is one word. */
+const wordsOf = (line) => [...line.matchAll(/(?:"([^"]*)"|“([^”]*)”)(?=\s|$)|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+/** What Souls do with each other, each a command of its own (`help together`), and the options those commands take. Each is
+ *  one request of the daemon's; `join` is many with a walk between (`../together/join.mjs`), which the command line runs. */
+const TOGETHER = Object.freeze(['give', 'together', 'follow', 'converse']);
+const TOGETHER_OPTIONS = new Set(['--to', '--gap', '--private', '--aloud']);
 const WORD = /^(?!--)\S+$/;
 
 export const TOOLS = Object.freeze([
@@ -43,11 +50,11 @@ export const TOOLS = Object.freeze([
     op: 'act', title: 'Act',
     description: 'Do one thing: a ranked list of verbs, best first; the first that can be done is done, the rest are its fallbacks. An ambiguous name refuses the whole list: nothing is sent and no fallback is tried. Choose an id from the answer and send it. Sent once, even if you retry the call.',
     input: {
-      verbs: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'string', minLength: 1, maxLength: 100 }, description: 'One to five verbs, best first.' },
+      verbs: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'string', minLength: 1, maxLength: 300 }, description: 'One to five verbs, best first; a verb\'s own values follow it: "move_white:<id> from=12 to=28".' },
       for: { type: 'string', minLength: 1, maxLength: 100, description: 'The id of your owner\'s message this act serves: the act\'s end closes that message.' },
     },
     required: ['verbs'], readOnly: false,
-    argv: ({ verbs, for: serves }) => ['act', ...(serves === undefined ? [] : ['--for', serves]), ...verbs],
+    argv: ({ verbs, for: serves }) => ['act', ...(serves === undefined ? [] : ['--for', serves]), ...verbs.flatMap((v) => v.trim().split(/\s+/))],
   },
   {
     op: 'wait', title: 'Wait',
@@ -98,6 +105,14 @@ export const CHAT_TOOLS = Object.freeze([
     },
     required: ['words'], readOnly: false,
     argv: ({ words, to, shout }) => ['say', ...(shout ? ['--shout'] : []), ...(to === undefined ? [] : ['--to', to]), words],
+  },
+  {
+    // The rest of a harness's commands that take two: with eden_act alone a chat app could pick a cup up and never hand it over.
+    op: 'together', name: 'eden_together', title: 'Together',
+    description: 'What you do with another Soul, as one command. Hand over: `give <thing id> --to <name>`. Offer something for two or more: `together offer <word> <name>` (hug, handshake, dance-together, partner-dance, hold-hands; `together kinds` lists all). Offered to you: `together accept <id>` or `together decline <id>`, a thing `give accept <id>` or `give decline <id>`; end it: `together leave <id>`. Walk behind: `follow <name>`. Talk in turns: `converse start <name> "<words>"`, `converse say <id> "<words>"`. A `try` or a command in an answer that starts with one of these words goes here.',
+    input: { command: { type: 'string', minLength: 4, maxLength: 700, description: 'The command, such as "give <thing id> --to Wren".' } },
+    required: ['command'], readOnly: false,
+    argv: ({ command }) => wordsOf(command),
   },
   {
     op: 'pending', name: 'eden_messages', title: 'Messages',
@@ -165,7 +180,13 @@ export function requestFor(name, args = {}) {
   // A word or verb the thin command would read as one of its options is refused, so the request stays the same.
   if ((t.op === 'find' || t.op === 'resolve') && !args.words.trim().split(/\s+/).every((w) => WORD.test(w))) return { refused: 'words: no word may start with --' };
   if (t.op === 'inspect' && !WORD.test(args.id)) return { refused: 'id: a thing\'s id, one word' };
-  if (t.op === 'act' && !args.verbs.every((v) => VERB.test(v))) return { refused: 'verbs: no spaces, and none may start with --' };
+  if (t.op === 'act' && !args.verbs.every((v) => VERB.test(v))) return { refused: 'verbs: no spaces but before a value (<name>=<value>), and none may start with --' };
+  if (t.op === 'together') {
+    const words = wordsOf(args.command);
+    if (!TOGETHER.includes(words[0])) return { refused: `command: starts with one of ${TOGETHER.join(', ')}` };
+    const odd = words.find((w) => w.startsWith('--') && !TOGETHER_OPTIONS.has(w));
+    if (odd) return { refused: `command: only the options ${[...TOGETHER_OPTIONS].join(', ')}` };
+  }
   if (t.op === 'act' && args.for !== undefined && !WORD.test(args.for)) return { refused: 'for: a message id, one word' };
   if (t.op === 'ack' && !WORD.test(args.id)) return { refused: 'id: a message id, one word' };
   if (t.op === 'ack' && args.reply.trim().startsWith('--')) return { refused: 'reply: may not start with --' };
@@ -173,8 +194,8 @@ export function requestFor(name, args = {}) {
   if (t.op === 'say' && args.to !== undefined && args.to.trim().startsWith('--')) return { refused: 'to: may not start with --' };
   // News is the home's, not the daemon's: the endpoint reads it for the session (sessions.mjs `news`).
   if (t.op === 'news') return { home: 'news', op: t.op };
-  const { req, refused } = requestOf(t.argv(args));
-  return refused ? { refused } : { req, op: t.op };
+  const { req, refused, detail } = requestOf(t.argv(args));
+  return refused ? { refused: detail ? `${refused}: ${detail}` : refused } : { req, op: t.op };
 }
 
 // --- The discovery card (carried from tools/world-launcher/mcp-card.mjs, #897) --------------------------------------
@@ -186,7 +207,7 @@ export function mcpServerJson({ origin, base = '', version = '0.0.0' }) {
     $schema: MCP_SCHEMA,
     name: 'game.soul/world',
     title: 'Souls',
-    description: 'Run your Soul in a Souls world: look, find, resolve, inspect, act, wait, messages and news. One endpoint per world.',
+    description: 'Run your Soul in a Souls world: look, find, resolve, inspect, act, do things together, wait, messages and news. One endpoint per world.',
     // an exact semver: a release version as is, a build id as a prerelease of 0.0.0
     version: /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version) ? version : `0.0.0-${String(version).replace(/[^0-9A-Za-z.-]/g, '-') || 'dev'}`,
     websiteUrl: `${origin}${base}/docs/mcp`,

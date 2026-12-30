@@ -4,6 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { notLookedUp } from '../check/check.mjs';
 import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
 import { actWords, offersOf } from '../check/offers.mjs';
@@ -248,6 +249,25 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     assert.deepEqual(carrierParams(c).params, { 1: [100_000_000, 0], 2: 6_000_000 }, 'a place by its name is come to where there is room by it');
   }
   assert.throws(() => actsOf(['drive:the inn']), (e) => e.resolvable === true, 'a name is looked up on the current copy');
+  // The act before may have been the one that got in, and the copy not have it yet: an id or a point is refused for good only
+  // on the current copy too. One that can go goes at once.
+  const out = () => ({ ...driveCtx(), slotOf: () => null, wheelFree: () => true, me: { ...rows.get(id(1)), parent: id(9) } });
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx: out, findRows: () => [], findOne });
+  for (const [code, ...words] of [['drive-not-aboard', `drive:${id(3)}`], ['drive-not-aboard', 'drive:9,5'], ['drive-wrong-vehicle', `steer:${id(2)}`, `toward=${id(3)}`]]) {
+    assert.throws(() => actsOf(words), (e) => e.code === code && e.resolvable === true && notLookedUp(e, { age: 0, stale: true }).message.startsWith('the copy is not current, so who sits and stands where was not looked up (look --fresh): '), words.join(' '));
+    assert.throws(() => actsOf(words, { resolve: true }), (e) => e.code === code && !e.resolvable, `${words.join(' ')}, on the current copy`);
+  }
+  // the seat it had before is not the one it has: another seat than the wheel
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx: () => ({ ...driveCtx(), slotOf: () => 2, entryOf: (r) => (r.kind === 'eden:cart' ? { ...cart, slots: { ...cart.slots, side: cart.slots.seat } } : kinds[r.kind]) }), findRows: () => [], findOne });
+  assert.throws(() => actsOf([`drive:${id(3)}`]), (e) => /^drive-(passenger|wheel-free)$/.test(e.code) && e.resolvable === true && e.read === 'who sits and stands where');
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx, findRows: () => [], findOne });
+  for (const words of [[`drive:${id(3)}`], ['drive:9,5']]) assert.equal(actsOf(words)[0].this, id(2), words.join(' '));
+  assert.throws(() => actsOf(['drive:']), (e) => e.code === 'drive-where' && !e.resolvable, 'what no newer copy mends is said at once');
+  // still in the bus on the copy, though it got off and took the cart's wheel
+  const bus = { slots: { seat: cart.slots.seat }, forms: { board: {} }, ride: { line: { driver: 'seat', calls_at: ['eden:stop'] } } };
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx: () => ({ ...driveCtx(), entryOf: (r) => (r.kind === 'eden:cart' ? bus : kinds[r.kind]) }), findRows: () => [], findOne });
+  assert.throws(() => actsOf([`drive:${id(3)}`]), (e) => /^drive-(line|no-line)$/.test(e.code) && e.resolvable === true);
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx, findRows: () => [], findOne });
   // the form that only turns the wheel is answered done with the car still: no words send it, and no route of the client does
   for (const pre of ['', 'eden:', 'dev:', 'carrier:']) {
     assert.throws(() => actsOf([`${pre}steer:${id(2)}`]), (e) => e.code === 'drive-where', `${pre}steer alone`);

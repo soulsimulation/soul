@@ -426,4 +426,24 @@ test('an act that moved an amount says it on the waited row too, and one without
   const row = (receipt) => actEnd(async () => ({ ok: true, receipt: { ...seen({ answer: 'receipt' }).receipt, ...receipt } }), known, { sleep: async () => {} });
   assert.deepEqual((await row({ amounts })).amounts, amounts);
   assert.equal('amounts' in (await row({})), false);
+  assert.deepEqual((await row({ here: { at: [2, 3.1, 4], room: '"attic"' } })).here, { at: [2, 3.1, 4], room: '"attic"' });
+  assert.deepEqual((await row({ state: { coins: 5, lit: true } })).state, { coins: 5, lit: true });
+});
+
+// Getting up from a boat's seat was answered `done` while the world still carried the Soul over the water to where it stands.
+test('a rise waited for is over where the Soul stands, not where its move ends', async () => {
+  const world = (lands, landing) => {
+    let t = 0;
+    const ask = async () => ({ ok: true, receipt: { sequence: 4, answers: [{ answer: 'receipt' }], ...(t < lands ? { landing, carried: true } : {}) }, mail: [] });
+    return { ask, o: { now: () => t, sleep: async (ms) => { t += ms; } }, at: () => t };
+  };
+  const landing = 'getting off: the world is still taking you to where you will stand', sent = { ok: true, sequence: 4, sent: true };
+  const w = world(4000, landing), done = await actEnd(w.ask, sent, w.o);
+  assert.equal(done.phase, 'done');
+  assert.equal(done.landing, undefined);
+  assert.ok(w.at() >= 4000 && w.at() < 5000, `${w.at()} ms`);
+  // one the world never sets down ends the wait at its own length, and is not told as standing
+  const never = world(Infinity, landing), out = await actEnd(never.ask, sent, { ...never.o, ms: 10_000 });
+  assert.equal(out.landing, landing);
+  assert.ok(never.at() >= 10_000 && never.at() < 11_000, `${never.at()} ms`);
 });

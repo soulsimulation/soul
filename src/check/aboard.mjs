@@ -8,6 +8,7 @@
 // between two stops for somebody in its way, it says for whom, and from when a rider may get off there.
 import { idText } from '../brief/copy.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
+import { argWords } from '../daemon/ranked.mjs';
 import { readableDetail } from '../daemon/refusal.mjs';
 
 /** How far ahead it looks for a take-off or a return to the stop, world µs: a balloon's lap is a few minutes. */
@@ -101,11 +102,12 @@ function standsFor(rows, on) {
  * `courseAt` the replica's, `now` world µs. → `{id, name, atStop, takesOffInS?, backInS?}`: at its stop, how long until
  * it leaves; away, how long until it is back at its stop (null when not within LOOK_US). A line's says its stops too, and `mayLeave`: a rise gets off now.
  * `driver(row)`: the body that sits where `row` is driven from, or null. This Soul: it is told that it drives (`drives`).
+ * `noLine(row)`: why `row` stands that says nothing itself, a wagon (`no-line.mjs` `pulledBy`), or null.
  * Somebody else, and yet the line says nobody drives it (`alone`): they have its wheel and are `away`, by name.
  */
-export function aboardOf({ rows, me, courseAt, now, driver = null }) {
+export function aboardOf({ rows, me, courseAt, now, driver = null, noLine = null }) {
   const body = [...rows.values()].find((r) => r.id === me || r.soul === me), on = body?.parent ? rows.get(body.parent) : null;
-  const stands = standsFor(rows, on);
+  const stands = standsFor(rows, on) ?? noLine?.(on) ?? null;
   if (stands) return { id: on.id, name: on.name, line: true, atStop: true, mayLeave: true, stands };
   const a = onCourse(on, { courseAt, now, rows });
   const at = a?.line ? driver?.(on) : null;
@@ -126,7 +128,7 @@ function onLine(on, said, { here, first, secs, rows, stop }) {
   if (stop !== undefined) {
     const leaves = stands(here, stop) && !waits ? first((s) => s && !s.still) : null;
     const there = waits ? null : first((s) => stands(s, stop), leaves ?? undefined);
-    return { ...out, atStop: false, backInS: waits ? Math.max(waits.upToS ?? 0, AGAIN_S) : there === null ? null : secs(there) };
+    return { ...out, by: said.calls[stop]?.stop ?? null, atStop: false, backInS: waits ? Math.max(waits.upToS ?? 0, AGAIN_S) : there === null ? null : secs(there) };
   }
   if (atStop) {
     // One that waits says how long at most, not when it leaves; one that nobody drives does not leave.
@@ -275,10 +277,56 @@ export function nextReturn(row, { courseAt, now, rows, me }) {
  * souls#6442: the way forward from a refusal `boarding-frame-away` (getting on or off a thing away from its stop), for
  * act `again`, from `nextReturn`'s answer `a`: back within LOOK_US, a plan that waits until it is at its stop and sends
  * the act again (`try`); else `stop`, with who can change it.
+ *
+ * `walk`: what a Soul on the ground walks to first (`stopWalk`), null for one that is aboard. It walks there and then waits until a time,
+ * the one it is back at (a second more), so that it stands by it when it comes: waiting first and then walking, it missed a
+ * boat that rests for half a minute (soulsimulation/soulsimulation#9522).
+ *
+ * `args`: what the act was given (a seat by its name): it is sent again with all of it, or, where a command can't carry that as it
+ * is, not offered at all: without its seat it would be another act, and take any.
  */
-export function awayNext(a, again) {
+export function awayNext(a, act, { walk = null, real = Date.now(), args } = {}) {
+  const given = argWords(args), again = `${act}${given ?? ''}`;
+  if (given === null && (a?.words || a?.backInS != null)) return { why: `${a.words ? 'have it stand first' : `back in ${a.backInS} s`}: be by it then and send the same again, with all you gave it` };
   // One that is driven has no stop to come back to: any rider may have it stand, and then gets off (soulsimulation/soulsimulation#4932).
   if (a?.words) return { try: `plan 'act carrier:stop:${a.id}' 'act ${again}'` };
+  if (a?.backInS != null && walk) {
+    const there = new Date(Math.ceil(real / 1000 + a.backInS + 1) * 1000).toISOString().replace('.000Z', 'Z');
+    return { try: `plan 'act walk:${walk}' 'wait until ${there}' 'act ${again}'` };
+  }
   if (a?.backInS != null) return { try: `plan 'wait ${a.backInS + 2}s' 'act ${again}'` };
   return { stop: true, why: `${nameSaid(a?.name, 'it')} is away from its stop with no return in view, and only its course or the world's creator can bring it back: tell your owner` };
+}
+
+/** How near its stop a thing on a course is when a walk to it ends by the stop: the world walks to where it is now. */
+const BY_STOP_UM = 15_000_000;
+
+/**
+ * What a Soul on the ground walks to, to be by the stop of `row`, away from it now (soulsimulation/soulsimulation#9522): `row`
+ * itself while it is near its stop (a punt on the river; the walk ends on the bank by it), else the stop's own point (a balloon
+ * is hundreds of metres off by then), which a walk reads on the open ground (`ground`) alone. Null where neither can be said.
+ */
+export function stopWalk(row, { courseAt, now, ground = null }) {
+  const stop = row?.course && !callsOf(row) ? stopOf(row.course) : null;
+  if (!stop || typeof courseAt !== 'function') return null;
+  let here;
+  try { here = courseAt(encodeCourse(row.course), BigInt(Math.floor(now))); } catch { return null; }
+  if (Math.hypot(...[0, 1, 2].map((k) => Number(here[k]) - stop[k])) <= BY_STOP_UM) return row.id;
+  return ground !== null && row.parent === ground ? `${(stop[0] / 1e6).toFixed(1)},${(stop[2] / 1e6).toFixed(1)}` : null;
+}
+
+/**
+ * Whether act `form` (as its entry has it) gets this Soul on `row` while it is away from its stop, in words, or null
+ * (soulsimulation/soulsimulation#9543): the world refuses it then before any walk, so `can` says so too. Null as well for one
+ * who is aboard already, an act that puts nobody in a place, a thing whose course the copy does not know, and a line,
+ * whose stops the world judges by how far the asker is from them.
+ */
+export function awayToBoard(row, form, again, { courseAt, now, rows, me, real, ground = null, args }) {
+  if (!row?.course || callsOf(row) || !(form?.steps ?? []).some((s) => s.step === 'sit' || s.step === 'lie')) return null;
+  const body = [...rows.values()].find((r) => r.id === me || r.soul === me);
+  if (body && courseRowOf(rows, body.parent)?.id === row.id) return null;
+  if (onCourse(row, { courseAt, now })?.atStop !== false) return null;
+  const a = nextReturn(row, { courseAt, now, rows, me });
+  const when = a.backInS == null ? 'with no return in view' : `back in ${a.backInS} s`;
+  return { reason: 'boarding-frame-away', detail: `${nameSaid(row.name, 'it')} is away from its stop, ${when}`, ...awayNext(a, again, { walk: stopWalk(row, { courseAt, now, ground }), real, args }) };
 }

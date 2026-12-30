@@ -56,7 +56,7 @@ test('every command has its row, and every shared flag outside it is refused', (
 
 test('a word the command does not take is refused by name with its form, and nothing is sent', () => {
   for (const [words, word, says] of [
-    [['set-down', 'h:1', 'on', 't:1', 'x=1', 'z=0'], 'x=1 z=0', /set-down <held id> \[here\|on\|next_to\] \[<thing id>\]; for one end of a long top, first walk to that end/],
+    [['set-down', 'h:1', 'on', 't:1', 'x=1', 'z=0'], 'x=1 z=0', /set-down \[<held thing> \[here\|on\|next_to\] \[<thing>\]\]; for one end of a long top, first walk to that end/],
     [['set-down', 'h:1', 'on', 't:1', 'east', 'end', '--wait', '--key', 'k'], 'east end', /nothing was sent/],
     [['quit', 'Ivy'], 'Ivy', /named in front: <name> <command>$/], [['look', 'the', 'table'], 'table', /inspect <id or name>$/], [['whatson', 'tomorrow'], 'tomorrow', /whatson \[--hours <n>\]$/],
     [['pair', 'http://w', '--name', 'Ivy', 'Bell'], 'Bell', /in quotes$/], [['carry', 'set-down', 'c:1', '3,4'], '3,4', /carry to <crew id> <x>,<z>$/], [['converse', 'decline', 'c:1', 'not now'], 'not now', /whisper <name>/],
@@ -199,4 +199,12 @@ test('every form with a flag that the guide, its pages, the command list and the
   }
   assert.deepEqual(lost, []);
   assert.ok(seen.size > 90, `${seen.size} forms`);
+});
+
+test('soulsimulation#11826: words of the last rounds of play that were refused for a flag are taken', () => {
+  const read = (words) => requestOf(words, {});
+  assert.deepEqual(read(['history', '--soul', 'eva', '--soul', 's_me']), { req: { op: 'history', soul: 'eva' }, soul: 's_me' });
+  assert.deepEqual(read(['--soul', 's_me', 'history', '--soul', 'eva']), { req: { op: 'history', soul: 'eva' }, soul: 's_me' });
+  assert.deepEqual(read(['find', 'bench', '--ready', '--in', 'park', '--verb', 'sit']).req, { op: 'resolve', words: 'bench', in: 'park', verb: 'sit' });
+  assert.deepEqual(read(['plan', 'act walk:cafe', '--tell-end']).req, { op: 'plan', do: 'set', steps: ['act walk:cafe'] });
 });

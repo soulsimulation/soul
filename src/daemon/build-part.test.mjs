@@ -97,9 +97,13 @@ test('in a build, look names the part the Soul holds; a part\'s crew that ends i
 
   // An event of the world: `who` (a body) and activity `n`; as `events` shows it.
   let sequence = 40;
+  const send = (name, who, n, more = {}) => {
+    const s = sequence++, entry = map({ 1: s, 2: Date.now() * 1000, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: at(who) }), 5: map({ 1: 1 }), 6: at(n), 7: [], 8: [map({ 1: name, 2: map({ 1: at(n), ...more }) })] });
+    roots.push(encode(map({ 31: encode(map(name.startsWith('souls:order') ? { 1: 1, 2: entry } : { 1: 9, 2: encode(entry), 3: Buffer.from('') })) }))); // news of an activity is addressed to its members; an order's end is an entry of the world
+    return s;
+  };
   const says = async (name, who, n) => {
-    const s = sequence++, entry = map({ 1: s, 2: Date.now() * 1000, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: at(who) }), 5: map({ 1: 1 }), 6: at(n), 7: [], 8: [map({ 1: name, 2: map({ 1: at(n) }) })] });
-    roots.push(encode(map({ 31: encode(map({ 1: 9, 2: encode(entry), 3: Buffer.from('') })) })));
+    const s = send(name, who, n);
     return until(`${name} ${s}`, async () => (await ask('events', { since: 0 })).events.find((e) => e.sequence === s));
   };
   const part = await says('souls:activity-left', BO, CREW);
@@ -109,14 +113,19 @@ test('in a build, look names the part the Soul holds; a part\'s crew that ends i
   const end = await says('souls:activity-ended', BO, CREW);
   assert.deepEqual([end.note, end.next], ['the crew for this part is over, not the build', undefined]);
   // the build's own events keep the one command, and a Soul that left the build is said to have left
-  assert.match((await says('souls:activity-started', BO, BUILD)).next, /the world walks you to your place and runs the steps: end your turn; `next` wakes you for what is in the way or missing, and when it is over$/);
+  assert.match((await says('souls:activity-started', BO, BUILD)).next, /the world walks you to your place and runs the steps: end your turn; `next` wakes you for what is in the way or missing, and when it is over; if your owner wants the end told in this same turn, run `next --within 9m`/);
   // A `wait` held by hand: the crews that form and part end none (they ended 359 in an hour), and it says that none is needed.
   await ask('wait', { seconds: 0 });
   const held = ask('wait', { seconds: 3 });
   for (const what of ['joined', 'started', 'left', 'ended']) await says(`souls:activity-${what}`, BO, CREW);
+  send('souls:order-ended', ME, ME, { 2: 'souls:order-cancelled', 8: at(BO) }); // the world ends the walk it gave: 31 of these ended a `wait` in one take-down
+  for (const why of ['souls:follow-lost-place', 'souls:no-way']) send('souls:order-ended', ME, ME, { 2: why, 8: at(BO) }); // and those it did not get to
+  await until('their ends', async () => (await ask('events', { since: 0 })).events.filter((e) => e.kind === 'followed').length === 3);
+  send('souls:member-waiting', BO, BUILD, { 2: Buffer.from('member.crew-held-up'), 3: Buffer.from('Bo is not at its place yet') }); // its node says what the build waits for: these ended 32 of 99 waits
+  await until('a wait of its crew', async () => (await ask('events', { since: 0 })).events.some((e) => e.what === 'crew-waits'));
   const waited = await held;
-  assert.deepEqual([waited.timedOut, waited.events.filter((e) => e.kind !== 'synced').map((e) => e.what)], [true, ['joined', 'started', 'left', 'ended']], 'they are told, once it ends by itself');
-  assert.match(waited.next, /^the work goes on by itself: end your turn, with no more `wait`; .* wakes you for what is in the way or missing, and when it is over$/);
+  assert.deepEqual([waited.timedOut, waited.events.filter((e) => e.kind !== 'synced').map((e) => e.what)], [true, ['joined', 'started', 'left', 'ended', 'ended', 'ended', 'ended', 'crew-waits']], 'they are told, once it ends by itself');
+  assert.match(waited.next, /^the work goes on by itself: end your turn, with no more `wait`; .* wakes you for what is in the way or missing, and when it is over; if your owner wants .*$/);
   roots.now = building(5, { crew: true, left: true });
   await shows('Bo out of the build', (a) => a.in?.[0]?.includes('1 member'));
   assert.match((await says('souls:activity-left', BO, CREW)).note, /left the carry$/);

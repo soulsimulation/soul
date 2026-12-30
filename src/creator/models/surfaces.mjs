@@ -10,6 +10,33 @@ const between = (x, a, b) => Math.min(Math.max(x, a), b);
 const kindOf = (rough) => (rough < 0.3 ? 0 : rough < 0.65 ? 1 : 2);
 const NAMES = [['shiny paint', 'half-dull paint', 'dull paint'], ['shiny metal', 'half-dull metal', 'dull metal']];
 
+/** Colour and roughness of the old shine material (KHR_materials_pbrSpecularGlossiness), as Khronos converts it. */
+function fromShine(diffuse, specular, gloss) {
+  const bright = (c) => Math.sqrt(0.299 * c[0] ** 2 + 0.587 * c[1] ** 2 + 0.114 * c[2] ** 2),
+    D = 0.04,
+    most = Math.max(...specular),
+    d = bright(diffuse),
+    s = bright(specular);
+  let metal = 0;
+  if (s >= D) {
+    const a = D, b = d * (1 - most) / (1 - D) + s - 2 * D, c = D - s;
+    metal = Math.min(Math.max((-b + Math.sqrt(Math.max(b * b - 4 * a * c, 0))) / (2 * a), 0), 1);
+  }
+  const fromD = diffuse.map((x) => x * (1 - most) / (1 - D) / Math.max(1 - metal, 1e-4)),
+    fromS = specular.map((x) => (x - D * (1 - metal)) / Math.max(metal, 1e-4));
+  // Half a metal is no surface: shiny paint read as one goes grey. Below the middle it is paint.
+  if (metal < 0.6) return { colour: diffuse.map((x) => Math.min(x, 1)), metal: 0, rough: 1 - gloss };
+  return { colour: fromD.map((x, i) => Math.min(Math.max(x + (fromS[i] - x) * metal * metal, 0), 1)), metal, rough: 1 - gloss };
+}
+
+/** `{ colour, metal, rough }` of an old shine material as the file has it. */
+export function ofShine(old) {
+  const list = (x, otherwise) => otherwise.map((o, i) => (Number.isFinite(x?.[i]) ? x[i] : o)), diffuse = list(old.diffuseFactor, [1, 1, 1, 1]);
+  const x = fromShine(diffuse.slice(0, 3), list(old.specularFactor, [1, 1, 1]), Number.isFinite(old.glossinessFactor) ? old.glossinessFactor : 1);
+  // The shine picture itself is not read: its colours are the diffuse picture's, and its gloss is taken as a whole.
+  return old.specularGlossinessTexture ? { colour: diffuse, metal: 0, rough: Math.max(x.rough, 0.5) } : { ...x, colour: [...x.colour, diffuse[3]] };
+}
+
 /** The materials set right, and what was changed told. `clear(picture index)`: does this picture have see-through places? */
 export function suited(model, clear) {
   const told = new Map(),

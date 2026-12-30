@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { activityHelp } from '../help/activity.mjs';
 import { freeSlot } from './free-slot.mjs';
-import { byPiece, definitionsMade, inOrder, isFull, isPiece, lineageOf, madeAt, newestOf, newestOnly, recordOf, revisionOf, shortOf, withNewest } from './revisions.mjs';
+import { byPiece, definitionsMade, inOrder, isFull, isPiece, lineageOf, madeAt, newestOf, newestOnly, recordOf, revisionOf, shortOf, thingOf, withNewest } from './revisions.mjs';
 import { kindFacts } from './space.mjs';
 
 const pin = (head) => `1220${head}${'0'.repeat(64 - head.length)}`;
@@ -25,6 +25,15 @@ test('a revision is written short, with as many letters as tell it apart, and re
   assert.deepEqual(byPiece(names, 'yard:bench@ffff'), []);
   assert.deepEqual(byPiece(names, 'yard:stool@e7'), [], 'another name\'s hash is not this one\'s');
   assert.ok(isFull(A) && !isPiece(A) && isPiece('yard:bench@e7') && !isPiece('yard:bench') && !isPiece('yard:bench@Zz'));
+});
+
+test('of a kind the world pins twice, as a part of its rooms and as a thing, a plain name means the thing', () => {
+  const kinds = { [HALL]: { owner: 'place' }, [HALL2]: { owner: 'thing' }, [OTHER]: { owner: 'thing' } };
+  assert.equal(thingOf([HALL, HALL2], kinds), HALL2);
+  assert.equal(thingOf([HALL2, HALL], kinds), HALL2, 'in any order');
+  assert.equal(thingOf([HALL, HALL2], { [HALL]: { owner: 'thing' }, [HALL2]: { owner: 'thing' } }), null, 'two things of one name are still for the creator to choose from');
+  assert.equal(thingOf([HALL, HALL2], { [HALL]: { owner: 'place' }, [HALL2]: { owner: 'place' } }), null);
+  assert.equal(thingOf([HALL, OTHER], kinds), null, 'two names are not one kind');
 });
 
 test('newest is the last one the world pinned, by its record: the counter in one scope, a fork\'s own scope last', () => {
@@ -101,6 +110,16 @@ test('a slot is looked for among those of the thing\'s own revision', () => {
   assert.deepEqual(freeSlot(kinds, shortOf(A, [A, B, C]), [], 'eden:lamp'), { slot: 4 });
   assert.deepEqual(freeSlot(kinds, shortOf(B, [A, B, C]), [], 'eden:lamp'), { slot: 1 });
   assert.deepEqual(freeSlot(kinds, shortOf(C, [A, B, C]), [], 'eden:lamp'), { none: true });
+});
+
+test('a slot that takes several has room until it is full, by the record the home keeps', () => {
+  const kinds = { 'eden:chest': { slots: { 1: ['body'], 2: ['thing'], 3: ['thing'] } } }, slot = (most) => ({ admits: 'thing', most }), book = 'eden:book';
+  const records = { 'eden:chest': { slots: { front: { admits: 'body' }, inside: slot(3), lid: slot(undefined) } } };
+  const asked = (held, r = records) => freeSlot(kinds, 'eden:chest', held, book, r);
+  assert.deepEqual([asked([]), asked([2]), asked([2, 2]), asked([2, 2, 2])], [{ slot: 2 }, { slot: 2 }, { slot: 2 }, { slot: 3 }]);
+  assert.deepEqual(asked([2, 2, 2, 3]), { tried: [{ slot: 1, not: 'admits body' }, { slot: 2, not: 'full (3)' }, { slot: 3, not: 'held' }] });
+  // no record, or one of another make: one to a slot, as the copy alone can say
+  for (const r of [null, {}, { 'eden:chest': { slots: { inside: slot(3) } } }]) assert.deepEqual(asked([2], r), { slot: 3 });
 });
 
 test('a how-to tells a kind defined more than once by its newest record, once', () => {

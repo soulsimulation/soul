@@ -123,9 +123,9 @@ function standing(low, now, on, { ground, own, holds, entryOf }) {
   };
   /** Whether all of the thing's foot is on `sheets`. */
   const whole = (n, sheets) => {
-    const q = unit(n.pose.orientation.map(Number)), at = n.pose.at.map(Number), um = 1000 * (Number(n.fields?.[F.SCALE] ?? 1e6) / 1e6), entry = entryOf(n.entry ?? n.kind);
-    const solids = rows(n.fields?.[F.SOLIDS]).length ? n.fields[F.SOLIDS] : rows(entry?.geometry?.solids_mm);
-    const foot = boxesOf(solids.length ? undefined : entry, solids).filter((b) => b[5] < FOOT_MM);
+    const q = unit(n.pose.orientation.map(Number)), at = n.pose.at.map(Number), um = 1000, size = Number(n.fields?.[F.SCALE] ?? 1e6) / 1e6, entry = entryOf(n.entry ?? n.kind);
+    const own = n.fields?.[F.SOLIDS], shape = !rows(own).length && rows(entry?.geometry?.solids_mm).length ? { geometry: { solids_mm: entry.geometry.solids_mm } } : entry;
+    const foot = boxesOf(rows(own).length ? undefined : shape, own, size).filter((b) => b[5] < FOOT_MM);
     const points = foot.flatMap(([cx, cz, hx, hz, yaw]) => [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([x, z]) => plus(at, turn(q, plus([cx * um, 0, cz * um], turn(yawQ(yaw), [x * um, 0, z * um]))))));
     if (holds.has(n.id)) for (const s of floorsOn([...now.values()], ground).filter((f) => f.of === n.id)) points.push(...s.ring.map(([x, z]) => [x, 0, z]));
     if (!points.length) points.push(at);

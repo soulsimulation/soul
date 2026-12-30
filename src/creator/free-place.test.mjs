@@ -2,7 +2,7 @@
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { askAside, asideSaid, freeIn, heldSaid, inTurn, offSpot, solidsOf, spotsRound, stepAside, TAKEN } from './free-place.mjs';
+import { askAside, askNoSpot, asideSaid, freeIn, heldSaid, inTurn, offSpot, solidsOf, spotsRound, stepAside, TAKEN } from './free-place.mjs';
 import { requestOf } from './souls-god.mjs';
 import { copySpace } from './space.mjs';
 
@@ -172,4 +172,20 @@ test('a refusal that is no fault of the spot ends it: no other spot is asked abo
   const next = [{ to: [3000, 700, 5000], by_mm: 1000 }], { said, sent } = await asked([{ ...no(3.42, 4), aside: { ...aside, next } }, { ok: false, code: 'agent.slow-down', detail: 'too many' }, { ok: true }]);
   assert.equal(sent.length, 2);
   assert.match(said.detail, /the world refused that too: too many$/);
+});
+
+test('a notice given no spot goes to the free one the world names in the same place, however far, and says so', async () => {
+  const notice = { op: 'place', name: 1, kind: 'eden:calendar_entry', in: `aa${'0'.repeat(30)}-3` }, link = { op: 'link', name: 2 };
+  const run = async (answers, more = {}, req = { op: 'edit', ops: [notice, link] }) => {
+    const sent = [], left = [...answers];
+    return { said: await askNoSpot(async (r) => { sent.push(r); return left.shift(); }, req, more), sent };
+  };
+  const ground = await run([no(4, 0), { ok: true, names: { 1: '1-9' } }], { onGround: true });
+  assert.deepEqual([ground.sent.length, ground.sent[1].ops], [2, [{ ...notice, at: freeIn(no(4, 0)).at }, link]]);
+  assert.deepEqual([ground.said.names, ground.said.says], [{ 1: '1-9' }, `no spot was given, and 0,0 of ${notice.in} is taken: the notice stands at 4,0 there (--at x,y,z chooses another spot)`]);
+  assert.match((await run([no(4, 0), { ok: true }], { onGround: true }, { op: 'check', ops: [notice] })).said.says, /the notice would stand at 4,0 there/);
+  // the spot is the open ground's, and the notice was for a room; the free spot is refused too; another refusal; a spot that is free
+  assert.deepEqual([(await run([no(4, 0)])).sent.length, (await run([no(4, 0), no(9, 9)], { onGround: true })).said], [1, no(4, 0)]);
+  assert.equal((await run([no(4, 0, { code: 'edit.claimed' })], { onGround: true })).sent.length, 1);
+  assert.deepEqual(await run([{ ok: true }], { onGround: true }).then(({ said, sent }) => [said, sent.length]), [{ ok: true }, 1]);
 });

@@ -58,6 +58,7 @@ test('another size is refused: the world would go by it and nobody would see it'
   const no = paintedOps(requestOf(['set', 'a-1', '23', '2000000']).req.ops, { kindOf: () => 'eden:crate' });
   assert.deepEqual([no.ok, no.code], [false, 'set.size']);
   assert.match(withFix(no).fix, /define.*`remove` this one and `place`/, 'never a change to every thing of its name');
+  assert.equal(paintedOps(requestOf(['set', 'a-1', '23', '2000000']).req.ops, { kindOf: () => 'eden:crate', resizes: true }).ops.length, 1, 'select --size writes its boxes too');
   assert.throws(() => opsOf('place', ['eden:crate', '--in', 'a-0', '--at', '1,2', '--field', '23=2000000']), { code: 'set.size' });
   assert.equal(paintedOps([{ op: 'set', node: 'a-1', field: 28, value: 1 }, { op: 'place', name: 1, kind: 'eden:crate', fields: { 23: 5 } }], { kindOf: () => 'eden:crate' }).ops.length, 2, 'what an import brings is kept');
 });

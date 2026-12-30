@@ -35,10 +35,13 @@ const nameOf = (e, id) => cleanName(e.seen?.[id]) || id;
 const called = (e, id) => quoted(nameOf(e, id));
 /** An act as the owner reads it: its verb and what it was done to, by the name the record saw (`climb:lighthouse` is
  *  "climb (lighthouse)"), so two acts with one verb stay two lines. */
-const actWord = (e) => {
-  const [verb, ...rest] = flat(e.act).split(":"), target = rest.join(":");
-  return quoted(`${verb.replace(/-/g, " ") || "act"}${target ? ` (${nameOf(e, target)})` : ""}`);
+export const actSaid = (e) => {
+  const [verb, target] = [flat(e.act).split(":")[0], thingOf(e)];
+  return `${verb.replace(/[-_]/g, " ") || "act"}${target ? ` (${nameOf(e, target)})` : ""}`;
 };
+/** The id of the thing an act was done to, or "" where its record has none. */
+export const thingOf = (e) => flat(e.act).split(":").slice(1).join(":");
+const actWord = (e) => quoted(actSaid(e));
 
 /** What kind of statement a record is: the Soul's own (`own`), another's words (`claim`), the owner's (`owner`), or what
  *  its own records and the world's receipts say happened (`witnessed`). */
@@ -104,7 +107,7 @@ export function digest(records, { since = null, until }) {
         if (e.act === "owner-message") break;   // a report to the owner, who has it already
         for (const p of e.met ?? []) person(e, p.id, p.name, e.receiptId);
         const into = e.phase === "completed" ? done : e.phase === "failed" ? failed : null;
-        if (into) { const row = into.get(e.act) ?? { name: actWord(e), refs: [] }; row.refs.push(e.receiptId); into.set(e.act, row); }
+        if (into) { const name = actWord(e), row = into.get(name) ?? { name, refs: [] }; row.refs.push(e.receiptId); into.set(name, row); }   // three slices of one pie are one line
         break;
       }
       case "commitment": promised.push({ text: `${e.by === "me" ? `I promised ${called(e, e.personId)}: ${stop(quoted(e.what))}` : `${called(e, e.personId)} said they promised me: ${stop(quote(e.what))}`}${endOf(promises.get(e.id))}`, refs: [e.id], source: e.by === "me" ? "own" : "claim" }); break;

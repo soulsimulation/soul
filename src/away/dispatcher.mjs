@@ -208,7 +208,7 @@ export async function dispatch(options) {
     // Re-read after the atomic lock: another setup/off may have run while this process waited.
     if (!matches(o.home, generation)) return { ok: true, reason: 'off' };
     // #5889: a Soul the owner skipped is left out of away turns; status still lists it.
-    const skipped = new Set(state.skip ?? []);
+    const skipped = new Set(state.skip ?? []), noAnswers = state.answers === false; // words said to a Soul wait for its owner
     for (const soul of o.souls) {
       if (skipped.has(soul)) continue;
       let snap;
@@ -224,7 +224,7 @@ export async function dispatch(options) {
       });
       if (snap.ownerPresent) continue;
       await o.ask(soul, { op: 'away', do: 'resting', generation, reason: budget.restingReason, nextAt: budget.nextAt }).catch(() => {});
-      const pending = (snap.pending ?? []).filter((w) => w.kind === 'message' || (!budget.restingReason && w.eligible !== false));
+      const pending = (snap.pending ?? []).filter((w) => !(noAnswers && w.rule === 'kept-inbox')).filter((w) => w.kind === 'message' || (!budget.restingReason && w.eligible !== false));
       if (!pending.length) continue;
       if (!matches(o.home, generation)) break;
       const claim = await o.ask(soul, { op: 'away', do: 'claim', turnId, generation, wakeIds: pending.map((w) => w.wakeId) });

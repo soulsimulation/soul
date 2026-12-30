@@ -154,6 +154,14 @@ test('a chair put on a 15 cm deck by every road stands in the open ground on the
     'a copy of one that stands there': () => god('clone', first, '--at', '20,26'),
     'a move into the floor': () => god('move', from, '--in', deck.floor, '--at', '-6,-6'),
     'a move on the ground': () => ({ ...god('move', inGround, '--at', '26,26'), names: { 1: inGround } }),
+    'a point, --exact': () => god('place', 'eden:chair', '--at', '16,23', '--exact'),
+    'its own kind, made anew where the rough one stood': () => {
+      const rough = ok(god('make', '--name', 'yard:seat', '--like', 'eden:stool', '--place', '--at', '23,17')), file = join(dir, 'seat.json'), record = JSON.parse(readFileSync(join(godHome, rough.saved), 'utf8'));
+      writeFileSync(file, JSON.stringify({ ...record, text: Object.fromEntries(Object.entries(record.text).map(([k, v]) => [k, `${v} (finer)`])) }));
+      const finer = ok(god('define', file, '--instead', placed(rough.placed)[0]));
+      // what `define` advises of the stool's own acts is no word on where it stands
+      return { ...finer, warning: rough.placed.warning, names: { 1: finer.now }, stands_in: rough.placed.stands_in };
+    },
   };
   for (const [road, go] of Object.entries(roads)) await t.test(road, async () => {
     const a = go(), chairs = placed(a);

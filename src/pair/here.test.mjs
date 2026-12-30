@@ -225,6 +225,26 @@ test('#6304 A3: asked afresh for the same world, the new request names the old o
   assert.equal(await sha(d.state.requests[1].replaces), d.state.requests[0].secret_hash);
 });
 
+test('soulsimulation#11909: the page\'s mark goes with the request, and with the one that asks again; never into the world\'s address', async () => {
+  const { state, url } = await directory(), home = join(dir, 'marked'), mark = '0123456789abcdef';
+  const r = await cli(home, ['pair', `${url}&for=${mark}`, '--name', 'Fern']);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(state.requests[0].for, mark);
+  const kept = () => JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8'));
+  assert.deepEqual([kept().mark, /for=/.test(kept().url)], [mark, false]);
+  assert.equal((await cli(home, ['pair', url, '--name', 'Fern'])).lines[0].resumed, true, 'the same address without it: the same request');
+  // the card ran out: the command that asks again names the world alone, and the request is for the same page still
+  writeFileSync(join(home, 'pairing.json'), JSON.stringify({ ...kept(), asked: Date.now() - 3600_000 }));
+  await cli(home, ['pair', url, '--name', 'Fern']);
+  assert.equal(state.requests.length, 2);
+  assert.equal(state.requests[1].for, mark);
+  // no mark, or none of a page's: none is sent
+  for (const [i, end] of ['', '&for=', '&for=ABCD-EFGH', '&for=0123456789ABCDEF'].entries()) {
+    await cli(join(dir, `unmarked-${i}`), ['pair', `${url}${end}`, '--name', 'Fern']);
+    assert.equal('for' in state.requests.at(-1), false, end);
+  }
+});
+
 test('#6304 A3: a Soul\'s pair for another world while this folder\'s Soul request waits is refused by name, never a silent overwrite', async () => {
   const eden = await directory(), mars = await directory(), home = join(dir, 'soul-two-worlds', '.souls');
   assert.equal((await cli(home, ['pair', inWorld(eden.url, 'eden'), '--name', 'Fern'])).status, 0);

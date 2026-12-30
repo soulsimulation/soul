@@ -40,12 +40,14 @@ export function memberWaitWords(rows, w, mine = [], asked = false) {
       : w.tested === 'body' ? 'somebody stands in the way'
         : thing ? `${named(thing, 'a thing')} is in the way${w.words.trim().split(/\s+/).length > 4 ? `; the world says: ${says}` : ''}`
           : says || `the world refuses its next step (${shown(w.why, 60)})`;
-  const ask = own ? 'step out of the way' : known ? `ask them to step aside: \`say --to ${known.id} "<words>"\`` : null;
+  const ask = own ? STEP_OUT : known ? `ask them to step aside: \`say --to ${known.id} "<words>"\`` : null;
   if (asked) return { why, next: ask };
   const kept = holdsMyLeave(w, mine) ? LEAVE_KEPT : null;
   return { why, next: ask && kept ? `${ask}; ${kept}` : ask ?? kept };
 }
 
+/** What a member who stands in the way itself does. */
+export const STEP_OUT = 'step out of the way';
 const LEAVE = 'activity:leave';
 
 /** Whether receipt `r` is a leave of activity `id` that the world has said stands (`accepted`) and has not ended: one

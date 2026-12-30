@@ -58,8 +58,12 @@ export function libraryOf(home, world) {
   return all.filter((e) => mine.has(e.kind.replaceAll(':', '.')));
 }
 
-/** Whether the page draws the kind: its entry has a `looks` section. */
-export const drawn = (e) => e?.looks != null;
+/** Whether the page draws the kind: its entry has a `looks` section, or the parts of a kit. */
+export const drawn = (e) => e?.looks != null || e?.geometry?.parts?.length > 0;
+/** The records a creator made (`own`, the newest first) as `find` reads them: each kind once, with what was said of it for its card. */
+const ownOnce = (own) => [...new Map([...own].reverse().map((e) => [e.kind, { ...e, card: { ...e.card, text: e.card?.text ?? ['description', 'name'].find((k) => e.text?.[k]) } }])).values()];
+/** What `find` says where the creator's own kinds could not be read (`own` null). */
+const OWN_UNREAD = 'not looked at: kinds you made yourself are read from the running client, and it did not answer. `status` starts it; then find again';
 /** The tags of a kind's drawing, in small letters. */
 const tagsOf = (e) => (e?.looks?.shape?.tags ?? e?.looks?.tags ?? []).map((t) => String(t).toLowerCase());
 
@@ -347,8 +351,9 @@ function leftByFilter(entries, q, { category, has, undrawn }) {
   return null;
 }
 
-/** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
-export function answer(verb, args, entries, { scenes = [] } = {}) {
+/** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. `own`: the records the creator
+ *  made here, for `find`, which marks them `yours`; null where they could not be read, and undefined where nobody asked. */
+export function answer(verb, args, entries, { scenes = [], own: made } = {}) {
   const a = [...args];
   const opt = (n) => { const k = a.indexOf(n); if (k < 0) return undefined; const v = a[k + 1]; a.splice(k, 2); return v; };
   const flag = (n) => { const k = a.indexOf(n); if (k < 0) return false; a.splice(k, 1); return true; };
@@ -363,13 +368,15 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
   }
   if (verb === 'find') {
     if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all] [--undrawn]' };
-    const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25);
+    const mine = ownOnce(made ?? []), names = new Set(mine.map((e) => e.kind));
+    entries = [...entries.filter((e) => !names.has(e.kind)), ...mine];
+    const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25).map((h) => (names.has(h.row.kind) ? { ...h, row: { ...h.row, yours: true } } : h)), unread = made === null ? { own_kinds: OWN_UNREAD } : {};
     // a kind of that name which the filters left out is there: nobody has to make one
     const past = q && !byName(hits) && (category || has.length) ? leftByFilter(entries, q, { category, has, undrawn }) : null;
     const own = past ? { without: past } : q && !byName(hits) ? { your_own: yourOwn(words(q)) } : {};
-    if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out, ...own };
+    if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out, ...own, ...unread };
     if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.${own.without ? ` ${own.without}.` : own.your_own ? ` Or: ${own.your_own}.` : ''} One that does something: \`${commandPrefix()} god help acts\` has a whole one to copy.`;
-    return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
+    return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.row.yours ? ' (yours)' : ''}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`), ...(unread.own_kinds ? [`kinds of your own: ${unread.own_kinds}`] : [])].join('\n');
   }
   if (verb === 'recommend') {
     if (!q) return { ok: false, code: 'usage', detail: 'recommend <what you want to make>, e.g. recommend a camp with a fire and chairs' };

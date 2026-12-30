@@ -8,7 +8,9 @@ import { nameSaid } from '../soul/clean.mjs';
 import { dirOf } from '../view/where.mjs';
 import { placeOf } from './reads.mjs';
 
-const ONE = 2 ** 30, F_SOLIDS = 12, F_SCALE = 23;
+const ONE = 2 ** 30, F_WIDTH = 8, F_SILL = 10, F_SOLIDS = 12, F_SCALE = 23;
+/** How deep the world reads a sill, mm: its fields say how wide and how high it is (the engine's `SILL_DEPTH`). */
+const SILL_DEEP = 400;
 /** How far from a top's height a thing on it may stand, mm; how near its middle is in the middle, metres. */
 const LEVEL_MM = 10, MIDDLE_M = 0.05;
 /** A top this many times as long as wide has ends. */
@@ -18,12 +20,15 @@ const two = (m) => m.toFixed(2);
 /** The compass word of any step on the plan, however short. */
 const way = (v) => { const l = Math.hypot(v[0], v[2]) || 1; return dirOf(v[0] / l, v[2] / l); };
 
-/** The level tops of a thing, `{ at: [x, z], half: [x, z], yaw, y }`, mm in its own frame: those its kind names and those of its boxes. */
+/** The level tops of a thing, `{ at: [x, z], half: [x, z], yaw, y }`, mm in its own frame: those its kind names and those of its boxes; of one with
+ *  neither, its sill, where it says how wide and how high that is. */
 function topsIn(row, entry) {
   const g = entry?.geometry ?? {}, own = list(row.fields?.get?.(F_SOLIDS)).map((r) => list(r).map(Number));
   const named = list(g.tops).filter((t) => numbers(t?.size_mm, 2) && Number.isFinite(t.top_mm))
     .map((t) => ({ at: numbers(t.at_mm, 2) ? t.at_mm : [0, 0], half: t.size_mm.map((v) => v / 2), yaw: 0, y: t.top_mm }));
-  return [...named, ...(own.length ? own : list(g.solids_mm)).filter((r) => numbers(r, 7)).map(([cx, cz, hx, hz, yaw, , y1]) => ({ at: [cx, cz], half: [hx, hz], yaw, y: y1 }))];
+  const tops = [...named, ...(own.length ? own : list(g.solids_mm)).filter((r) => numbers(r, 7)).map(([cx, cz, hx, hz, yaw, , y1]) => ({ at: [cx, cz], half: [hx, hz], yaw, y: y1 }))];
+  const [wide, high] = [F_WIDTH, F_SILL].map((k) => Number(row.fields?.get?.(k) ?? NaN));
+  return tops.length || !Number.isFinite(wide + high) ? tops : [{ at: [0, 0], half: [wide / 2, SILL_DEEP / 2], yaw: 0, y: high }];
 }
 
 /** Whether node `id` is held by a body, or is in anything that is. */

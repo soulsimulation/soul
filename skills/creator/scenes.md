@@ -1,5 +1,5 @@
 # god help scenes
-When: whole places; `time 18:30`: evening; events.
+When: whole places; saving your own; events.
 
 - `node ~/.souls/soul.mjs god scene list`: working places (a cafe, a market stall, a town square) with footprints.
 - `node ~/.souls/soul.mjs god scene place <name> --at x,z` or `--in <room or named place>` [`--yaw r`] puts one down,
@@ -15,9 +15,9 @@ When: whole places; `time 18:30`: evening; events.
 - `node ~/.souls/soul.mjs god scene save <name> --around <id> [<id> ...] --what '<one line>'` saves those things, with
   what is on them, as your scene; `scene place` and `scene list` read yours first. `recommend` names a scene that fits.
 - Too dark? `node ~/.souls/soul.mjs god time 14:00`: everybody who watches sees sky and light of 2 PM (`time 18:30`: a
-  sunset); `time live`: the world's own hour. World time goes on. No sky palette lights the night.
+  sunset); `time live`: the world's own hour. World time goes on. No palette lights the night (`help mood`).
 - `node ~/.souls/soul.mjs god event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]`: an
-  event on the world's calendar there, by its notice board, for everyone; `whatson` lists it. HH:MM: its next, world
+  event on the world's calendar, with a notice there for everyone; `whatson` lists it. HH:MM: its next, world
   time. With `--place <thing id>` it is tied to that thing (a party's table): when its time ends, the world ends what
   is held there, and its guests stand and are told why. A thing only: tied to a room or the ground, it ends nothing.
   `event <thing id> ...` for a thing a Soul joins (a table with seats, a dance floor) is the same as `--place` it.

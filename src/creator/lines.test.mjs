@@ -223,6 +223,12 @@ test('of an edit nobody answered it is not said that it was not made; a line tha
   assert.deepEqual([d.ok, d.code, d.made, d.unsure], [false, 'edit.not-done', 1, undefined]);
   assert.match(d.fix, /^what it made before that stands: one `undo` takes it back, then send the same again/);
   assert.equal(withFix({ ok: false, code: 'edit.not-done' }).fix, 'send the same command again');
+  // no copy of the world midway through a list (its client started again): what was made stands, so the same again would make it twice
+  for (const [undo, back] of [[{}, 'one `undo`'], [{ undo: 'god undo --build a' }, '`undo` as said']]) {
+    const { fix } = withFix({ ok: false, code: 'edit.no-copy', made: 3, ...undo });
+    assert.ok(fix.startsWith(`what it made before that stands: ${back} takes it back`), fix);
+  }
+  assert.match(withFix({ ok: false, code: 'edit.no-copy' }).fix, /^nothing was sent: run the same command again/);
 });
 
 test('of two things with one title a line means the newer one, whichever edit made it; a refused operation that is no line\'s stops nothing', async () => {

@@ -37,8 +37,8 @@ export const turn = ([w, x, y, z], [a, b, c]) => {
 export const plus = (a, b) => a.map((v, k) => v + b[k]);
 
 /** Whether any of `boxes`, standing at `at` (µm on the ground's plan) turned `q`, reaches the ground's height or is off it. */
-function seen(boxes, at, q, scale, lift) {
-  const um = 1000 * scale;
+function seen(boxes, at, q, lift) {
+  const um = 1000;
   for (const [cx, cz, hx, hz, yaw, y0, y1] of boxes) {
     const own = yawQ(yaw), steps = (half) => Math.min(STEPS_MOST, Math.max(1, Math.ceil((2 * half * um) / STEP_UM)));
     const nx = steps(hx), nz = steps(hz);
@@ -104,11 +104,11 @@ export function underGround(ops, { ground, lift, entryOf, rowOf, nodes }) {
     if (h === null || at[1] + ON_UM >= h) continue;
     const fields = was.fields ?? {};
     if (rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
-    const boxes = boxesOf(entryOf(was.kind), fields[F.SOLIDS]);
+    const boxes = boxesOf(entryOf(was.kind), fields[F.SOLIDS], Number(fields[F.SCALE] ?? 1e6) / 1e6);
     if (!boxes.length || onFloor(floors ??= floorsOn(nodes(), String(ground)), at, o.op === 'move' ? String(o.node) : null)) continue;
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     const q = Array.isArray(o.orientation) && (o.yaw === undefined || o.yaw === null) ? o.orientation.map((c) => Number(c) / Q) : yawQ(o.yaw);
-    if (seen(boxes, at, q, Number(fields[F.SCALE] ?? 1e6) / 1e6, lift)) continue;
+    if (seen(boxes, at, q, lift)) continue;
     out.things.push({ ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), metres: Math.round((h - at[1]) / 10_000) / 100, at: [at[0], at[2]].map((v) => Math.round(v / 1000) / 1000) });
   }
   return out;

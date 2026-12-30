@@ -228,7 +228,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['check', 'strike', '12,-4']).req, { op: 'check', world: { verb: 'strike', at: '12,-4' } });
   assert.deepEqual(requestOf(['sky', '--palette', 'dusk']).req, { op: 'edit', world: { verb: 'sky', palette: 'dusk' } });
   assert.deepEqual(requestOf(['ground', '--palette', 'desert']).req, { op: 'edit', world: { verb: 'ground', palette: 'desert' } });
-  assert.throws(() => requestOf(['weather', '--fog', '1']), /--fog: not a word/);
+  assert.throws(() => requestOf(['weather', '--hail', '1']), /--hail: not a word/);
   // #3728: the ground grows, as today's `expand <m>` and `land extend`.
   assert.deepEqual(requestOf(['expand', '1200']).req, { op: 'edit', world: { verb: 'expand', extent: '1200' } });
   assert.deepEqual(requestOf(['land', 'extend', '--toward', 'n', '--metres', '100']).req, { op: 'edit', world: { verb: 'land', land: 'extend', toward: 'n', metres: '100' } });
@@ -262,12 +262,22 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   assert.match(softer.did, /storm: clouds 100%, rain 40%/, 'the kind in force is kept');
   const now = await god('weather'); // soulsimulation/soulsimulation#11526: alone it says what the weather is
   assert.deepEqual([now.ok, now.sent, /^storm \(rain 40%\)( until at least \d\d:\d\d|$)/.test(now.weather)], [true, false, true], JSON.stringify(now));
-  for (const [args, code] of [[['weather', '--clouds', '200'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
+  for (const [args, code] of [[['weather', '--clouds', '200'], 'weather.level'], [['weather', '--kind', 'hail'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
   }
   assert.equal((await god('check', 'sky', '--palette', 'eden-summer')).ok, true);
+  // soulsimulation/soulsimulation#11832, #11978: the world itself is asked whether it knows snow and a moon of its own. This kit's engine
+  // may be from before them: then nothing is sent, and the weather and the sky stay as they were
+  const was = (await god('weather')).weather, skyWas = (await god('sky')).did, news = [['weather', '--kind', 'snow'], ['sky', '--moon', '#f4efe2', '--moon-lit', '100']];
+  for (const args of [...news.map((a) => ['check', ...a]), ...news]) {
+    const r = await god(...args);
+    if (r.ok) { assert.match(r.did ?? r.would, /^snow: |moon #f4efe2, moon lit 100%/); continue; }
+    assert.deepEqual([r.code, r.local, Boolean(r.fix)], ['mood.older-world', true, true], JSON.stringify(r));
+    assert.match(r.detail, /^this world runs an older release: /);
+    assert.deepEqual([(await god('weather')).weather, (await god('sky')).did], [was, skyWas], 'nothing changed');
+  }
   // soulsimulation/soulsimulation#11318: dusk is an hour, no colour. Refused with `time 18:45` until #11607; now that is what it does, and says
   const dusk = await god('sky', '--palette', 'dusk');
   assert.equal(dusk.ok, true, JSON.stringify(dusk));
@@ -820,7 +830,7 @@ test('souls#8147: select --replace makes 12 things another kind in one edit and 
     assert.match(set.did, /: 20 selected/);
     const lamps = (await god('describe')).nodes.filter((n) => n.parent === hall);
     assert.equal(lamps.length, 20);
-    for (const l of [lamps[0], lamps[19]]) { const d = await god('describe', l.id); assert.equal(d.fields?.lit, 1, JSON.stringify(d)); }
+    for (const l of [lamps[0], lamps[19]]) { const d = await god('describe', l.id); assert.equal(d.fields?.lit, true, JSON.stringify(d)); }
     assert.equal((await god('select', '--in', hall, '--set', 'lot=true')).code, 'state.unknown');
     assert.equal((await god('select', '--in', hall, '--kind', 'r2:lamp', '--set', 'lit=yes')).code, 'state.value');
   } finally { rmSync(lit, { force: true }); }
@@ -829,10 +839,11 @@ test('souls#8147: select --replace makes 12 things another kind in one edit and 
 test('#3700: own, access and zone words make today\'s marks in the world\'s units', () => {
   const soul = `${'ab'.repeat(16)}-4`;
   assert.deepEqual(layerOf('own', ['aa-1', soul, '--private']), { act: 'own', node: 'aa-1', owner: soul, access: 2 });
+  assert.deepEqual(layerOf('own', ['aa-1', `s_${soul}`]), { act: 'own', node: 'aa-1', owner: soul }, 'the id as the Soul\'s own client says it');
   assert.deepEqual(layerOf('own', ['aa-1', 'god']), { act: 'own', node: 'aa-1', owner: 'owner:god' });
   assert.deepEqual(layerOf('own', ['aa-1', 'none', '--public']), { act: 'own', node: 'aa-1', owner: 0, access: 1 });
   assert.deepEqual(layerOf('access', ['aa-1', 'none']), { act: 'access', node: 'aa-1', access: 0 });
-  assert.throws(() => layerOf('own', ['aa-1', 'Ana']), /soul id/);
+  assert.throws(() => layerOf('own', ['aa-1', 'Ana']), /a Soul's id/);
   assert.throws(() => layerOf('access', ['aa-1', 'secret']), /private\|public\|none/);
   assert.deepEqual(outlineOf({ rect: '0,0,20,10' }), [-10000, -5000, 10000, -5000, 10000, 5000, -10000, 5000]);
   assert.equal(outlineOf({ circle: '0,0,1000' }).length, 24);
@@ -1017,6 +1028,11 @@ test('coexisting pinned revisions stay described and checkable by full name', as
     assert.ok(r.fix.includes(r.choices.join(', ')) && !r.fix.includes('describe'), r.fix);
     const next = await god('check', 'place', r.choices[0], '--in', room.id);
     assert.equal(next.ok, true, JSON.stringify(next));
+    // a kind pinned twice, as a part of rooms and as a thing (every world of the template has eden:window so): the plain name is the thing's
+    writeFileSync(file, KINDS + '{1: "eden:pane", 2: "place"}\n{1: "eden:pane", 2: "thing", 11: ["thing"], 19: "glass"}\n');
+    const pane = await god('check', 'place', 'eden:pane', '--in', room.id);
+    assert.equal(pane.ok, true, JSON.stringify(pane));
+    writeFileSync(file, KINDS + revisions + '{1: "eden:hall", 2: "thing", 19: "big"}\n{1: "eden:hall", 2: "thing", 19: "small"}\n');
     // #10092: a name no kind has: at most three plain names, and the find that looks for its words
     const none = await god('check', 'place', 'eden:hal', '--in', room.id);
     assert.deepEqual([none.code, none.choices[0], none.try], ['edit.kind-unknown', 'eden:hall', undefined], JSON.stringify(none));

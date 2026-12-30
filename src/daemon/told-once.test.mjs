@@ -411,3 +411,108 @@ test('a client that ends between a cut read and the reader\'s word wakes for the
   assert.deepEqual((await c.reads.pending())[0], [words]);
   assert.deepEqual(await c.rest(), []);
 });
+
+// soulsimulation/soulsimulation#11913: an agent's shell cuts a command, or closes its output, whenever it likes.
+test('words a command took and nobody read are handed again, marked; those it printed are not', async (t) => {
+  const c = await client(t), CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
+  /** The command as a program; `closed`: nobody reads its output. */
+  const run = (args, { closed = false } = {}) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: c.home, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH, HOME: c.home, SOULS_HOME: c.home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' } });
+    let out = '';
+    if (closed) p.stdout.destroy(); else p.stdout.on('data', (d) => { out += d; });
+    p.on('close', () => ok(out));
+  });
+  const heard = (text) => text.split('\n').filter(Boolean).flatMap((l) => JSON.parse(l).events ?? [JSON.parse(l)]).filter((e) => e.words).map((e) => [e.words, e.again === true]);
+  let k = 0;
+  for (const by of [['wait', '5'], ['pending'], ['next', '--now']]) for (const copies of [['live'], ['live', 'kept']]) {
+    const what = `${by.join(' ')}, ${copies.join(' and ')}`, l = c.line(`Wren, cut ${++k}`);
+    for (const copy of copies) await l[copy]();
+    await run(by, { closed: true });
+    const again = heard(await run(by[0] === 'next' ? by : ['pending']));
+    assert.deepEqual(again, [[l.words, true]], `${what}: again, and marked`);
+    assert.deepEqual(await c.rest(), [], `${what}: then never more`);
+    const m = c.line(`Wren, read ${k}`);
+    for (const copy of copies) await m[copy]();
+    assert.deepEqual(heard(await run(by)), [[m.words, false]], `${what}: read`);
+    assert.deepEqual(await c.rest(), [], `${what}: read, so nothing later`);
+  }
+  // a reader that never has its output open: after three times the words end no command by themselves, and still stand in `pending`
+  for (const by of [['wait', '1'], ['next', '--now']]) {
+    const l = c.line(`Wren, stands ${by[0]}`);
+    await l.live();
+    for (let i = 0; i < 3; i++) await run(by, { closed: true });
+    if (by[0] === 'next') assert.equal(await run(by), '', 'it calls no more');
+    assert.deepEqual(heard(await run(['pending'])), [[l.words, true]], `${by[0]}: still there`);
+    assert.deepEqual(await c.rest(), [], `${by[0]}: once read, never more`);
+  }
+  // killed between the hand and the print: no word comes, so the next command after a moment has them
+  const l = c.line('Wren, killed');
+  await l.live();
+  assert.deepEqual((await c.ask('wait', { seconds: 0, hand: 'dead' })).events.filter((e) => e.words).map((e) => e.words), [l.words]);
+  await new Promise((ok) => setTimeout(ok, 2100));
+  assert.deepEqual(heard(await run(['wait', '1'])), [[l.words, true]]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('two readers at one moment: exactly one is handed the words, whichever came first', async (t) => {
+  const c = await client(t), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), W = (a) => [...JSON.stringify(a).matchAll(/"words":"(Wren[^"]*)"/g)].length;
+  const ways = { wait: (k) => c.ask('wait', { seconds: 4, hand: `w${k}` }), next: (k) => c.ask('next', { listener: `n${k}`, start: true, seconds: 4, confirm: true }) };
+  let k = 0;
+  for (const order of [['wait', 'next'], ['next', 'wait'], ['wait', 'wait']]) {
+    const open = [];
+    for (const by of order) { open.push(ways[by](++k)); await sleep(200); }
+    const l = c.line(`Wren, both listen ${k}`);
+    await l.live();
+    const got = await Promise.all(open);
+    for (const [i, by] of order.entries()) { const id = k - 1 + i; await (by === 'wait' ? c.ask('told', { hand: `w${id}`, whole: [] }) : c.ask('printed', { listener: `n${id}`, lines: (got[i].lines ?? []).map((_, x) => x) })); }
+    assert.equal(got.reduce((n, a) => n + W(a), 0), 1, order.join(' then '));
+    assert.deepEqual(await c.rest(), [], `${order.join(' then ')}: and nothing later`);
+  }
+  // given back while another listens: that one has them now, once, marked
+  const l = c.line('Wren, given back');
+  await l.live();
+  assert.equal(W(await c.ask('wait', { seconds: 0, hand: 'gone' })), 1);
+  const next = c.ask('next', { listener: 'late', start: true, seconds: 4, confirm: true });
+  await sleep(100); await c.ask('told', { hand: 'gone', unread: true });
+  const a = await next;
+  assert.deepEqual(a.lines.filter((x) => x.words).map((x) => [x.words, x.again]), [[l.words, true]]);
+  await c.ask('printed', { listener: 'late', lines: a.lines.map((_, x) => x) });
+  assert.deepEqual(await c.rest(), []);
+  // a word that comes late: printed after all, so it is not told again
+  const m = c.line('Wren, a late word');
+  await m.live(); await m.kept();
+  await c.ask('wait', { seconds: 0, hand: 'slow' }); await c.ask('told', { hand: 'slow', unread: true }); await c.ask('told', { hand: 'slow', whole: [] });
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('an unattended turn that read words and confirmed nothing leaves them to the owner\'s agent', async (t) => {
+  const c = await client(t), l = c.line('Wren, for your owner', { whisper: true }), away = { generation: 'g1', turnId: 't1' };
+  mkdirSync(join(c.home, 'away'), { recursive: true });
+  writeFileSync(join(c.home, 'away', 'state.json'), JSON.stringify({ enabled: true, generation: 'g1' }));
+  await l.kept();
+  const { pending } = await c.ask('away', { do: 'snapshot' });
+  await c.ask('away', { do: 'claim', ...away, wakeIds: pending.map((w) => w.wakeId) });
+  const got = await c.ask('pending', { list: true, hand: 'h', away });
+  assert.deepEqual(got.inbox.items.map((i) => i.words), [l.words]);
+  await c.ask('told', { hand: 'h', whole: got.inbox.items.map((i) => i.id), away });
+  await c.ask('away', { do: 'release', ...away });
+  writeFileSync(join(c.home, 'away', 'state.json'), JSON.stringify({ enabled: false, generation: 'g2' }));
+  await c.ask('look');
+  assert.deepEqual((await c.ask('pending', { list: true })).inbox.items.map((i) => i.words), [l.words]);
+});
+
+test('a stream that ends before it reads on: what it was given last waits again; one that reads on, or says it printed all, has it', async (t) => {
+  const c = await client(t), read = (stream, since) => c.ask('stream', { stream, since, turns: true, seconds: 0 }), at = async () => (await c.ask('events', { since: 0 })).cursor;
+  for (const [k, end] of ['reads on', 'says so', 'ends'].entries()) {
+    const l = c.line(`Wren, streamed ${k}`), from = await at();
+    await l.live(); await l.kept();
+    const got = await read(`s${k}`, from);
+    assert.deepEqual(got.lines.filter((x) => x.words).map((x) => x.words), [l.words], end);
+    if (k === 0) await read('s0', got.cursor);
+    if (k === 1) await c.ask('told', { hand: 'stream s1', whole: [] });
+    await new Promise((ok) => setTimeout(ok, 2100));
+    const again = (await c.ask('pending', { list: true })).events.filter((e) => e.words).map((e) => [e.words, e.again === true]);
+    assert.deepEqual(again, k === 2 ? [[l.words, true]] : [], end);
+    assert.deepEqual(await c.rest(), [], end);
+  }
+});

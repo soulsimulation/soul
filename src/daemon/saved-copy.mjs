@@ -6,8 +6,8 @@
 //   with length 0. Bytes past the head's `length` are not the copy's (a write a stop cut off) and are written over.
 // - **head** (`copy.json`), written beside and renamed in: the format, the world and the seat it is for, the hashes
 //   answer of the last finished sync as it came, its version, the stream cursor, the public names and words held
-//   (keys 26 and 27) with the record each was given beside, the wall-clock time the copy was last confirmed, and how
-//   many bytes of records are valid.
+//   (keys 26 and 27) with the record each was given beside, the wall-clock time the last confirmed state is of at the
+//   earliest (`confirmedAt`: the copy's age after a restart counts from it), and how many bytes of records are valid.
 //
 // Loading gives the saved hashes answer to a new copy (`onHashes`), answers each records request it then makes
 // (`next`) from the file with a records answer built here (`onRecords`), and ends it (`finish`): the library checks
@@ -205,12 +205,14 @@ export class CopySaver {
   }
 
   /** A sync finished: `hashes` its hashes answer as it came, `version`, the stream's `cursor`, whether the roots
-   *  `changed`, and R5's `held` and `heldBytes`. The copy is saved now, or once SAVE_EVERY has passed since the last. */
-  synced({ hashes, version, cursor, changed, held, heldBytes }) {
+   *  `changed`, R5's `held` and `heldBytes`, and `asOf`, the wall-clock time the world's state in it is of at the earliest
+   *  (`age.mjs` `sealedBy`): never the time of this call, as an entry applied confirms nothing (#8243). The copy is saved now,
+   *  or once SAVE_EVERY has passed since the last. */
+  synced({ hashes, version, cursor, changed, held, heldBytes, asOf = null }) {
     this.finished++;
     this.held = held;
     this.heldBytes = heldBytes;
-    this.last = { hashes: hex(hashes), version, cursor, confirmedAt: Date.now() };
+    this.last = { hashes: hex(hashes), version, cursor, confirmedAt: asOf };
     if (!changed && !this.fresh) return;
     this.dirty = true;
     this.schedule();

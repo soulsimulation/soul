@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { idleRows } from './kit.mjs';
 import { MOVES_MOST, staysStill, movesOfDefines, movesSaid, unseenTold } from './moves-said.mjs';
+import { creatorPageText } from './souls-god.mjs';
 
 const BIG = 9_000_000_000_000;
 const timed = (per_s, more) => ({ n: 28, type: 'timed', unit: 'count', default: { value: 0, per_s, set_us: 0 }, min: 0, max: BIG, ...more });
@@ -74,6 +75,12 @@ test('what goes from one state to the next in its time, by which acts', () => {
   assert.match(lines({ ...box, forms: {} })[0], /when `playing` changes, which no act does$/);
   delete box.looks.table[0].over_us;
   assert.deepEqual(lines(box), [], 'what is at once in its other state does not move');
+});
+
+test('what begins by itself, and an outcome of a draw, are said to change it too', () => {
+  const page = (name) => JSON.parse(/```json\n([\s\S]*?)```/.exec(creatorPageText(name))[1]);
+  assert.match(lines(page('by-itself'))[0], /when `lit` changes, by `goes_out` \(by its timer\) and `lights` \(by itself\)/);
+  assert.match(lines(page('chance'))[0], /when `answer` changes, by `wish` and `calms` \(by its timer\)/);
 });
 
 test('what the page of this world does not draw is said, by its release', () => {

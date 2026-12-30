@@ -12,6 +12,7 @@ import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { decode, rowsOf, takeRecords } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
+import { sealedBy, wallOf } from './age.mjs';
 import { DEFAULT_PKG } from './client.mjs';
 import { COPY_FORMAT, CopySaver, identityOf, loadInto, readSaved, setAside, WALK_SLICE } from './saved-copy.mjs';
 
@@ -251,4 +252,22 @@ test('a file holding more than twice what the copy holds is rewritten whole besi
   loadInto(again, saved);
   assert.equal(again.roots(), copy.roots());
   assert.equal(existsSync(`${paths.copy}.tmp`), false);
+});
+
+test('soulsimulation/soulsimulation#8243: a saved copy is as old as the state the world confirmed, however late it is saved or changed by an entry', async () => {
+  const paths = pathsOf(), copy = new wire.Copy(), w = world(3), saver = new CopySaver({ paths, identity, copy, every: 0 });
+  const head = async () => { clearTimeout(saver.timer); saver.timer = null; saver.dirty = true; await saver.save(); return readSaved(paths, identity).head.confirmedAt; };
+  sync(copy, w, saver);
+  const last = { ...saver.last, hashes: hashesAnswer(w, 1, 1), changed: true, held: saver.held, heldBytes: saver.heldBytes };
+  // A compare asked 3 s ago and answered now: the state may be of the seal before the ask.
+  const asked = performance.now() - 3000, of = wallOf(sealedBy(asked));
+  assert.ok(Date.now() - of >= 3250, `${Date.now() - of} ms`);
+  saver.synced({ ...last, asOf: of });
+  assert.equal(await head(), of);
+  // An entry applied later saves the copy again, and confirms nothing.
+  saver.synced({ ...last, asOf: of });
+  assert.equal(await head(), of);
+  // None known is none said, never now.
+  saver.synced(last);
+  assert.equal(await head(), null);
 });

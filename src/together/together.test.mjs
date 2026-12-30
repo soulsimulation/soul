@@ -5,7 +5,7 @@ import { offerNote, offerPlace } from '../converse/converse.mjs';
 import { giveIntents } from '../give/give.mjs';
 import { requestOf } from '../cli/souls.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
-import { activitiesIn, activityNamed, doesAsked, doesIn, kindsListed, touchOf, togetherIntents } from './together.mjs';
+import { activitiesIn, activityNamed, doesAsked, doesIn, kindsListed, movesOfRole, touchOf, togetherIntents } from './together.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const pin = (k) => `${k}_activity@1220${'0f'.repeat(32)}`;
@@ -169,4 +169,14 @@ test('soulsimulation#10932: who asks is named by the role the offer was made in,
   assert.equal(doesAsked(served, pin('mine:thanks'), 'mine:one'), 'one (who asks): bow; other: clap');
   assert.equal(doesAsked(served, pin('mine:thanks'), 'mine:other'), 'one: bow; other (who asks): clap');
   assert.equal(doesAsked(served, pin('mine:thanks'), undefined), 'one (who asks): bow; other: clap');
+});
+
+test('what the world has one member do is read by its role; an activity or a role without movements names none', () => {
+  const served = { activities: [{ kind: 'mine:thanks', name: pin('mine:thanks'), roles: [{ role: 'mine:one', moves: [{ move: 'bow' }, { move: 'mine:greet@1220ab/salute' }] }, { role: 'mine:other' }] }] };
+  assert.equal(movesOfRole(served, pin('mine:thanks'), 'one'), 'bow, then "salute"');
+  assert.equal(movesOfRole(served, pin('mine:thanks'), 'mine:one'), 'bow, then "salute"');
+  assert.equal(movesOfRole(served, 'mine:thanks_activity', 'one'), 'bow, then "salute"', 'as a row of the copy names it');
+  assert.equal(movesOfRole(served, pin('mine:thanks'), 'other'), null);
+  assert.equal(movesOfRole(served, pin('mine:else'), 'one'), null);
+  assert.equal(movesOfRole(null, pin('mine:thanks'), 'one'), null);
 });

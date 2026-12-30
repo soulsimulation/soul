@@ -1,7 +1,7 @@
 // A creator's edit the world refuses, as the daemon answers it and `apply-batch` prints it (soulsimulation/soulsimulation#8001).
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,6 +13,8 @@ import { DEFAULT_PKG } from './client.mjs';
 import { bind, creatorOp, keptEdits, NO_ROWS_OUT, UNNAMED, unreadEdits } from './ops-creator.mjs';
 import { answerParts } from './refusal.mjs';
 import { ownEntries } from '../creator/scenes.mjs';
+import { requestOf } from '../creator/souls-god.mjs';
+import { reparentOps } from '../creator/state.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-refused-edit-'));
@@ -145,8 +147,9 @@ function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', r
   const redo = () => { const e = w.undone.pop(); if (e) w.done.push({ ...e, first: ++w.n, state: 'redone', turned: now() }); return e ? [w.n] : null; };
   const state = { sequence: 0 }, editsWaiting = new Map();
   let next = null;
+  const heldKinds = () => Object.fromEntries((existsSync(join(home, 'kinds')) ? readdirSync(join(home, 'kinds')) : []).flatMap((k) => { try { const e = JSON.parse(readFileSync(join(home, 'kinds', k), 'utf8')); return [[e.kind, e]]; } catch { return []; } })); // one cut short is no kind, as the daemon reads them
   bind({
-    ageAfter: async () => 0, closing: (x) => x, copy, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    ageAfter: async () => 0, closing: (x) => x, copy, creatorTrace: { add() {} }, editsWaiting, heldKinds, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => {
       const said = next();
@@ -157,7 +160,7 @@ function oneList(t, { tells = true, names = false, copy = { roots: () => '{}', r
       editCheck: () => '{"ok":true}',
       wireEdit: (...x) => { // a plain edit; `placed(ops)`: the ids of what it puts down
         const read = JSON.parse(x.at(-1)), ops = read.ops ?? read;
-        next = () => { make(ops[0].kind.replace(/^eden:|@.*$/g, '')); return [{ kind: 'answer', answer: 1, names: placed(ops) }, new Map([[2, new Map([[5, [w.n]]])]])]; };
+        next = () => { const no = w.blocks?.(ops); if (no) return [no]; make(ops[0].kind.replace(/^eden:|@.*$/g, '')); return [{ kind: 'answer', answer: 1, names: placed(ops) }, new Map([[2, new Map([[5, [w.n]]])]])]; };
         return new Uint8Array(8);
       },
       wireEditAsked: (...x) => {
@@ -441,6 +444,24 @@ test('soulsimulation/soulsimulation#11592: a house placed is furnished, one undo
   const row = Array.from({ length: 20 }, (_, i) => ({ ...shed, name: i + 1 })); // (the stand-in's one shed answers for all but the last four)
   w = world({ placed: () => Object.fromEntries(row.map((o) => [o.name, o.name > 16 ? text(100 + o.name) : text(3)])) }); a = await creatorOp({ op: 'edit', ops: row, furnish: true });
   assert.equal(a.furnish, `the rooms of 4 buildings are empty: \`furnish <id>\` puts in what belongs there, for each of ${[117, 118, 119, 120].map(text).join(', ')}; one \`place\` furnishes 16 houses at most`, JSON.stringify(a));
+  // a piece the world refuses (a seat got into from a doorway) stays out alone, and the rest stands
+  const through = (code, kind) => (ops) => { const op = ops.findIndex((o) => o.kind.startsWith(`eden:${kind}@`)); return op < 0 ? null : { kind: 'answer', answer: 2, reason: code, op, detail: 'its stand point lies in a doorway' }; };
+  w = world(); w.blocks = through('edit.place-in-passage', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnish], [['shed', 'stool'], undefined], JSON.stringify(a));
+  assert.match(a.furnished, /^its rooms got 1 thing: stool; one undo takes back house and furniture; /);
+  assert.match((await creatorOp({ op: 'edit', world: { verb: 'furnish', ref: text(3) } })).did, /1 dropped; dropped: e_1\/shed-workbench \(edit\.place-in-passage\)/);
+  // the same where the world names the piece in its words alone, as it does of a seat
+  w = world(); w.blocks = (ops) => { const o = ops.find((x) => x.kind.startsWith('eden:workbench@')); return o ? { kind: 'answer', answer: 2, reason: 'edit.place-in-passage', detail: `slot 1 of the thing this edit places as ${o.name}: its stand point (-3.89, 3.33) m on floor 4 (${text(4)}) lies in a doorway's or a stair's clearance` } : null; };
+  a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnish], [['shed', 'stool'], undefined], JSON.stringify(a));
+  // a Soul in the way moves on: nothing is left out for it, and `--when-clear` waits
+  w = world(); w.blocks = through('edit.would-bury', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnished], [['shed'], undefined], JSON.stringify(a));
+  assert.equal((await creatorOp({ op: 'edit', world: { verb: 'furnish', ref: text(3) } })).code, 'edit.would-bury');
+  // refused as a whole (another's claim): nothing is tried piece by piece
+  w = world(); w.blocks = through('edit.claimed', 'workbench'); a = await creatorOp({ op: 'edit', ops: [shed], furnish: true });
+  assert.deepEqual([w.stands(), a.furnished], [['shed'], undefined]);
+  assert.match(a.furnish, /^its rooms are empty: .*\(edit\.claimed: /);
   // no house in it: one edit, as ever
   w = world(); a = await creatorOp({ op: 'edit', ops: [{ ...shed, kind: 'eden:stool@1220cf' }], furnish: true });
   assert.deepEqual([w.stands(), a.furnished, a.furnish], [['stool'], undefined, undefined]);
@@ -595,6 +616,66 @@ test('soulsimulation/soulsimulation#8881: with more edits left undone than one p
   all = Array.from({ length: 100 }, (_, k) => ({ first: 100 - k, at: 100 - k, state: 'made', things: [] }));
   assert.equal((await keptEdits(90)).length, 64);
   assert.deepEqual(asked, ['newest'], 'one page when its last was made before that time');
+});
+
+test('a thing put in the open ground by name at a point in a house: the answer says which house, and the clear ground outside; one on the lawn gets no word more', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-not-there-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const pose = (x, z, rot = [2 ** 30, 0, 0, 0]) => new Map([[2, [x, 0, z]], [3, rot]]), ring = [[-4000, -4000], [4000, -4000], [4000, 4000], [-4000, 4000]];
+  const room = put(new Map([[1, id(5)], [2, 'eden:room@1220cc'], [3, id(4)], [6, new Map([[11, ring]])], [7, pose(0, 0)]]));
+  const floor = put(new Map([[1, id(4)], [2, 'eden:floor@1220cd'], [3, id(3)], [6, new Map([[5, 0], [14, [[0, ring]]]])], [7, pose(0, 0)], [10, [room]]]));
+  const house = put(new Map([[1, id(3)], [2, 'eden:house@1220ce'], [3, id(2)], [7, pose(16e6, 16e6, [759250125, 0, 759250125, 0])], [10, [floor]]]));
+  const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 64_000], [25, [[0, 0, new Uint8Array(new Int32Array(25).buffer), new Uint8Array(16)]]]])], [10, [house]]]));
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
+  // it goes round the house, 14 m wide and hollow; with `more`, a post, a part of it stands in the house too
+  const pot = (...more) => ({ geometry: { bounds_mm: [15_000, 9000, 15_000], solids_mm: [[-7000, 0, 300, 7000, 0, 0, 2800], [7000, 0, 300, 7000, 0, 0, 2800], ...more] } });
+  let sent;
+  const editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+  bind({
+    ageAfter: async () => 0, closing: (a, more) => (more ? { ...a, ...more(rowsOf(copy)) } : a), copy, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => ({ 'eden:car': { vehicle: { ground: 'land' }, geometry: { bounds_mm: [1800, 1400, 4200] } }, 'mine:teapot': pot(), 'mine:tent': pot([0, 0, 200, 200, 0, 0, 2800]) }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(9) } })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent = JSON.parse(a.at(-1)); return new Uint8Array(8); }, wireEditCheck: () => new Uint8Array(9), definedKinds: () => '{}', editKinds: () => '{}' },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const car = (x, z) => ({ op: 'place', name: 1, kind: 'eden:car@1220aa', in: text(2), at: [x, 0, z], on_ground: true });
+  const a = await creatorOp({ op: 'edit', ops: [car(17_000, 16_000)] }), [, x, z] = /`god move \S+-9 --in \S+-2 --at ([\d.-]+),([\d.-]+)`$/.exec(a.warning) ?? assert.fail(JSON.stringify(a));
+  assert.ok(a.warning.startsWith(`it stands in room 5 of house 3 (${text(3)}), not on the open ground: `), a.warning);
+  assert.deepEqual(a.stands_in, [{ id: text(9), in: text(5), on: text(3), where: 'in room 5 of house 3', not_in: text(2) }]);
+  assert.ok(Math.max(Math.abs(x - 16), Math.abs(z - 16)) > 4 + Math.hypot(0.9, 2.1) - 0.05, `${x},${z} is outside`);
+  assert.match((await creatorOp({ op: 'check', ops: [car(17_000, 16_000)] })).warning, /^it would stand in room 5 .*: `--at [\d.-]+,[\d.-]+`$/);
+  const asked = await creatorOp({ op: 'edit', check: true, ops: [car(17_000, 16_000)] });
+  assert.match(asked.warning, /^it would stand in room 5 .*: `--at [\d.-]+,[\d.-]+`$/, 'a check asked of the world');
+  assert.equal(asked.checked, true);
+  // the printed command, sent: it goes to that spot on the open ground, out of a room that stands elsewhere and turned
+  const { req } = requestOf(/`god (.*)`$/.exec(a.warning)[1].split(' ')), [mv] = req.ops, now = { id: text(9), kind: 'eden:car@1220aa', parent: text(5), fields: {}, pose: { at: [1e6, 0, 0], orientation: [2 ** 30, 0, 0, 0] } };
+  const moved = await creatorOp({ ...req, ops: reparentOps({ ...mv, into: mv.in }, { nodes: [now, { id: text(2), kind: 'eden:ground' }] }).ops });
+  const { in: into, at } = (sent.ops ?? sent).find((o) => o.op === 'place');
+  assert.deepEqual([moved.ok, into, at, moved.warning, moved.stands_in], [true, text(2), [x * 1e6, 0, z * 1e6], undefined, undefined]);
+  // as asked: that very spot, the lawn, and no parent named
+  for (const o of [car(x * 1000, z * 1000), car(40_000, 40_000)]) { const b = await creatorOp({ op: 'edit', ops: [o] }); assert.deepEqual([b.ok, b.warning, b.stands_in], [true, undefined, undefined], JSON.stringify(b)); }
+  const { in: _, ...anywhere } = car(17_000, 16_000), b = await creatorOp({ op: 'edit', ops: [anywhere] });
+  assert.deepEqual([b.warning, b.stands_in.map((s) => [s.where, s.not_in])], [undefined, [['in room 5 of house 3', undefined]]]);
+  // soulsimulation/soulsimulation#11484: what goes round the house by name of the ground is on it, and never told that it stands in the room under
+  // its middle, put there, checked or moved out of that room; with a post in the house it is there, is told so, and the printed command puts it outside
+  const round = (kind, more = {}) => ({ ...car(16_000, 16_000), kind, ...more }), placed = () => (sent.ops ?? sent).find((o) => o.op === 'place');
+  for (const kind of ['mine:teapot@1220aa', 'mine:teapot', 'teapot']) for (const how of [{ op: 'edit' }, { op: 'edit', check: true }, { op: 'check' }]) {
+    sent = undefined;
+    const c = await creatorOp({ ...how, ops: [round(kind)] });
+    assert.deepEqual([c.ok, c.warning, c.stands_in], [true, undefined, undefined], `${kind} ${JSON.stringify([how, c])}`);
+    if (sent) assert.equal(placed().in, text(2)); // a check sends none
+  }
+  const out = (kind, at) => reparentOps({ node: text(9), into: text(2), at, on_ground: true }, { nodes: [{ ...now, kind }, { id: text(2), kind: 'eden:ground' }] }).ops;
+  const back = await creatorOp({ op: 'edit', ops: out('mine:teapot@1220aa', [16_000, 0, 16_000]) });
+  assert.deepEqual([back.ok, placed().in, back.warning, back.stands_in], [true, text(2), undefined, undefined]);
+  for (const kind of ['mine:tent@1220aa', 'tent']) {
+    const c = await creatorOp({ op: 'edit', ops: [round(kind)] }), [, tx, tz] = /^it stands in room 5 .*`god move \S+-9 --in \S+-2 --at ([\d.-]+),([\d.-]+)`$/.exec(c.warning) ?? assert.fail(`${kind} ${JSON.stringify(c)}`);
+    const d = await creatorOp({ op: 'edit', ops: out('mine:tent@1220aa', [tx * 1000, 0, tz * 1000]) });
+    assert.deepEqual([d.ok, placed().in, d.warning, d.stands_in], [true, text(2), undefined, undefined], kind);
+  }
 });
 
 test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, name what stands under the ground, from the copy\'s own terrain; a refused one and one in a room do not', async (t) => {
@@ -846,6 +927,8 @@ test('many things in one sentence: lined up as one edit; a refusal names the thi
   const moved = await select({ kind: 'eden:chest', by: '1,0' }, 'check');
   assert.match(moved.would, /: 2 selected; they stand in 1 room and outside: barn \d+ 1, outside 1; 1 thing in them goes along$/, JSON.stringify(moved));
   assert.match((await select({ ids: text(82), recolor: '#ff0000' }, 'check')).would, /; 1 thing in it stays as it is/);
+  // what no page draws right yet is taken from nobody, whoever asks (things.mjs `VARY_LATER`)
+  for (const k of ['lean', 'fall', 'toward', 'size', 'worn', 'overgrown']) assert.equal((await select({ ids: text(84), [k]: '1' }, 'check')).detail, `select takes no --${k}; nothing changed`);
   root = was;
   // the same --by twice, by its mark: the second finds them moved
   const all = await select({ kind: 'stool', by: '0.4,0' });
@@ -1466,7 +1549,7 @@ test('describe gives a thing on a course the place it was put, where it is now a
   const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return h; };
   const scope = Buffer.from('scope'), pose = [7, new Map([[2, [2_000_000, 0, 0]]])], course = [80, new Map([[1, [[[2_000_000, 0, 0], 5]]], [2, 1]])];
   const kid = (n, ...f) => put(new Map([[1, [scope, n]], [2, 'eden:rowing_punt'], [3, [scope, 1]], [6, new Map(f)], pose, [10, []]]));
-  const root = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, new Map([[1, 1]])], [10, [kid(2, course), kid(3)].map((h) => Buffer.from(h, 'hex'))]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, new Map([[1, 1]])], [10, [kid(2, course), kid(3), kid(4, [23, 1_500_000])].map((h) => Buffer.from(h, 'hex'))]]));
   const copy = { roots: () => JSON.stringify({ 0: root }), record: (h) => held.get(h) };
   bind({ closing: (a, more) => ({ ...a, ...more(rowsOf(copy)) }), copy, home: tmpdir(), seat: { world: 'local', grant: { actor: 'creator' } }, state: {},
     wire: { courseAt: () => [9_000_000n, 0n, -4_000_000n, 600_000n, 0n, 0n] }, daemon: {} });
@@ -1474,6 +1557,8 @@ test('describe gives a thing on a course the place it was put, where it is now a
   const [ferry, moored] = ['73636f7065-2', '73636f7065-3'].map((id) => nodes.find((n) => n.id === id));
   assert.deepEqual([ferry.at, ferry.moving, ferry.now], [[2000, 0, 0], true, [9000, 0, -4000]]);
   assert.deepEqual([moored.at, moored.moving, moored.now], [[2000, 0, 0], undefined, undefined]);
+  // soulsimulation/soulsimulation#11544: one made larger says how much, by which `place --on` finds its top; the others nothing
+  assert.deepEqual(nodes.filter((n) => n.size !== undefined).map((n) => [n.id, n.size]), [['73636f7065-4', 1.5]]);
 });
 
 test('in a fork a kind defined again there is the newest for the command as for the world, however the two scopes sort', async () => {
@@ -1819,4 +1904,28 @@ test('soulsimulation/soulsimulation#11568: a check of scattered houses says what
 test('soulsimulation/soulsimulation#11568: what stands round each house of an edit counts, whichever comes first', async (t) => {
   const w = slope(t, [[9, 'eden:bench', 96, 20]]);
   for (const ops of [[w.house(-60, 20), w.house(90, 20, 2)], [w.house(90, 20), w.house(-60, 20, 2)]]) assert.match((await creatorOp({ op: 'edit', ops })).land, /was left as it is: .*-9\) is where the ground would change$/);
+});
+
+test('soulsimulation/soulsimulation#11484: what goes round a house stands on the open ground by whatever name its kind is written, also one that the same edit defines', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-round-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4e)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4e'.repeat(16)}-${n}`, ring = [[-4000, -4000], [4000, -4000], [4000, 4000], [-4000, 4000]];
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const thing = (n, kind, parent, x, fields, kids) => put(new Map([[1, id(n)], [2, kind], [3, id(parent)], [6, new Map(fields)], [7, new Map([[2, [x * 1e6, 0, 0]], [3, [1 << 30, 0, 0, 0]]])], ...(kids ? [[10, kids]] : [])]));
+  const house = thing(4, 'eden:cottage@1220aa', 2, 100, [], [thing(40, 'eden:floor@1220aa', 4, 0, [[14, [[0, ring]]]], [thing(41, 'eden:room@1220aa', 40, 0, [[11, ring]])])]);
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [put(new Map([[1, id(2)], [2, 'eden:ground@1220cc'], [3, id(1)], [10, [house]]]))]]]))).toString('hex');
+  const pot = (kind, ...more) => ({ format: 'souls-entry/1', kind, geometry: { bounds_mm: [15_000, 9000, 15_000], solids_mm: [[-7000, 0, 300, 7000, 0, 0, 2800], [7000, 0, 300, 7000, 0, 0, 2800], ...more] } });
+  const editsWaiting = new Map();
+  let sent;
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
+    heldKinds: () => ({ 'eden:teapot': pot('eden:teapot'), 'mine:tent': pot('mine:tent', [0, 0, 200, 200, 0, 0, 2800]) }), scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: {} })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent = JSON.parse(a.at(-1)); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1220ee', defineName: (entry) => JSON.stringify({ ok: true, kind: `${JSON.parse(entry).kind}@1220${'ab'.repeat(32)}` }) }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const into = async (kind, ...first) => { const a = await creatorOp({ op: 'edit', ops: [...first, { op: 'place', name: 9, kind, in: text(2), at: [100_000, 0, 0], on_ground: true }] }); assert.equal(a.ok, true, JSON.stringify(a)); return sent.at(-1).in; };
+  const define = (name, record) => ({ op: 'define', name, entry: JSON.stringify(record) }), tent = define(3, pot('mine:tent'));
+  for (const kind of ['eden:teapot', 'teapot', `eden:teapot@1220${'cd'.repeat(32)}`]) assert.equal(await into(kind), text(2), kind);
+  assert.equal(await into('mine:tent'), text(41), 'its post stands in the room');
+  for (const kind of [{ defined: 3 }, 'mine:tent', 'tent']) assert.equal(await into(kind, tent), text(2), `${JSON.stringify(kind)}, defined anew without the post`);
 });

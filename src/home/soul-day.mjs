@@ -45,7 +45,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
   const touch = (p, at) => { if (!p.last || at > p.last) p.last = at; };
   // Per day: one entry per place, per person talked with, per act that would not work.
   const arrivals = new Map(), talks = new Map(), solo = new Map(), failed = new Map();
-  let lastArrival = null;
+  let lastArrival = null, said = null;   // `said`: its own newest words, for its card on the first screen
 
   const ends = promisesOf(records);   // how each promise stands (#8730)
   const placed = new Set();   // records that name a place: a moment there can be filmed
@@ -80,6 +80,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
         break;
       }
       case 'speech': case 'told': {
+        if (e.type === 'told') said = { words: clip(e.text), at, ids: e.personIds };
         const heard = e.type === 'speech', ids = heard ? [e.personId] : e.personIds.length ? e.personIds : [null];
         for (const id of ids) {
           if (id) { const p = personRow(id, e.seen?.[id]); touch(p, at); if (heard) { p.heard++; p.lastWords = { words: clip(e.text), at, ref: e.id }; } }
@@ -162,7 +163,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
   const notable = [...byDay.values()].reduce((n, l) => n + l.length, 0);
   return {
     records: records.length, since: records[0]?.value.at ?? null, notable, thin: notable < 3, daysKept: byDay.size, recordings,
-    days: dayList,
+    days: dayList, said: said && { words: said.words, at: said.at, to: said.ids.map((id) => names.get(id)).filter(Boolean) },
     people: [...people.values()].sort((a, b) => String(b.last).localeCompare(String(a.last))).slice(0, PEOPLE)
       .map((p) => ({ id: p.id, name: p.name, firstMet: p.firstMet ? { at: p.firstMet.at, place: where(p.firstMet.place) } : null, meetings: p.meetings, heard: p.heard, last: p.last,
         lastWords: p.lastWords ? { by: p.name, words: p.lastWords.words, at: p.lastWords.at, ref: p.lastWords.ref } : null, note: notes.person.get(p.id) ?? null, refs: p.refs })),

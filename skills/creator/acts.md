@@ -77,7 +77,7 @@ When: what moves, glows, does something.
   `gondola`, `hang`, `rope`, `flip`, `key`, `blind`, `canopy`, `screen`, `light`, `flame`, `fill`, `fill.2` to `fill.5`.
 - A row follows one `field`: `at` names an amount per value, `range` and `to` run along a number. `over_us`: how long
   it takes. `do`: `rotate` (an `axis`, millidegrees), `slide` (an `axis`, mm), `scale` (1000 as built), `show` (1 or 0),
-  `glow`, `steam`, `flame` (0 to 1000), `tint` ("#rrggbb"), `sound`.
+  `glow` (a shape with a `glow`), `steam`, `flame` (0 to 1000), `tint` ("#rrggbb"), `sound`.
 - Round and round: turn by a count (`rows`), as here; 360000 is a whole turn. By true and false it turns back again.
 - Always moving, untouched (a mill): a field of type `timed` with
   `"unit": "count", "default": {"value": 0, "per_s": 30000, "set_us": 0}, "min": 0, "max": 9000000000000`, and a `rotate` row with `range` and `to` both `[0, 9000000000000]`: 30 degrees a second.
@@ -94,10 +94,11 @@ When: what moves, glows, does something.
 - `steps`: `walk_to` (a `point`), `wait` (`us`), `sit`, `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump`
   `at` a point within 600 mm of the seat or of a free spot to stand: a first `move` walks there). With no step at the thing an act is done from anywhere, however far.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
-- Nothing is drawn by chance. In an order: an `int` counts the steps, each form needs its number.
+- By itself: `help by-itself`. By chance: `help chance`. A number shown: `help number`. In an order: an `int` counts the steps.
 - An effect moves only the Soul or what it holds: a bar that lifts is a `slide` row.
-- A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
+- A gate, a lock: `help gates`; a portcullis, a drawbridge: `help shuts`.
 
 Small whole records (turns by itself, is walked on, holds things): `help own-things`.
-The rest (pouring, vehicles, doors), 200 KB, only if neither page has it:
+Floor, ladder, stairs: `help ways`.
+The rest (pouring, vehicles), 200 KB, if none has it:
 https://github.com/soulsimulation/soulsimulation/blob/main/docs/soul-actions/entry-format.md

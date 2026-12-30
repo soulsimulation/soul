@@ -3,7 +3,7 @@
 // does, and the wake queue as a list. The daemon test runs one on a real local world.
 
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -30,6 +30,8 @@ function client(file, world, { found = null, check = null, rise = undefined } = 
       world.sent.push({ sequence: world.numbers.sequence, verbs: keep.map((k) => k.verb) });
       return { sequence: world.numbers.sequence };
     },
+    command: (words) => c.command(words),
+    near: async (n) => c.near?.(n) ?? null,
     numbers: () => world.numbers,
     ...(rise ? { rise } : {}),
     achieved: (a) => a === 1 || a === 4,
@@ -63,6 +65,13 @@ test('steps parse in one line each; a bad one is refused by name, with its numbe
   assert.throws(() => newPlan(unlike, 0), { code: 'act-fallback-not-alike', message: /step 2: .*: after a walk, .* sit:bench is not a walk\. One step per act: 'act walk:library' 'act sit:bench'$/ });
   assert.equal(newPlan(unlike, 0, { asSet: false }).steps.length, 2);
   assert.throws(() => newPlan(['act join:0a-5'], 0), { code: 'act-is-a-command' });
+  // a command put after `act`, refused by its word alone, before the first act is sent: nothing in it is looked up
+  for (const step of ['act set-down cup-1 on table-2', "act 'set-down cup-1 on table-2'", 'act set-down cup-1 on table-2 --wait']) {
+    assert.throws(() => newPlan(['act pick_up cup-1', 'act walk:table-2', step], 0), { code: 'act-is-a-command', message: /step 3: .*set-down is a command for a turn, not an act: .*`set-down cup-1 on table-2 --wait`/ }, step);
+  }
+  assert.throws(() => newPlan(['act set-down "blue cup" on table-2'], 0), { message: /`set-down "blue cup" on table-2 --wait`/ });
+  assert.equal(newPlan(['act drive:the set-down bay'], 0).steps.length, 1, 'a place called so');
+  assert.equal(newPlan(['act set-down cup-1 on table-2'], 0, { asSet: false }).steps.length, 1, 'a routine kept earlier runs as it was');
   for (const good of ['act walk:cafe walk:pier gait=run', 'act sit:chair sit:bench', 'act sit:t1 seat=left lean:t1', 'act eden:walk:a-1 walk:b-2', 'act join_diner:0a-5', 'act serve:t1 wave', 'act walk:sit']) assert.equal(newPlan([good], 0).steps.length, 1, good);
   assert.throws(() => newPlan(Array(21).fill('wait 1s'), 0), { code: 'plan-steps' });
   assert.throws(() => parseStep('wait until {"find":"chair","kind":"x"}'), { code: 'filter-find-or-kind' });
@@ -484,4 +493,71 @@ test('soul#196: a step the world refuses as held, sent with no rise before it, r
   answer(c3, world3, 11, 2, 'resource-held');
   await settle();
   assert.deepEqual([c3.items.at(-1)?.plan.what, c3.items.at(-1)?.plan.reason, world3.sent.length], ['refused', 'resource-held', 1]);
+});
+
+test('soulsimulation#11826: what works alone works in a plan: a command, an act without its word, seconds, steps with their quotes left out', () => {
+  assert.deepEqual(parseStep('set-down cup on "long table" --wait'), { kind: 'do', words: ['set-down', 'cup', 'on', 'long table'], text: 'set-down cup on "long table" --wait' });
+  assert.deepEqual(parseStep('say "good morning" --to bo').words, ['say', 'good morning', '--to', 'bo']);
+  for (const [step, acts] of [['take:cup', ['take:cup']], ['rise', ['rise']], ['act take:cup --wait', ['take:cup']], ['walk the long bench', ['walk:the long bench']], ['walk 2 m N of oak-1 --wait', ['walk:2 m N of oak-1']], ['play:t1 place=break_end', ['play:t1', 'place=break_end']]]) {
+    assert.deepEqual(parseStep(step), { kind: 'act', acts, text: step });
+  }
+  assert.equal(parseStep('wait 30').ms, 30_000);
+  // two of the last round of play, as they were sent
+  assert.deepEqual(newPlan(['act', 'take:0a-8502', 'act', 'walk:int-bakery'], 0).steps.map((s) => s.acts), [['take:0a-8502'], ['walk:int-bakery']]);
+  assert.deepEqual(newPlan(['act', 'walk:living room', 'wait', '10s', 'act', 'sit:t1', 'seat=left'], 0).steps.map((s) => s.text), ["act 'walk:living room'", 'wait 10s', 'act sit:t1 seat=left']);
+  assert.throws(() => newPlan(['act walk:cafe', 'inspect 0a-1'], 0), { code: 'plan-step-unknown', message: /step 2: .*any other command is for a turn of your own$/ });
+  assert.throws(() => parseStep('act walk:cafe --for m1'), { code: 'plan-step-act', message: /--for: a step's act takes no flag/ });
+});
+
+test('soulsimulation#11826: a step that is a command goes as one, its intent is waited for, and a refused one stops the plan', async () => {
+  const world = freshWorld(), file = join(dir, `${++files}.json`), c = client(file, world), ran = [];
+  let next = null;
+  c.command = async (words) => {
+    ran.push(words);
+    if (next) return next;
+    world.numbers.sequence++; world.numbers.sent = world.numbers.sequence; world.numbers.unanswered.push(world.numbers.sequence);
+    return { ok: true, sequence: world.numbers.sequence };
+  };
+  const r = c.runner.op({ do: 'set', steps: ['set-down cup here', 'say "done"', 'give cup --to bo'] });
+  assert.equal(r.ok, true);
+  await settle(); await settle();
+  assert.deepEqual(ran, [['set-down', 'cup', 'here']]);
+  assert.equal(c.runner.plan.step, 0, 'it waits for the end');
+  answer(c, world, 11);
+  await settle(); await settle();
+  assert.equal(ran.length, 2);
+  // an answer that came before the command returned
+  answer(c, world, 12);
+  next = { ok: false, code: 'give.too-far', detail: 'bo is 9 m away' };
+  await settle(); await settle();
+  assert.equal(c.items.at(-1).plan.reason, 'give.too-far');
+  assert.equal(c.items.at(-1).plan.step, 3);
+  // carried on: it goes again, and what sends nothing is done as it answers
+  next = { ok: true };
+  c.runner.op({ do: 'go' });
+  await settle(); await settle();
+  assert.equal(c.items.at(-1).plan.what, 'finished');
+  // put down out of reach: the walk its refusal asks for, as an act of the same step, then the command again, each once
+  next = null; ran.length = 0;
+  c.near = () => 'walk:3,4';
+  c.runner.op({ do: 'set', steps: ['set-down cup on table'] });
+  await settle(); await settle();
+  answer(c, world, world.numbers.sequence, 2, 'out-of-reach');
+  await settle(); await settle();
+  assert.deepEqual([world.sent.at(-1).verbs, ran.length], [['walk:3,4'], 1]);
+  answer(c, world, world.numbers.sequence);
+  await settle(); await settle();
+  assert.equal(ran.length, 2);
+  answer(c, world, world.numbers.sequence, 2, 'out-of-reach');
+  await settle(); await settle();
+  assert.deepEqual([ran.length, c.items.at(-1).plan.what, c.items.at(-1).plan.reason], [2, 'refused', 'out-of-reach']);
+  // started again with a command under way whose number is not known: handed back, never guessed
+  c.runner.op({ do: 'set', steps: ['say "hi"'] });
+  await settle(); await settle();
+  const kept = JSON.parse(readFileSync(file, 'utf8'));
+  kept.current = { n: 0, startedAt: 1, asked: 1 }; kept.status = 'running'; kept.step = 0; kept.done = [];
+  writeFileSync(file, JSON.stringify(kept));
+  const again = client(file, world);
+  again.runner.resume(); await again.runner.tick();
+  assert.equal(again.items.at(-1).plan.what, 'unconfirmed');
 });

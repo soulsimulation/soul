@@ -138,6 +138,30 @@ test('souls#8884: a fire asked put_back: the golf flag that offers it comes firs
   assert.ok(e.message.endsWith(`: try put_back:${flag.id} (another thing, flag)`), e.message);
 });
 
+// soulsimulation/soulsimulation#12049: `stop:<canoe>` was answered with "try stop:<piano>": whoever did so stopped somebody's music, and not the boat.
+test('soulsimulation/soulsimulation#12049: stop, steer or land of a boat or a balloon: its own act for whoever rides in it, how to get in first, and no piano', () => {
+  const own = { ...home, ...Object.fromEntries([['canoe', 'vehicles/canoe'], ['balloon', 'rides/balloon'], ['piano', 'rest/piano']].map(([k, f]) => [`eden:${k}`, kind(f)])) };
+  const things = ['canoe', 'balloon', 'piano'].map((k, i) => ({ id: id(60 + i), name: k, kind: `eden:${k}`, ...(k === 'piano' ? {} : { moving: true }) })), [canoe, balloon, piano] = things;
+  const all = new Map([me, ...things].map((r) => [r.id, r])), at = (m) => ({ ...ctx, me: m, rows: all, kinds: own, find: (_, verb) => [...all.values()].filter((x) => !verb || Object.hasOwn(own[x.kind]?.forms ?? {}, verb)) });
+  assert.ok(own['eden:piano'].forms.stop && own['eden:canoe'].forms.steer && !own['eden:balloon'].forms.steer);
+  for (const [form, boat, act, rest] of [['stop', canoe, 'carrier:stop', ''], ['land', canoe, 'carrier:land', ' [x=<m> z=<m>]'], ['stop', balloon, 'carrier:stop', ''], ['steer', balloon, 'carrier:steer', ' x=<m> z=<m>']]) {
+    const e = notOffered(form, boat.id, at(me));
+    assert.equal(e.message, `to ${form} ${boat.name} is for whoever rides in it: ${act}:${boat.id}${rest}; to get in first, ride:${boat.id}`);
+    assert.deepEqual([e.code, e.try.act, e.choices.map((c) => c.act)], ['act-not-offered', `ride:${boat.id}`, [`ride:${boat.id}`, `${act}:${boat.id}${rest}`]]);
+    assert.ok(!JSON.stringify(answerOf(e)).includes(piano.id), 'no other thing is named');
+    const aboard = notOffered(form, boat.id, at({ ...me, parent: boat.id }));
+    assert.deepEqual([aboard.try.act, aboard.choices], [`${act}:${boat.id}${rest}`, undefined], 'aboard: the act itself');
+  }
+  // one that stands still says when the act is there
+  all.set(canoe.id, { ...canoe, moving: false });
+  assert.match(notOffered('stop', canoe.id, at(me)).message, /rides in it, once it goes: carrier:stop:/);
+  // the piano, asked to stop, is the piano; a train on its line has no such act for anyone aboard, and no piano stands in for it
+  const train = { id: id(70), name: 'train', kind: 'eden:locomotive' };
+  all.set(train.id, train);
+  const e = notOffered('stop', train.id, at(me));
+  assert.ok(!JSON.stringify(answerOf(e)).includes(piano.id), e.message);
+});
+
 // souls#7325: a thing `to_join` lists (one with roles) is joined by the `join` command, not by `act join:<id>`: the
 // refusal's try is that command, never one of the thing's other offers (a chess table's `sit`).
 test('join or leave as an act on a thing with roles: the try is the join or leave command, as to_join gives it', () => {

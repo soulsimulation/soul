@@ -17,7 +17,7 @@ import { argDefaults, drivenOf, endsInPlace, isGesture, repeatsOf } from '../che
 import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
-import { driveAct, driveWords } from '../drive/act.mjs';
+import { driveAct, driveWords, noLineToDrive } from '../drive/act.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { drivenAt, nearFor } from '../drive/drive.mjs';
 import { actOnId, idsJoined } from '../check/id-word.mjs';
@@ -31,10 +31,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
 let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
+  requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, worldNumber, daemon;
 export function bind(d) {
   ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, nextNumber, NS, queued, receiptSent,
-    requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
+    requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, worldNumber, daemon } = d);
 }
 
 const WORDS_MOST = 1000; // characters a say or a whisper carries
@@ -323,12 +323,18 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       if (!byCourse) { list.splice(i, 1, `carrier:steer:${wheel[3]}`); i--; continue; } // a point in metres: the engine's own steer
     }
     const car = steers?.at === i ? steers.car : undefined, ofWorld = !car && prefixed(i);
+    // soulsimulation/soulsimulation#11250: a train that runs no line is not driven: nothing goes out, and the world's reason is said
+    const train = !car ? driveWords(w.startsWith(`${NS}:`) ? w.slice(NS.length + 1) : w) : null;
+    const stands = ID.test(train ?? '') && formsOf(train)?.drive && noLineToDrive(rows.get(train), driveCtx());
+    if (stands) throw resolvable(Object.assign(stands, { read: 'who sits and stands where' }));
     if (!ofWorld && driveWords(w) !== null && (car || !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive))) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
       const said = driveWords(w), ctx = { ...driveCtx(), car, beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
-      const a = driveAct(said, ctx);
+      // who sits in what, and where it stands, is read on the copy: the act before may have changed it, and the copy not have it
+      // yet. Only a drive to no place at all is wrong by its words alone.
+      const a = (() => { try { return driveAct(said, ctx); } catch (e) { throw e.code && said ? resolvable(Object.assign(e, { read: 'who sits and stands where' })) : e; } })();
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
       out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal, ...(car ? { steered: car } : {}) });
       continue;
@@ -448,7 +454,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
         // its place with its defaults (`check/bare.mjs`); several or none are refused with the choices named
         let b;
         // K49: refused as a word alone and followed by a thing (`walk pond`, `sit <id>`): a missing `:`
-        try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS, unreached: unreachedNow?.() }); } catch (e) {
+        try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS, unreached: unreachedNow?.(), metresNow: () => metresFrom(rows, own().id, { placed: true }) }); } catch (e) {
           const m = isActWord(w, wrong()) ? missingColon(w, list.slice(i + 1), wrong()) : null;
           if (m) throw Object.assign(m, { was: e.code ?? 'refused' });
           // souls#7903: one of this client's own commands sent as an act (`act wait`) is that command, never a walk to
@@ -609,7 +615,7 @@ export function sendIntent(ranked, { target, words, args, params, basis, expiry,
   // sequence than its agent is told (`numberAfter`).
   const build = (sequence) => wire.wireIntent(scope, seat.grant.counter, ranked.join(' '), BigInt(sequence),
     basis ? unhex(basis) : new Uint8Array(), BigInt(expiry ?? Number.MAX_SAFE_INTEGER), String(target ?? ''), words, args,
-    params ? JSON.stringify(params) : undefined, reflex, replaces === undefined ? undefined : BigInt(replaces));
+    params ? JSON.stringify(params) : undefined, reflex, replaces === undefined ? undefined : BigInt(worldNumber?.(replaces) ?? replaces));
   const number = nextNumber(), bytes = build(number);
   state.sequence = number;
   receiptSent(state.sequence, ranked, { target, replaces, words });

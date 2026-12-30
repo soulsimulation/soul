@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openMemoryFolder, PROJECTION_BUDGETS } from '../soul/memory-folder.mjs';
-import { readLog, statementOf } from '../soul/digest.mjs';
+import { digest, readLog, renderDigest, statementOf } from '../soul/digest.mjs';
 import { feederFor } from './feeder.mjs';
 import { openSoulMemory, searchIn, soulDirOf } from './memory.mjs';
 import { momentsOf } from '../shoot/moments.mjs';
@@ -47,6 +47,21 @@ test('an act of its own is remembered by its name where the client knows which i
   feeder.feed([told]);
   assert.deepEqual(readLog(soulDirOf(home, SOUL)).map((r) => r.value).filter((v) => v.type === 'outcome').map((v) => [v.act, v.summary]),
     [['wave_at', 'wave_at completed.'], ['walk', 'walk completed.'], ['act', 'act completed.'], ['bow_to', 'bow_to completed.']]);
+});
+
+test('an act is remembered with the thing it was done to, by the name the client had for it: the digest and a search find it', () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'act-thing-'))), names = { 'cd-7': 'pie slice', 'cd-8': 'pie slice', 'cd-9': 'oven\n2', 'cd-5': '\u200B', 'ab-1': 'Mira' };
+  const feeder = feederFor(home, SOUL, { world: 'dev', mine: (id) => id === 'ab-1', placeOf: (id) => names[id] ?? null });
+  const end = (sequence, how, act, thing) => ({ sequence, at: sequence, actor: SOUL, events: [{ name: 'souls:act-ended', fields: { 1: 'ab-1', 2: hex(how), 12: hex(act), ...(thing ? { 13: thing } : {}) } }] });
+  feeder.feed([end(3, 'done', 'mine:eat', 'cd-7'), end(4, 'done', 'mine:eat', 'cd-8'), end(5, 'blocked: it is hot', 'mine:open_door', 'cd-9'), end(6, 'done', 'mine:stretch', 'ab-1'), end(7, 'done', 'mine:tap', 'cd-66'), end(8, 'done', 'mine:clap'), end(9, 'done', 'mine:tap', 'cd-5')]);
+  const log = readLog(soulDirOf(home, SOUL)), out = log.map((r) => r.value).filter((v) => v.type === 'outcome');
+  assert.deepEqual(out.map((v) => [v.act, v.summary]), [['eat:cd-7', 'eat "pie slice" completed.'], ['eat:cd-8', 'eat "pie slice" completed.'], ['open_door:cd-9', 'blocked: it is hot'],
+    ['stretch', 'stretch completed.'], ['tap', 'tap completed.'], ['clap', 'clap completed.'], ['tap', 'tap completed.']], 'its own body and a thing without a name, or with one that shows nothing, are left out');
+  assert.deepEqual([out[0].seen, out[0].untrusted], [{ 'cd-7': 'pie slice' }, true]);
+  const text = renderDigest(digest(log, { until: '2100-01-01T00:00:00.000Z' }));
+  assert.match(text, /I did "eat \(pie slice\)", "stretch", "tap" and "clap"\./);
+  assert.match(text, /I tried to "open door \(oven 2\)"; it did not work\./);
+  assert.equal(feeder.memory.search('pie').matches.length > 0, true);
 });
 
 // K56 (souls#6208): the world names a Soul's own line by its body's id, not its Soul's. Kept as heard, the day read

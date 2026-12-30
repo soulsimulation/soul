@@ -39,6 +39,8 @@ test('a thing is put on the level top, clear of what rises from it and of what s
   assert.ok(x - 125 >= -300 || z - 125 >= -100, `clear of the drawers on it: ${first.at}`);
   const second = onTop('r2:desk', 'r2:desk_lamp', { entries, held: [{ kind: 'r2:desk_lamp@1220ab', at: first.at }] });
   assert.ok(Math.abs(second.at[0] - x) >= 250 || Math.abs(second.at[2] - z) >= 250, `beside the first: ${second.at}`);
+  // soulsimulation/soulsimulation#11544: on one made larger or smaller, at its own height
+  assert.deepEqual([onTop('r2:desk', 'r2:desk_lamp', { entries, size: 2 }).at[1], onTop('r2:desk', 'r2:desk_lamp', { entries, size: 0.8 }).at[1]], [1490, 596]);
 });
 
 test('no top, one that slopes, one out of reach or a full one is refused with why', () => {

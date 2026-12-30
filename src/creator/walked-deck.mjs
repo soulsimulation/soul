@@ -19,7 +19,8 @@ const far = (p, q) => Math.hypot(Number(p[0]) - Number(q[0]), Number(p[1]) - Num
 const mid = (p, q) => [(Number(p[0]) + Number(q[0])) / 2, (Number(p[1]) + Number(q[1])) / 2];
 
 /** How `surfaces` (`[y mm, ring]` each, in turn from the first end) are walked: `{ rises_m, long_m, step_m, words }`.
- *  `step_m` is the highest step from plank to plank; the one onto an end depends on the ground there. */
+ *  `step_m` is the highest step from plank to plank; the one onto an end depends on the ground there. The rise is over
+ *  the end planks, not over the ground: a bridge whose middle is 0.42 m high rises 0.30 m over planks at 0.12 m. */
 export function deckWalked(surfaces) {
   const ys = surfaces.map(([y]) => Number(y)), [a, b] = [ys[0], ys[ys.length - 1]], [low, high, top] = [Math.min(a, b), Math.max(a, b), Math.max(...ys)];
   const long = surfaces.reduce((sum, [, r]) => sum + far(mid(r[0], r[1]), mid(r[3], r[2])), 0);
@@ -44,7 +45,7 @@ export function walkedIn(rows, ids) {
     if (walked.length === SAID_MOST) { more++; continue; }
     const thing = rows.get(r.parent), called = String(thing?.entry ?? thing?.kind ?? 'thing').split('@')[0].split(':').pop().replaceAll('_', ' ');
     const { words, ...numbers } = deckWalked(surfaces), step = Math.ceil(numbers.step_m * 100);
-    walked.push({ id: r.parent, ...numbers, say: `this ${called} ${words}, and a Soul walks its ${numbers.long_m} m${step ? ` with no step on it higher than ${step} cm` : ''}` });
+    walked.push({ id: r.parent, ...numbers, say: `this ${called} ${words}${numbers.rises_m * 1000 < LEVEL ? '' : ', counted from its end planks, which may lie up to 20 cm over the ground themselves'}, and a Soul walks its ${numbers.long_m} m${step ? ` with no step on it higher than ${step} cm` : ''}` });
   }
   return walked.length ? { walked, ...(more ? { walked_more: more } : {}) } : {};
 }

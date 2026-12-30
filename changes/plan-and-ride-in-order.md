@@ -1,0 +1,1 @@
+A plan that gets into a car, a cart or on a bicycle and then drives to a place by its id or to a point no longer stops because your Soul's view of the world does not show the seat yet: the step waits for it, as one with a place by name already did.

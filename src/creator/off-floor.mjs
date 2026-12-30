@@ -9,9 +9,9 @@
 // room or on a deck now, not in the air (`off-top.mjs` says that) nor under the ground (`under-ground.mjs`).
 
 import { commandPrefix } from '../cli/help-text.mjs';
-import { worldPose } from './named.mjs';
-import { inWords, liesOn } from './stands-in.mjs';
-import { NAMED_MOST, ON_UM, plus, rows, turn } from './under-ground.mjs';
+import { qmul, unit, worldPose } from './named.mjs';
+import { inWords, liesOn, solidsOn } from './stands-in.mjs';
+import { NAMED_MOST, ON_UM, plus, rows, turn, yawQ } from './under-ground.mjs';
 
 /** Fields of a node: an outline, a floor's walked surfaces, a line, the ground's tiles. */
 const F = { OUTLINE: 11, SURFACES: 14, LINE: 16, TILES: 25 };
@@ -29,9 +29,9 @@ const metres = (mm) => Math.round(mm) / 1000 + 0;
  * (whose floors all its things cut), and what stands on the thing itself. At most NAMED_MOST; `more` counts the rest.
  *
  * `all`, `lift`: as `offTop` has them. `nodes()`: the copy's, as `standsIn` reads them. `may(parent id, kind)`: whether
- * that parent takes that kind. `called(id)`: a name for a sentence.
+ * that parent takes that kind. `called(id)`: a name for a sentence. `entryOf(kind)`: its record, for its solids.
  */
-export async function offFloor(ops, { all, lift, may = () => true, called, nodes = () => [...all].map(([id, r]) => ({ id: String(id), kind: String(r.kind), parent: String(r.parent), fields: r.fields, pose: poseOf(r) })) }) {
+export async function offFloor(ops, { all, lift, may = () => true, called, entryOf = () => undefined, nodes = () => [...all].map(([id, r]) => ({ id: String(id), kind: String(r.kind), parent: String(r.parent), fields: r.fields, pose: poseOf(r) })) }) {
   const out = { things: [], more: 0 };
   if (!ops.length || !ops.every((o) => o?.op === 'move' && Array.isArray(o.at) && !slotted(o.slot))) return out;
   const row = (id) => all.get(String(id)), moved = new Set(ops.map((o) => String(o.node)));
@@ -66,13 +66,14 @@ export async function offFloor(ops, { all, lift, may = () => true, called, nodes
     if (mine && !low && was?.floor !== mine) continue; // beside its floor already: meant so, as a lamp on a house's outer wall
     // no height was said: it stood on its floor or on the ground, and stands on what is there
     const level = low ? false : mine ? was.over === 0 && Number(o.at[1]) === Number(r.pos?.[1] ?? 0) : Number(o.support?.which) === 1 && String(o.support.node) === ground;
-    const to = liesOn(still, ground, mm(at), { level, may: (p) => may(p, r.kind) });
+    const own = !slotted(o.yaw) && o.orientation ? unit(o.orientation.map(Number)) : slotted(o.yaw) ? yawQ(o.yaw) : unit(poseOf(r).orientation), solids = () => solidsOn(entryOf(r.kind), r.fields, at, qmul(f.q, own));
+    const to = liesOn(still, ground, mm(at), { level, may: (p) => may(p, r.kind), solids });
     if (to ? to.in === of || (to.floor === mine && to.in === was?.in) : !mine || low) continue;
     let spot = to?.at;
     if (!to) {
       const h = (heights ??= await lift())?.(Math.round(at[0]), Math.round(at[2]));
       if (!slotted(h) || (!level && Math.abs(at[1] - h) > NEAR_UM + ON_UM)) continue;
-      spot = [at[0], liesOn(still, ground, [at[0] / 1000, undefined, at[2] / 1000], { named: true }) ? h : 0, at[2]].map((v) => v / 1000);
+      spot = [at[0], liesOn(still, ground, [at[0] / 1000, undefined, at[2] / 1000], { named: true, solids }) ? h : 0, at[2]].map((v) => v / 1000);
     }
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     out.things.push({ id, of, in: to?.in ?? ground, at: (spot[1] === 0 ? [spot[0], spot[2]] : spot).map(metres), ...(called ? { where: to ? inWords(still, ground, to, called) : 'on the open ground' } : {}),

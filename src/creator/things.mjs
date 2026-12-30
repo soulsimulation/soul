@@ -16,6 +16,7 @@
 
 import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
+import { F_SCALE } from './painted.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
 import { cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
 import { commandName } from '../cli/command-names.mjs';
@@ -108,7 +109,7 @@ const middleOf = (pts) => [0, 1].map((k) => pts.reduce((a, q) => a + Number(q[k]
 /** `yaw` in degrees, and the side of the map a thing so turned faces (0 is south, a quarter more east). */
 const degreesOf = (yaw) => `${Math.round((yaw * 1800) / Math.PI) / 10} degrees`;
 const SIDES = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
-const sideFaced = (yaw) => SIDES[((Math.round(yaw / (Math.PI / 4)) % 8) + 8) % 8];
+export const sideFaced = (yaw) => SIDES[((Math.round(yaw / (Math.PI / 4)) % 8) + 8) % 8];
 const turnedAbout = (pts, c, yaw) => pts.map(([x, z]) => { const p = put({ x: c[0], z: c[1], yaw }, Number(x) - c[0], Number(z) - c[1]); return [Math.round(p.x), Math.round(p.z)]; });
 
 /**
@@ -437,11 +438,15 @@ export function idsOf(nodes, { ids, not } = {}) {
   return out;
 }
 
+/** How worn and how overgrown a thing looks, `[worn, overgrown]` (the engine's `weathered::F_WEATHERED`). */
+export const F_WEATHERED = 175;
 /** The words of `select` that change each thing a little differently (`vary.mjs`), all of which go together, and those that go with them. */
-export const VARY_ACTS = ['lean', 'turn', 'shift', 'fall', 'colors', 'shade'], VARY_WITH = ['toward', 'seed'];
-/** Those of them nobody is offered yet, and the world's program takes from nobody: soul.game draws a thing that is turned and leans
- *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out. */
-export const VARY_LATER = ['lean', 'fall', 'toward'];
+export const VARY_ACTS = ['lean', 'turn', 'shift', 'fall', 'size', 'worn', 'overgrown', 'colors', 'shade'], VARY_WITH = ['toward', 'seed'];
+/** Those of them nobody is offered yet, and the world's program takes from nobody. soul.game draws a thing that is turned and leans
+ *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out, and one made larger or smaller at its
+ *  kind's size until that of soulsimulation/soulsimulation#11544 is; it shows nothing of how worn or overgrown one is until
+ *  that of soulsimulation/soulsimulation#11902 is. */
+export const VARY_LATER = ['lean', 'fall', 'toward', 'size', 'worn', 'overgrown'];
 /** What a `select` does with what it picks, and the filters that pick it. */
 export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face', ...VARY_ACTS], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
 /** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
@@ -581,6 +586,8 @@ export function replaceOps(nodes, ids, kind, { keepTitle = false, dropContents =
     if (had.some((f) => F_NAMES.includes(f))) lost.add('other names and uses');
     if (had.some((f) => f >= STATE_FIRST && f <= STATE_LAST)) lost.add('state');
     if (had.includes(F_TINT)) lost.add('colour');
+    if (had.includes(F_SCALE)) lost.add('size');
+    if (n.fields?.[F_WEATHERED]?.length) lost.add('how worn and overgrown it is');
     if (F_MARKS.some((f) => n.fields?.[f] !== undefined && !(f in fields))) lost.add('owner marks');
     ops.push({ op: 'remove', node: id }, {
       op: 'place', name: ++name, kind, in: n.parent, atUm: n.pose.at.map(um), orientation: n.pose.orientation.map(um),

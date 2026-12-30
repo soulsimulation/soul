@@ -1,6 +1,6 @@
 {
   "files": {
-    "tools/entry/format.mjs": "be40c761831f02e267cdf51f52528d6e897a3b30f4708b5a0a1e0ee0dc49ace6",
+    "tools/entry/format.mjs": "9a2e9b252717c81f6ab455d200c910d6e4770f06257783b80ca2a31b8af9f981",
     "tools/entry/own-moves.mjs": "ae7fba06ef2d86ee6c27c21883d2e4ff67eac3e9a2cb89dcabea9f27abceb3a7",
     "tools/entry/activity.mjs": "6343b53122d7a69a01a5a0f795e72b8bccbb6805fdcfcde103a90f47c56337c7",
     "content/own-moves.json": "9ad9289ade3d5d6514639206278f324c43ffb2ea1f0a7f45e636e2d505ea5db1",

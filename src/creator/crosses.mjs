@@ -23,16 +23,36 @@ const A_TREE = 0.5;
 const F = { OUTLINE: 11, SOLIDS: 12, LINE: 16, SCALE: 23 }, Q = 2 ** 30;
 
 /** The plans of the boxes a Soul would walk against, `[[x, z] m of each corner]`, by `on(x, z)` from the thing's own frame, mm. */
-function plansOf(entry, own, on) {
+function plansOf(entry, own, size, on) {
   const solids = rows(own).length || rows(entry?.geometry?.solids_mm).length;
   // `boxesOf` gives the bounds beside the solids; they are its shape only where it has none
-  const all = boxesOf(solids ? { geometry: { solids_mm: entry?.geometry?.solids_mm } } : entry, own);
+  const all = boxesOf(solids ? { geometry: { solids_mm: entry?.geometry?.solids_mm } } : entry, own, size);
   return all.filter((b) => b[6] > LOW_MM && b[5] < OVER_MM).map(([cx, cz, hx, hz, yaw]) => {
     const [w, , y] = yawQ(yaw), co = w * w - y * y, si = 2 * w * y;
     return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => on(cx + u * hx * co + k * hz * si, cz - u * hx * si + k * hz * co));
   });
 }
 const spanOf = (plans, k) => { const v = plans.flat().map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; };
+
+/** What fills the ground round `[x, z]`, m, with `others` (paths, water, doorways) and without `mine`; and where a Soul stands to use
+ *  what is there, for the world refuses what would cover that. */
+function roundOf(plan, entryOf, at, others, mine = new Set()) {
+  const here = plan.gather(at.map((v) => v.toFixed(3)).join(','), GATHER_M);
+  const stands = here.things.filter((t) => !t.soul && !mine.has(String(t.id))).flatMap((t) => { const e = entryOf(plan.planOf(t.id)?.kind); return standsOf(e).map((st) => ({ id: t.id, name: t.name, at: plan.standAt(t.id, e, st) })); });
+  const kept = stands.map(({ at: [x, z], ...st }) => ({ ...st, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [x + u * STAND_KEEP_M, z + k * STAND_KEEP_M]) }));
+  return { ...here, fills: [...here.fills.filter((f) => !mine.has(String(f.id))), ...others, ...kept] };
+}
+
+/** The nearest clear ground outside for a thing with the record `entry` that stands at `[x, y, z]`, mm, in `parent`, a room or a floor:
+ *  `{ at: [x, z], distance }`, m, however it is turned (`scale`: its size, 1e6 as made); null for none near, or a thing with no shape. `open(x, z)`, mm: whether only
+ *  the ground lies there, for a floor beside its rooms fills nothing on the plan. */
+export function clearOutside(entry, parent, at, { plan, entryOf, open, scale = 1e6 }) {
+  const reach = (scale / 1e6) * Math.max(0, ...boxesOf(entry).map(([cx, cz, hx, hz]) => Math.hypot(cx, cz) + Math.hypot(hx, hz)));
+  if (!reach) return null;
+  const from = plan.pointOf(parent, at), wide = [reach / 500, reach / 500], input = roundOf(plan, entryOf, from, [...plan.ways(), ...plan.waters(), ...plan.doorways()]);
+  for (const s of freeSpots(input, wide)) if (open(s.p[0] * 1000, s.p[1] * 1000)) return { at: s.p, distance: Math.round(s.d * 10) / 10 };
+  return null;
+}
 
 /**
  * `{ things, more }` for the operations `ops` (as `underGround` takes them, positions in µm): `things`, each large one
@@ -55,11 +75,11 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     const entry = entryOf(was.kind), fields = was.fields ?? {};
     if (!entry || entry.owner === 'place' || entry.vehicle || entry.roams || entry.card?.category === 'getting_around' || rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
     const q = Array.isArray(o.orientation) && (o.yaw === undefined || o.yaw === null) ? o.orientation.map((c) => Number(c) / Q) : o.yaw === undefined || o.yaw === null ? was.rot ?? [1, 0, 0, 0] : yawQ(o.yaw);
-    const co = q[0] * q[0] - q[2] * q[2], si = 2 * q[0] * q[2], mm = Number(fields[F.SCALE] ?? 1e6) / 1e6, at = o.at.map((v) => Number(v) / 1000);
-    const local = plansOf(entry, fields[F.SOLIDS], (x, z) => [at[0] + mm * (x * co + z * si), at[2] + mm * (z * co - x * si)]);
+    const co = q[0] * q[0] - q[2] * q[2], si = 2 * q[0] * q[2], size = Number(fields[F.SCALE] ?? 1e6) / 1e6, at = o.at.map((v) => Number(v) / 1000);
+    const local = plansOf(entry, fields[F.SOLIDS], size, (x, z) => [at[0] + x * co + z * si, at[2] + z * co - x * si]);
     if (!local.length) continue;
-    const size = [0, 1].map((k) => { const [a, b] = spanOf(local, k); return (b - a) / 1000; });
-    if (Math.max(...size) < LARGE_M) continue;
+    const span2 = [0, 1].map((k) => { const [a, b] = spanOf(local, k); return (b - a) / 1000; });
+    if (Math.max(...span2) < LARGE_M) continue;
     plan ??= space();
     woods ??= plan.woods().filter((w) => w.plants.apart >= TREES_APART_M);
     over ??= [...plan.ways().map((w) => ({ ...w, what: 'path' })), ...plan.waters().map((w) => ({ ...w, what: 'water' })), ...plan.doorways().map((w) => ({ ...w, what: 'doorway' }))];
@@ -74,11 +94,7 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     // the clear spot is one for the middle of its plan; the thing's own point may lie beside that
     const middle = [0, 1].map((k) => { const [a, b] = spanOf(boxes, k); return (a + b) / 2; }), wide = [0, 1].map((k) => { const [a, b] = spanOf(boxes, k); return Math.max(0.1, b - a); });
-    const here = plan.gather(middle.map((v) => v.toFixed(3)).join(','), GATHER_M);
-    // nor where a Soul stands to use what is there: the world refuses what would cover that
-    const stands = here.things.filter((t) => !t.soul && !mine.has(String(t.id))).flatMap((t) => { const e = entryOf(plan.planOf(t.id)?.kind); return standsOf(e).map((st) => ({ id: t.id, name: t.name, at: plan.standAt(t.id, e, st) })); });
-    const kept = stands.map(({ at: [x, z], ...st }) => ({ ...st, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [x + u * STAND_KEEP_M, z + k * STAND_KEEP_M]) }));
-    const input = { ...here, fills: [...here.fills.filter((f) => !mine.has(String(f.id))), ...others, ...kept] }, grown = { fills: woods, rooms: [] }, reach = wide.map((v) => v + 2 * CROWN_M);
+    const input = roundOf(plan, entryOf, middle, others, mine), grown = { fills: woods, rooms: [] }, reach = wide.map((v) => v + 2 * CROWN_M);
     let best; // ground a crown's reach off every wood, else any that is clear, where trees are not all there is to it
     for (const s of freeSpots({ ...input, fills: [...input.fills, ...woods] }, wide)) if (!filled(grown, s.p, reach)) { best = s; break; }
     const spot = best || (!hit.size && !refused) ? freeAt(input, wide, undefined, best) : freeOf(input, wide);

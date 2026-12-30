@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { cleanName } from '../soul/clean.mjs';
 import { heightOf, writtenBox } from './kind.mjs';
 import { KIT, recordOut, saidOf, writtenOut } from './repeat.mjs';
+import { COLOURS, building } from './storeys.mjs';
 import { later, wholeWrong, wordsElsewhere } from './whole-kit.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
@@ -25,10 +26,12 @@ const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
 const AS_IS = ['kind', ...Object.entries(PAGE.fields).filter(([k, rule]) => ![...LENGTH, ...ANGLE, 'glow', 'scale', 'faces'].includes(k) && !['number', 'array'].includes(rule.type)).map(([k]) => k)];
 const PROGRAM = ['radial', 'mirror', 'outline'];
 /** Top-level kit keys this translation reads; the rest are reported back, never dropped silently. */
-const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette'];
+const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette', 'building'];
 
 /** The most shapes one kind may have: the page draws nothing of a kind with more (its kit's own limit). */
 export const SHAPES_MOST = PAGE.shapes_most;
+/** Of these a house (`building`) takes so many at most: with more its record and its walk boxes outgrow what a world takes of one kind. */
+const HOUSE_MOST = 96;
 /** What gives each shape its size and form. Every shape takes `at`, the turns and the colours besides. */
 const FORM = {
   box: 'size [w,h,d], round', wedge: 'size [w,h,d], round', rbox: 'size [w,h,d], round', cyl: 'r (foot), r2 (top), h, segments, arc', cone: 'r, h, segments, arc',
@@ -183,10 +186,18 @@ export function idleRows(record, told = new Set()) {
   const roles = new Set((shapes ?? []).map((s) => s?.role));
   const named = table.filter((w) => w && w.do !== 'sound').flatMap((w) => (w.do === 'pick' ? Object.values(w.at ?? {}) : [w.part])).filter((n) => typeof n === 'string');
   const idle = [...new Set(named)].filter((n) => !roles.has(n) && !told.has(n)).map((n) => cleanName(n)).slice(0, 8);
-  if (!idle.length) return null;
+  if (!idle.length) return typeof model === 'string' || !shapes ? null : neverLit(table, shapes);
   const one = idle.length === 1;
   return `looks.table names ${idle.join(', ')}, and no shape in looks.shape.shapes has ${one ? 'that role: its rows change' : 'those roles: their rows change'} nothing one sees. ${
     shapes?.length ? `Write "role": "${idle[0]}" on the shape it means` : 'A page moves only shapes written there, no kit\'s parts and no part of a model'}, then define it again.`;
+}
+
+/** A row that glows a part none of whose shapes has a glow of its own: a page makes a glow stronger or weaker and never begins one, so nothing
+ *  is lit; or null. Not of a flame, which a page draws burning by itself, nor of a look of the library's. */
+function neverLit(table, shapes) {
+  const lit = new Set(shapes.filter((s) => s?.glow > 0 || s?.material === 'emissive').map((s) => s.role));
+  const dark = [...new Set(table.filter((w) => w?.do === 'glow' && typeof w.part === 'string' && w.part !== 'flame' && !lit.has(w.part)).map((w) => cleanName(w.part)))].slice(0, 8);
+  return dark.length ? `looks.table has ${dark.join(', ')} glow, and no shape of that role has a "glow" of its own, so nothing is lit: write "glow": 1000 on the shape, then define it again.` : null;
 }
 
 /** `record` without an `arc` its shape does not read (a box's): what is made from a kind that has one looks as that kind does, and its maker
@@ -202,24 +213,29 @@ export function asDrawn(record) {
 /** The kit as a record: `{ entry, not_carried, said }`, `said` as in `drawnOut`. */
 export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (kit?.schema === 'def/1') throw refuse('kit.invalid', 'a def/1 definition is today\'s server format: write a kit {name, shapes} or a souls-entry/1 record');
-  if (!kit?.name || !Array.isArray(kit.shapes) || kit.shapes.length === 0) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}');
-  const { shapes, from, stones, written } = writtenOut(kit.shapes, KIT, { most: SHAPES_MOST });
+  const rows = kit?.shapes ?? (kit?.building ? [] : undefined);
+  if (!kit?.name || !Array.isArray(rows) || (rows.length === 0 && !kit.building)) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}, or {"name": .., "building": {..}} for a house with storeys, stairs and doors (help houses)');
+  const { shapes, from, stones, written } = writtenOut(rows, KIT, { most: SHAPES_MOST });
   if (shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(shapes.length));
-  const parts = shapes.map((s, i) => part(s, i, from[i]));
-  allDrawn(parts, 'kit.invalid', 'shapes', undefined, from);
-  let bounds = kit.box ? mm(kit.box, 'box') : boundsOf(parts);
+  const drawn = shapes.map((s, i) => part(s, i, from[i]));
+  allDrawn(drawn, 'kit.invalid', 'shapes', undefined, from);
+  // a building's walls, floors and stairs are drawn beside the kit's own shapes, and walked by its own ways
+  const house = kit.building && building(kit.building, Math.min(HOUSE_MOST, SHAPES_MOST - shapes.length)), parts = [...(house?.shapes ?? []), ...drawn];
+  let bounds = kit.box && !house ? mm(kit.box, 'box') : boundsOf(parts);
+  if (house) bounds = bounds.map((n, k) => Math.max(n, house.bounds[k]));
   if (bounds.length !== 3 || bounds.some((n) => n < 50 || n > 400_000)) throw refuse('kit.invalid', 'box is [w, h, d], 0.05 to 400 m');
   bounds = bounds.map((n) => Math.max(50, n));
-  const palette = kit.palette && typeof kit.palette === 'object' ? kit.palette : undefined;
+  const own = kit.palette && typeof kit.palette === 'object' ? kit.palette : undefined, palette = house ? { ...COLOURS, ...own } : own;
   const entry = {
     format: 'souls-entry/1',
     kind: kindName(ns, kit.name),
     owner: 'thing',
-    geometry: { bounds_mm: bounds, parts, ...(palette ? { palette } : {}) },
-    text: { name: String(kit.name), ...(kit.description ? { description: String(kit.description) } : {}) },
+    geometry: { bounds_mm: bounds, parts, ...(palette ? { palette } : {}), ...(house ? { solids_mm: house.solids } : {}) },
+    text: { name: String(kit.name), ...(kit.description ? { description: String(kit.description) } : {}), ...house?.text },
+    ...(house ? { building: house.section } : {}),
     ...(Array.isArray(kit.tags) && kit.tags.length ? { card: { tags: kit.tags.map(String) } } : {}),
   };
-  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), size_m: bounds.map((v) => v / 1000), notes: notesOf(shapes, kit.box, parts, bounds), said: shapes === kit.shapes ? null : saidOf({ written, made: shapes.length, stones }, SHAPES_MOST) };
+  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), size_m: bounds.map((v) => v / 1000), notes: notesOf(shapes, house ? undefined : kit.box, drawn, bounds), said: shapes === rows ? null : saidOf({ written, made: shapes.length, stones }, SHAPES_MOST), ...(house ? { building: house.said } : {}) };
 }
 
 /** soulsimulation/soulsimulation#11583: what a kit made that its maker may not have meant, in words: shapes under the ground

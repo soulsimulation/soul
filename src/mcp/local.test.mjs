@@ -37,7 +37,9 @@ before(async () => {
     c.on('data', (d) => {
       buf += d; const k = buf.indexOf('\n'); if (k < 0) return;
       // soulsimulation/soulsimulation#8391: each request's own name (`asked`) is new each time; the rest is compared
-      const { asked: _name, ...req } = JSON.parse(buf.slice(0, k)); asked.push(req); seenAt.push(performance.now());
+      // soulsimulation/soulsimulation#11913: so is a hand-out's (`hand`), which the command line alone gives, with a `told` after
+      // its print: it can see its output cut. The tool server's answer is a line of its one pipe: no name, handed as it is sent.
+      const { asked: _name, hand, ...req } = JSON.parse(buf.slice(0, k)); if (!(hand && req.op === 'told')) asked.push(req); seenAt.push(performance.now());
       c.end(JSON.stringify(req.do === 'snapshot' ? { ok: true, ownerPresent: false, pending: [] } : { ok: true, got: req }) + '\n');
     });
   });

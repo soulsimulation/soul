@@ -8,6 +8,7 @@
 
 import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn, standsWords } from './in-own-thing.mjs';
 import { into, on } from './off-top.mjs';
+import { large } from './plan-geometry.mjs';
 import { blocking, blockingPlan, GATHER_M, inside, lies, overlap, planAt, reachAlong, STAND_KEEP_M, standsOf, WALK_CLEAR_M } from './space.mjs';
 
 /** The refusals that say a spot is taken. A spot in somebody else's claim or off the ground is another matter. */
@@ -17,11 +18,11 @@ export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 
 export const OUTSIDE_MM = 2000, INSIDE_MM = 500, LEVEL_MM = 50, SLOPE_MM = 1000;
 /** What stands so high over the ground or its floor is held by something, mm: a cup on a table. */
 export const RAISED_MM = 300;
-/** The ground a kind's record takes: its walk boxes, else its bounds (`space.mjs`' `solids`). */
-export const solidsOf = (entry) => {
+/** The ground a kind's record takes, `size` times as large as its kind is: its walk boxes, else its bounds (`space.mjs`' `solids`). */
+export const solidsOf = (entry, size = 1) => {
   const g = entry?.geometry ?? {}, b = g.bounds_mm;
-  if (Array.isArray(g.solids_mm) && g.solids_mm.length) return g.solids_mm;
-  return Array.isArray(b) ? [[0, 0, Math.ceil(b[0] / 2), Math.ceil(b[2] / 2), 0, 0, b[1]]] : undefined;
+  if (Array.isArray(g.solids_mm) && g.solids_mm.length) return size === 1 ? g.solids_mm : g.solids_mm.map((r) => large(r, size));
+  return Array.isArray(b) ? [large([0, 0, Math.ceil(b[0] / 2), Math.ceil(b[2] / 2), 0, 0, b[1]], size)] : undefined;
 };
 const WAY = { water: 'in water', road: 'on a way', court: 'on a court or a bed', door: 'before a door', soul: 'where a Soul stands', claim: 'in another helper\'s area', edge: 'over the edge of the ground', steep: 'on a steep bank', room: 'out of its room', thing: 'where a Soul stands to use something', air: 'beside what it would stand on, in the air' };
 
@@ -60,7 +61,7 @@ export function stepAside(op, answer, { parent, indoors = false, close = false, 
 }
 
 /**
- * What keeps thing `t` (`{ kind, solids, rot, scale }`, as `space` holds one) off a spot of `parent`: `(to mm) => a word of WAY, or
+ * What keeps thing `t` (`{ kind, solids, rot, scale }`, as `space` holds one: its solids as large as it is) off a spot of `parent`: `(to mm) => a word of WAY, or
  * null`. `space`: the copy's plan (space.mjs `copySpace`); `guard`: many-places.mjs `guardOf`; `from`: the taken spot, mm.
  */
 export function offSpot(space, guard, t, { parent, indoors, from }) {
@@ -121,9 +122,9 @@ export function inTurn(step, round, others) {
   return first ? { ...first, ...(next.length ? { next: next.slice(0, SPOTS_MOST - 1) } : {}) } : step;
 }
 
-/** Whether one of `things` (`{ at µm, q, boxes, scale }` in one frame, boxes as under-ground.mjs `boxesOf` has them) holds a thing up
+/** Whether one of `things` (`{ at µm, q, boxes }` in one frame, boxes as under-ground.mjs `boxesOf` has them) holds a thing up
  *  at `p`, µm: on its top, or on a board within it. The world names a free spot at the same height, whatever is under it. */
-export const heldUp = (things, p) => things.some(({ at, q, boxes, scale }) => on(boxes, scale, into({ at, q }, p), true));
+export const heldUp = (things, p) => things.some(({ at, q, boxes }) => on(boxes, into({ at, q }, p), true));
 
 const m = (mm) => Math.round(mm / 10) / 100;
 const spot = (at) => `${m(at[0])},${m(at[2])}`;
@@ -187,6 +188,19 @@ export async function askAside(ask, req, { exact = false, close = false, hint = 
   if (b.ok === false) return { ...a, detail: `${a.detail ?? a.code}; and at that spot in ${ops[put].in}, where that stands: ${b.detail ?? b.code}` };
   const [op] = said.at(-1), holder = said[0][1];
   return { ok: true, says: '', ...b, says: standsWords(op, holder, notYet(req, b), b.shifted), stands: standsIn(op, holder, b.shifted) };
+}
+
+/**
+ * Sends `req`, whose first operation places a thing that was given no spot of its parent (an event's notice): the world puts it at the parent's
+ * own 0,0, and where that is taken the free spot its refusal names is as good, however far. `onGround`: the parent is the open ground.
+ */
+export async function askNoSpot(ask, req, { onGround = false, ...more } = {}) {
+  const a = await askAside(ask, req, more), [put, ...rest] = req.ops, free = a.ok === false && TAKEN.has(a.code) && !unsure(a) ? freeIn(a) : null;
+  if (!free || !((free.parent ?? null) === null ? onGround : [String(put.in), shortOf(put.in)].includes(free.parent))) return a;
+  const b = await askAside(ask, { ...req, ops: [{ ...put, at: free.at }, ...rest] }, { ...more, hint: false });
+  if (b.ok === false) return unsure(b) ? b : a;
+  const at = b.shifted?.at ?? [m(free.at[0]), m(free.at[2])];
+  return { ok: true, ...b, says: `no spot was given, and 0,0 of ${put.in} is taken: the notice ${notYet(req, b) ? 'would stand' : 'stands'} at ${at.join(',')} there (--at x,y,z chooses another spot)` };
 }
 
 /** What a command says it chose (`chose`), with the spot and the parent the thing has now. */

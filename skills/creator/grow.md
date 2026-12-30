@@ -1,5 +1,5 @@
 # god help grow
-When: ground, water, weather, sky, hours, owners, arrival, customs.
+When: ground, water, hours, owners, arrival, customs.
 
 - `node ~/.souls/soul.mjs god expand <m>` grows the ground to a square `m` metres a side, round the middle;
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1`. New ground
@@ -12,8 +12,7 @@ When: ground, water, weather, sky, hours, owners, arrival, customs.
   ground named); `--flood` lets it sink. `undo` takes it back.
 - `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
   walk it; bent if the world can.
-- `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then its own waits. Alone: as it is.
-  `sky --palette <name>` (`sky`: names); `strike <x,z | id>`: lightning.
+- Weather, sky, light, haze, the ground's colour, the hour shown: `help mood`. `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...) but areas with their own: `--area <place>`.
 - `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule.
 - `set <id> <field> <value>`: one field by its kind's name (`lit`) or number: an integer, `true`, `false` or a name.

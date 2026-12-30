@@ -35,7 +35,7 @@ export async function startDashboard({ read, cancel, automation = null, idleMs =
     // K29: the Automation page, drawn from the same reader as `automation` (./automation.mjs).
     if (automation && req.method === 'GET' && ['/automation', '/automation-page.mjs'].includes(path)) return send(200, path === '/automation' ? AUTOMATION_HTML : asset('automation-page.mjs'), path === '/automation' ? 'text/html' : 'text/javascript');
     if (log && req.method === 'GET' && ['/log', '/log-app.mjs', '/log.css'].includes(path)) return send(200, path === '/log' ? LOG_HTML : path === '/log.css' ? LOG_CSS : asset('log-app.mjs'), path === '/log' ? 'text/html' : path === '/log.css' ? 'text/css' : 'text/javascript');
-    if (req.method === 'GET' && ['/', '/app.mjs', '/inbox-review.mjs', '/soul-day-app.mjs', '/style.css'].includes(path)) return send(200, path === '/' ? HTML : path === '/style.css' ? CSS : asset(path === '/app.mjs' ? 'dashboard-app.mjs' : path.slice(1)), path === '/' ? 'text/html' : path.endsWith('.mjs') ? 'text/javascript' : 'text/css');
+    if (req.method === 'GET' && ['/', '/app.mjs', '/inbox-review.mjs', '/soul-day-app.mjs', '/cards-app.mjs', '/style.css'].includes(path)) return send(200, path === '/' ? HTML : path === '/style.css' ? CSS : asset(path === '/app.mjs' ? 'dashboard-app.mjs' : path.slice(1)), path === '/' ? 'text/html' : path.endsWith('.mjs') ? 'text/javascript' : 'text/css');
     const supplied = req.headers['x-souls-dashboard'];
     if (typeof supplied !== 'string' || !/^[a-f0-9]{64}$/.test(supplied) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) return send(403, { ok: false, code: 'dashboard-capability' });
     try {

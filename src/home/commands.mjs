@@ -462,7 +462,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
     const rest = traceAt < 0 ? args : args.filter((_, k) => k !== traceAt && k !== traceAt + 1);
     if (rest.length === 1 && rest[0] === '--serve') {
       // Loaded here only: `look` and every other command never load the page server or node:http.
-      const [{ startDashboard }, { soulBasics, unattendedNow, homeMoments }, { automationView }, { soulDays }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs')]);
+      const [{ startDashboard }, { soulBasics, homeMoments }, { automationView }, { soulDays }, { castView }, { cardsOf }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs'), import('./cast.mjs'), import('./cards.mjs')]);
       // #6086 (K35): whether this machine has a headless browser, looked for once; a recording is made only on the owner's click.
       let browser;
       const pwOf = async () => (browser !== undefined ? browser : (browser = (await import('../shoot/recall.mjs')).playwrightFor(home, process.env)));
@@ -487,8 +487,9 @@ export async function homeCommand(home, command, args = [], options = {}) {
         },
       };
       const read = async () => {
-        const d = await dashboard(home), browser = !!await pwOf(), [basics, unattended, moments] = await Promise.all([soulBasics(home, d.souls), unattendedNow(home, d.souls), homeMoments(home, d.souls, { browser, env: process.env })]);
-        return { ...d, basics, unattended, days: soulDays(home, d.souls), browser, moments };
+        const d = await dashboard(home), browser = !!await pwOf(), [basics, cast, moments] = await Promise.all([soulBasics(home, d.souls), castView({ home, souls: d.souls }), homeMoments(home, d.souls, { browser, env: process.env })]);
+        const days = soulDays(home, d.souls);
+        return { ...d, cards: cardsOf(home, { souls: d.souls, cast, basics, days }), basics, unattended: cast.unattended, days, browser, moments };
       };
       // souls#7173: the Log page, and the agent session file it shows when the owner names one (here or on the page).
       const [{ homeLog }, { agentTrace }] = await Promise.all([import('./log-data.mjs'), import('./agent-trace.mjs')]);

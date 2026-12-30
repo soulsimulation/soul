@@ -1,0 +1,1 @@
+Getting up from a seat, your Soul is told that it is still on its way until it stands, and `act rise --wait` answers once it stands there. Off a boat it no longer reads "standing" while it is still over the water.

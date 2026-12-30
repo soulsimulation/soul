@@ -426,9 +426,10 @@ export async function libFor(home, version) {
 
 /**
  * Stops each Soul's running daemon, and, when the home's client is a served v2 client, starts the next from it;
- * gives each Soul handed over. #6644: `still(soul)`, when given (the client's own install, auto.mjs), is awaited right
- * before that Soul's process is stopped: true once it has no act going; false leaves the process running as it is
- * (`{soul, behind: true}`), handed over at a later check. `souls` limits the hand-over to those Souls.
+ * gives each Soul handed over. #6644: `still(souls)`, when given (the client's own install, auto.mjs), is awaited right
+ * before a process is stopped: of the Souls left, the first between two acts, so one that acts for long keeps none of
+ * the others waiting; null leaves the processes of all that are left running as they are (`{soul, behind: true}`),
+ * handed over at a later check. `souls` limits the hand-over to those Souls.
  * `within` bounds the wait for each stopped process to let go of its lock.
  * souls#7231: the next process is started by the home's client's own `status`, and judged by that start's own word
  * (`call` in ../daemon/client.mjs: its `ready`, or that it ended, with the patience every start has on a loaded
@@ -454,11 +455,13 @@ const lockHolder = (lock) => { try { return JSON.parse(readFileSync(lock, 'utf8'
 
 export async function handOver(home, { within = 10_000, still = null, souls = null, command = null } = {}) {
   const moved = [], start = isServedClient(join(home, 'bin', 'eden.mjs'));
-  for (const soul of soulsWithTokens(home)) {
-    if (souls && !souls.includes(soul)) continue;
+  const left = soulsWithTokens(home).filter((soul) => (!souls || souls.includes(soul)) && existsSync(runtimeOf(home, soul).lock));
+  while (left.length) {
+    const soul = still ? await still(left) : left[0];
+    if (!soul) { moved.push(...left.map((s) => ({ soul: s, behind: true }))); break; }
+    left.splice(left.indexOf(soul), 1);
     const rt = runtimeOf(home, soul);
     if (!existsSync(rt.lock)) continue;
-    if (still && !(await still(soul))) { moved.push({ soul, behind: true }); continue; }
     const holder = lockHolder(rt.lock);
     let unsaved; // soulsimulation/soulsimulation#10027: what it could not save as it stopped
     try { ({ unsaved } = await request(rt.socket, { op: 'stop' })); } catch { continue; }   // a lock left by a process that ended
@@ -497,8 +500,11 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
   // for an install under way, and tries again a version that failed by itself.
   await waitInstallLock(home, lockWait, 'upgrade');
   try {
-    try { if (JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')).ok === false) rmSync(join(home, AUTO_RECORD), { force: true }); } catch { /* none */ }
-    return await bundleStep({ home, version, within });
+    const record = () => { try { return JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')); } catch { return null; } };
+    if (record()?.ok === false) rmSync(join(home, AUTO_RECORD), { force: true });
+    const out = await bundleStep({ home, version, within });
+    if (out.upgraded && record()?.waiting) rmSync(join(home, AUTO_RECORD), { force: true }); // what it waited to do is done
+    return out;
   } finally { dropInstallLock(home); }
 }
 /**
@@ -652,21 +658,27 @@ export async function clientUpdate({ home, version, now = Date.now(), within = C
 function readKept(home) {
   try { return JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); } catch { return null; /* not checked yet */ }
 }
-/** The release a world of the home (`world`, its row in config.json) named when the home last asked it what it serves, or null: nothing is asked here.
- *  A row's `url` is only the site's origin; the world's own address there, under which its answer is kept, is in `gateway` (`wss://site/w/<world>/v2/ws`). */
-export function releaseKept(home, world) {
-  const own = String(world?.gateway ?? '').replace(/^ws/, 'http').replace(/\/v2\/ws\/?$/, '');
-  try { return readKept(home)?.worlds?.[siteOf(/\/w\/[^/]+$/.test(own) ? own : world?.url)]?.world?.release ?? null; } catch { return null; /* no address */ }
+/** The address a world of the home (`world`, its row in config.json) answers at. A row's `url` may be only its site's origin, where a site of
+ *  several worlds answers for its first; the world's own path, to `/w/<world>`, is then in `gateway` (`wss://site/w/<world>/v2/ws`). */
+function addressOf(world) {
+  const own = /^wss?:\/\/[^/]+((?:\/[^/?#]+)*\/w\/[^/?#]+)\/v2\/ws\/?$/.exec(world?.gateway ?? '')?.[1], url = siteOf(world?.url);
+  return own && !url.endsWith(own) ? `${new URL(url).origin}${own}` : url;
 }
-/** Every world site of the home, its one trusted site first; none when it has no trusted site. */
+/** The release a world of the home (`world`, its row) named when the home last asked it what it serves, or null: nothing is asked here. */
+export function releaseKept(home, world) {
+  try { return readKept(home)?.worlds?.[addressOf(world)]?.world?.release ?? null; } catch { return null; /* no address */ }
+}
+/** The address of every world of the home, its one trusted site first; none when it has no trusted site. */
 function sitesOfHome(cfg) {
   const first = siteOfHome(cfg), out = first ? [first] : [];
-  if (first) for (const w of Object.values(cfg.worlds ?? {})) { try { const s = siteOf(w.url); if (!out.includes(s)) out.push(s); } catch { /* no address */ } }
+  if (first) for (const w of Object.values(cfg.worlds ?? {})) { try { const s = addressOf(w); if (!out.includes(s)) out.push(s); } catch { /* no address */ } }
   return out;
 }
-/** The name the home gives the world at `site` (its key in config.json's `worlds`), else the site. */
+/** The name the home gives the world at `site` (its key in config.json's `worlds`), else the site. The site's own answer is no world's by name where the home has several of it. */
 function worldNamed(cfg, site) {
-  return Object.entries(cfg.worlds ?? {}).find(([, w]) => { try { return siteOf(w.url) === site; } catch { return false; } })?.[0] ?? site;
+  const at = (address) => Object.entries(cfg.worlds ?? {}).filter(([, w]) => { try { return address(w) === site; } catch { return false; } }).map(([name]) => name);
+  const [own] = at(addressOf), ofSite = at((w) => siteOf(w.url));
+  return own ?? (ofSite.length === 1 ? ofSite[0] : site);
 }
 /**
  * souls#6435: asks each world of the home what it serves and says (`/v1/config`, within `within`, together), and keeps
