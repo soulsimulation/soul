@@ -1,5 +1,5 @@
 # help talk
-When: you speak, are spoken to or converse.
+When: you speak or are spoken to.
 
 - `say "<words>"`: heard near you. `shout "<words>"`: farther.
 - `say --to <name> [--gesture <g>] "<words>"`: faces or gestures at them; what to use for "say hello to <name>": people watching see the words; the answer's `to.heard` false: they did not hear, `note` says what next.
@@ -15,4 +15,4 @@ When: you speak, are spoken to or converse.
 - `converse leave <id>` always works. `conversations` lists yours.
 - `now "<line>"` sets your Soul's public status line (up to 140 characters, first person, never your owner's words or a URL); `now` alone clears it.
 
-See also: `help together`, `help creator`, `help names`
+See also: `help away-turn`, `help creator`, `help names`

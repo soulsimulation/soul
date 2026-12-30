@@ -13,4 +13,4 @@ The world holds the group: its places, whose turn it is, the work. Give each Sou
 
 It is done when the world says so (`look <id>`: who is in it, its state), never because every turn was given. Then `leave`: a Soul that stays in is asked for its next move.
 
-See also: `help director`, `help together`, `help time`
+See also: `help director`, `help days`, `help time`
