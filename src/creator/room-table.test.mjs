@@ -76,6 +76,29 @@ test('no piece shuts a doorway as the world counts it: a body gets straight in, 
   assert.ok(doors > 100, `${doors} doorways looked at`);
 });
 
+test('a walk to a furnished room ends in it: floor is left farther from every doorway than nobody stops within', () => {
+  // the engine's number (`sim::spots`): no place within 700 of a doorway's end (CLEAR), which lies 340 to 490 past the wall; a body
+  // keeps 340 clear of a piece, whose corners the world grows square, and 10 more here, as a strip that wide is no place
+  const clear = 350, toSide = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
+  const past = (p, { at, yaw, half }) => { const [x, z] = turn([p[0] - at[0], p[1] - at[1]], -yaw); return Math.max(Math.abs(x) - half[0], Math.abs(z) - half[1]); };
+  const library_ = Object.entries(all).filter(([, e]) => e.building?.rooms?.length).map(([kind, e]) => [kind, e.building, furnishOps(putDown(e.building, kind), top, { kinds, entries: all })]);
+  const own = Object.entries(HOUSES).map(([name, b]) => { const { section, out } = furnished(b); return [name, section, out]; });
+  const none = [];
+  let rooms = 0;
+  for (const [name, section, out] of [...library_, ...own]) section.rooms.forEach((r, i) => {
+    const pieces = out.ops.filter((o) => o.at && Number(o.in.split('-')[1]) === 10 + i).map((o) => ({ kind: o.kind.split(/[:@]/)[1], at: [o.at[0], o.at[2]], yaw: 2 * Math.atan2(o.orientation[2], o.orientation[0]) })).filter((p) => all[`eden:${p.kind}`].geometry.bounds_mm[1] > 60).map((p) => ({ ...p, half: [0, 2].map((k) => all[`eden:${p.kind}`].geometry.bounds_mm[k] / 2) }));
+    const at = ([x, z]) => turn([x - r.pose[0], z - r.pose[2]], (-(r.pose[3] ?? 0) / 1000) * (Math.PI / 180));
+    const ends = section.openings.filter((q) => q.kind === 'door' && q.level === r.floor && (q.from === r.id || q.to === r.id)).flatMap((o) => { const yaw = (o.yaw / 1000) * (Math.PI / 180); return [400, 550, -400, -550].map((d) => at([o.at[0] + Math.sin(yaw) * d, o.at[1] + Math.cos(yaw) * d])).filter((p) => inside(r.polygon, p)); });
+    const xs = r.polygon.map((p) => p[0]), zs = r.polygon.map((p) => p[1]), stops = [];
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 40) for (let z = Math.min(...zs); z < Math.max(...zs); z += 40) if (inside(r.polygon, [x, z]) && r.polygon.every((q, j) => toSide([x, z], q, r.polygon[(j + 1) % r.polygon.length]) >= clear) && ends.every((e) => Math.hypot(x - e[0], z - e[1]) >= 700)) stops.push([x, z]);
+    if (!stops.length) return; // the empty room has none either
+    rooms += 1;
+    if (!stops.some((p) => pieces.every((q) => past(p, q) >= clear))) none.push(`${name}: ${r.id}`);
+  });
+  assert.deepEqual(none, []);
+  assert.ok(rooms > 60, `${rooms} rooms looked at`);
+});
+
 test('a lamp stands where a body gets beside it: clear of the pieces and of the open well of the stairs', () => {
   const toLine = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
   for (const [name, building] of Object.entries(HOUSES)) {

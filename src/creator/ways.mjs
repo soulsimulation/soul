@@ -10,6 +10,9 @@ const CELL = 100, WALL = 430, PIECE = 500, REACH = 1200, BODY = 340, MOST = 0.85
  *  wall's face: that 340 and 150 more (the engine's `sim::ground`: HUMAN_RADIUS, MARGIN, PASSAGE_REACH). A piece nearer than
  *  that across the whole of it shuts it (`link-no-room`), though a body could still squeeze by. */
 export const WAY_IN = 490;
+/** mm: nobody stops so near a doorway's end (the engine's `sim::spots`: CLEAR, 700, and a cell of this grid): a walk to a room with no
+ *  floor farther off than that ends in the next room. */
+export const STOP_OFF = 750;
 
 const inside = (poly, x, z) => {
   let c = false;
@@ -126,7 +129,8 @@ export function doorsOpen(outline, doors, pieces, box) {
  * Whether a body still gets everywhere in a room, asked of what is really there (soulsimulation/soulsimulation#11650): `waysOf` knows the
  * outline alone, and finds a way through a flight of stairs or over the open well. `closed(point)` says where nobody walks. A
  * piece at `box` is all right when every door and stair end that was joined to the others stays so, the spots the pieces are used
- * from (`spots`) are reached, no more than a corner of the free floor is shut off, and every doorway stays open ([`doorsOpen`]).
+ * from (`spots`) are reached, no more than a corner of the free floor is shut off, every doorway stays open ([`doorsOpen`]), and a
+ * place is left where a walk to the room may end ([`STOP_OFF`]).
  */
 export function roamOf(outline, doors, ends, closed) {
   // a narrow landing is asked again with closer spots, then with a slimmer body: else the room looked cut in two before anything stood in it
@@ -138,6 +142,8 @@ function roamWith(outline, doors, ends, closed, BODY, CELL) {
   const edges = outline.map((p, i) => [p, outline[(i + 1) % outline.length]]), mine = doors.filter((d) => edges.some(([a, b]) => toSegment(d.c, a, b) < 300)), keys = [...mine.map((d) => d.c), ...ends];
   const centre = (k) => [x0 + ((k % nx) + 0.5) * CELL, z0 + (Math.floor(k / nx) + 0.5) * CELL], base = new Uint8Array(nx * nz);
   for (let k = 0; k < base.length; k++) { const c = centre(k); if (inside(outline, c[0], c[1]) && (mine.some((d) => Math.hypot(c[0] - d.c[0], c[1] - d.c[1]) < d.width / 2 - 50) || edges.every(([a, b]) => toSegment(c, a, b) >= BODY)) && !closed(c, BODY)) base[k] = 1; }
+  const ends_ = mine.flatMap((d) => { const way = waysIn(outline, { ...d, width: 0 })[0]; return way ? [way[7], way.at(-1)] : []; }), stop = new Uint8Array(nx * nz);
+  for (let k = 0; k < stop.length; k++) if (base[k]) { const c = centre(k); if (edges.every(([a, b]) => toSegment(c, a, b) >= BODY) && [...ends_, ...ends].every((p) => Math.hypot(c[0] - p[0], c[1] - p[1]) >= STOP_OFF)) stop[k] = 1; }
   const less = (g, b) => {
     const out = g.slice();
     for (let j = Math.max(0, Math.floor((b[1] - BODY - z0) / CELL)); j <= Math.min(nz - 1, (b[3] + BODY - z0) / CELL); j++) for (let i = Math.max(0, Math.floor((b[0] - BODY - x0) / CELL)); i <= Math.min(nx - 1, (b[2] + BODY - x0) / CELL); i++) if (out[j * nx + i] && toBox(centre(j * nx + i), b) < BODY) out[j * nx + i] = 0;
@@ -148,8 +154,10 @@ function roamWith(outline, doors, ends, closed, BODY, CELL) {
     const l = new Int32Array(g.length).fill(-1), sizes = [];
     for (let k = 0; k < g.length; k++) if (g[k] && l[k] < 0) { const todo = [k]; l[k] = sizes.length; let n = 0; while (todo.length) { const q = todo.pop(), i = q % nx; n++; for (const m of [i ? q - 1 : -1, i < nx - 1 ? q + 1 : -1, q - nx, q + nx]) if (g[m] && l[m] < 0) { l[m] = sizes.length; todo.push(m); } } sizes.push(n); }
     const of = (p, reach) => { let best = -1, d = reach; for (let k = 0; k < g.length; k++) if (g[k]) { const c = centre(k), e = Math.hypot(c[0] - p[0], c[1] - p[1]); if (e < d) { d = e; best = l[k]; } } return best; };
-    return { sizes, all: sizes.reduce((s, n) => s + n, 0), of, at: keys.map((p) => of(p, 700)) };
+    return { sizes, l, all: sizes.reduce((s, n) => s + n, 0), of, at: keys.map((p) => of(p, 700)) };
   };
+  /** Whether a walk that comes in may end somewhere: the world grows a piece square, its corners too. */
+  const ending = (q, list) => q.l.some((v, k) => stop[k] && q.at.includes(v) && v >= 0 && list.every((b) => { const c = centre(k); return Math.max(b[0] - c[0], c[0] - b[2], b[1] - c[1], c[1] - b[3]) >= BODY; }));
   const share = (q) => { const at = new Set(q.at.filter((v) => v >= 0)); return q.all ? [...at].reduce((s, v) => s + q.sizes[v], 0) / q.all : 0; };
   let stands = base, was = parts(base), many = 0;
   return {
@@ -159,6 +167,7 @@ function roamWith(outline, doors, ends, closed, BODY, CELL) {
       if (!doorsOpen(outline, mine, pieces, box)) return false;
       if (pieces.length !== many) { many = pieces.length; stands = pieces.reduce(less, base); was = parts(stands); }
       const now = parts(less(stands, box));
+      if (ending(was, pieces) && !ending(now, [...pieces, box])) return false;
       return was.at.every((v, i) => v < 0 || (now.at[i] >= 0 && was.at.every((u, j) => u !== v || now.at[j] === now.at[i]))) && share(now) >= Math.min(MOST, share(was)) && spots.every((list) => list.some((p) => now.at.includes(now.of(p, 250))));
     },
   };
