@@ -513,4 +513,4 @@ it used.
 | `wake`, `schedule`, `away status`, `status` each showing a part | `automation` and the dashboard's Automation page |
 | `help listening` | `help automation`, with the tested table |
 | `schedule`, `routine`, `wake` and `reflex`: four verbs for what happens later | `rule` (soulsimulation/soulsimulation#7215): `rule add "<when>" <do>`, `<do>` acts or steps (no turn), a wake (a turn) or `accept <kind>` (on the owner's yes); `rule` lists each with what it costs. The four still answer, with `moved`: the `rule` form that does the same |
-| `wait`, `listen`, `events` and `turn` taught beside `next` and `stream` | `listen`, `events` and `turn` are taught nowhere (soulsimulation/soulsimulation#7215): receiving is `next` and `stream`; `wait` stays as a plan's step and, in `help talk`, as `wait 90` for others' words |
+| `wait`, `listen`, `events` and `turn` taught beside `next` and `stream` | `listen` and `events` are taught on no Soul's page (soulsimulation/soulsimulation#7215): receiving is `next` and `stream`; `turn` shows a Soul's turn (`help awake`); `wait` stays as a plan's step and, in `help talk`, as `wait 90` for others' words |
