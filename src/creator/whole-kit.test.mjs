@@ -156,7 +156,7 @@ test('soulsimulation/soulsimulation#12143: `help shapes` ends with this world\'s
   put('credentials.json', { souls: { [seat]: { yard: { token } } } });
   assert.equal(await shapesHere(home, says('0.205')), '\nThis world runs release 0.205: a thing has 512 shapes at most.\n');
   assert.equal(await shapesHere(home, says('0.202')), '\nThis world runs release 0.202: count on 96 shapes in a thing at most.\n');
-  assert.ok(asked.length === 2 && asked.every((s) => s.startsWith('https://yard.test')), asked.join(' '));
+  assert.ok(asked.length === 2 && asked.every((s) => new URL(s).origin === 'https://yard.test'), asked.join(' '));
   assert.equal(await shapesHere(home, async () => { throw new Error('away'); }), '');
   put('credentials.json', { souls: { [seat]: { yard: { token }, pond: { token } } } });
   assert.equal(await shapesHere(home, says('0.205')), '');

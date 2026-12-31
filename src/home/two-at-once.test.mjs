@@ -131,10 +131,12 @@ test('a file that another program has open for a moment is written all the same:
   direct({ words: 'paint' }, [{ id: A, name: 'Ada', dir }]);
   keepWoken(home, A, [{ kind: 'heard', qid: 'q' }]);
   outputCommand(home, ['--chars', '3000']);
+  const first = [...met.values()];
+  met.clear(); // config.json is refused twice for this writer too
   openHome(home).ensureWorld('https://w.example/w/1');
   assert.deepEqual([kept(home, 'chats.json'), readRecordings(dir).lastRefusal.at, kept(home, join('souls', A, 'wishes.json')).wishes.length, readWoken(home, A).lines.length, kept(home, 'config.json').output.chars, Object.keys(kept(home, 'config.json').worlds).length],
     [{ c: B }, '1', 1, 1, 3000, 2]);
-  assert.ok(met.size >= 5 && [...met.values()].every((n) => n >= 3), JSON.stringify([...met.values()]));
+  assert.ok(first.length >= 5 && met.size >= 1 && [...first, ...met.values()].every((n) => n >= 3), JSON.stringify([first, ...met.values()]));
 });
 
 test('a home that nobody can write a lock in is still read and written as before; one held all the while is refused, but for what is handed over once', async () => {
