@@ -14,7 +14,6 @@ import { togetherIntents } from '../together/together.mjs';
 
 /** The give kind's pinned name (`give.diag`) and the giver's role. */
 export const KIND = 'souls:give@1220ffaec2e627417fcf692041788f4295876214a2afb85bda4cf6ff29fb68f3137f';
-export const KIND_PLAIN = 'souls:give';
 export const GIVER = 'souls:giver';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -43,6 +42,3 @@ export function giveIntents(req, ctx) {
     default: return no('give-usage', 'give <thing id> --to <body id> | give accept|decline|withdraw <offer id>');
   }
 }
-
-/** Whether an offer's event (its field 2, the kind) is a give's. */
-export const isGive = (ev) => String(ev.fields?.[2] ?? '').split('@')[0] === KIND_PLAIN;
