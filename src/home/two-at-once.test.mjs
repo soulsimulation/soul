@@ -5,7 +5,8 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -110,6 +111,30 @@ test('the index of a Soul\'s pictures: the owner\'s no stays while a refusal is 
   await together(home, [
     { use, does: 'noteRefusal(dir, { code: "no-browser", at: String(n) });' },
     { use, does: 'setRecordings(dir, { on: n % 2 === 0 }); if (readRecordings(dir).on !== (n % 2 === 0)) throw new Error("the answer went");' }]);
+});
+
+// What Windows says of a file that another program has open just then, played here for every system: the rename is refused twice, then goes.
+test('a file that another program has open for a moment is written all the same: chats, pictures, wishes, what woke a Soul, the settings', async (t) => {
+  const [{ keepAddressed }, { noteRefusal, readRecordings }, { direct, keepWoken, readWoken }, { outputCommand }, { openHome }] = await Promise.all(['./acting.mjs', '../shoot/recordings.mjs', '../wake/turn.mjs', './output.mjs', '../soul/home.mjs'].map((f) => import(f)));
+  const home = newHome({ 'config.json': { worlds: { eden: { url: 'http://x/' } }, souls: { [A]: { id: A, name: 'Ada', world: 'eden' }, [B]: { id: B, name: 'Bo', world: 'eden' } } }, 'credentials.json': { souls: { [A]: { eden: { token: 't' } }, [B]: { eden: { token: 't' } } } } }), dir = join(home, 'souls', A);
+  const real = fs.renameSync, met = new Map();
+  t.after(() => { fs.renameSync = real; syncBuiltinESMExports(); });
+  fs.renameSync = (from, to) => {
+    const n = (met.get(to) ?? 0) + 1;
+    met.set(to, n);
+    if (n <= 2) throw Object.assign(new Error('EPERM: played'), { code: 'EPERM', syscall: 'rename' });
+    return real(from, to);
+  };
+  syncBuiltinESMExports();
+  keepAddressed(home, { session_id: 'c', prompt: 'Bo: hello' });
+  noteRefusal(dir, { code: 'no-browser', at: '1' });
+  direct({ words: 'paint' }, [{ id: A, name: 'Ada', dir }]);
+  keepWoken(home, A, [{ kind: 'heard', qid: 'q' }]);
+  outputCommand(home, ['--chars', '3000']);
+  openHome(home).ensureWorld('https://w.example/w/1');
+  assert.deepEqual([kept(home, 'chats.json'), readRecordings(dir).lastRefusal.at, kept(home, join('souls', A, 'wishes.json')).wishes.length, readWoken(home, A).lines.length, kept(home, 'config.json').output.chars, Object.keys(kept(home, 'config.json').worlds).length],
+    [{ c: B }, '1', 1, 1, 3000, 2]);
+  assert.ok(met.size >= 5 && [...met.values()].every((n) => n >= 3), JSON.stringify([...met.values()]));
 });
 
 test('a home that nobody can write a lock in is still read and written as before; one held all the while is refused, but for what is handed over once', async () => {

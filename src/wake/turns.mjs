@@ -34,7 +34,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statS
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../match/match.mjs';
-import { putPrivate, readHeld } from '../home/held.mjs';
+import { moveHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { byItself, unwritable, withHomeLock } from '../home/lock.mjs';
 
 /** Named levels, turns an hour. */
@@ -216,16 +216,16 @@ export function unchargedWhy(lines) {
 export const WISHES_FILE = 'wishes.json';
 export function readWishes(soulDir) {
   try {
-    const w = JSON.parse(readFileSync(join(soulDir, WISHES_FILE), 'utf8'));
+    const w = JSON.parse(readHeld(join(soulDir, WISHES_FILE)));
     return { n: Number.isSafeInteger(w?.n) ? w.n : 0, wishes: Array.isArray(w?.wishes) ? w.wishes.filter((x) => Number.isSafeInteger(x?.n) && typeof x.words === 'string') : [] };
   } catch { return { n: 0, wishes: [] }; }
 }
 export function writeWishes(soulDir, { n, wishes }) {
   mkdirSync(soulDir, { recursive: true, mode: 0o700 });
-  try { JSON.parse(readFileSync(join(soulDir, WISHES_FILE), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw new Refused('wishes-unread', `nothing was changed. ${WISHES_FILE} of this Soul does not read, and is left as it is`); }
+  try { JSON.parse(readHeld(join(soulDir, WISHES_FILE))); } catch (e) { if (e.code !== 'ENOENT') throw new Refused('wishes-unread', `nothing was changed. ${WISHES_FILE} of this Soul does not read, and is left as it is`); }
   const file = join(soulDir, WISHES_FILE), tmp = `${file}.${randomUUID()}.tmp`;
   writeFileSync(tmp, JSON.stringify({ v: 1, n, wishes }) + '\n', { mode: 0o600 });
-  renameSync(tmp, file);
+  moveHeld(tmp, file);
   return { n, wishes };
 }
 

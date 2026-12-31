@@ -18,10 +18,11 @@
 // `turn` reads only its own Soul's folder, and takes what its daemon hands it (daemon.mjs `turn`), as any command of
 // the turn does. Parts are trimmed largest first; the wishes, messages, items and wakes never are, and never the ids.
 // A wish is not an item: it starts no turn. Its words are the owner's, kept apart from anything the world said.
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commandWord, nameArg } from '../cli/command-names.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { moveHeld, readHeld } from '../home/held.mjs';
 import { byItself } from '../home/lock.mjs';
 import { Refused } from '../match/match.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
@@ -214,7 +215,7 @@ const wokenFile = (home, soul) => join(runtimeOf(home, soul).dir, WOKEN_FILE);
  *  why the Soul is not listened for, once its owner was told. */
 function readKept(file, now) {
   let kept = null;
-  try { kept = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none, or not whole: nothing is kept */ }
+  try { kept = JSON.parse(readHeld(file)); } catch { /* none, or not whole: nothing is kept */ }
   const all = (Array.isArray(kept?.lines) ? kept.lines : []).filter(Boolean), lines = all.filter((l) => now - Date.parse(l.handedAt) < WOKEN_MS);
   return { lines, late: (Number.isSafeInteger(kept?.late) ? kept.late : 0) + all.length - lines.length, apart: typeof kept?.apart === 'string' ? kept.apart : null };
 }
@@ -222,7 +223,7 @@ function writeKept(file, { lines: all, late: gone, apart }) {
   const lines = all.slice(-WOKEN_MOST), late = gone + all.length - lines.length;
   if (!lines.length && !late && !apart) { rmSync(file, { force: true }); return; }
   writeFileSync(`${file}.tmp`, JSON.stringify({ v: 1, lines, ...(late ? { late } : {}), ...(apart ? { apart } : {}) }) + '\n', { mode: 0o600 });
-  renameSync(`${file}.tmp`, file);
+  moveHeld(`${file}.tmp`, file);
 }
 /** Keeps what `next` printed for one of several Souls (`lines`) for that Soul's `turn`. An owner's message is in every
  *  `turn` while it is open, so it is not kept here; nor is what counts what was cut. */

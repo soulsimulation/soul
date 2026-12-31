@@ -4,6 +4,7 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
+import { moveHeld } from "../home/held.mjs";
 import { byItself } from "../home/lock.mjs";
 import { accessSync, appendFileSync, chmodSync, constants as fsConstants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -138,7 +139,7 @@ export const isSoulsSkill = (text) => /^---\n[\s\S]*?^name:\s*"?souls"?\s*$[\s\S
 function writeJson(file, value, mode = 0o600) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 1) + "\n", { mode });
-  renameSync(tmp, file);
+  moveHeld(tmp, file);
 }
 function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, "utf8")); }

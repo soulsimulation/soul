@@ -8,7 +8,8 @@
 // are the owner's. K57 (souls#6209): `clips`, one WebM per moment (`clip.mjs`), kept beside the stills under the same
 // yes and the same limit; a still and a clip of one moment are two files, and so is a clip from each camera (souls#6306).
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { moveHeld, readHeld } from '../home/held.mjs';
 import { byItself } from '../home/lock.mjs';
 import { join } from 'node:path';
 import { slugOf } from '../home/world-key.mjs';
@@ -30,7 +31,7 @@ export function readRecordings(soulDir) {
   const file = join(recordingsDir(soulDir), INDEX);
   if (!existsSync(file)) return empty();
   try {
-    const i = JSON.parse(readFileSync(file, 'utf8'));
+    const i = JSON.parse(readHeld(file));
     if (i?.version !== VERSION || typeof i.on !== 'boolean' || !Array.isArray(i.items)) throw new Error('not an index');
     const limitBytes = Number.isSafeInteger(i.limitBytes) && i.limitBytes >= LIMIT_LEAST && i.limitBytes <= LIMIT_MOST ? i.limitBytes : LIMIT_BYTES;
     return { ...i, limitBytes, items: rowsOk(i.items, FILE), clips: rowsOk(i.clips, CLIP_FILE) };
@@ -43,7 +44,7 @@ export function writeRecordings(soulDir, index) {
   const dir = recordingsDir(soulDir), file = join(dir, INDEX);
   mkdirSync(dir, { recursive: true });
   writeFileSync(`${file}.tmp`, `${JSON.stringify({ version: VERSION, on: index.on, limitBytes: index.limitBytes, items: index.items, ...(index.clips?.length ? { clips: index.clips } : {}), ...(index.lastRefusal ? { lastRefusal: index.lastRefusal } : {}) }, null, 2)}\n`);
-  renameSync(`${file}.tmp`, file);
+  moveHeld(`${file}.tmp`, file);
 }
 
 /** Why the last picture or clip was not made, noted in the index as it is now: filming takes a while, and others go on meanwhile. */

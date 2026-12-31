@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { answerMeant, answerFree, keepsOpen } from '../daemon/next-step.mjs';
 import { bind, creatorOp, NO_THROUGH } from '../daemon/ops-creator.mjs';
@@ -134,7 +135,7 @@ test('whether a world can do it: by this client\'s library, asked for an edit th
   const kit = resolve(import.meta.dirname, '../../kit/lib');
   // the real library takes the question as it is put: a parameter that every one of them knows comes out of it
   if (existsSync(join(kit, 'replica.js'))) {
-    const wire = await import(`${kit}/replica.js`);
+    const wire = await import(pathToFileURL(join(kit, 'replica.js')).href);
     wire.initSync({ module: readFileSync(join(kit, 'replica_bg.wasm')) });
     assert.equal(writtenBy(wire, { claim: 'souls:town' }).has(6), true);
     assert.equal(kitPuts(wire), writtenBy(wire, { through: [0] }).has(12));

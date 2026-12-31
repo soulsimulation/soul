@@ -16,7 +16,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { whileGoing } from './held.mjs';
+import { moveHeld, whileGoing } from './held.mjs';
 import { byItself } from './lock.mjs';
 import { CREDENTIALS, HOME_NAME, Refused, folderOf, isOneFolder, makeHome, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { exportSoul, importSoul, listSouls } from './commands.mjs';
@@ -42,7 +42,7 @@ function putJson(file, value) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
+  moveHeld(tmp, file);
 }
 const words = (folder) => `import ${commandPath(folder)}`;
 const named = (s) => s.name ?? s.id;

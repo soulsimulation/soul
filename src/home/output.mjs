@@ -1,7 +1,8 @@
 // K47 (#6181): the home's character budget for what `next`, `look` and `act --wait` print (cli/fit.mjs), kept in
 // config.json under `output.chars`. A harness recipe sets it once (`output --chars 2000` for Hermes Agent, which hands
 // its turn only the last 2,000 characters); `output --chars off` removes it. A command's own `--chars` wins over it.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { moveHeld, readHeld } from './held.mjs';
 import { byItself } from './lock.mjs';
 import { join } from 'node:path';
 import { CHARS_LEAST, charsOf } from '../cli/fit.mjs';
@@ -29,13 +30,13 @@ export function outputCommand(home, args) {
 function keepChars(home, chars) {
   let c;
   // A config.json that does not read is never written over: its worlds and Souls would be lost.
-  try { c = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch (e) {
+  try { c = JSON.parse(readHeld(join(home, 'config.json'))); } catch (e) {
     if (e.code !== 'ENOENT') return { ok: false, code: 'config-unreadable', detail: 'config.json does not read: `doctor --fix` puts back its last good copy' };
     c = {};
   }
   if (chars) c.output = { ...c.output, chars }; else delete c.output;
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const file = join(home, 'config.json'), temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(c, null, 2) + '\n', { mode: 0o600 }); renameSync(temp, file);
+  writeFileSync(temp, JSON.stringify(c, null, 2) + '\n', { mode: 0o600 }); moveHeld(temp, file);
   return view(home);
 }
