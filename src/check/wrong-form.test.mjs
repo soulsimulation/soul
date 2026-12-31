@@ -1,6 +1,6 @@
 // K49 (#6191): a likely but wrong act form is refused on this machine with what was wrong and a `try` from the copy
 // (`wrong-form.mjs`). Pure: no daemon, no world.
-//   node --test v2/client/src/check/wrong-form.test.mjs
+//   node --test src/check/wrong-form.test.mjs
 
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';

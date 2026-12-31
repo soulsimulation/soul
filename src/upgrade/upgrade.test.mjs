@@ -1,5 +1,5 @@
-// R18 (#2821): after the upgrade, the memory reads old ids as "formerly". Two Souls of today's client, each with days of
-// memory written by the shipping line's own writer (the way today's client writes it), come across through the frozen
+// R18 (#2821): after the upgrade, the memory reads old ids as "formerly". Two Souls of the former client, each with days of
+// memory written by the former client's own writer (the way the former client writes it), come across through the frozen
 // world's pairing; the v2 client's reading (R14's `knownThrough`) shows the other Soul by its new id and anyone the
 // table does not name as "formerly <id>". The home is under the repository's ignored .local/.
 

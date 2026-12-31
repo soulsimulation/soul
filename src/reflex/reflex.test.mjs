@@ -1,5 +1,5 @@
 // The reflex table (Engine v2 R9, #2728) and the matcher it shares with R13 and R15. The 1,000-event run needs
-// replica's wasm-bindgen package (SOULS_REPLICA_PKG, else v2/target/wasm-load/pkg) and is skipped without it;
+// replica's wasm-bindgen package (SOULS_REPLICA_PKG, else kit/lib) and is skipped without it;
 // R9_REPORT=1 prints its delays, for the PR.
 
 import { strict as assert } from 'node:assert';

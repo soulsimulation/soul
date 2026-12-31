@@ -1,4 +1,4 @@
-// R8e (0.133): build sessions, today's `build start / step / show / done`, on top of the world's own build steps
+// R8e (0.133): build sessions, the former `build start / step / show / done`, on top of the world's own build steps
 // (#3694: any edit sent `--build <name> --step <name>` is kept under them, and `undo --build` and `build rewind` take
 // them back). A session is the creator's own record, kept in the home (`builds.json`): its brief, its steps in order,
 // the step it is on, and each edit sent under it with its answer. While a session is open, every edit the creator sends

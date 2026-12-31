@@ -10,7 +10,7 @@
 //   reflex remove <id>
 //
 // `--yes` is the owner's yes in chat. Without it `add` is refused, with the question to ask (`ask`). An unattended
-// (Away) turn can never add one. Also runnable alone: node v2/client/src/cli/reflex.mjs <same words> [--soul <id>].
+// (Away) turn can never add one. Also runnable alone: node src/cli/reflex.mjs <same words> [--soul <id>].
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { homedir } from 'node:os';

@@ -7,10 +7,10 @@
 //
 // Each world is built from its template the way the README says (the exporter, `worldd seed`), checked to be the
 // world the set was written for (the facts file's hash, and every accepted id naming the row the set says), served
-// with a gateway and a directory as the client's served-world test starts them (`v2/client/served/e2e/world.test.mjs`),
+// with a gateway and a directory as the client's served-world test starts them (`served/e2e/world.test.mjs`),
 // and one test Soul is paired through the directory's test sign-in. Its daemon is started by the thin command
 // (`souls.mjs status`), and each query is the thin command's own request (`{op: 'find', words}`, as `souls.mjs find
-// <words>` sends it) on that daemon's socket, which answers it with `find` (`v2/client/src/find/find.mjs`) over its
+// <words>` sends it) on that daemon's socket, which answers it with `find` (`src/find/find.mjs`) over its
 // copy's rows (`rowsOf`). Nothing here imports from v2/ (the scrub guard's rule): its programs are run, and the
 // daemon's socket is spoken to as the thin command speaks to it, one JSON line each way.
 //

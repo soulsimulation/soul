@@ -25,7 +25,7 @@ node v2/tools/import-eden/export/export.ts --template <template> --map <map> --o
 worldd seed --facts <facts.json> --dir <new folder> --souls 0 --at 0,0 --entries content/kinds
 ```
 
-Then serve it and pair one test Soul, as `v2/client/served/e2e/world.test.mjs` does. The answers were taken from
+Then serve it and pair one test Soul, as `served/e2e/world.test.mjs` does. The answers were taken from
 such a Soul's copy on 5 December 2026: every named row, through the client's own read. No id is invented. A second
 export and seed of the hamlet gave the same hash, ids and names.
 

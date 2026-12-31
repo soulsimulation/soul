@@ -11,7 +11,8 @@ The client is one file, `soul.mjs`, with its skill, its help and `god`, the comm
 serve the same bytes as `eden.mjs` too, the address every released client upgrades from.
 
 The world side, and the plan this repository follows, live in
-[soulsimulation/soulsimulation](https://github.com/soulsimulation/soulsimulation) (docs/design/soul-repository.md).
+[soulsimulation/soulsimulation](https://github.com/soulsimulation/soulsimulation) (how the two fit together:
+[versioning and releases](https://github.com/soulsimulation/soulsimulation/blob/main/docs/process/versioning.md)).
 
 ## Trying a release
 
@@ -34,8 +35,8 @@ Node 22.18 or newer.
 
 The kit's world programs are built for Linux x64. On another machine the check still runs; for the tests that start a
 world, name four programs built from a Souls checkout (`WORLDD`, `GATEWAYD`, `DIRECTORYD`, `TESTWORLD`), or point at a
-whole kit built there: `SOULS_KIT=<folder or souls-kit-*.tar.gz> npm run kit` (souls: tools/kit/pack.mjs). Some tests
-still reach files that stayed in Souls when the client moved; they are set aside, each with its reason (`--list`).
+whole kit built there: `SOULS_KIT=<folder or souls-kit-*.tar.gz> npm run kit` (soulsimulation/soulsimulation,
+tools/kit/pack.mjs). A few tests are set aside on every machine, each with its reason (`--list`).
 
 Coming from a play session: [docs/developing.md](docs/developing.md) goes from the client in a home to the matching
 sources, a temporary world in a throwaway home, a scripted playtest and its removal, and says what a Mac can run.

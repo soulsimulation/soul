@@ -1,4 +1,4 @@
-// Reads from the copy, several in one call (#3704, today's `query`, `catalog` and `context`): plain functions of the
+// Reads from the copy, several in one call (#3704, the former `query`, `catalog` and `context`): plain functions of the
 // copy's rows (`../brief/copy.mjs` `rowsOf`), so they ask the world nothing. The daemon answers them, alone or inside
 // a `batch` (several reads, one call).
 //
@@ -23,7 +23,7 @@ import { middleOn, placeIn } from '../brief/laid.mjs';
 import { dirOf, THERE } from '../view/where.mjs';
 
 export const QUERY_MOST = 12, LIMIT_MOST = 50, DEPTH_MOST = 3, PAGE = 100;
-/** Bytes a query's answers may take, by default and at most (today's `--budget` was in tokens, about four bytes each). */
+/** Bytes a query's answers may take, by default and at most (the former `--budget` was in tokens, about four bytes each). */
 export const BUDGET = 8000, BUDGET_MOST = 32_000;
 
 /** Where a row is (`in`), as `find` says it (#8261): the room a body or a thing on a floor stands in, ahead of its building
@@ -39,7 +39,7 @@ function inside(rows, id, depth, kindRows = false) {
   return walk(id, depth);
 }
 
-/** Today's `near` radius, metres. */
+/** The former `near` radius, metres. */
 export const NEAR_METRES = 80, NEAR_MOST = 1000;
 const ONE = 2 ** 30;
 /** `v` turned by the quaternion `q` ([w, x, y, z], any scale). */

@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { decode } from '../brief/copy.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
-/** The parameter of an edit that names what it puts through others on purpose (engine docs/intents.md). */
+/** The parameter of an edit that names what it puts through others on purpose (soulsimulation/soulsimulation, v2/docs/intents.md). */
 const PARAM = 12;
 const puts = (o) => o?.op === 'place' || o?.op === 'move';
 /** `ops` with each thing they put meant to stand through what is there. */

@@ -1,5 +1,5 @@
-// `find` (Engine v2 R7, #2701): one search over whatever the copy holds. The scoring is today's
-// (`tools/world-launcher/soul/catalog.mjs`, pure, no network), ported onto the copy's rows: a row is a node the copy
+// `find` (Engine v2 R7, #2701): one search over whatever the copy holds. The scoring is the former
+// client's (pure, no network), ported onto the copy's rows: a row is a node the copy
 // holds, `{ id, name, kind, path }`, its name as `brief/copy.mjs` gives it. E1's world-wide index and "where is this
 // Soul" are read through this same search, so there is no second one.
 //

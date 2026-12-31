@@ -1,4 +1,4 @@
-// The world's weather, sky and lightning as a creator's edit (#3695, today's `weather`, `sky` and `strike`): each verb
+// The world's weather, sky and lightning as a creator's edit (#3695, the former `weather`, `sky` and `strike`): each verb
 // is plain sets on the world's own node (`replica::sky`), made here from the daemon's copy and sent as any edit is, so
 // it is checked, recorded and refused as any edit is. The world writes E6's weather event and the weather's timer after
 // the batch commits (`worldd` `put_weather`, `sim::edit::weather`); the page draws the sky palette and the strike.

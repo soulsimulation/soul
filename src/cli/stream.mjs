@@ -134,7 +134,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   }
 }
 
-/** K25: `next`'s exit codes (v2/docs/automation-contract.md section 2). */
+/** K25: `next`'s exit codes (docs/automation-contract.md section 2). */
 export const NEXT_EXIT = { items: 0, nothing: 3, stopped: 4, cannot: 1, usage: 2 };
 /** How long one read of `next` waits at the daemon before it asks again (a daemon that restarted is found by then). */
 export const NEXT_READ_S = 45;

@@ -1,7 +1,7 @@
 // The code hatch in the daemon's runtime (Engine v2 F8, #2823): replica's WASM build in Node runs the world's 1,000
 // chess-move cases, at the kit's budget and over it, and gives the world's table byte for byte (same verdicts, same
 // counted steps, the same named refusal). Needs v2/tools/ci.sh's WASM build (target/wasm-load/pkg) and the cases the
-// world's test wrote (`cargo test -p sim --test hatch`, target/tmp/hatch). Run: node --test v2/client/src/hatch/
+// world's test wrote (`cargo test -p sim --test hatch`, target/tmp/hatch). Run: node --test src/hatch/
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

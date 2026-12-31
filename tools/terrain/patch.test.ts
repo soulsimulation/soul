@@ -1,4 +1,4 @@
-// node --test v2/tools/terrain/patch.test.ts (Engine v2 G5, #2762)
+// node --test tools/terrain/patch.test.ts (Engine v2 G5, #2762)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TILE_M, bakeTile, emptyGround, groundSchema } from '../../kit/share/packages/ground/src/index.ts';

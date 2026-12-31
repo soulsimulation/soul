@@ -1,4 +1,4 @@
-// Today's kit JSON (`define-kit`, tools/god-skill: a name and primitive shapes in metres) as a `souls-entry/1` record
+// The kit JSON (`define-kit`: a name and primitive shapes in metres) as a `souls-entry/1` record
 // with `geometry.parts`, for `souls-god.mjs define-kit` (#3697). The world keeps the record as a creator's kind; a page
 // draws its parts. Whole numbers only, as every entry: lengths in mm, angles in millidegrees, `glow` and `scale` in
 // permille (a part's `scale` is [x, y, z] permille). The frame is the kit's: y = 0 the ground, +y up, the front +z.

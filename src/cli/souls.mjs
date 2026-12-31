@@ -26,7 +26,7 @@
 //   souls.mjs next [--soul <id>] [--within 9m] [--now]   K25: blocks until something needs a turn, prints it once
 //                                             and exits; run again, it goes on from a saved queue. Exit 0 items, 3
 //                                             nothing (--within, --now), 4 stopped, 1 cannot go on, 2 wrong words
-//                                             (v2/docs/automation-contract.md section 2); every Soul with no --soul;
+//                                             (docs/automation-contract.md section 2); every Soul with no --soul;
 //                                             --relay codex: its lines queued into this Codex chat (wake/relay.mjs)
 //   souls.mjs output [--chars <n>|off]        K47: the home's character budget for next, look and act --wait: over it,
 //                                             the most important part first and what was left out named; a command's
@@ -229,8 +229,8 @@
 //                                             description and picture on its owner's page, set by its agent (#3707)
 //   souls.mjs retire <name|id> | retire wait  asks to retire a Soul; the owner's click on the page decides (#3707)
 //   souls.mjs revoke <name|id>                disconnects a Soul's agent wherever it runs; its memory stays (#3707)
-//   souls.mjs upgrade [--rollback]            brings today's client's Souls across, one owner approval each (R18); with
-//                                             --rollback, today's client again
+//   souls.mjs upgrade [--rollback]            brings the former client's Souls across, one owner approval each (R18); with
+//                                             --rollback, the former client again
 //   a write [--key <k>]                       act, say, whisper, lie, converse, wear: sent again with the same key, it
 //                                             is one write, and the repeat answers with the first answer (#3706)
 //   souls.mjs help safety                     the safety page for agents, the text a world serves at /safety.md
@@ -596,7 +596,7 @@ function listeningFor(home, soul, args) {
 }
 
 /**
- * #3704 (today's `views <ref>... [--out f]`): one picture per name, at most six, each drawn by `shoot` (the public
+ * #3704 (the former `views <ref>... [--out f]`): one picture per name, at most six, each drawn by `shoot` (the public
  * stream, in this machine's browser; with no browser, its words). With several and `--out f.png`, f-1.png, f-2.png...
  */
 export async function runViews(args, shootOne) {

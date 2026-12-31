@@ -2,7 +2,7 @@
 //
 // The batch, in `replica::edit::Op`'s shapes: the landform's place node under the open ground (its outline, its
 // parameters as JSON bytes; for a lake or a pond, the water itself, as N1 imports Eden's waters), the changed tiles
-// of the open ground as rows that replace them (#3728), patched (`v2/tools/terrain`, today's `packages/ground`), and a move for each thing resting
+// of the open ground as rows that replace them (#3728), patched (`tools/terrain`, by the kit's `packages/ground`), and a move for each thing resting
 // on the open ground whose origin's ground rises or falls, by exactly that much: a pose change written in the batch,
 // never a silent move. The world refuses the batch whole if a Soul stands where the ground changes, a building stands
 // there, or a resting thing is not moved (`sim::edit::terrain`). Heights under a point are read as the engine reads
@@ -151,7 +151,7 @@ export function tileRange(tiles, tileMm, bounds) {
 }
 
 /**
- * The open ground grown to cover `bounds` ([x0, z0, x1, z1] m), as today's `expand` grows a world (#3728): a tile
+ * The open ground grown to cover `bounds` ([x0, z0, x1, z1] m), as the former `expand` grows a world (#3728): a tile
  * wherever the bounds reach and there was none, flat outward from the old ground's edge (each sample the height of the
  * nearest sample on that edge, each cell the class of the nearest cell), so the new ground meets the old with no step.
  * Only the new tiles; the old are kept as they are.

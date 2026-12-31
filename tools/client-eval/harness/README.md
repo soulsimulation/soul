@@ -1,7 +1,7 @@
 # The harness kit
 
 Does an agent app (a harness) keep a Soul answered through `next`, the client's one wake command? The kit runs section
-6 of [the automation contract](../../../v2/docs/automation-contract.md) on a local new-engine world with fake minds.
+6 of [the automation contract](../../../docs/automation-contract.md) on a local new-engine world with fake minds.
 
 ```
 node tools/client-eval/harness/kit.mjs run --dir .local/<fresh> --souls <souls checkout> [--idle 2m] [--harness <module.mjs>] [--out result.json]
@@ -55,4 +55,4 @@ The results, per harness, are in section 5 of the contract and in `help harnesse
 Check 9 (the wake budget across six firings) is a check of the client alone, so it runs beside the daemon's other wake
 checks, in `src/wake/mail.test.mjs` (the `world` job), not in the kit: a rule with no cooldown fires six times under the
 default budget; four deliveries, the other two firings wait merged into one, and the owner's message is handed at once
-(souls#6433). The kit's row points there. Not run yet: the plan step (`plan` is K28's); its row says so.
+(souls#6433). The kit's row points there. The kit does not run a plan step; its row says so.

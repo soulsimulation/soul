@@ -73,7 +73,7 @@ function actsOf(dir) {
   return { count: all.length, lastAt: all[0]?.at ?? null, list: all.slice(0, ACTS) };
 }
 
-/** The newest journal lines, newest first, from `memory/journal/<day>.md`: today's client and Souls brought over alike. */
+/** The newest journal lines, newest first, from `memory/journal/<day>.md`: this client's Souls and those brought over alike. */
 function journalOf(dir) {
   const folder = join(dir, 'memory', 'journal'), days = files(folder).filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort().reverse();
   const lines = [];

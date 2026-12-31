@@ -7,9 +7,6 @@
 // Soul's own view, goal or promise. `sourceOf` traces a ref back to the records it names. An owner's correction
 // (a `correction` record) is shown under the line it corrects, on a line of its own; the records it corrects are never rewritten.
 // soulsimulation/soulsimulation#8730: every word someone chose is one quoted value (quoted.mjs), so nothing else reads as that line.
-//
-// The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
-// nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

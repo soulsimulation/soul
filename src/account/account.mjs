@@ -194,7 +194,7 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
 }
 export const hasAccount = (home) => connectedAccounts(home).accounts.some((a) => !a.operator);
 
-// #3707: the agent's own profile, retire and revoke, as today's client has them.
+// #3707: the agent's own profile, retire and revoke, as the former client has them.
 const grantOf = (soul) => (soul.startsWith('s_') ? `soul-${soul.slice(2)}` : soul);
 /** A Soul this home holds a token for: its token and the directory it was paired at. */
 export function seatOf(home, soul) {

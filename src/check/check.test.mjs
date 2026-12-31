@@ -1,6 +1,6 @@
-// The local check (Engine v2 R8, #2703) as pure functions, with R2's rules in replica's WASM build when it is built
-// (v2/target/wasm-load/pkg), else a stand-in `decide`. The daemon's handlers are tested in ../daemon/daemon.test.mjs
-// and the measured run is v2/tools/bench/local-check/run.mjs.
+// The local check (Engine v2 R8, #2703) as pure functions, with R2's rules in replica's WASM build when the kit is there
+// (kit/lib), else a stand-in `decide`. The daemon's handlers are tested in ../daemon/daemon.test.mjs
+// and the measured run is soulsimulation/soulsimulation's v2/tools/bench/local-check/run.mjs.
 
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync } from 'node:fs';

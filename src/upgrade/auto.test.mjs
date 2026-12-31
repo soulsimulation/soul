@@ -304,7 +304,7 @@ test('A5: with an act of a Soul still going no install starts; it starts at the 
 });
 
 test('a failed hand-over puts back only the served install: a crossing from today\'s client is untouched, and `upgrade` tries again', { skip, timeout: 60_000 }, async () => {
-  // A home that crossed from today's client: s_old became s_new (upgrade.json, config-before.json, credentials' formerly).
+  // A home that crossed from the former client: s_old became s_new (upgrade.json, config-before.json, credentials' formerly).
   const crossed = join(dir, 'crossed', '.souls'), ID = 's_new';
   mkdirSync(dirname(crossed), { recursive: true });
   serving = served.v1;

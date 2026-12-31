@@ -1,4 +1,4 @@
-// #3706 (today's `--key`): a write sent again with the same key is one write, against the real gateway (`gatewayd`)
+// #3706 (the former `--key`): a write sent again with the same key is one write, against the real gateway (`gatewayd`)
 // and the world's end of it (`worldd gateway-link`), through the thin command as a harness runs it. The repeat sends
 // nothing and answers with the first answer and, once the world answered, its receipt; that holds across a daemon
 // restart. Run from v2/ after `cargo build -p gatewayd -p worldd --locked`, with replica's wasm-bindgen package in

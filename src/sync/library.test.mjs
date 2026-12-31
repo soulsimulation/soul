@@ -1,4 +1,4 @@
-// The library by build hash (Engine v2 R5, #2699): A4 and A5. Run: node --test v2/client/src/sync/
+// The library by build hash (Engine v2 R5, #2699): A4 and A5. Run: node --test src/sync/
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

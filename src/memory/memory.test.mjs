@@ -1,4 +1,4 @@
-// A Soul's memory comes with it (Engine v2 R14, #2754). A home with 30 days of memory, written by the shipping line's
+// A Soul's memory comes with it (Engine v2 R14, #2754). A home with 30 days of memory, written by the former client's
 // client, is opened by the v2 client (A1), fed an hour of a new-engine world's named events (A2), and read by `digest`
 // and `consolidate` (A3), with a fixture alias table (A4). The home is under the repository's ignored .local/; nothing
 // here reads a credentials file. R14_REPORT=1 prints the hashes and the hour's records, for the PR.
@@ -43,7 +43,7 @@ function hashes() {
 const logLines = () => readFileSync(join(soulDir, 'memory/log/memory-events.jsonl'), 'utf8').split('\n').filter(Boolean);
 const peopleFiles = () => readdirSync(join(soulDir, 'memory/people')).sort();
 
-// --- 30 days, written the way the shipping line's client writes them (its wire events, its `remember`) ----------------
+// --- 30 days, written the way the former client writes them (its wire events, its `remember`) ----------------
 // Old ids: Maya and the cafe get aliases at the clean start; Bram and the library do not.
 const PLACES = [['cafe', 'Cafe'], ['library', 'Library'], ['square', 'Square']];
 let clock = START;
@@ -73,7 +73,7 @@ for (let day = 0; day < 30; day++) {
   }
 }
 clock = CUT - DAY / 2;
-old.brief(); // the shipping line's client last opened it here
+old.brief(); // the former client last opened it here
 const before = hashes();
 const recordsBefore = logLines().length;
 const peopleBefore = peopleFiles();
@@ -131,7 +131,7 @@ test('A2: an hour in a new-engine world appends valid records once each, and the
   assert.equal(speech.untrusted, true);
   assert.equal(speech.text, 'Oriel, you came back!');
   assert.equal(added.find((r) => r.value.type === 'outcome').value.untrusted, true);
-  // The whole log, through the shipping line's own validators: opening it validates every record or throws.
+  // The whole log, through the former client's own validators: opening it validates every record or throws.
   const known = openMemoryFolder(soulDir, { logs: join('memory', 'log'), personFiles: false, budgets: PROJECTION_BUDGETS }).known();
   assert.ok(known.people.some((p) => p.id === CY && p.name === 'Cy'));
   if (report) console.log(`A2: ${added.length} records added to ${recordsBefore}\n${added.map((r) => JSON.stringify(r.value)).join('\n')}`);

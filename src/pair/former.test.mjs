@@ -1,4 +1,4 @@
-// A Soul of today's client paired again by its owner (Engine v2 R18, #2821): R18's `pairFormer` against the real
+// A Soul of the former client paired again by its owner (Engine v2 R18, #2821): R18's `pairFormer` against the real
 // directory (`directoryd` with the sign-in for test worlds), its account store holding X11's import of the Soul. The
 // contract is the one `client/test/compat/frozen-world.mjs` stands in for: a request names the Soul's `former` id and
 // its `world`; the owner's approval pairs the Soul X11 brought over for that former id, and only for its own account;
@@ -51,7 +51,7 @@ test('R18: the real directory pairs a former Soul as the Soul X11 brought over, 
   const db = new DatabaseSync(store);
   const account = (subject) => db.prepare('SELECT account_id FROM provider_accounts_v1 WHERE subject = ?').get(subject).account_id;
   const scope = randomBytes(16).toString('hex');
-  // X11's private tables, in its shape (v2/tools/import-accounts/src/lib.rs), and its row for Ada.
+  // X11's private tables, in the shape its import of accounts made, and its row for Ada.
   db.exec(`CREATE TABLE IF NOT EXISTS imported_souls_v1(world TEXT NOT NULL, old_soul TEXT NOT NULL, soul TEXT NOT NULL UNIQUE,
       PRIMARY KEY(world, old_soul));
     CREATE TABLE IF NOT EXISTS souls_v1(soul TEXT PRIMARY KEY, account_id TEXT NOT NULL

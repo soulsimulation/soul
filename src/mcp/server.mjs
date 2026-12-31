@@ -1,5 +1,5 @@
 // The MCP endpoint on Engine v2 (R21, #3334): an app that takes only a URL runs a Soul through the same requests
-// the resident client answers. Carried over from apps/server/src/mcp.ts: Streamable HTTP, stateless, POST only, a
+// the resident client answers. Carried over from the former server: Streamable HTTP, stateless, POST only, a
 // body of at most 64 KB; the token as `Authorization: Bearer` or in the `/mcp/<token>` path for connector apps; 401,
 // 405 and 413; `no-store` on every answer. The tools are R7's daemon requests one to one (`tools.mjs`), each answered
 // by a hosted session for the token (`sessions.mjs`), with the daemon's answer as the result's text, unchanged.
@@ -7,12 +7,12 @@
 // This service logs no path, no token, no world and no hash: only what happened (a session opened, closed, a
 // refusal). The front door that routes `/w/<slug>/mcp` here must not log the path either (v2/docs/runbook/mcp.md).
 //
-// K31 (#6082) makes it the limited mode for plain chat apps (recipe G of v2/docs/automation-contract.md): a chat app
+// K31 (#6082) makes it the limited mode for plain chat apps (recipe G of docs/automation-contract.md): a chat app
 // given only the address signs in by OAuth (`oauth.mjs`), where the owner approves the Soul once on the directory's
 // page; it adds messages, a reply and news to the tools (`CHAT_TOOLS`); and every tool's answer is followed by what
 // waits for the Soul (`waiting`), as `next --now` says it. Nothing runs between the owner's turns.
 //
-//   node v2/client/src/mcp/server.mjs --listen 127.0.0.1:0 --worlds <worlds.json> --root <sessions folder>
+//   node src/mcp/server.mjs --listen <host:port> --worlds <worlds.json> --root <sessions folder>
 //     [--pkg <replica pkg>] [--origin https://soul.game] [--version <build>] [--max-mb 2048]
 //     [--trust-proxy <addr,addr>]   (a front door not on loopback whose X-Forwarded-For is believed)
 //   worlds.json: { "<slug>": "ws://<gateway>/v2/ws" }, or { "<slug>": { "gateway": "ws://…", "directory":

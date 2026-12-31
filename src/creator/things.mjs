@@ -1,4 +1,4 @@
-// A creator's moves and copies of things (#3728, today's `eden-god move <ref> --by dx,dz` and `clone`): made on the
+// A creator's moves and copies of things (#3728, the former `eden-god move <ref> --by dx,dz` and `clone`): made on the
 // daemon's copy (an export of it, `genesis.mjs`) and sent as any edit is, so the world checks, records and refuses them
 // as it does any edit.
 //
@@ -248,7 +248,7 @@ export function cloneFile(nodes, ref, { at, count = 1, step, yaw, ground, lift, 
 
 const depth = (byId, id) => { let d = 0; for (let p = byId.get(id); p && p.parent !== null; p = byId.get(p.parent)) d++; return d; };
 
-// --- select (today's `eden-god select`) ------------------------------------------------------------------------------
+// --- select (the former `eden-god select`) ------------------------------------------------------------------------------
 
 const yawOf = (o) => (Array.isArray(o) ? 2 * Math.atan2(Number(o[2]), Number(o[0])) : 0);
 const textOf = (v) => (v && typeof v === 'object' && v.hex !== undefined ? Buffer.from(v.hex, 'hex').toString() : typeof v === 'string' ? v : '');

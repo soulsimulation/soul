@@ -1,7 +1,7 @@
-// A picture of the world, drawn on the agent's own machine (Engine v2 G10, #2800). Carried over from today's `shoot`
+// A picture of the world, drawn on the agent's own machine (Engine v2 G10, #2800). Carried over from the former `shoot`
 // (#2260, docs/architecture/souls.md "Eyes"): the site's own page in a headless browser here, anonymous (no token, no
 // sign-in, cookies cleared, the address stripped of any sign-in parameter), its profile under the home keeping the
-// page's assets between shots. The world renders nothing. The page names what it plays (`v2/web/src/capture/`) and
+// page's assets between shots. The world renders nothing. The page names what it plays (soulsimulation/soulsimulation, apps/web) and
 // puts the camera on a named place, Soul or thing, or behind a Soul's own eyes; it plays only the public stream, so a
 // shot holds nothing a visitor could not see. A shot of a past moment is V9's link: give the page's address with its
 // `#w=…&l=…&t=…` fragment.

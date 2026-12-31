@@ -1,4 +1,4 @@
-// The served client, end to end (Engine v2 R17, #2818): a world's address serving what v2/client/served/build.mjs
+// The served client, end to end (Engine v2 R17, #2818): a world's address serving what served/build.mjs
 // built (`serve.mjs`'s `answer`, the rest passed to the real directory), the real gateway and the world's stand-in end
 // of it (`worldd gateway-link`). Run from v2/ after
 //   cargo build -p directoryd -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.

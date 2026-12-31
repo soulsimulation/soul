@@ -1,7 +1,7 @@
-// A creator's roads and areas (#3728, today's `eden-god place <def> --path | --area | --rect | --circle`): a thing laid
+// A creator's roads and areas (#3728, the former `eden-god place <def> --path | --area | --rect | --circle`): a thing laid
 // on the open ground by its shape, as N1 imports Eden's footpaths, lawns and pitches (`v2/tools/import-eden`): placed
 // at the ground's origin, its line (field 16) and width (field 17) for a path, and its outline (field 11) in mm; a
-// path's outline is the ribbon its line and width make, which the page drapes on the ground (`v2/web` `drapes.ts`).
+// path's outline is the ribbon its line and width make, which the page drapes on the ground (soulsimulation/soulsimulation, apps/web).
 // A named area (`eden:place`) is derived from an area (field 20, `eden:area`), as N1's are.
 //
 //   place <kind> --path '[[x,z],...]' [--width m]     a road, a footpath, a hedge or a wall along a line (metres)

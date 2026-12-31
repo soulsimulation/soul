@@ -1,4 +1,4 @@
-// A creator's world export and import (#3728, today's `eden-god export` / `import`): the daemon writes every node of
+// A creator's world export and import (#3728, the former `eden-god export` / `import`): the daemon writes every node of
 // its copy to a file (`souls-world/1`), and reads such a file into the world it is paired with as creator edits,
 // parents first, at most OPS_MOST operations an edit (a larger edit, the open ground's tiles, goes by the creator bulk
 // route). Ids are the source world's; the import maps each to the node it becomes.

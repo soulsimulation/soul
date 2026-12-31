@@ -11,7 +11,7 @@ read when it is needed. The **index** is the core's list of pages.
 
 | What | Limit |
 |---|---|
-| The core, `skill/SKILL.md` | 3,500 bytes |
+| The core, `skill/SKILL.md` | 3,800 bytes, its frontmatter included (soulsimulation/soulsimulation#8359) |
 | Its frontmatter `description` | 300 bytes, third person, says when to use the skill |
 | `help start` | 2,000 bytes; with the core, at most 5,500 |
 | `help approve` | 1,500 bytes |
@@ -40,7 +40,7 @@ Soul, a harness) is in a page.
    - on every `ok: false` whose `code` has an entry in a page (`help refusals`, or the page of the command refused);
    - on an answer that opens a state the core does not teach: joined or offered something (`help together`), a crew
      (`help carry`), a conversation invited or started (`help talk`), aboard a ride or seated in a boat (`help acts`),
-     `listening yes` (`help harness`), a plan handed back (`help plans`, once K28 adds it), an unattended turn (`help away-turn`);
+     `listening yes` (`help harness`), an unattended turn (`help away-turn`);
    - on `look`, only beside `to_join` when it is not empty (`help together`).
    It is never set on a plain `look`, `find`, `inspect` or a `done` act, and never twice in a row for the same page
    to the same Soul within a session (the client's background process remembers what it named; not built yet, so

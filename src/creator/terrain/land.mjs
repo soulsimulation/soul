@@ -1,5 +1,5 @@
-// A creator's land and water (#3695, today's `eden-god land`): each verb is one landform (`packages/ground`'s record,
-// as today's `apps/server/src/god/land.ts` makes it from the same flags and defaults), expanded on the daemon's copy of
+// A creator's land and water (#3695, `eden-god land` before): each verb is one landform (`packages/ground`'s record,
+// as the former server made it from the same flags and defaults), expanded on the daemon's copy of
 // the open ground into one edit (`terrain.mjs`): the landform's place, the open ground's tiles with the changed ones
 // patched, and a move for each thing resting where the ground rises or falls. The world refuses it whole if a Soul
 // stands where the ground changes, a building stands there, or a resting thing is not moved (`sim::edit::terrain`);
@@ -24,7 +24,7 @@
 //   land extend --toward n|s|e|w|ne|nw|se|sw --metres m | --bounds x0,z0,x1,z1      the ground grows that way
 //   expand <m>                                                         the ground grows to a centred square m a side
 //
-// Growing the ground (#3728, today's `expand` and `land extend`): new tiles, flat outward from the old ground's edge,
+// Growing the ground (#3728, the former `expand` and `land extend`): new tiles, flat outward from the old ground's edge,
 // and the world's extent, a place (`eden:extent`) whose outline the open ground is cut to, so Souls walk the new ground.
 // It only grows.
 //
@@ -238,7 +238,7 @@ const spaced = (path, step) => {
   }
   return out;
 };
-/** A landform's path, a point every `step` metres (today's `resample`), so a channel's levels follow the ground; one longer than
+/** A landform's path, a point every `step` metres (the former `resample`), so a channel's levels follow the ground; one longer than
  *  the points a landform holds takes them further apart, and goes to its end (#11583: a 2 km ditch stopped after 1.5). */
 const resample = (path, step) => {
   if (path.length > PATH_MOST) throw Object.assign(new Error(`--path has ${path.length} points; at most ${PATH_MOST}`), { code: 'land.flag' });
@@ -261,7 +261,7 @@ const TOWARD = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 
 const sizeSaid = (area) => [0, 1].map((k) => { const v = area.map((p) => p[k]); return Math.round((Math.max(...v) - Math.min(...v)) * 10) / 10; }).join(' by ') + ' m';
 const lengthOf = (path) => Math.round(path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0) * 10) / 10;
 
-/** The landform (and its outline, and water) a verb makes, as today's `landOps` does; `ground(x, z)` is metres. */
+/** The landform (and its outline, and water) a verb makes, as the former `landOps` does; `ground(x, z)` is metres. */
 export function landformOf(verb, given, ground, id) {
   const { land, words: a, read } = landSaid(given.land === verb ? given : Object.assign(Object.create(given), { land: verb }), (ring) => meanOf(banksOf(ring, ground)));
   const made = shapeOf(land, a, ground, id);

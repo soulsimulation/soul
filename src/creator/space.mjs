@@ -1,4 +1,4 @@
-// A creator's space reads (#3699 follow-on, today's `eden-god where`, `clear` and `free`), on Engine v2. By default they
+// A creator's space reads (#3699 follow-on, the former `eden-god where`, `clear` and `free`), on Engine v2. By default they
 // read the creator's own copy of the world (the daemon's `space` answer: every node's pose and shape), so no browser is
 // needed, no world is asked and no edit is made (#5006 finding 5); `--page <url>` reads the world the page draws on this
 // machine instead (the public stream, in the headless browser `shoot` uses). World metres, x east and z south, in plan.

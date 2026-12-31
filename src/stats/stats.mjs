@@ -10,7 +10,7 @@
 // `timestamp`), the way tools/playtest/eval/measure.mjs `seatStats` reads an eval seat's. Without it, tokens are the
 // printed bytes divided by 4, marked `estimate: true`, and turns are not given. Nothing here touches the network.
 //
-//   node v2/client/src/stats/stats.mjs --home <.souls> --soul <id>      the same answer, without the daemon
+//   node src/stats/stats.mjs --home <.souls> --soul <id>      the same answer, without the daemon
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';

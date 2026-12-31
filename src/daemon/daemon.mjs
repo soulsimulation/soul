@@ -77,7 +77,7 @@
 //                                         "after":a place an earlier page gave as `more`, to read on
 //     {"op":"aside","id":"p_..","aside":bool}  a creator puts a prayer aside without an answer, or back
 //     {"op":"answer","id":"p_..","words":".."}   a creator's answer, at most 4,000 characters
-//   and C14's (#3684), the Soul's public status line (today's `now`), kept by the directory and shown on the Soul's
+//   and C14's (#3684), the Soul's public status line (the former `now`), kept by the directory and shown on the Soul's
 //   page and its owner's, set the same way through the gateway:
 //     {"op":"now","text":".."}            sets it: one line, at most 140 characters; empty or null clears it. A line
 //                                         holding an open owner's message is refused (`now.owner-words`)
@@ -164,7 +164,7 @@
 // - **Each intent is sent at most once**: its sequence is written to disk before it goes out, and nothing resends
 //   it. An intent sent and not answered by the next sign-in stays `unanswered` in `status`.
 //
-//   node v2/client/src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
+//   node src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
 //   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows)
 
 import { closeSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
@@ -1091,7 +1091,7 @@ const note = (e) => {
   events.push(e);
   if (e.over) overUntil = Date.now() + GATHERING_WAKE_MS;
   if (events.length > EVENTS_KEPT) events.shift();
-  // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
+  // #3705 (the former `events --since`): every event, numbered, kept for reading again; a read takes nothing.
   // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
   if (e.kind !== 'synced') logEvent(e);
   if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); dueAct.answered(e); if (e.answer !== 3 && habits.answered({ sequence: e.sequence, done: runs.achieved(e.answer, e.reason ?? null), reason: e.reason ?? String(e.answer), detail: e.detail ?? null }, Date.now())) saveHabits(); if (errand.answered(e, Date.now())) save(); }
@@ -1137,7 +1137,7 @@ function logOf(req) {
     sequence: state.sequence, unanswered: state.unanswered.length, going: going.length, listener: listenerOf(), ...ageNow(),
   };
 }
-// #3705 (today's `receipt`): each intent this daemon sent, by sequence, with every answer it had, the newest kept;
+// #3705 (the former `receipt`): each intent this daemon sent, by sequence, with every answer it had, the newest kept;
 // and the acts still going, newest last, that `stop` ends (an order stays until cancelled).
 const receipts = new Map(), RECEIPTS_KEPT = 200, going = [], entriesAt = new Map();
 const ANSWER_NAMES = ['', 'receipt', 'refused', 'accepted', 'resolved', 'unread'];
@@ -4026,7 +4026,7 @@ const OPS = new Set([
   'whisper',
   'who',
 ]);
-const REPLY_MOST = 1000; // characters an owner's reply carries (C15; today's client clips at the same)
+const REPLY_MOST = 1000; // characters an owner's reply carries (C15; the former client clips at the same)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second (mailbox.rs POLL)
 const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has(e) && !(e.over && Date.now() < overUntil));
@@ -4197,7 +4197,7 @@ async function answer(req, conn = null) {
       return closing({ ok: true, connected: signedIn, open, ...(over ? { over } : {}), events: got, inbox: kept, ...said, ...(handed.length ? { wakes: handed, inbox: kept } : {}),
         ...(open.length ? { next: 'serve each open message: act <act> --for <its id>, or answer it: ack <its id> "<reply>" --close done|failed' } : {}) },
       (rows, changes) => {
-        // #3782: the brief `look` gives, after the messages and arrivals (today's `pending` carries it, N-C18), so the
+        // #3782: the brief `look` gives, after the messages and arrivals (the former `pending` carries it, N-C18), so the
         // turn needs no `look` first. What was heard is in `events` above, so not again in the brief.
         const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (asOf ?? heldSince) });
         delete b.changed; // the answer's own closes it
@@ -4497,7 +4497,7 @@ async function answer(req, conn = null) {
       return { ok: true, cursor: eventN, daemon: process.pid, lines, ...(stopped() ? { stopped: true } : {}) };
     }
     case 'next': {
-      // K25 (#6076): one read of `next` (v2/docs/automation-contract.md section 2). Hands what the queue has due (a new
+      // K25 (#6076): one read of `next` (docs/automation-contract.md section 2). Hands what the queue has due (a new
       // listener is given at once a message handed and not taken, `again`) and the wakes the budget lets through;
       // returns at the first or empty at the timeout (`now`: at once). souls#7405: a wake, a plan's hand-back included,
       // and any other line with no message to close is handed once and taken as it is handed: a turn that reads it and
@@ -4828,7 +4828,7 @@ async function answer(req, conn = null) {
     case 'upload': return upload(req);
     case 'uploads': return uploads(req);
     case 'whatson': case 'calendar': return calendar(req);
-    // #3704 (today's `query`, `catalog`, `context` and `batch`): reads from the copy, asking the world nothing.
+    // #3704 (the former `query`, `catalog`, `context` and `batch`): reads from the copy, asking the world nothing.
     case 'query': { const age = await readAge(req), rows = rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), me = [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null; const q = query(rows, req.questions, { budget: req.budget, me, kinds: heldKinds() }); return q.ok ? closing(q, null, { age }) : { ...q, ...age }; }
     // K12: `help <activity>` from every kind this Soul holds, the creator's own (in the copy) with the folder's.
     case 'help': return activityHelp(home, String(req.topic ?? ''), newestHeld(kindsHeld(kindsDir(home, seat.world), copy))) ?? { ok: false, code: 'help.none' };
@@ -4851,7 +4851,7 @@ async function answer(req, conn = null) {
       return closing({ ok: true, results }, null, { age: { ...(batchOld ? { old_copy: batchOld } : {}), ...ageNow() } });
     }
     case 'object': {
-      // #3686: today's `object <id> [action]`: no action lists the offers (as inspect); an action is that offer sent
+      // #3686: the former `object <id> [action]`: no action lists the offers (as inspect); an action is that offer sent
       // through `act` below, with its arguments, and nothing else.
       if (req.action === undefined) return inspect(req);
       const seen = thingOf(req.this);
@@ -4953,7 +4953,7 @@ async function answer(req, conn = null) {
     }
     case 'stop': return { ok: true }; // answered by stop() itself, once its last write is done
     case 'halt': {
-      // #3705 (today's `stop`): ends this Soul's own act where it stands: a walk stops now, a sit, a lie or a rise
+      // #3705 (the former `stop`): ends this Soul's own act where it stands: a walk stops now, a sit, a lie or a rise
       // finishes, a standing order ends. A `souls:cancel` naming it; the world answers both.
       const which = req.sequence !== undefined ? Number(req.sequence) : going.at(-1);
       if (which === undefined || !going.includes(which)) {

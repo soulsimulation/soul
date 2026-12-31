@@ -33,7 +33,7 @@
 //   checked by length and hash before anything is written. A command whose version has no library yet fetches it.
 //   `cast up` installs the same way from its world (`--world`, else the cast file's), souls#6841.
 // - `upgrade`: a newer client from that site (served.mjs), then R18's `main` (`../src/upgrade/upgrade.mjs`), which
-//   brings the home's Souls of today's client across. Run by a copy over a home whose client is of another line
+//   brings the home's Souls of the former client across. Run by a copy over a home whose client is of another line
 //   (0.15x), it does not hand off: it moves the home to what its site serves (souls#6898); `upgrade --rollback`: R18's `main`, then the daemons hand over.
 //   `ok` is the client step's: a Soul that could not cross is reported on its own, under `home.souls`.
 //   `upgrade --from [<folder>]`: a `soul` release unpacked on this machine (this copy's folder when none is named),
@@ -315,7 +315,7 @@ else if (args[0] === 'upgrade') {
       const k = args.indexOf('--from'), dir = args[k + 1] && !args[k + 1].startsWith('--') ? resolve(args[k + 1]) : dirname(self);
       say({ ok: true, ...await u.installFrom({ home, dir }) });
     } else {
-      // The newer client from the home's site, then R18's step: the Souls of today's client come across.
+      // The newer client from the home's site, then R18's step: the Souls of the former client come across.
       // The client step decides `ok`; the Souls' step answers for itself, each Soul that could not cross on its own.
       const bundle = await u.upgradeBundle({ home, version: VERSION });
       const across = await main([], { env }).catch((e) => hinted({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 300) }));

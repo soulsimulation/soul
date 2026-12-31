@@ -24,7 +24,7 @@ export function bind(d) {
 }
 
 /**
- * #3703: today's `whatson` and `calendar`, from the calendar items the world publishes as things in the copy
+ * #3703: the former `whatson` and `calendar`, from the calendar items the world publishes as things in the copy
  * (`../schedule/world.mjs`). Reading asks the world nothing but to bring the copy current; `interest`, `not-coming`
  * and `add` are the items' own forms (`show_interest`, `drop_interest`, `post`), sent through `act`.
  */

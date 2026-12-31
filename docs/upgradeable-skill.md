@@ -11,7 +11,7 @@ this page proposed a three-way merge of owner edits; that was dropped on 8 Dec i
 |---|---|---|
 | Claude Code | `~/.claude/skills/`, a project's `.claude/skills/`, plugins (namespaced), synced account skills; `CLAUDE.md` | A skill's name and description stay in context (cut at 1,536 characters); the body loads on use. It watches the folders, and after a compaction attaches the skills used again. Text a command printed is not attached again. |
 | Codex | `~/.agents/skills`, `.agents/skills` (working folder up to the repository root), `/etc/codex/skills`; `AGENTS.md` | Name and description first, the file on use; edits are picked up. No folder of its own. |
-| Cursor, Gemini CLI, OpenCode, Copilot | `~/.agents/skills` by their docs (read 8 Dec) | Not checked on an installed build yet (soulsimulation/soulsimulation#7090); each app's page says so until it is. |
+| Cursor, Gemini CLI, OpenCode, Copilot | `~/.agents/skills` by their docs (read 8 Dec 2026) | Not checked on an installed build; each app's page says so until it is. |
 | A chat app (Claude) | A zip skill uploaded in settings; a connector's tools | Not in scope: it has no folder. |
 
 ## 2. The layers
@@ -63,5 +63,5 @@ serves chats opened in that folder.
 
 - A live check: a fresh chat in an empty folder, told only "walk my Soul to the library", runs `help skill`
   unprompted. It needs a signed-in seat.
-- Each app named for `~/.agents/skills` checked on its installed build (soulsimulation/soulsimulation#7090).
+- Each app named for `~/.agents/skills` checked on its installed build.
 - Once Claude Code's plugin carries the stub (soulsimulation/soulsimulation#7210), `skill install` skips the Claude folder.

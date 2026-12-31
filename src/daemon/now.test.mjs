@@ -1,4 +1,4 @@
-// A Soul's public status line (Engine v2 C14, #3684; today's `now`): the agent sets it with `now "<line>"` (or
+// A Soul's public status line (Engine v2 C14, #3684; the former `now`): the agent sets it with `now "<line>"` (or
 // `--now` on another command) through its daemon, the real gateway (`gatewayd --mailbox`) and the real directory
 // (`directoryd`), and anyone reads it there by the Soul's grant (`POST /v1/account/now`), as the Soul's page and its
 // owner's page do. Run from v2/ after `cargo build -p gatewayd -p worldd -p directoryd --locked`, with replica's

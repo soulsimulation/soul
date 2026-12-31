@@ -3,7 +3,7 @@
 Every verb of the old engine's god command (skill 1.9, retired with that engine) and what a world on
 the new engine offers instead: the creator's command, run as `node ~/.souls/soul.mjs god <verb>`. Its source is
 `src/creator/souls-god.mjs` in [soulsimulation/soul](https://github.com/soulsimulation/soul), and its own verb list
-is `VERBS` there (line 199, checked at soul main `90d77ea`, 7 Dec 2026). `node ~/.souls/soul.mjs god` with no
+is `VERBS` there. `node ~/.souls/soul.mjs god` with no
 arguments prints every verb with its flags; the guide a world serves is `<world>/creator.md` (soul's
 `skills/creator.md`).
 

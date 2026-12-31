@@ -1,4 +1,4 @@
-// A creator's furnish (#3728, today's `eden-god furnish <house>[/room] [--style s]`): today's recipes (L2's furnish/1,
+// A creator's furnish (#3728, the former `eden-god furnish <house>[/room] [--style s]`): today's recipes (L2's furnish/1,
 // `recipes.mjs`) run on the daemon's copy against a building's rooms, as one edit of places.
 //
 // From the copy (an export of it, `genesis.mjs`): the building (a node holding floors that hold rooms), its style from
@@ -123,7 +123,7 @@ export function putSaid(kinds, houses) {
   const all = [...by].sort((a, b) => b[1] - a[1]), more = all.slice(PUT_NAMED).reduce((s, [, n]) => s + n, 0);
   return `${houses > 1 ? `the rooms of ${houses} houses` : 'its rooms'} got ${kinds.length} thing${kinds.length === 1 ? '' : 's'}: ${all.slice(0, PUT_NAMED).map(([n, c]) => countOf(c, n)).join(', ')}${more ? ` and ${more} more` : ''}`;
 }
-/** A room's recipe kind from today's room id (`e_…/bedroom-2` → `bedroom`), as today's `kindOf`. */
+/** A room's recipe kind from today's room id (`e_…/bedroom-2` → `bedroom`), as the former `kindOf`. */
 export const roomKindOf = (origin) => text(origin).split('/').pop().replace(/-\d+$/, '').replace(/-room$/, '');
 /** The world's pinned kind for a recipe def (`core/bench-seat@1` → `eden:bench_seat@…`), or null. */
 export function kindFor(def, kinds) {

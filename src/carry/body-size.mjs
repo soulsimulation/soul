@@ -7,7 +7,7 @@
 // page serves the catalogue (`souls/bodies/1`, each row a `hash` and a `size`) beside the gateway, to anyone.
 //
 // The catalogue is read only for a hash not met yet, and what a hash says is kept: a released body is never changed
-// under its hash (docs/design/custom-bodies.md in the world's repository). With no catalogue (a gateway alone, a 404, no
+// under its hash (soulsimulation/soulsimulation, v2/docs/bodies.md, "Released body choices"). With no catalogue (a gateway alone, a 404, no
 // network), a slow one, or a hash or class it does not know, the body is taken as standard, as before.
 
 import { fetchFresh } from '../home/fetch.mjs';

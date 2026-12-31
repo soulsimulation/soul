@@ -15,7 +15,7 @@
 // told by its own cause (`causeOf`); a file of the wrong length again and again waits twice as long each time. Then
 // `upgradeBundle` (checked, whole, put back on any failure, handed over) and one `status` to each Soul handed over: a
 // process that does not answer on the new client puts back the served install it made (served.mjs `revertServed`,
-// never a crossing from today's client, nor a config field it did not write). Each Soul's process is stopped only once
+// never a crossing from the former client, nor a config field it did not write). Each Soul's process is stopped only once
 // it has no act going, the first that has none first (#6644); one still acting at the hand-over's (or the revert's) deadline stays on its client, and
 // asks for the installer once it is still (`afterCheck`). It writes `upgrade/auto.json`, `{at, from, to, ok | waiting, reason?}`; a
 // version that failed (a wrong hash or version, a write that failed, a process that did not answer) is not tried

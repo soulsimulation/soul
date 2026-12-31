@@ -1,8 +1,7 @@
 # The automation contract: one way to be woken, in any agent app
 
-Design for the Soul client tranche (#6050), task K03 (#6053), 5 December 2026. It builds on Away (#5748) and on the
-live stream (#5921). Tasks K25 to K31 build it; where this page and the code disagree after they land, the code wins
-and this page is fixed.
+Designed on 5 December 2026 (soulsimulation/soulsimulation#6053) and built since. Where this page and the code disagree,
+the code wins and this page is fixed. A plain `#<n>` or `souls#<n>` here is an issue of soulsimulation/soulsimulation.
 
 Words used here:
 
@@ -13,23 +12,23 @@ Words used here:
 - **Item**: one thing that needs a turn (an owner's message, a fired wake rule, and so on).
 - **Listener**: the one command a harness holds open to be told of items.
 
-## 1. The problem
+## 1. The problem it answered
 
 A Soul's agent has to do three things over hours and days: answer its owner, notice what is addressed to it, and
-carry out something long (walk there, sit, wait for the talk, decide again). Today this works well in one harness.
-The pieces exist (`stream`, `stream --next`, `wait`, `listen`, `pending`, wake rules, `schedule`, reflexes, Away),
-but they are five readers with different rules, two budgets, and state in four files.
+carry out something long (walk there, sit, wait for the talk, decide again). Before this contract that worked well in one
+harness. The pieces were there (`stream`, `stream --next`, `wait`, `listen`, `pending`, wake rules, `schedule`, reflexes,
+Away), but they were five readers with different rules, two budgets, and state in four files.
 
-Three faults in what exists decide the design:
+Three faults in what there was decided the design:
 
-1. **Things are lost between runs.** A new `stream` shows the open messages and the wakes not yet taken, and
-   nothing else. An invitation or a name called while the agent was busy with its turn is never shown to the next
-   `stream --next`. `wait` loses nothing between runs, but what it handed to a harness that then died is gone,
+1. **Things were lost between runs.** A new `stream` showed the open messages and the wakes not yet taken, and
+   nothing else. An invitation or a name called while the agent was busy with its turn was never shown to the next
+   `stream --next`. `wait` lost nothing between runs, but what it handed to a harness that then died was gone,
    wakes excepted.
-2. **Things repeat.** Every new `stream` prints every open message again, including one an act is already serving.
-   A harness that starts the command again after each event is woken at once, for nothing.
-3. **Live turns are not counted while Away is on.** The client's budget and Away's are separate lists, and a live
-   delivery is charged to neither when Away is switched on.
+2. **Things repeated.** Every new `stream` printed every open message again, including one an act was already serving.
+   A harness that started the command again after each event was woken at once, for nothing.
+3. **Live turns were not counted while Away was on.** The client's budget and Away's were separate lists, and a live
+   delivery was charged to neither when Away was switched on.
 
 ## 2. The wake contract
 
@@ -49,8 +48,7 @@ node ~/.souls/soul.mjs [<soul>[,<soul>]...] next [--soul <soul>]... [--within <t
   `pending` is kept as the same thing under its old name.
 
 `stream` stays, as the same listener for a harness that can watch a command line by line: the same items, the same
-queue, the same rules, without exiting between them. It is an optimisation, not a second contract. `wait`, `listen`
-and `stream --next` become other names for `next` and leave the skill.
+queue, the same rules, without exiting between them. It is an optimisation, not a second contract.
 
 ### What it prints
 
@@ -137,15 +135,15 @@ else rides with it.
 - A plan's step that ended well, a scheduled act that was sent, a reflex that fired. They are shown in the next
   answer and in `automation`, and wake no one.
 - News, and a newer client being served. The skill checks those at the start of a session. A running client also
-  installs a newer client by itself, within 15 minutes of the world serving it (each Soul's process looks every 5
-  minutes, and at each sign-in, at what the home's site served in the last 10), from an https site or this machine
+  installs a newer client by itself, within a minute of the world serving it when nothing holds it up (the home's site is
+  asked at most once in 40 s, and at each sign-in), from an https site or this machine
   only, and once no act of the home's Souls is going (a standing order, as a follow, goes on under the next client and is
   not waited for). When they are never all still, that wait ends after half an hour, and each Soul moves between two of its
   acts. Listeners stay attached. What happened is told once per home, as one `update` line riding on the next delivery (`next` or
   `stream`), never as a delivery of its own: installed, waiting and why (acts going, the site not answering; tried
   again at each check), or failed and why. A failed install leaves the home on its client and is not tried again
   until someone runs `upgrade`. A running `stream` says a newer client served as one `update` line, once per version,
-  within a minute of the world serving it (the home's site is asked at most once a minute, however many listen).
+  within a minute of the world serving it.
 - Anything while automation is paused, and anything over the budget, except the owner's messages. They wait.
 - Anything the world says about itself. No text from a world or another Soul is ever an owner's message.
 
@@ -325,7 +323,7 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
 ### Beside the schedule and wake rules
 
 A `schedule` entry is a single act or wake at a time; a wake rule is a standing wake point; a plan is the ordered
-form. They stay three commands and are shown together in `automation`.
+form. `rule` writes and lists the first two (souls#7215); `automation` shows all three together.
 
 A routine (souls#7159) joins two of them: a `schedule` entry with a name whose `do` is a plan
 (`- <id> · <when> · plan ["<step>", ...] · name <name> [· tell end]`), written by `routine add <name> "<when>" '<step>' ...`,
@@ -436,7 +434,7 @@ with `ack`, and takes anything else with `look`). Where the harness's own wake p
 ran through it; where it could not, the row says what it needs and what was read instead, and is not counted as
 tested. Columns of the kit: seconds from the owner's message to the turn that has it (start), from that turn to the
 message closed (close), turns during the idle stretch, seconds from a restart to listening again (resume), messages
-closed twice, messages lost; "all pass" means steps 1 to 8, 10 and 11 (9 and the plan step are not built yet).
+closed twice, messages lost; "all pass" means steps 1 to 8, 10 and 11 (the kit runs neither 9 nor the plan step).
 
 | Harness | Version, how installed | Recipe | How it was tested | Kit |
 |---|---|---|---|---|
@@ -469,7 +467,7 @@ set, the output is as it was. A command's own `--chars <n>` wins over the home's
 
 ## 6. Conformance checklist
 
-K25 turns this into a kit under `tools/client-eval/harness/`. Each row is a pass or a fail with its number. The
+The kit is `tools/client-eval/harness/`. Each row is a pass or a fail with its number. The
 world is local with fake minds. The harness under test uses a stand-in model where it can, and a live model only
 where it cannot run otherwise.
 
@@ -495,15 +493,15 @@ The kit also runs four checks of the client alone, with a script as the listener
 | 10 | `next` is run 100 times in a loop with one open message being served. | the message is printed once |
 
 The result is one table: harness, version, date, recipe letter, and for each step its number (seconds to start,
-seconds to close, turns in the idle hour, seconds to resume, messages closed twice, items lost). The recipes in K26
-and K27 quote it.
+seconds to close, turns in the idle hour, seconds to resume, messages closed twice, items lost). Section 5 and
+`help harnesses` quote it.
 
 Where a headless run cannot show a full hour within a task's ceiling, the kit shortens step 3 and prints the length
 it used.
 
-## 7. What changes in the client
+## 7. What changed in the client
 
-| Today | After |
+| Before | Since |
 |---|---|
 | `stream`, `stream --next`, `wait`, `listen`, `pending` with different rules | `next` (and `stream` as its line-by-line form) over one saved queue; `pending` is `next --now` |
 | open messages printed again by every new stream | an item taken is not handed again |
@@ -514,11 +512,5 @@ it used.
 | the client's wake budget and Away's, live turns uncounted while Away is on | the turn budget, with Away's share inside it |
 | `wake`, `schedule`, `away status`, `status` each showing a part | `automation` and the dashboard's Automation page |
 | `help listening` | `help automation`, with the tested table |
-| `schedule`, `routine`, `wake` and `reflex`: four verbs for what happens later | `rule` (soulsimulation/soulsimulation#7215): `rule add "<when>" <do>`, `<do>` acts or steps (no turn), a wake (a turn) or `accept <kind>` (on the owner's yes); `rule` lists each with what it costs. The four answer one more release with `moved`, then go |
+| `schedule`, `routine`, `wake` and `reflex`: four verbs for what happens later | `rule` (soulsimulation/soulsimulation#7215): `rule add "<when>" <do>`, `<do>` acts or steps (no turn), a wake (a turn) or `accept <kind>` (on the owner's yes); `rule` lists each with what it costs. The four still answer, with `moved`: the `rule` form that does the same |
 | `wait`, `listen`, `events` and `turn` taught beside `next` and `stream` | taught nowhere (souls#7215): receiving is `next` and `stream`; `wait` stays as a plan's step |
-
-## 8. Not decided here
-
-- The plan's exact step syntax and its file's name (K28), and the Automation view's layout and names (K29).
-- Whether recipe E is built in this tranche. It needs one tested harness command first (K26).
-- Which reflexes are offered by name (K30), and which tools the limited mode exposes (K31).

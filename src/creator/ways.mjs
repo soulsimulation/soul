@@ -1,7 +1,7 @@
-// A room's ways through, for furnish (#3728, today's lane SEALED check in `tools/god-skill/lib/furnish.mjs`): every
+// A room's ways through, for furnish (#3728, the former god command's SEALED check): every
 // doorway and stair end on a room's floor, and every standing piece's approach, stay reachable from each other, and a
 // new piece's own approach is reached from a doorway. A piece whose pose cuts them apart tries its next pose or is
-// dropped. The rule is today's (`packages/generators/src/clearance.ts`): a body needs 0.43 m from a wall and 0.50 m
+// dropped. The rule is that of `packages/generators/src/clearance.ts`: a body needs 0.43 m from a wall and 0.50 m
 // from a piece of furniture. Here on a 0.1 m grid of the room's outline in the building's frame, mm; boxes are
 // axis-aligned [x0, z0, x1, z1].
 
@@ -88,7 +88,7 @@ export function waysOf(outline, doors, ends) {
     }
     return best;
   };
-  // A piece is reached at its approach: the free spot nearest its front (today's `approachKeys`), else nearest it.
+  // A piece is reached at its approach: the free spot nearest its front (the former `approachKeys`), else nearest it.
   const at = (p) => (c) => Math.hypot(c[0] - p[0], c[1] - p[1]);
   const approach = (g, b, front) => near(g, front ? at(front) : (c) => toBox(c, b));
   const keysOf = (g, pieces, fronts) => [...mine.map((d) => near(g, at(d.c))), ...ends.map((p) => near(g, at(p))), ...pieces.map((b, i) => approach(g, b, fronts[i]))];

@@ -1,4 +1,5 @@
-// Today's furnish recipes (L2's `tools/god-skill/recipes/furnish/*.json`, furnish/1), by style: imported one by one so
+// The furnish recipes (furnish/1; in soulsimulation/soulsimulation, packages/world-compiler/recipes/furnish, which the kit
+// carries under their first folder's name), by style: imported one by one so
 // the served client carries them (`served/build.mjs` follows relative imports).
 import apartmentBlock from '../../kit/share/tools/god-skill/recipes/furnish/apartment-block.json' with { type: 'json' };
 import bank from '../../kit/share/tools/god-skill/recipes/furnish/bank.json' with { type: 'json' };

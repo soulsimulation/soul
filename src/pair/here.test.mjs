@@ -100,7 +100,7 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   const w = await waiting;
   assert.match(w.err, /Waiting here up to 30 s for the answer on the page \(code BCDF-GHJ1\)/);
   // No gateway here: the client is started (the daemon), and start says what it is, whatever it then reaches. Where the
-  // daemon's library is not built (SOULS_REPLICA_PKG unset, no v2/target), it says plainly that the client did not start.
+  // daemon's library is not built (SOULS_REPLICA_PKG unset, no kit/), it says plainly that the client did not start.
   const started = w.lines.at(-1);
   assert.deepEqual([started.approved, started.soul, started.name], [true, `s_${'ab'.repeat(16)}-0`, 'Fern'], w.err);
   if (started.step === 'started') assert.match(started.say, /^Approved: Fern is your user's\. Started: Fern's client runs in the background on this computer\..*`node soul.mjs quit`.* Tell your user the line in you first/);

@@ -1,4 +1,4 @@
-// R17b (#3561), carried from tools/world-launcher/soul-home.test.mjs. Only fabricated homes, tokens and servers.
+// R17b (#3561), carried from the former client's tests of its home. Only fabricated homes, tokens and servers.
 // Applicability of every original test (no skipped checks):
 // - inline: served/loader belongs to R17, not these home commands; covered by served/ tests, unchanged here.
 // - discovery: carried below through list in a nested folder and SOULS_HOME override.

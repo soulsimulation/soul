@@ -1,4 +1,4 @@
-// A landform's patches to the open ground's tiles (Engine v2 G5, #2762), made by today's `packages/ground`.
+// A landform's patches to the open ground's tiles (Engine v2 G5, #2762), made by the kit's `packages/ground`.
 //
 // The open ground holds N1's tiles (`F_TILES`): each [tx, tz, heights, classes], heights (n + 1)² little-endian i32 mm,
 // a row of x for each z, at side / n spacing, classes n² bytes. A landform is folded onto what is there: each sample's

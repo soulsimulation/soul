@@ -1,5 +1,5 @@
 // Read-only R15b extraction: complete the original third-run assertions using its retained actual artifacts.
-// node v2/client/src/schedule/retained-proof.mjs <fixture-dir> <run-transcript>
+// node src/schedule/retained-proof.mjs <fixture-dir> <run-transcript>
 // No process, service, clock or credential is opened; only the named synthetic run's log/state/trace/schedule.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

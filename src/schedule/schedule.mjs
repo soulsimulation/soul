@@ -2,7 +2,7 @@
 // world holds no order that waits for a time or a condition (T10); it only publishes its clocks, calendars and
 // timetables (E7). The owner's machine keeps the schedule, and a routine does not run while that machine is off.
 //
-// **One file**, `<home>/souls/<soul>/memory/schedule.md`, the owner's to read and edit (the file today's client
+// **One file**, `<home>/souls/<soul>/memory/schedule.md`, the owner's to read and edit (the file the former client
 // already keeps; this gives it a form the daemon runs). Each entry is one list line:
 //
 //   - <id> · <when> · <do> [· until <real time>] [· missed drop|tell|late <n>s|m|h] [· by owner|me]

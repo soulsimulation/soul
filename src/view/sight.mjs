@@ -1,5 +1,5 @@
-// A Soul's sight as text (0.131 parity C17, #3687): today's `view --alt-only` caption (apps/server/src/edge/eyes/sight.ts,
-// `computeSight` and `caption`), ported onto what the page draws on this machine. Pure and deterministic: the same
+// A Soul's sight as text (0.131 parity C17, #3687): the former server's `view --alt-only` caption
+// (`computeSight` and `caption`), ported onto what the page draws on this machine. Pure and deterministic: the same
 // drawn moment gives the same words. No model turn and no server: `view.mjs` reads the input from the site's own page
 // in the headless browser `shoot` uses (the public stream), the same moment its picture is taken at, so words and
 // picture agree.

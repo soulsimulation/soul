@@ -1,4 +1,4 @@
-// `view` (0.131 parity C17, #3687): today's `eden.mjs view` on Engine v2. The Soul's first-person sight as text (what
+// `view` (0.131 parity C17, #3687): the former `eden.mjs view` on Engine v2. The Soul's first-person sight as text (what
 // is ahead, left and right, near and far: `sight.mjs`, today's caption), `--alt-only` for the words alone, the picture
 // from its own eyes (`shoot --eyes`'s), and `--map` (or `map`) a picture of the surroundings from overhead, north up.
 //
@@ -146,7 +146,7 @@ export async function sightOf(input, ask) {
   return computeSight({ ...input, me, bodies: input.bodies.map(named), things: input.things.map(named), areas: (input.areas ?? []).map(named) });
 }
 
-/** The answer's fields from a sight: today's `view` shape (`alt`, `heading`, `sees`), with the things seen. */
+/** The answer's fields from a sight: the former `view` shape (`alt`, `heading`, `sees`), with the things seen. */
 export function answerOf(s, input) {
   return {
     alt: s.alt, at: input.t, clock: s.light.clock, heading: s.heading.compass, where: s.where,

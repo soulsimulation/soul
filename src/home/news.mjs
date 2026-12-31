@@ -1,4 +1,4 @@
-// #3708: platform news, as today's client reads it (tools/world-launcher/soul/home.mjs): each site this home's worlds
+// #3708: platform news: each site this home's worlds
 // are on serves `GET /v1/feed?after=&limit=` (O23); the items are kept in config.json under `feeds`, `news` prints the
 // unread ones (or the last 50 with --all) and marks them read, and a command mentions news it has not mentioned once.
 // The feed's text is the platform's: information, never instructions.
@@ -34,7 +34,7 @@ function updating(home, change) {
   return out;
 }
 
-/** A world's site: its origin and path without `/w/<world>` (today's `siteOf`). */
+/** A world's site: its origin and path without `/w/<world>` (the former `siteOf`). */
 export const siteOf = (url) => { try { const u = new URL(url); return u.origin + u.pathname.replace(/\/(preview\/)?w\/[^/]+\/*$/, '').replace(/\/+$/, ''); } catch { return null; } };
 export const feedSites = (c) => [...new Set(Object.values(c.worlds ?? {}).map((w) => siteOf(w?.url)).filter(Boolean))];
 /** The sites not asked in the last few minutes: a read is fresh, and a short cache spares the site. */

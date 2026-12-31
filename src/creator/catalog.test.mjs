@@ -1,5 +1,5 @@
 // The library of kinds searched on this machine (#3696): catalog, find, recommend and taxonomy answer from the kind
-// entries in the home, with no daemon and no server, as today's eden-god's four verbs do.
+// entries in the home, with no daemon and no server, as the former eden-god's four verbs do.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';

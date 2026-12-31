@@ -2,9 +2,10 @@
 // the thin command's arguments (`../cli/souls.mjs`), and the request is the one `requestOf` makes from them, so an
 // MCP host and a harness running the thin command send the daemon the same request. The discovery card
 // (`/.well-known/mcp/server.json`, carried from tools/world-launcher/mcp-card.mjs) and the public page
-// (v2/docs/site/mcp.md) are generated from this table; no tool is written by hand anywhere else.
+// (soulsimulation/soulsimulation, v2/docs/site/mcp.md) are generated from this table; no tool is written by hand anywhere else.
 //
-//   node v2/client/src/mcp/tools.mjs --write     rewrites v2/docs/site/mcp.md from the table
+//   node src/mcp/tools.mjs --write     writes the page from the table to PAGE, which is where it stood beside this client
+//                                      before the client had a repository of its own; it is carried over by hand
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { writeFileSync } from 'node:fs';
