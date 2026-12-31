@@ -5,7 +5,7 @@
 // The world is a souls checkout's, with the world's page that films (`tools/playtest/arena/new-engine/old-page.mjs`: the
 // district template on run.sh with its public history, and apps/web's page switched to it, as K35 filmed): SOULS_CHECKOUT
 // names it, with its engine build (`v2/tools/dev/engine-build.mjs --env`: V2_BIN, V2_REPLICA_PKG), a built apps/web, and
-// the people's character set (SOULS_MARS_WEB, else the checkout's mars/viewer/dist/client). The picture needs
+// the people's character set (SOULS_MARS_WEB, else the checkout's apps/web/dist-assets). The picture needs
 // Playwright's Chromium: SOULS_PLAYWRIGHT=<folder with node_modules/playwright>. Without a checkout the test is reported
 // skipped (unproved), never passed. Everything is under one temporary folder, removed at the end.
 import { strict as assert } from 'node:assert';
@@ -41,7 +41,7 @@ before(async () => {
   const { startOldPage } = await import(pathToFileURL(join(SOULS, 'tools/playtest/arena/new-engine/old-page.mjs')).href);
   const pkg = process.env.SOULS_REPLICA_PKG ?? process.env.V2_REPLICA_PKG ?? join(SOULS, 'v2/target/wasm-load/pkg');
   run = await startOldPage({ template: TEMPLATE, dir: join(dir, 'world'), checkout: SOULS, history: true, pkg, bin: process.env.V2_BIN ?? null,
-    marsWeb: process.env.SOULS_MARS_WEB ?? join(SOULS, 'mars/viewer/dist/client'), timeoutMs: 600_000 });
+    marsWeb: process.env.SOULS_MARS_WEB ?? join(SOULS, 'apps/web/dist-assets'), timeoutMs: 600_000 });
   world = run.world;   // run.sh's world: the Souls pair and act there; the page (`run.page`) plays its stream
   h = makeHome(dir, pkg);
   if (process.env.SOULS_PLAYWRIGHT) h.env.SOULS_PLAYWRIGHT = process.env.SOULS_PLAYWRIGHT;
