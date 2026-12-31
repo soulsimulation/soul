@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -50,12 +51,12 @@ async function waitFor(f, ms = 30_000, what = 'it') {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 1200)}`);
   return JSON.parse(last);
-};
+});
 /** Every entry of the library, as `<family>-<file>`. */
 const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
@@ -68,7 +69,7 @@ function homeFor(name, id, token, gateway) {
   for (const [to, from] of entries()) cpSync(from, join(home, 'kinds', to));
   const rt = runtimeOf(home, id);
   daemons.push(rt);
-  return { home, socket: rt.socket };
+  return { home, rt, socket: rt.socket };
 }
 
 /** The open ground's height at z, metres: the lawn, then 1.5 m down over 16 m to the south. */
@@ -105,7 +106,7 @@ before(async () => {
   maker = homeFor('god', `c_${creator}`, godToken, gateway);
   cli(SOULS, soul.home, ['status']);
   cli(GOD, maker.home, ['status']);
-  for (const { socket } of [soul, maker]) await waitFor(async () => { const s = await request(socket, { op: 'status' }); return s.connected && !s.syncing; }, 30_000, 'both copies');
+  for (const { rt } of [soul, maker]) await ready(rt);
 });
 
 after(async () => {

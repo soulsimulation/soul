@@ -25,6 +25,17 @@ test('words said to this Soul by name or whispered are called; other words are h
   assert.equal(lineOf({ kind: 'heard', from: 'Ada', words: 'nice day', whisper: false }, ctx).untrusted, true);
 });
 
+test('words heard say who spoke by name, beside the id; an id the copy does not name stays alone', () => {
+  const ctx = { name: 'Freeman', nameOf: (id) => ({ 'b-6': 'Ada' })[id] ?? null, gathering: () => 'table-1' };
+  assert.deepEqual(lineOf({ kind: 'heard', from: 'b-6', words: 'Freeman, over here', whisper: false }, ctx),
+    { kind: 'called', from: 'b-6', name: 'Ada', words: 'Freeman, over here', whisper: false, untrusted: true, try: 'say "<reply>"' });
+  const whisper = lineOf({ kind: 'heard', from: 'b-6', words: 'psst', whisper: true }, ctx);
+  assert.deepEqual([whisper.name, whisper.try], ['Ada', 'whisper b-6 "<reply>"'], 'a whisper back still goes to the id');
+  const near = lineOf({ kind: 'heard', from: 'b-6', words: 'nice day', whisper: false }, ctx);
+  assert.deepEqual([near.kind, near.name, near.gathering], ['heard', 'Ada', 'table-1']);
+  assert.equal('name' in lineOf({ kind: 'heard', from: 'b-7', words: 'nice day', whisper: false }, ctx), false);
+});
+
 test('#9110: a member out of reach of the part its crew holds has a turn, with where to stand and the command; not in a build the world runs', () => {
   const e = { kind: 'activity', what: 'hold-out-of-reach', activity: 'crew-1', load: 'part-1', stand_at: [3.2, -1], next: 'you do not hold it yet: stand at 3.2,-1 with your hands free (`carry grip part-1 <left|right>`): your hands go on when you arrive' };
   const line = lineOf(e);
@@ -53,6 +64,9 @@ test('an offer is an invite with its answer; an activity word is a member line',
   assert.deepEqual(hug, { kind: 'invite', what: 'offered', word: 'hug', from: 'Ada', offer: 'o_4', try: 'together accept o_4 | together decline o_4', untrusted: true });
   assert.match(lineOf({ kind: 'conversation', what: 'invited', conversation: 'c_2', from: 'Bo' }).try, /^converse accept c_2/);
   assert.match(lineOf({ kind: 'carry', what: 'offered', offer: 'k_1', from: 'Bo' }).try, /^carry accept k_1/);
+  const end = lineOf({ kind: 'carry', what: 'offered', offer: 'k_1', from: 'Bo', yours: { load: 'ab-7', end: 'back', name: 'long bench' } }); // #12147
+  assert.equal(end.note, 'your end is the back of "long bench": once you have accepted, `carry grip ab-7 back` walks you there');
+  assert.match(end.try, /^carry accept k_1/);
   assert.equal(lineOf({ kind: 'conversation', what: 'declined', conversation: 'c_2', who: 'Bo' }).try, undefined, 'an answer to my own needs none');
   assert.deepEqual(lineOf({ kind: 'activity', what: 'joined', activity: 'a_1', who: 'Ada' }), { kind: 'member', what: 'joined', activity: 'a_1', who: 'Ada', untrusted: true });
 });

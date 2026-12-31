@@ -16,7 +16,8 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { whileGoing } from './held.mjs';
+import { moveHeld, whileGoing } from './held.mjs';
+import { byItself } from './lock.mjs';
 import { CREDENTIALS, HOME_NAME, Refused, folderOf, isOneFolder, makeHome, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { exportSoul, importSoul, listSouls } from './commands.mjs';
 import { processes } from './daemons.mjs';
@@ -41,7 +42,7 @@ function putJson(file, value) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
+  moveHeld(tmp, file);
 }
 const words = (folder) => `import ${commandPath(folder)}`;
 const named = (s) => s.name ?? s.id;
@@ -72,10 +73,9 @@ export function ownHome({ env = process.env, cwd = process.cwd(), home = homedir
 export function noteHome(home, own = ownHome()) {
   try {
     if (!own || !existsSync(own) || !existsSync(home) || same(home, own)) return;
-    const file = join(own, OTHER_HOMES), kept = readJson(file), folders = Array.isArray(kept.folders) ? kept.folders : [];
-    const folder = real(folderOf(home));
-    if (folders.includes(folder)) return;
-    putJson(file, { folders: [...folders, folder] });
+    const file = join(own, OTHER_HOMES), folder = real(folderOf(home)), kept = () => { const { folders } = readJson(file); return Array.isArray(folders) ? folders : []; };
+    if (kept().includes(folder)) return;
+    byItself(own, () => putJson(file, { folders: [...kept().filter((f) => f !== folder), folder] }));
   } catch { /* a home that cannot be written keeps the list it has */ }
 }
 

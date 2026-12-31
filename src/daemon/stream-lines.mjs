@@ -85,13 +85,15 @@ export function closeRefusedSay(id, what) {
  * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
  * state a message closed with, if it did), `superseded(sequence)` (a newer move or `stop` of this Soul's ended it),
  * `leads(from)` (the speaker leads a thing this Soul holds a role at) and `gathering(from)` (the gathering the speaker
- * shares with this Soul, or null), `newer(sequence)` (the newest act this Soul sent after it, `newerActOf`).
+ * shares with this Soul, or null), `newer(sequence)` (the newest act this Soul sent after it, `newerActOf`), `nameOf(ids)`
+ * (a body's name, or null for one the copy does not name).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
     case 'mail': return mailLine(e);
     case 'heard': {
-      const said = { from: e.from, words: e.words, whisper: e.whisper === true, untrusted: true };
+      // the speaker by name beside its id, which a whisper back takes: an id alone does not tell an agent who spoke
+      const name = ctx.nameOf?.(e.from) ?? null, said = { from: e.from, ...(name ? { name } : {}), words: e.words, whisper: e.whisper === true, untrusted: true };
       // souls#7976: the lead of a thing this Soul holds a role at (a talk's speaker) speaks to its members
       if (!e.whisper && !saysName(e.words, ctx.name) && !ctx.leads?.(e.from)) {
         // souls#8006: another member of a gathering this Soul is in said it there: it wakes this Soul's listener, the
@@ -148,7 +150,9 @@ export function lineOf(e, ctx = {}) {
     case 'ride-stands': return { kind: 'member', what: 'ride-stands', car: e.car, ...(e.at ? { at: e.at } : {}), ...(e.driver ? { driver: e.driver } : { wheel: 'free' }), untrusted: true,
       ...TRY(`${nameSaid(e.car)} stands${e.at ? ` ${e.at}` : ''}: \`act rise --wait\` to get out here; to ride on, stay in it (send nothing)`) };
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
-    case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.name ? { name: e.name } : {}), ...(e.why ? { why: e.why } : {}), ...(e.note ? { note: e.note } : {}), untrusted: true };
+    // soulsimulation#12136: an end the world made by itself needs a turn (`try`), until this Soul has gone on by itself.
+    case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.name ? { name: e.name } : {}), ...(e.why ? { why: e.why } : {}), ...(e.note ? { note: e.note } : {}), untrusted: true,
+      ...(e.try && !ctx.goneOn?.(e.order) ? { order: e.order, ...TRY(e.try) } : {}) };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
     // #8306: one whose time is up (`over`): the world lets each holder out, so it leaves by its own turn only while it
     // still holds its place (`ctx.holds`) as the line is handed over; already out, it is an end like any other
@@ -201,6 +205,7 @@ export function lineOf(e, ctx = {}) {
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.does ? { does: e.does } : {}), ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),
         ...(e.conversation ? { conversation: e.conversation } : {}), ...(e.thing ? { thing: e.thing } : {}), ...(e.who ? { who: e.who } : {}),
+        ...(e.yours ? { yours: e.yours, note: `your end is the ${e.yours.end} of ${nameSaid(e.yours.name)}: once you have accepted, \`carry grip ${e.yours.load} ${e.yours.end}\` walks you there` } : {}),
         ...(e.what === 'offered' || e.what === 'invited' ? { try: tryOf(e) } : {}),
         // souls#7903: two offers of a conversation crossed: the one joined, the one taken back
         ...(e.what === 'crossed' ? { left: e.left, note: e.note } : {}), untrusted: true };

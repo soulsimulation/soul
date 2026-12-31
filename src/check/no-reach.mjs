@@ -35,6 +35,7 @@ export function unreachedForms(unreached, id) {
 export function noReachOf(unreached, thing, form) {
   const u = unreached?.get(String(thing))?.get(String(form));
   if (!u) return null;
+  if (u.detail !== undefined) return { reason: u.why, detail: u.detail }; // refused to this Soul (`shut.mjs`), in the world's words
   return { reason: u.why, detail: `${form} walks to ${u.point} of ${thing}: ${WORDS[u.why] ?? u.why} (for a standard body)` };
 }
 

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -90,7 +91,7 @@ before(async () => {
   a = { home: homeFor('a', idOf(tokens[0]), tokens[0], gatewayUrl), id: idOf(tokens[0]) };
   b = { home: homeFor('b', idOf(tokens[1]), tokens[1], gatewayUrl), id: idOf(tokens[1]) };
   for (const s of [a, b]) { s.rt = runtimeOf(s.home, s.id); daemons.push(s.rt); cli(SOULS, s.home, ['status']); }
-  for (const s of [a, b]) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
+  for (const s of [a, b]) await ready(s.rt);
   for (const s of [a, b]) {
     assert.equal(cli(SOULS, s.home, ['act', 'life:join']).ok, true);
     s.body = await waitFor(() => cli(SOULS, s.home, ['status']).body, 20_000);

@@ -9,9 +9,9 @@ Many commands as one edit, one `undo`, in the time of one: a line each, as you w
     set 1a2b-7 lit true'
 
 - `place`, `move`, `set`, `stock`, `about`, `hours`, `remove`; a later line may name a thing by the title an earlier one
-  gives it. What the world refuses is left out and named in `refused`; the rest is made. A
-  thing whose spot is taken stands beside it (`shifted`; `--exact` refuses). `ids`: titles to ids.
-- Many lines: `batch <file>`. `check batch`, the same words: nothing sent.
+  gives it. What is refused is left out and named in `refused`; the rest is made. One
+  whose spot is taken stands beside it (`shifted`; `--exact` refuses, `--through`: in it). `ids`: titles to ids.
+- Many lines: `batch <file>`. `check batch`: nothing changed.
 
 As operations, all or none (past 256, in parts): `god batch '<json list>'`, each one of:
 

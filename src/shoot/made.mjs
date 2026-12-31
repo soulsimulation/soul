@@ -5,7 +5,8 @@
 
 import { extname } from 'node:path';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
-import { CAMERAS, lookFrom, picture, takeShot } from './shoot.mjs';
+import { lookInside } from './inside.mjs';
+import { CAMERAS, lookFrom, picture, settle, takeShot } from './shoot.mjs';
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 
@@ -104,7 +105,9 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     const mid = [0, 1].map((i) => (Math.min(...ring.map((p) => p[i])) + Math.max(...ring.map((p) => p[i]))) / 2), [x, z] = !(n.outline?.length > 2) ? ring[ring.length >> 1] : within(mid, ring) ? mid : ring[0];
     return [x, /:ground(@|$)/.test(world.nodes.get(n.parent)?.kind ?? '') ? layer.groundAt?.(x, z) ?? m[13] : m[13], z];
   };
-  if (around) { const [x, z, w] = around, y = layer.groundAt?.(x, z) ?? 0, r = w / 2; things.push({ id: `${x},${z}`, lo: [x - r, y - 0.5, z - r], hi: [x + r, y + Math.min(4, r), z + r],
+  // what stands on that land and is higher than half its width (a tower, a mast) is seen up to its top
+  const topIn = (x, z, r, y) => { let top = 0, looked = 0; for (const d of built.values()) { const m = d.world ? null : d.obj?.matrixWorld?.elements; if (!m || Math.max(Math.abs(m[12] - x), Math.abs(m[14] - z)) > r * 0.8 || ++looked > 400) continue; const b = boxOf(d); if (b && b.hi[1] - y > r) top = Math.max(top, b.hi[1] - y); } return Math.min(top, 6 * r); };
+  if (around) { const [x, z, w] = around, y = layer.groundAt?.(x, z) ?? 0, r = w / 2; things.push({ id: `${x},${z}`, lo: [x - r, y - 0.5, z - r], hi: [x + r, y + Math.max(Math.min(4, r), topIn(x, z, r, y)), z + r],
     // land is seen where its ground is: in the middle, and half way to each side
     of: [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, k]) => { const p = [x + (i * r) / 2, 0, z + (k * r) / 2]; p[1] = (layer.groundAt?.(p[0], p[2]) ?? y) + 0.3; return { lo: p, hi: p }; }) }); }
   if ((waits.length && !anyway) || (!things.length && !unseen.length)) return { waits, unseen };
@@ -386,8 +389,10 @@ async function byPerson(o, seen, { page, drawn, out, started, notes, spot, ids, 
  */
 export async function takeMade(o, { page, drawn, out, started = Date.now(), kept = false }) {
   if (!drawn.capture && o.eyes) throw fail('eyes-need-capture', 'this page has no capture hook, so it cannot show what a Soul or a person there sees; `god look` without --eyes draws it with the page\'s own camera');
+  if (!drawn.capture && o.inside) throw fail('look-inside.old-page', 'this page has no capture hook, so its camera cannot be put in a room');
   if (!drawn.capture) return takeShot({ ...o, name: o.name ?? o.made?.rows.find((r) => !r.gone)?.id ?? '' }, { page, drawn, out, started });
   const fresh = o.made ?? o.fresh, rows = fresh?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
+  let closed = null;
   let late = rows.length ? await page.evaluate(notYet, rows) : [];
   for (const end = Date.now() + COMES_MS; late.length && Date.now() < end; late = await page.evaluate(notYet, rows)) await wait(40);
   if (late.length && kept) throw Object.assign(new Error('the page kept open is behind the world'), { code: 'page-not-drawing' }); // its keeper loads it afresh, once
@@ -400,7 +405,13 @@ export async function takeMade(o, { page, drawn, out, started = Date.now(), kept
     if (AN_ID.test(o.name)) for (const end = Date.now() + COMES_MS; !spot && Date.now() < end; spot = await aim()) await wait(40);
     if (spot?.role === 'soul' && o.eyes && (o.stand || (o.from ?? null) !== null)) throw fail('usage', EYES_OWN(nameSaid(spot.name)));
     if (!spot || spot.role === 'soul') return takeShot(o, { page, drawn, out, started });
-    ids = [spot.id];
+    // a room or a house shows its inside too (soulsimulation/soulsimulation#11663)
+    const inside = o.rooms ? await lookInside(page, o, { out, settle, noCard: drawn.noCard, outside: (p) => p.evaluate((n) => globalThis.v2.capture.aim(n), o.name) }) : null;
+    if (inside?.shows) { // its size as every look says it, and for a house how its sides are seen, which this picture has one of
+      const drawnAs = await page.evaluate(viewsOf, [[spot.id], o.size[0] / o.size[1], null, null, false, [], null]).catch(() => null);
+      return { ok: true, picture: out, ...inside, ...(drawnAs?.area ? { room_m: drawnAs.area } : !drawnAs?.size || drawnAs.bare ? {} : { size_m: drawnAs.size }), ...(inside.storeys ? { then: `\`god look ${spot.id.replace(/\.(\d+)$/, '-$1')} --from <north|east|south|west>\` shows it from outside, from there` } : {}), ...(notes.length || drawn.note || inside.note ? { note: [...notes, drawn.note, inside.note].filter(Boolean).join('; ') } : {}), camera: { mode: 'inside', is: CAMERAS.inside }, browser: drawn.browser, ms: Date.now() - started };
+    }
+    closed = inside?.closed ?? null; ids = [spot.id];
   }
   if (!ids.length && !around) throw Object.assign(new Error('what was last made is gone again: name what to look at, or give x,z in metres'), { code: 'made.nothing' });
   const shape = [ids, o.size[0] / o.size[1], around, o.from ?? null, false, rows.filter((r) => r.last && !r.gone).map((r) => r.id), o.eyes ? { at: o.stand ?? null } : null];
@@ -421,10 +432,11 @@ export async function takeMade(o, { page, drawn, out, started = Date.now(), kept
     const stood = await page.evaluate(lookFrom, [view.eye, view.target, []]);
     if (!stood) return false;
     await frames(page);
-    // coming near, the page may fetch the fuller model of a thing
-    for (const end = Date.now() + 2_500; Date.now() < end && (await page.evaluate(viewsOf, shape))?.waits.length;) await wait(40);
+    // coming near, the page may fetch the fuller model of a thing; with nothing to wait for, those frames were the picture's own
+    let came = false;
+    for (const end = Date.now() + 2_500; Date.now() < end && (await page.evaluate(viewsOf, shape))?.waits.length;) { came = true; await wait(40); }
     const { at: _none, eye, target, ...moved } = stood, r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
-    return { at: await picture(page, file), camera: { eye: r1(eye), target: r1(target), ...moved } };
+    return { at: await picture(page, file, null, !came), camera: { eye: r1(eye), target: r1(target), ...moved } };
   };
   const whole = await shot(seen.whole, out);
   if (!whole) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
@@ -432,5 +444,5 @@ export async function takeMade(o, { page, drawn, out, started = Date.now(), kept
   const near = await shot(seen.near, besideOf(out, 'near')), sides = [];
   for (const v of seen.sides) if (await shot(v, besideOf(out, v.from))) sides.push({ from: v.from, picture: besideOf(out, v.from), ...(v.behind ? { behind: v.behind } : {}) });
   return { ok: true, picture: out, ...(seen.whole.from ? { from: seen.whole.from } : {}), ...(sides.length ? { sides } : {}), ...(near ? { near: besideOf(out, 'near'), near_of: seen.near.of.replace(/\.(\d+)$/, '-$1') } : {}), ...(spot ? { spot } : o.around ? { at_m: o.around.slice(0, 2) } : o.made ? { made: seen.count } : {}), ...(seen.area ? { room_m: seen.area } : seen.bare ? {} : { size_m: seen.size }), from_m: [seen.whole.metres, seen.near.metres], camera: { mode: o.around ? 'spot' : 'aimed', is: CAMERAS[o.around ? 'spot' : 'aimed'], ...whole.camera },
-    ...(notes.length ? { note: notes.join('; ') } : {}), at: whole.at, browser: drawn.browser, ms: Date.now() - started };
+    ...(closed ? { closed } : {}), ...(notes.length ? { note: notes.join('; ') } : {}), at: whole.at, browser: drawn.browser, ms: Date.now() - started };
 }

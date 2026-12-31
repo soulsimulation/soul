@@ -1,20 +1,26 @@
 // `converse`, `give` and `join`: doing things with other Souls (part of the resident daemon, daemon.mjs, moved here
 // by #6098).
 
+import { titledRows } from '../brief/brief.mjs';
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { converseIntents, KIND_PLAIN, offerPlace, turnSaid } from '../converse/converse.mjs';
 import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
+import { tokensOf } from '../find/find.mjs';
+import { metresText } from '../view/where.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { crewPin, placer } from '../carry/carry.mjs';
-import { ARRIVE_M, buildOf, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, takeDownOf, turnAnswer } from '../together/join.mjs';
+import { ARRIVE_M, buildOf, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinNamed, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, takeDownLine, takeDownOf, turnAnswer, withTakeDowns, wordOfRow, worldRunOf } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
 import { printedAct } from '../check/offers.mjs';
 import { handsAt } from './refusal.mjs';
+import { nameIn } from '../together/members.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
+import { notToBeSaid, saidHint } from '../soul/spoken.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
 import { lineIntent, NO_LINE } from '../together/line.mjs';
@@ -24,9 +30,9 @@ const LINE_PLACE_MS = 3000;
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
+let findOne, ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, namedRows, note, NS, openOf, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
+  ({ findOne, ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, namedRows, note, NS, openOf, seat, state, daemon } = d);
 }
 
 /**
@@ -58,6 +64,9 @@ export function converse(req) {
   const privateOf = (id) => Boolean(state.conversations[id]?.private);
   let intents = converseIntents(req, { ns: NS, place, privateOf });
   if (intents.code) return { ok: false, code: intents.code, detail: intents.detail };
+  // soulsimulation#12147: words with an id in them are not said aloud
+  const aloud = intents.find((i) => i.words !== undefined && !i.target)?.words, unsaid = notToBeSaid(aloud, spokenOf);
+  if (unsaid) return unsaid;
   // the opening words, as a start gives them: to that Soul alone
   if (as && req.words !== undefined && String(req.words).trim()) intents = [...intents, { verb: `${NS}:whisper`, target: req.with, words: String(req.words) }];
   // an own offer, watched for one from the same Soul crossing it (`mendCrossings`)
@@ -72,7 +81,7 @@ export function converse(req) {
   if (req.do === 'leave') delete state.conversations[req.conversation];
   const basis = daemon.shownVersion ?? state.cursor;
   const sent = intents.map((i) => ({ verb: i.verb, ...sendIntent([i.verb], { target: i.target, words: i.words, params: i.params, basis }) }));
-  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), ...(said ?? {}), sent, basis: sequenceOf(basis) }, null, { now: true });
+  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), ...(said ?? {}), ...saidHint(aloud), sent, basis: sequenceOf(basis) }, null, { now: true });
 }
 
 /** The conversations this daemon's copy has held, the newest CONVERSATIONS_SEEN, so one gone from it is known to be
@@ -141,6 +150,13 @@ export async function give(req) {
     const to = Array.isArray(req.to) ? req.to.map(named) : named(req.to), bad = [to].flat().find((t) => t?.code);
     if (bad) return { ok: false, code: bad.code, detail: bad.detail, ...ageNow() };
     req = { ...req, to };
+    // the thing by its name: of what this Soul holds, since only that can be handed over ("give Ada the lantern")
+    if (req.touch === undefined && !ID.test(String(req.thing ?? ''))) {
+      const held = titledRows(rowsOf(copy), kinds), said = tokensOf(String(req.thing ?? '')), its = [...held.values()].filter((r) => mine && r.parent === mine && r.soul === undefined);
+      const fits = said.length ? its.filter((r) => { const words = tokensOf(`${r.name} ${String(r.kind).split(':').at(-1).replaceAll('_', ' ')}`); return said.every((w) => words.includes(w)); }) : [];
+      if (fits.length !== 1) return { ok: false, code: 'give-not-held', detail: `${fits.length ? `you hold ${fits.length} that go by ${nameSaid(req.thing)}` : `you hold no ${nameSaid(String(req.thing ?? '').replace(/^(?:the|my|a|an|this|that)\s+/i, ''), 'such thing')}`} (${its.length ? `you hold ${its.map((r) => `${nameSaid(r.name)}, ${r.id}`).join('; ')}` : 'your hands are empty'}). ${fits.length ? '' : 'Take one first: `find <its name>` says where. '}Then \`give <its id> --to <name>\``, ...ageNow() };
+      req = { ...req, thing: fits[0].id };
+    }
   }
   // An answer by the activity's word: the newest offer of it to this Soul.
   if (['accept', 'decline', 'leave'].includes(req.do) && req.offer !== undefined && !ID.test(String(req.offer))) {
@@ -217,6 +233,16 @@ function joinOptions(rows) {
     me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, applies: appliesNow(), leaveOpen: daemon?.leaveOpen };
 }
 
+/** soulsimulation#12147: the thing `id` in a line said aloud: what it is called there, and whether another Soul, in nothing now, can join it or its
+ *  take-down (`joinPlan` without this Soul's own part in it). */
+export function spokenOf(id) {
+  const rows = rowsOf(copy), soul = /^s_/i.test(id) ? id.slice(2) : null, row = soul ? [...rows.values()].find((r) => r.soul === soul) : namedRows(rows).get(id);
+  if (!row) return {};
+  const o = { ...joinOptions(rows), mine: [] }, on = row.members ? worldRunOf(rows, row, o)?.assembly : null;
+  const name = on ? `the ${wordOfRow(rows, row, o)} of ${namedRows(rows).get(on.id)?.name ?? 'it'}` : row.members ? `the ${wordOfRow(rows, row, o)}` : row.page ?? row.name ?? null;
+  return { name, open: !joinPlan(rows, { activity: id }, o).code || Boolean(takeDownLine(rows, row, [], o)) };
+}
+
 /** soulsimulation#8796: the join of thing `activity` (at `place`, or a plain one) as it would be planned on `rows` now:
  *  its plan, or its refusal (`{code}`). */
 export const planNow = (rows, activity, place) => joinPlan(rows, { activity, ...(place ? { place } : {}) }, joinOptions(rows));
@@ -281,6 +307,19 @@ export async function joinActivity(req) {
   const rows = rowsOf(copy), options = joinOptions(rows), { kinds, served, mine, me, at, entryOf } = options;
   const row = rows.get(req.activity);
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });
+  // soulsimulation#12147: which open activity or thing with roles these words mean, its own too (the plan then says it is in it)
+  if (req.step === 'named') {
+    const from = metresNow(rows), all = from ? openOf(rows, { served, kinds, mine: [], from, entryOf, at, poses: posesOf(copy), within: Infinity }) : [], titled = titledRows(rows, kinds);
+    const a = joinNamed(req.activity, req.place === 'down' ? withTakeDowns(all, rows, { kinds, entryOf, metres: from ?? (() => undefined) }) : all, { nameOf: (id) => nameIn(rows, id), namesOf: (id) => [rows.get(id)?.name, titled.get(id)?.name], place: req.place,
+      refuses: (id, place) => { const p = joinPlan(rows, { activity: id, ...(place !== undefined ? { place } : {}) }, options); return p.code ? p : null; } });
+    // nothing open is called so, and things that take somebody are ("join the band": the stands of a bandstand, each played alone): their acts
+    if (a.code === 'join-unknown') {
+      const takes = (r) => Object.entries(entryOf(rows.get(r.id))?.forms ?? {}).find(([, f]) => f?.who === 'anyone' && Array.isArray(f.effects) && f.effects.some((x) => x?.change === 'link'))?.[0];
+      const some = (findOne(req.activity, null).found ?? []).flatMap((r) => { const act = takes(r); return act ? [{ r, act }] : []; }).sort((x, y) => (x.r.metres ?? Infinity) - (y.r.metres ?? Infinity)).slice(0, 3);
+      if (some.length) Object.assign(a, { detail: `${a.detail}. By that name there is something to do by yourself: ${some.map(({ r, act }) => `${nameSaid(r.name)}${r.metres === undefined ? '' : `, ${metresText(r.metres, r.dir)}`}: \`act ${act}:${r.id}\``).join('; ')}`, choices: some.map(({ r, act }) => `act ${act}:${r.id}`) });
+    }
+    return closing({ ok: !a.code, ...a }, null, { age });
+  }
   if (req.step === 'plan' || req.step === undefined) {
     // soulsimulation/soulsimulation#9143: a world that refused a line for a role once is not asked again, nor advised
     const plan = joinPlan(rows, lines.none ? { ...req, noLine: true } : req, options);
@@ -378,5 +417,5 @@ export async function followSoul(req) {
   const basis = daemon.shownVersion ?? state.cursor;
   const { sequence, sent } = sendIntent([i.verb], { target: i.target, params: i.params, basis, expiry: i.expiry });
   return closing({ ok: true, sequence, sent, following: to.name, gap_m: i.params[1] / 1e6, basis: sequenceOf(basis),
-    note: 'the world keeps you this gap behind them, catching up when you fall behind, until you `stop`, act, or an hour passes; a stop it makes says why in your stream' }, null, { now: true });
+    note: 'the world keeps you this gap behind them, catching up when you fall behind, until you `stop`, act, or an hour passes; if the world ends it, your listener wakes you with why' }, null, { now: true });
 }

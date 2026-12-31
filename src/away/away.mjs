@@ -46,7 +46,7 @@ export async function awayCommand(args, options) {
     let job;
     try { job = await (options.install ?? installJob)({ ...options, script }); }
     catch (e) { await setMode(options, false); throw e; }
-    writeState(home, { ...readState(home), job });
+    await withControl(home, () => writeState(home, { ...readState(home), job })); // its job writes there too
     return { ok: true, enabled: true, harness, ...(custom ? {} : { model: readState(home).models?.[harness] ?? 'default' }), job: { platform: job.platform, installed: true }, budget: { hour: 4, day: 24 },
       fallback: FALLBACK, say: 'Away is on for every Soul in this home, as the fallback for when your agent app is closed. One background job checks each minute and starts one agent turn only when work waits. Default wake budget: 4 an hour, 24 a day; owner messages are outside it. Your computer must stay awake. Run away off to remove the job.' + (mode.taken ? ` Not for ${mode.taken.map((s) => s.name ?? s.soul).join(', ')}: ${mode.taken[0].say}` : ''), ...(mode.taken ? { taken: mode.taken.map(({ soul, name }) => ({ soul, ...(name ? { name } : {}) })) } : {}), approval: job.approval };
   }

@@ -109,6 +109,8 @@ test('the arguments: pair takes a world url, can and act take act words; a world
   // G3: look set takes a preset's name or a params file, and waits for the receipt.
   const set = requestOf(['look', 'set', 'punk']);
   assert.deepEqual([set.req, set.wait], [{ op: 'look-set', params: '{"preset":"punk"}' }, true]);
+  for (const words of [['punk', '--rejoin'], ['--rejoin', 'punk']]) assert.deepEqual(requestOf(['look', 'set', ...words]).req, { op: 'look-set', params: '{"preset":"punk"}', rejoin: true, as: 'punk' });
+  assert.equal(requestOf(['look', 'set', '--rejoin']).refused, 'look-set-usage');
   assert.deepEqual(requestOf(['look']).req, { op: 'look' }, 'look alone is the brief');
   assert.equal(requestOf(['look', 'set']).refused, 'look-set-usage');
   assert.match(requestOf(['look', 'set']).detail, /`help looks`/, 'souls#7784: the usage line points to help looks');

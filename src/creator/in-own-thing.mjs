@@ -19,7 +19,7 @@ const UNIT = 2 ** 30, plain = (kind) => String(kind ?? '').split('@')[0];
 export function outOf(op, holder) {
   if (op?.op !== 'place' || op.slot !== undefined || !holder || holder.parent === null || holder.parent === undefined || holder.slot !== undefined || holder.soul || NO_THING.test(plain(holder.kind))) return null;
   const q = (holder.rot ?? [UNIT, 0, 0, 0]).map((v) => Number(v) / UNIT), at = plus((holder.pos ?? [0, 0, 0]).map((v) => Number(v) / 1000), turn(q, op.at ?? [0, 0, 0])).map(Math.round);
-  const yaw = Math.round((2 * Math.atan2(q[2], q[0]) * 180_000) / Math.PI) + (op.yaw ?? 0), { on_ground: _, ...rest } = op;
+  const yaw = Math.round((2 * Math.atan2(q[2], q[0]) * 180_000) / Math.PI) + (op.yaw ?? 0), { on_ground: _, support: __, ...rest } = op;
   return { ...rest, in: /^\d+$/.test(String(holder.parent)) ? Number(holder.parent) : String(holder.parent), at, yaw: ((yaw % 360_000) + 360_000) % 360_000 };
 }
 

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -104,7 +105,7 @@ test('a lift refused for one far off gives the next step: its own walk, or what 
     return Object.assign((...args) => cli(SOULS, home, args), { id });
   });
   ada('status'); bo('status');
-  for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (const rt of daemons) await ready(rt);
   ada('act', 'life:join'); bo('act', 'life:join');
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
   // the bent's two ends held by the two, one crew

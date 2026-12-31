@@ -63,27 +63,44 @@ export function checkedInParts(ops, check, most = OPS_MOST) {
 
 /**
  * `ops` sent as several edits by `send({ op: 'edit', ops, build, step })`, one after the other: the answer of all, or the
- * refusal of one with what stands, how to take it back, and `op` counted in the whole list.
+ * refusal of one with what stands, how to take it back, and `op` counted in the whole list. `keep()`: keeps those made as one set
+ * (`as-one.mjs`), and says whether it did: then one undo takes them all.
  */
-export async function sendParts(ops, send, { build: its, step, most = OPS_MOST } = {}) {
+export async function sendParts(ops, send, { build: its, step, most = OPS_MOST, keep = async () => false } = {}) {
   const build = its ?? buildNamed(), parts = partsOf(ops, most), names = {}, sequences = [], notes = new Set(), more = {};
   // somebody's own build holds more than this: its other steps are not to go with it
-  const undo = (n) => (its === undefined ? `undo --build ${build}` : `undo, ${n} time${s(n)}`);
+  const undo = (n, one) => (one ? 'undo' : its === undefined ? `undo --build ${build}` : `undo, ${n} time${s(n)}`);
   let done = 0;
   for (const [k, p] of parts.entries()) {
     const here = new Set(p.ops.filter((o) => o.op === 'place').map((o) => o.name)), its = p.ops.map((o) => withIds(o, names, here));
     const a = its.includes(null) ? { ok: false, code: 'edit.name-unknown', detail: 'the world gave no id for a thing this needs' } : await send({ op: 'edit', ops: its, build, step: step ?? String(k + 1) });
     if (a.ok === false) {
-      return { ...a, ...(Number.isInteger(a.op) ? { op: a.op + p.from } : {}), ...(done ? { names, edits: done, undo: undo(done), detail: `${a.detail ?? a.code}. The first ${p.from} of ${ops.length} operations are made, ${done} edit${s(done)}: \`${undo(done)}\` takes them back${a.code === 'edit.unanswered' ? `; of the next ${p.ops.length} nobody knows whether they were made too` : ''}` } : {}) };
+      // of one nobody answered it is not known whether it is the newest: a build of its own is taken by its name then, and of another's the list says
+      const lost = a.code === 'edit.unanswered', one = done > 1 && await keep(), way = lost && its !== undefined ? 'undo --list' : undo(done, one && !lost);
+      return { ...a, ...(Number.isInteger(a.op) ? { op: a.op + p.from } : {}), ...(done ? { names, edits: done, undo: way, detail: `${a.detail ?? a.code}. The first ${p.from} of ${ops.length} operations are made, ${done} edit${s(done)}: \`${way}\` ${way === 'undo --list' ? 'shows which stand, each to be taken back by its number' : 'takes them back'}${lost ? `; of the next ${p.ops.length} nobody knows whether they were made too` : ''}` } : {}) };
     }
     done++;
     Object.assign(names, a.names);
     if (a.sequence !== undefined) sequences.push(a.sequence);
     if (a.note) notes.add(a.note);
-    for (const [f, v] of Object.entries(a)) if (Array.isArray(v) && f !== 'defines') more[f] = [...(more[f] ?? []), ...v];
+    for (const [f, v] of Object.entries(a)) {
+      if (Array.isArray(v) && f !== 'defines') more[f] = [...(more[f] ?? []), ...v];
+      else if (typeof v === 'number' && f.endsWith('_more')) more[f] = (more[f] ?? 0) + v; // those a list does not name
+    }
     if (a.warning) more.warning = [more.warning, a.warning].filter(Boolean).join(' ');
   }
-  return { ok: true, names, ...more, sequence: sequences.at(-1), edits: done, build, undo: undo(done), ...(notes.size ? { note: [...notes].join('; ') } : {}) };
+  return { ok: true, names, ...more, sequence: sequences.at(-1), edits: done, build, undo: undo(done, done > 1 && await keep()), ...(notes.size ? { note: [...notes].join('; ') } : {}) };
+}
+
+/** What the answers `made` of several edits say of where their things stand, as one edit's own answer has it; with `ids`, of
+ *  those things alone. */
+export function standsOfAll(made, ids) {
+  const of = ids && new Set(ids), out = {};
+  for (const k of ['under_ground', 'in_air', 'in_water', 'crosses', 'through_wall']) {
+    const its = (a) => (a[k] ?? []).filter((t) => !of || of.has(t.id)), said = made.filter((a) => its(a).length), more = said.reduce((n, a) => n + (a[`${k}_more`] ?? 0), 0);
+    if (said.length) Object.assign(out, { [k]: said.flatMap(its) }, more ? { [`${k}_more`]: more } : {});
+  }
+  return out;
 }
 
 /**

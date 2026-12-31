@@ -17,6 +17,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { copySpace } from './space.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, currentFrom, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -51,12 +52,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 /** Every entry of the library, as `<family>-<file>`. */
 const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
@@ -99,7 +100,7 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (const rt of daemons) await ready(rt);
   ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id;
   assert.equal(soul('act', 'life:join').ok, true);
   const b = await waitFor(() => soul('status').body, 20_000);
@@ -188,7 +189,7 @@ test('on a deck of 5 cm too; a deck of 30 cm keeps its chair in its own floor, a
   const nodes = god('describe').nodes, room = nodes.find((n) => /:room(@|$)/.test(n.kind)), inside = god('place', 'eden:stool', '--inside', room.id);
   assert.deepEqual([(await thing(placed(inside)[0])).in[0].id, inside.stands_in], [room.id, undefined]);
   // a chair turned east, put by a point where that stool stood: in a room, as before
-  const [stool] = placed(inside), [x, z] = copySpace((await request(daemons[1].socket, { op: 'space' })).nodes).planOf(stool).centre;
+  const [stool] = placed(inside), [x, z] = copySpace((await currentFrom(daemons[1].socket, { op: 'space' })).nodes).planOf(stool).centre;
   ok(god('remove', stool));
   const [c] = placed(god('place', 'eden:chair', '--at', `${x.toFixed(2)},${z.toFixed(2)}`, '--facing', 'e'));
   assert.match((await thing(c)).in[0].kind, /:room(@|$)/);

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { commandWord } from '../cli/command-names.mjs';
 import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
+import { byItself } from '../home/lock.mjs';
 import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulRowsOf, soulsWithTokens } from '../home/home.mjs';
 import { keyFor, rowFor, slugOf, tokensWith } from '../home/world-key.mjs';
 import { pairAddress, standing, worldNameOf } from '../pair/address.mjs';
@@ -30,6 +31,10 @@ function put(home, name, value) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   putPrivate(join(home, name), value);
 }
+/** `fn` changes the home's file `name` as it is now, and it is written back: nothing another command wrote meanwhile is lost. Gives `fn`'s value. */
+const change = (home, name, fn, options) => byItself(home, () => { const now = read(home, name), out = fn(now); put(home, name, now); return out; }, options);
+const setLogin = (home, alias, pending) => change(home, CREDENTIALS, (x) => { x.pendingLogins = { ...x.pendingLogins, [alias]: pending }; });
+const dropLogin = (home, alias) => change(home, CREDENTIALS, (x) => { if (x.pendingLogins) delete x.pendingLogins[alias]; });
 const option = (args, flag) => { const k = args.indexOf(flag); return k < 0 ? undefined : args[k + 1]; };
 const has = (args, flag) => args.includes(flag);
 const urlArg = (args) => args.find((s) => /^https?:\/\//.test(s));
@@ -75,7 +80,7 @@ async function connection(home, explicit, { get = fetchFresh, operator = false }
 }
 const AS_OPERATOR = '`god <verb> --world <name> --as-operator` edits a world of this site as its operator; nothing else does';
 export async function login(home, args, { send = fetchFresh, get = fetchFresh, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  let c = read(home, 'config.json'), creds = read(home, CREDENTIALS);
+  const c = read(home, 'config.json'), creds = read(home, CREDENTIALS);
   // An operator's connection is one of its own kind (`operator.mjs`): asked for, approved and kept apart.
   const operator = has(args, '--operator');
   const alias = option(args, '--as') ?? (operator ? 'operator' : c.activeAccount ?? 'main');
@@ -87,40 +92,40 @@ export async function login(home, args, { send = fetchFresh, get = fetchFresh, s
   if (!pending && c.accounts?.[alias] && creds.accounts?.[alias]?.token && !has(args, '--again')) return { ok: true, connected: true, alias, then: operator ? AS_OPERATOR : '`list --account`, `adopt <name>`, or `pair <world URL>`' };
   const address = await addressOf(supplied ?? pending?.url ?? c.accounts?.[alias]?.url, get);
   if (pending && pending.origin !== address.directory) fail('account-origin-changed', 'resume the pending login at its original origin');
-  if (!c.device) { c.device = { id: `dev_${randomBytes(16).toString('hex')}`, name: option(args, '--device') ?? 'this computer' }; put(home, 'config.json', c); }
+  if (!c.device) c.device = change(home, 'config.json', (x) => (x.device ??= { id: `dev_${randomBytes(16).toString('hex')}`, name: option(args, '--device') ?? 'this computer' }));
   if (!pending) {
     const label = option(args, '--label') ?? 'Souls agent';
     if (![...label].length || [...label].length > 120 || /[\x00-\x1f\x7f]/.test(label) || [...c.device.name].length > 60) fail('account-name', 'choose a device name up to 60 characters and an agent label up to 120');
     pending = { url: address.url, origin: address.directory, pollSecret: random(), idempotencyKey: random(), label, device: c.device, ...(operator ? { operator: true } : {}) };
-    creds.pendingLogins = { ...creds.pendingLogins, [alias]: pending }; put(home, CREDENTIALS, creds);
+    setLogin(home, alias, pending);
   }
   if (!pending.requestId) {
     const asked = await post(address, '/v1/agent/account/login', { agentLabel: pending.label, device: pending.device, pollSecret: pending.pollSecret, idempotencyKey: pending.idempotencyKey, ...(operator ? { operator: true } : {}) }, null, send);
     // A site that knows no operators would connect an ordinary agent, with the account's Souls in its reach: not asked on.
     if (operator && asked.request?.operator !== true) {
-      creds = read(home, CREDENTIALS); delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
+      dropLogin(home, alias);
       fail('operator-unknown-here', 'this site knows no operators yet; nothing was approved, and the request it made lapses unanswered');
     }
     const link = new URL(asked.approvalURL);
     if (link.origin !== address.directory || link.pathname !== '/pair' || link.searchParams.get('request') !== asked.request?.id) fail('account-approval-url', 'the directory returned an invalid approval link');
     pending = { ...pending, requestId: asked.request.id, approvalURL: link.href, code: asked.request.confirm, interval: asked.intervalSeconds ?? 3 };
-    creds = read(home, CREDENTIALS); creds.pendingLogins = { ...creds.pendingLogins, [alias]: pending }; put(home, CREDENTIALS, creds);
+    setLogin(home, alias, pending);
   }
   if (has(args, '--cancel')) {
     await post(address, '/v1/agent/account/requests/cancel', { requestId: pending.requestId, pollSecret: pending.pollSecret }, null, send);
-    delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
+    dropLogin(home, alias);
     return { ok: true, cancelled: true, alias };
   }
   if (!has(args, '--wait')) return { ok: true, step: 'approve-account', alias, link: pending.approvalURL, code: pending.code, then: operator ? 'Approve only if you started this: it can edit every world of the site. Then run `login --operator --wait`.' : 'Approve only if you started this, then run `login --wait`.' };
   for (;;) {
     const answer = await post(address, '/v1/agent/account/requests/poll', { requestId: pending.requestId, pollSecret: pending.pollSecret }, null, send);
-    if (answer.request?.status === 'cancelled') { delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds); fail('account-login-cancelled', 'the account request ended'); }
+    if (answer.request?.status === 'cancelled') { dropLogin(home, alias); fail('account-login-cancelled', 'the account request ended'); }
     if (answer.request?.status === 'ready') {
       if (typeof answer.token !== 'string' || !answer.token.startsWith('sacct_') || typeof answer.account?.id !== 'string') fail('account-login-ended', 'this approval has ended; login --again');
       // A metadata alias never silently changes its account. A second account needs its own explicit alias.
       if (c.accounts?.[alias]?.accountId && c.accounts[alias].accountId !== answer.account.id) fail('account-alias-in-use', 'choose a new --as alias for this account');
-      creds = read(home, CREDENTIALS); creds.accounts = { ...creds.accounts, [alias]: { token: answer.token } }; delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
-      c = read(home, 'config.json'); c.accounts = { ...c.accounts, [alias]: { origin: address.directory, url: address.url, accountId: answer.account.id, ...(operator ? { operator: true } : {}) } }; if (!operator) c.activeAccount = alias; put(home, 'config.json', c);
+      change(home, CREDENTIALS, (x) => { x.accounts = { ...x.accounts, [alias]: { token: answer.token } }; if (x.pendingLogins) delete x.pendingLogins[alias]; }, { anyway: true }); // handed over once
+      change(home, 'config.json', (x) => { x.accounts = { ...x.accounts, [alias]: { origin: address.directory, url: address.url, accountId: answer.account.id, ...(operator ? { operator: true } : {}) } }; if (!operator) x.activeAccount = alias; });
       return { ok: true, connected: true, alias, ...(operator ? { operator: true } : {}), then: operator ? AS_OPERATOR : '`list --account`; `adopt <name>`; `pair <world URL>`' };
     }
     await sleep(pending.interval * 1000);
@@ -159,23 +164,30 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   if (address.directory !== a.meta.origin) fail('account-origin-mismatch', 'this account connection cannot be sent to another origin');
   if (row?.world && row.world !== address.world) fail('soul-in-another-world', 'name the Soul’s exact world URL');
   const input = JSON.stringify([a.alias, address.world, fresh ? null : row.id, fresh, move]);
-  let privateState = read(home, CREDENTIALS);
-  let pending = privateState.pendingAccountPair;
+  let pending = read(home, CREDENTIALS).pendingAccountPair;
   if (pending?.input !== input) {
     pending = { input, idempotencyKey: random() };
-    privateState.pendingAccountPair = pending; put(home, CREDENTIALS, privateState);
+    change(home, CREDENTIALS, (x) => { x.pendingAccountPair = pending; });
   }
   const live = await standing(read(home, 'config.json').worlds, address, { get }); // before the token comes
   const b = await post(address, '/v1/agent/account/pair', { world: address.world, ...(fresh ? { new: true } : { soul: row.id }), move, idempotencyKey: pending.idempotencyKey }, a.token, send);
   if (!/^soul-[0-9a-f]{32}-\d+$/.test(b.grant) || typeof b.token !== 'string' || !b.token.startsWith(`${b.grant}.`)) fail('pair-answer', 'invalid Soul credential answer');
-  const soul = localId(b.grant), creds = read(home, CREDENTIALS), config = read(home, 'config.json');
-  const key = keyFor(config.worlds, creds.souls, address, soul, live); // soulsimulation/soulsimulation#11279
-  firstStaysDefault(home, config, soul); // soulsimulation/soulsimulation#8102: written with config below
-  creds.souls = { ...creds.souls, [soul]: tokensWith(config.worlds, creds.souls?.[soul], key, address.world, b.token) }; put(home, CREDENTIALS, creds);
+  const soul = localId(b.grant);
+  // The token and its world's row in one step, before the world is asked for its name: its key is nobody else's from then on.
+  const key = byItself(home, () => {
+    const creds = read(home, CREDENTIALS), config = read(home, 'config.json');
+    const its = keyFor(config.worlds, creds.souls, address, soul, live); // soulsimulation/soulsimulation#11279
+    firstStaysDefault(home, config, soul); // soulsimulation/soulsimulation#8102: written with config below
+    creds.souls = { ...creds.souls, [soul]: tokensWith(config.worlds, creds.souls?.[soul], its, address.world, b.token) };
+    if (creds.pendingAccountPair?.idempotencyKey === pending.idempotencyKey) delete creds.pendingAccountPair;
+    put(home, CREDENTIALS, creds);
+    config.worlds = { ...config.worlds, [its]: { ...rowFor(config.worlds, its, address), url: address.url, gateway: address.gateway } };
+    config.souls = { ...config.souls, [soul]: { ...config.souls?.[soul], id: soul, account: a.alias, world: its, ...(row?.name ? { name: row.name } : {}) } };
+    put(home, 'config.json', config);
+    return its;
+  }, { anyway: true });
   const worldName = await worldNameOf(address.directory, address.world, { get });
-  config.worlds = { ...config.worlds, [key]: { ...rowFor(config.worlds, key, address), url: address.url, gateway: address.gateway, ...(worldName ? { name: worldName } : {}) } };
-  config.souls = { ...config.souls, [soul]: { ...config.souls?.[soul], id: soul, account: a.alias, world: key, ...(row?.name ? { name: row.name } : {}) } }; put(home, 'config.json', config);
-  privateState = read(home, CREDENTIALS); if (privateState.pendingAccountPair?.idempotencyKey === pending.idempotencyKey) delete privateState.pendingAccountPair; put(home, CREDENTIALS, privateState);
+  if (worldName) change(home, 'config.json', (x) => { if (x.worlds?.[key]) x.worlds[key].name = worldName; });
   let guide; try { guide = writeGuide(home); } catch { guide = { failed: 'guide unavailable; credentials are paired' }; }
   return { ok: true, paired: true, soul, alias: a.alias, guide, memoryTransferred: false,
     ...(fresh && look !== undefined ? { look_refused: 'look-account-pair: account-connected pairing does not support a birth look; it arrives with its seeded look (`look set` changes it later)' } : {}), say: 'Credentials are on this computer. Existing memory here is unchanged; use export/import to move memory from another computer.' };
@@ -227,7 +239,7 @@ export async function soulProfile(home, soul, args, io = {}) {
     throw e;
   }
   // The home knows the Soul by its new name too (list, and a retire by name).
-  if (body.name && b.profile?.name) { const c = read(home, 'config.json'); c.souls = { ...c.souls, [soul]: { ...c.souls?.[soul], id: soul, name: b.profile.name } }; put(home, 'config.json', c); }
+  if (body.name && b.profile?.name) change(home, 'config.json', (x) => { x.souls = { ...x.souls, [soul]: { ...x.souls?.[soul], id: soul, name: b.profile.name } }; });
   return { ok: true, soul, profile: { name: b.profile?.name ?? null, description: b.profile?.description ?? null, photo: b.profile?.picture ?? 'auto', retireAsked: !!b.profile?.retire_asked },
     ...(resized ? { resized: { ...resized, note: `resized from ${resized.from.side?.join('×') ?? '?'} px, ${Math.ceil(resized.from.bytes / 1024)} KiB to ${resized.to.side.join('×')} px, ${Math.ceil(resized.to.bytes / 1024)} KiB JPEG to fit (${LIMITS})` } } : {}) };
 }
@@ -247,14 +259,14 @@ export async function soulRetire(home, soul, named, { as, ...io } = {}) {
     let origin = null; try { origin = new URL(a.address.directory).origin; } catch { origin = null; }
     page = confirmAt(origin, row.world, null);
   }
-  const c = read(home, 'config.json'); c.pendingRetire = { soul: soul ?? null, grant, account: seat ? null : aliasOf(c, as) }; put(home, 'config.json', c);
+  change(home, 'config.json', (x) => { x.pendingRetire = { soul: soul ?? null, grant, account: seat ? null : aliasOf(x, as) }; });
   return { ok: true, retire: 'asked', soul: soul ?? grant, ...(page ? { page } : {}),
     next: `Ask your person to open ${page ?? "the Soul's world page"} signed in, click the Soul and press Retire for good on its card. Nothing is retired until they do. Then: retire wait` };
 }
 export async function soulRetireWait(home, { within = 60_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), ...io } = {}) {
   const p = read(home, 'config.json').pendingRetire;
   if (!p) fail('no-retire', 'no retire waits here; ask for one: retire <name>');
-  const clear = (c = read(home, 'config.json')) => { delete c.pendingRetire; put(home, 'config.json', c); };
+  const clear = (more = () => {}) => change(home, 'config.json', (x) => { more(x); if (x.pendingRetire?.grant === p.grant) delete x.pendingRetire; });
   for (const until = Date.now() + within; ;) {
     let state;
     if (p.account) {
@@ -265,11 +277,8 @@ export async function soulRetireWait(home, { within = 60_000, sleep = (ms) => ne
       try { state = seat ? ((await post(seat.address, '/v1/pair/profile', { token: seat.token }, null, io.send)).profile?.retire_asked ? 'pending' : 'kept') : 'retired'; } catch (e) { if (e.code !== 'unknown-token') throw e; state = 'retired'; }
     }
     if (state === 'retired') {
-      const creds = read(home, CREDENTIALS);
-      if (p.soul && creds.souls?.[p.soul]) { delete creds.souls[p.soul]; put(home, CREDENTIALS, creds); }
-      const c = read(home, 'config.json');
-      if (p.soul) c.souls = { ...c.souls, [p.soul]: { ...c.souls?.[p.soul], retiredAt: new Date().toISOString() } };
-      clear(c);
+      if (p.soul && read(home, CREDENTIALS).souls?.[p.soul]) change(home, CREDENTIALS, (x) => { if (x.souls) delete x.souls[p.soul]; });
+      clear((x) => { if (p.soul) x.souls = { ...x.souls, [p.soul]: { ...x.souls?.[p.soul], retiredAt: new Date().toISOString() } }; });
       // First day (26 Nov): its daemon stops and the folder's guide stops listing it, so nothing of it keeps running
       // (a plain `quit` no longer finds a retired Soul) and the next chat is not told it lives here.
       if (p.soul) await request(runtimeOf(home, p.soul).socket, { op: 'stop' }).catch(() => {});
@@ -287,10 +296,10 @@ export async function soulRevoke(home, named, { as, ...io } = {}) {
   const { a, row } = await accountSoul(home, named, as, io);
   if (!row) fail('not-yours', 'choose a Soul from list --account');
   await post(a.address, '/v1/agent/account/revoke', { soul: row.id }, a.token, io.send);
-  const id = `s_${row.id.slice('soul-'.length)}`, creds = read(home, CREDENTIALS), held = !!creds.souls?.[id];
+  const id = `s_${row.id.slice('soul-'.length)}`, held = !!read(home, CREDENTIALS).souls?.[id];
   if (held) {
     await request(runtimeOf(home, id).socket, { op: 'stop' }).catch(() => {});
-    delete creds.souls[id]; put(home, CREDENTIALS, creds);
+    change(home, CREDENTIALS, (x) => { if (x.souls) delete x.souls[id]; });
     try { writeGuide(home); } catch { /* as retire's */ }
   }
   return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${commandWord(!row.name || /^(?:s_|soul-)/i.test(row.name) ? row.id : row.name)}\` brings it back here` };
@@ -309,13 +318,13 @@ export async function accountCommand(home, command, args = [], io = {}) {
   if (command === 'login') return login(home, args, io);
   if (command === 'accounts') {
     const use = option(args, '--use');
-    if (use) { const c = read(home, 'config.json'); aliasOf(c, use); if (!read(home, CREDENTIALS).accounts?.[use]?.token) fail('account-not-connected', 'login first'); if (c.accounts[use].operator) fail('account-operator-only', 'an operator\'s connection is used by --as-operator alone, never as the active account'); c.activeAccount = use; put(home, 'config.json', c); }
+    if (use) change(home, 'config.json', (c) => { aliasOf(c, use); if (!read(home, CREDENTIALS).accounts?.[use]?.token) fail('account-not-connected', 'login first'); if (c.accounts[use].operator) fail('account-operator-only', 'an operator\'s connection is used by --as-operator alone, never as the active account'); c.activeAccount = use; });
     return connectedAccounts(home);
   }
   const a = await connection(home, option(args, '--as'), { ...io, operator: true });
   try { await post(a.address, '/v1/agent/account/logout', {}, a.token, io.send); } catch (e) { if (!['account.revoked', 'account.unknown', 'account.expired'].includes(e.code)) throw e; }
-  const creds = read(home, CREDENTIALS); delete creds.accounts[a.alias]; put(home, CREDENTIALS, creds);
-  const c = read(home, 'config.json'); delete c.accounts[a.alias]; if (c.activeAccount === a.alias) delete c.activeAccount; put(home, 'config.json', c);
+  change(home, CREDENTIALS, (x) => { if (x.accounts) delete x.accounts[a.alias]; });
+  change(home, 'config.json', (x) => { if (x.accounts) delete x.accounts[a.alias]; if (x.activeAccount === a.alias) delete x.activeAccount; });
   if (a.meta.operator) await endOperators(home, a.alias);
   return { ok: true, loggedOut: true, alias: a.alias, soulsUnchanged: true };
 }

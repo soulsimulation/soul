@@ -50,6 +50,44 @@ export function nextOf(bytes) {
   return { act, this: on, ...(given.length ? { args } : {}) };
 }
 
+/** The daemon's read of a refused edit's free spot (`code` 2): the same field's fourth form, `{7: operation, 8: parent, 9: [x, y, z]}`
+ *  (soulsimulation/soulsimulation#11587): the operation, from 0, that would put a thing through another, and where that thing
+ *  stands clear, µm in the frame of `in`, which is left out on the open ground: `{ op, in?, atUm }`. Null for none, or one
+ *  not wholly read. It is the nearest spot the world found, not one that was asked for: who takes it says so. */
+export function answerFree(code, bytes) {
+  let frame;
+  if (Number(code) !== 2) return null;
+  try { frame = decode(bytes); } catch { return null; }
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null;
+  if (!(s instanceof Map) || !s.has(7)) return null;
+  return s.has(10) ? null : spotOf(s);
+}
+/** The operation and the spot of such a field: `{ op, in?, atUm }`, or null. */
+function spotOf(s) {
+  const op = num(s.get(7)), at = Array.isArray(s.get(9)) ? s.get(9).map(num) : [], parent = s.has(8) ? idOf(s.get(8)) : undefined;
+  if (!Number.isSafeInteger(op) || op < 0 || at.length !== 3 || !at.every(Number.isSafeInteger) || parent === null) return null;
+  return { op, ...(parent === undefined ? {} : { in: parent }), atUm: at };
+}
+/** soulsimulation/soulsimulation#11654: what the same field says of a thing that may stand through another on purpose:
+ *  `{ op }`, the operation to say it of (its key 11); or, once that is said, `{ op, into: { in, atUm, turn } }` when it stands on the
+ *  floors of a building it is not in: the operation and where it is in that one (7 to 9, and 10, the turn, ×2^30; the world leaves 11
+ *  out then). Null for a refusal that no such word would change. */
+export function answerMeant(code, bytes) {
+  let frame;
+  if (Number(code) !== 2) return null;
+  try { frame = decode(bytes); } catch { return null; }
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null, op = s instanceof Map ? num(s.get(s.has(10) && !s.has(11) ? 7 : 11)) : undefined;
+  if (!Number.isSafeInteger(op) || op < 0) return null;
+  const spot = s.has(10) ? spotOf(s) : null, turn = s.has(10) && Array.isArray(s.get(10)) ? s.get(10).map(num) : [];
+  const { in: into, atUm } = spot ?? {};
+  return { op, ...(into !== undefined && spot.op === op && turn.length === 4 && turn.every(Number.isSafeInteger) ? { into: { in: into, atUm, turn } } : {}) };
+}
+/** And a receipt's own (`frame`): the edit shut something off, and where the thing of its operation would leave it open. */
+export function keepsOpen(frame) {
+  const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 1 ? a.get(10) : null;
+  return s instanceof Map && s.has(7) ? spotOf(s) : null;
+}
+
 /** The answer frame `bytes`' words in their parts (a refusal's field 13, `{1: what, 2: own, 3: then, 4: step}`), `{what, own, then, step}`, each `''` where
  *  it has none: the world's words, the kind's own, what changes by itself, and what to do next. Null where the answer gives none, or not all as text. */
 export function partsOf(bytes) {

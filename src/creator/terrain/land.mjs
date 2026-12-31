@@ -39,6 +39,7 @@ import { shapeOps } from '../shapes.mjs';
 import { overlap } from '../space.mjs';
 import { bentBridge, bentBy, bridgeOf } from './bridge.mjs';
 import { landName, landSaid, list, pairOf } from './land-said.mjs';
+import { KEEPS, buildingsAmong, chosen, clearOf, onChanged, waysOut } from './clear.mjs';
 import { courseOutline } from './water.mjs';
 import { quatOfYaw } from '../named.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
@@ -514,6 +515,7 @@ function furtherOn(a, dx, dz) {
   return [words, () => {
     for (const f of HOW_LARGE) if (a[f] !== undefined) said.push(`--${f} ${a[f]}`);
     if (typeof a.title === 'string' && a.title !== a.land) said.push(`--title ${quotedWords(a.title)}`);
+    if (a.flood) said.push('--flood');
     return [a.kind ? `place ${a.kind}` : `land ${a.land}`, ...said].join(' ');
   }];
 }
@@ -645,6 +647,44 @@ function ringOf(copy, id, place = false) {
   return null;
 }
 
+/** The words of a request as a plain object, without asking for any of them: what nobody asks for is refused by name (`unread.mjs`). */
+function given(a) {
+  const out = {};
+  for (let o = a; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) for (const k of Object.keys(o)) if (!(k in out)) out[k] = Object.getOwnPropertyDescriptor(o, k).value;
+  return out;
+}
+/** The buildings on the open ground, as the world counts them. */
+function buildingsOn(copy) { const read = (h) => heldRecord(copy, h); return buildingsAmong(copy, childrenOf(copy, groundNode(copy, read).m, read), read); }
+/** The shapes that are as good a little further on; the others are about the very ground they were asked for on. */
+const ANYWHERE = new Set(['knoll', 'hill', 'mountain', 'plateau', 'pond', 'lake', 'river', 'channel']);
+/** Ground left between a water made to keep clear of a building and its walls, m: a door may be on that side. */
+const SHORE_M = 2;
+/** What to make instead of a landform that reaches the buildings `hit` (`clear.mjs`): beside it only on the ground's tiles, clear of
+ *  Souls and waters, and where there is such ground, of all things and roads too. `inside`: the place it was asked for in. */
+function keepingClear(copy, g, a, { land, made, make, metres, plans, buildings, hit, inside }) {
+  const read = (h) => heldRecord(copy, h), tiles = new Set(g.tiles.map((t) => `${t.tx},${t.tz}`)), side = g.tileMm / 1000, on = ([x, z]) => tiles.has(`${Math.floor(x / side)},${Math.floor(z / side)}`);
+  const waters = watersAndKinds(copy, g.id).waters.map((w) => w.outline), points = g.bodies.map((t) => [Number(t.position[0]) / 1e6, Number(t.position[2]) / 1e6]);
+  const all = standing(copy, g, plans), dry = made.water && !a.flood, round = (by) => buildings.map(({ box: [x0, z0, x1, z1] }) => [[x0 - by, z0 - by], [x1 + by, z0 - by], [x1 + by, z1 + by], [x0 - by, z1 + by]]), walls = round(0), shores = round(SHORE_M);
+  const shape = (words) => { try { return landformOf(land, words, metres, made.landform.id); } catch { return null; } };
+  const judge = (words) => {
+    const m = shape(words);
+    let out;
+    try { out = m && make(m); } catch { return null; }
+    if (!out?.patched) return null;
+    const changed = changedCells(g.tiles, out.tiles, g.tileMm);
+    return { made: m, out, changed, souls: bodiesUnder(changed, g.bodies, BODY_REACH_UM).length, hit: [...onChanged(changed, buildings), ...(made.water ? buildings.filter((_, i) => meets(shores[i], m.outline)) : []), ...(dry ? inWay(all, m.outline) : [])] };
+  };
+  const clear = (things) => (words) => {
+    const ring = shape(words)?.outline;
+    if (!ring?.every(on) || points.some(([x, z]) => inRing(ring, x, z))) return false;
+    const room = wider(ring), meet = (p) => meets(p, room);
+    return !walls.some(meet) && !waters.some(meet) && !(things && (inWay(all, room).length || all.some((t) => t.laid.some(meet))));
+  };
+  const [x0, z0, x1, z1] = boxOf(made.outline), how = { outline: made.outline, judge, further: furtherOn, most: ANYWHERE.has(land) && !inside ? Math.max(80, Math.hypot(x1 - x0, z1 - z0)) : 0 };
+  const found = clearOf(a, hit, { ...how, free: clear(true) });
+  return found.beside || !how.most || found.smaller?.keeps >= KEEPS ? found : { smaller: found.smaller, beside: clearOf(a, hit, { ...how, free: clear(false) }).beside };
+}
+
 /** Shapes that change the ground there is: near a place on it means that place, and not beside it as a new hill or water goes. */
 const WHAT_IS = ['raise', 'lower', 'flatten', 'fill', 'smooth'];
 /** What the change from `was` to `now` (both `(x, z)` in metres) does to the waters it covers: each stays, at its level, and is not
@@ -709,10 +749,9 @@ export function landOps(copy, a, plans = null) {
     made = landformOf(a.land, words, metres, `l_${Date.now().toString(36)}`);
   } catch (e) { return no(e.code ?? 'land.flag', e.message); }
   if (within && where && !inRing(within, ...centre(made.outline))) return no('land.in', `that lies outside ${a.in}: --in alone takes the whole of it`);
+  const make = (m) => expand({ ground: g, landform: m.landform, water: m.water, things: g.things, placeKind: g.placeKind, outline: m.outline });
   let out;
-  try {
-    out = expand({ ground: g, landform: made.landform, water: made.water, things: g.things, placeKind: g.placeKind, outline: made.outline });
-  } catch (e) { return no('land.landform', String(e.message ?? e).slice(0, 300)); }
+  try { out = make(made); } catch (e) { return no('land.landform', String(e.message ?? e).slice(0, 300)); }
   const side = g.tileMm / 1000, held = new Set(g.tiles.map((t) => `${t.tx},${t.tz}`)), off = ([x, z]) => !held.has(`${Math.floor(x / side)},${Math.floor(z / side)}`);
   if (out.patched === 0) {
     if (made.outline.every(off)) return no('land.nothing', 'the landform changes no ground here: it lies past the edge of the world\'s ground');
@@ -720,7 +759,19 @@ export function landOps(copy, a, plans = null) {
     if (made.level) return { now: true, says: `the ground is so already, so nothing was sent: ${near}${made.says}` };
     return no('land.nothing', `the landform changes no ground here: it is too low or too small to show, for the ground is held in cells of ${r2(side / Math.sqrt(g.tiles[0].classes.length))} m`);
   }
-  const under = bodiesUnder(changedCells(g.tiles, out.tiles, g.tileMm), g.bodies, BODY_REACH_UM);
+  let changed = changedCells(g.tiles, out.tiles, g.tileMm);
+  // the ground under a building stays as it is: the landform keeps clear of it by itself, and says how (soulsimulation/soulsimulation#11633)
+  const buildings = buildingsOn(copy), hit = onChanged(changed, buildings);
+  if (hit.length) {
+    const keeps = keepingClear(copy, g, given(words), { land, made, make, metres, plans, buildings, hit, inside: within }), it = a.exact ? null : chosen(keeps);
+    if (!it) {
+      const names = `${hit.slice(0, 3).map((b) => `${b.kind} ${b.id}`).join(', ')}${hit.length > 3 ? ` and ${hit.length - 3} more` : ''}`;
+      return no('land.building-there', `the ground under a building stays as it is, and ${names} ${hit.length > 1 ? 'stand' : 'stands'} where it would change. ${waysOut(keeps) || 'No smaller one keeps clear and no free ground for it is near: choose another place'}`);
+    }
+    ({ words, made: { made, out, changed } } = it);
+    near = `${near}${it.differs}; --exact keeps to what was asked. `;
+  }
+  const under = bodiesUnder(changed, g.bodies, BODY_REACH_UM);
   if (under.length) {
     return no('edit.terrain-under-soul', under.map((b) => `${b.id} stands at (${Number(b.position[0]) / 1e6}, ${Number(b.position[2]) / 1e6}) m, where the ground changes`).join('; '));
   }

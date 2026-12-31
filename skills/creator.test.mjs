@@ -87,7 +87,9 @@ test('souls#6472: the core\'s index names each page once, by its When: line; god
   for (const p of CREATOR_PAGES) assert.ok(index.includes(`- \`${p}\`: `), `${p}: no index line`);
   const god = fileURLToPath(new URL('../src/creator/souls-god.mjs', import.meta.url));
   const env = { PATH: process.env.PATH, SOULS_COMMAND: 'node ~/.souls/soul.mjs', SOULS_HOME: fileURLToPath(new URL('./no-home-here', import.meta.url)) };
-  for (const [p, text] of Object.entries(PAGES)) assert.equal(spawnSync(process.execPath, [god, 'help', p], { encoding: 'utf8', env }).stdout, text, p);
+  // as it is written, but for a word this client's own library cannot say (soulsimulation/soulsimulation#11654: `--through`)
+  const { pkgPuts, withoutThrough } = await import('../src/creator/through.mjs'), puts = await pkgPuts(fileURLToPath(new URL('../kit/lib', import.meta.url)));
+  for (const [p, text] of Object.entries(PAGES)) assert.equal(spawnSync(process.execPath, [god, 'help', p], { encoding: 'utf8', env }).stdout, puts ? text : withoutThrough(text), p);
   const all = JSON.parse(spawnSync(process.execPath, [god, 'help'], { encoding: 'utf8', env }).stdout);
   assert.deepEqual(all.topics, creatorIndex());
   assert.equal(all.topics.length, CREATOR_PAGES.length);

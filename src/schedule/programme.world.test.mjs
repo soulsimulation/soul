@@ -21,6 +21,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { STREAM_ALL } from '../daemon/stream-lines.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -62,12 +63,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1) ?? '';
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -103,8 +104,8 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await ready(daemons[0]);
+  await ready(daemons[1]);
 });
 
 after(async () => {
@@ -146,7 +147,8 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   assert.equal(block.next.place, 'South lectern');
   const on = cli(SOULS, soulHome, ['whatson']);
   assert.equal(on.next, `\`join ${ids.n}\` (it is on now; or by role: \`join ${ids.n} speaker\`)`, 'the first command is the join of the part on now, with its free roles (#8450)');
-  assert.ok(Buffer.byteLength(JSON.stringify(on)) < 700, `${Buffer.byteLength(JSON.stringify(on))} bytes`);
+  const bytes = Buffer.byteLength(JSON.stringify({ ...on, age: 100 })); // an age of a second or more is one digit longer, and says nothing of the block
+  assert.ok(bytes < 700, `${bytes} bytes`);
   const listed = cli(SOULS, soulHome, ['calendar']);
   assert.deepEqual(listed.items.map((i) => i.title), ['Morning talks'], 'calendar lists the programme once, its parts under it');
   assert.deepEqual(listed.items[0].parts.map((p) => p.title), ['First talk', 'Second talk', 'Break']);

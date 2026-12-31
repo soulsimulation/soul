@@ -13,6 +13,7 @@ const refused = { ok: false, code: 'edit.child-not-admitted', op: 0, detail: 'mi
 test('the same spot, height and turn in what the holder stands in', () => {
   // a quarter turn: the shelf's own +x is the ground's -z
   assert.deepEqual(outOf(op({ yaw: 45_000 }), shelf), { op: 'place', name: 1, kind: 'eden:book', in: '1-1', at: [10_000, 1300, 19_000], yaw: 135_000 });
+  assert.equal(outOf(op({ support: { which: 1, node: '1-7', height: 0 } }), shelf).support, undefined, 'it rests on no holder it is not in (#12174)');
   assert.deepEqual(outOf(op({ at: undefined, on_ground: true }), { ...shelf, rot: undefined, parent: '4' }), { op: 'place', name: 1, kind: 'eden:book', in: 4, at: [10_000, 100, 20_000], yaw: 0 }, 'one the same batch makes');
 });
 

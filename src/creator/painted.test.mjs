@@ -1,8 +1,9 @@
 // `recolor --part`: a part the page does not paint is refused with the ones it does, before anything is sent.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { paintedOps, partsOf } from './painted.mjs';
+import { byParts, colours, houseParts, paintedOps, partsOf } from './painted.mjs';
 import { F_TINT, WHOLE } from './recolor.mjs';
+import { varyOps } from './vary.mjs';
 
 const set = (value, node = 'a-1') => [{ op: 'set', node, field: F_TINT, value }];
 const on = (kind, value, more = {}) => paintedOps(set(value), { kindOf: () => kind, ...more });
@@ -69,4 +70,66 @@ test('a size comes with the thing that brings it from another world, in the edit
   assert.equal(paintedOps([brought, size(1)], { kindOf }).ops.length, 2, 'the page draws a thing with an origin at its size');
   assert.equal(paintedOps([brought, own, size(1), size(2)], { kindOf }).code, 'set.size', 'one placed here has no size of its own');
   assert.equal(paintedOps([brought, size('a-1')], { kindOf }).code, 'set.size', 'nor does one that stands there already');
+});
+
+test('soulsimulation/soulsimulation#12090: a house takes its colours by part from 0.206 on, and a red cottage is one with red walls', () => {
+  const now = (kind, value, more) => on(kind, value, { release: '0.206.0@1220ab', ...more });
+  assert.deepEqual(['0.205.9', '0.206.0@1220ab', '1.0', undefined, 'x'].map(byParts), [false, true, true, null, null]);
+  for (const name of [WHOLE, 'part:walls', 'part:wall', 'part:outer-walls']) assert.deepEqual(now('eden:cottage@5', [[name, 5]]), { ops: set([['part:outer-walls', 5]]), tint: [['part:outer-walls', 5]] }, name);
+  assert.deepEqual(now('eden:cottage', [['part:frames', 5], ['part:floors', 6], ['part:roof', 7], ['part:shutter', 8]]).ops, set([['part:floor', 6], ['part:roof', 7], ['part:shutters', 8], ['part:trim', 5]]));
+  // all of it, frames and floors too, when that is said; a storey by its name goes on as it was
+  assert.deepEqual(now('eden:cottage', [['part:all', 5]]).ops, set([[WHOLE, 5]]));
+  assert.deepEqual(now('eden:house', [['part:level-1', 5]]).ops, set([['part:level-1', 5]]));
+  // a colour from before on the whole or a storey would mix into the new walls: it makes room for them, the roof's stays
+  const was = [[WHOLE, 1], ['part:level-0', 2], ['part:roof', 3]];
+  assert.deepEqual(now('eden:cottage', [...was, ['part:walls', 5]], { heldOf: () => was }).ops, set([['part:outer-walls', 5], ['part:roof', 3]]));
+  assert.deepEqual(now('eden:cottage', [...was, ['part:trim', 5]], { heldOf: () => was }).ops, set([...was, ['part:trim', 5]]));
+  // one plain colour after another: the last is the one, over storeys coloured before too, and `all` leaves nothing of what was
+  const then = (had, rows) => now('eden:cottage', [...had, ...rows].sort((a, b) => (a[0] === WHOLE ? -1 : b[0] === WHOLE ? 1 : a[0] < b[0] ? -1 : 1)), { heldOf: () => had }).ops[0].value;
+  assert.deepEqual(then([['part:outer-walls', 1]], [[WHOLE, 5]]), [['part:outer-walls', 5]]);
+  assert.deepEqual(then([['part:level-0', 1], ['part:roof', 3]], [[WHOLE, 5]]), [['part:outer-walls', 5], ['part:roof', 3]]);
+  assert.deepEqual(then([['part:outer-walls', 1], ['part:trim', 2], ['part:level-0', 4]], [['part:all', 5]]), [[WHOLE, 5]]);
+  assert.deepEqual(then([[WHOLE, 1]], [['part:roof', 5]]), [[WHOLE, 1], ['part:roof', 5]], 'the page keeps the whole off a part named');
+  // what a kind has not is refused with what it has; a door is a thing of its own; what is no house is as it was
+  assert.deepEqual([now('eden:pavilion', [['part:shutters', 5]]).code, now('eden:pavilion', [['part:shutters', 5]]).names], ['recolor.no-part', ['floor', 'roof', 'trim', 'base', 'level-0']]);
+  assert.match(now('eden:cottage', [['part:door', 5]]).detail, /things of their own: select --kind eden:door --in a-1 --recolor/);
+  assert.deepEqual(now('eden:bench', [[WHOLE, 5]], { entryOf: () => null }).ops, set([[WHOLE, 5]]));
+  assert.deepEqual([houseParts('eden:stair_flight'), houseParts('eden:crate')], [[], []]);
+});
+
+test('soulsimulation/soulsimulation#12090: on a page from before, a house is painted as one, and that is said', () => {
+  const before = (value) => on('eden:cottage', value, { release: '0.205.0@1220ab' });
+  const whole = before([[WHOLE, 5]]);
+  assert.deepEqual(whole.ops, set([[WHOLE, 5]]));
+  assert.match(whole.plainer, /^This world runs release 0\.205\.0; .*its frames, roof and floors take the colour too\. From 0\.206 on/);
+  const no = before([['part:frames', 5]]);
+  assert.deepEqual([no.code, no.names], ['recolor.no-part', ['walls', 'level-0', 'roof', 'slab-1']]);
+  assert.match(no.detail, /takes a colour on trim from release 0\.206 on, and this world runs 0\.205\.0, .*nothing changed$/);
+  assert.deepEqual(before([['part:walls', 5]]), { ops: set([['part:level-0', 5]]), tint: [['part:level-0', 5]] });
+  // a world that does not say its release may have any page: it is sent, and what an older one shows is said
+  const any = on('eden:cottage', [['part:trim', 5]]);
+  assert.deepEqual(any.ops, set([['part:trim', 5]]));
+  assert.match(any.plainer, /^This world did not say its release: .*shows no change/);
+  assert.match(on('eden:cottage', [[WHOLE, 5]]).plainer, /did not say/);
+  assert.equal(on('eden:crate', [[WHOLE, 5]]).plainer, undefined, 'only of a house');
+});
+
+test('soulsimulation/soulsimulation#12090: the world is asked for its release only when something gets a colour', () => {
+  for (const req of [{ ops: set([[WHOLE, 5]]) }, { ops: [{ op: 'place', kind: 'eden:cottage', colour: 'red' }] }, { world: { verb: 'select', recolor: '#ff0000' } }, { world: { verb: 'select', colors: '#1,#2' } }, { world: { verb: 'select', shade: '0.5..0.8' } }, { world: { verb: 'place', colour: [[null, '#ff0000']] } }]) assert.equal(colours(req), true, JSON.stringify(req));
+  for (const req of [{ op: 'describe' }, { ops: [{ op: 'move', node: 'a-1' }, { op: 'set', node: 'a-1', field: 28, value: 1 }] }, { world: { verb: 'select', by: '1,0' } }]) assert.equal(colours(req), false, JSON.stringify(req));
+});
+
+test('soulsimulation/soulsimulation#12090: a shade lies over a house as it is, its named parts with it, and does not paint its walls grey', () => {
+  const shaded = (value, more) => paintedOps([{ ...set(value)[0], shade: 0.5 }], { kindOf: () => 'eden:shop', release: '0.206.0', ...more }).ops;
+  assert.deepEqual(shaded([]), set([[WHOLE, 0x808080]]), 'yellow walls are a darker yellow');
+  // the page draws a part named in exactly its colour: that is made darker itself
+  const held = [[WHOLE, 0x808080], ['part:outer-walls', 0xb02020], ['part:level-0', 0xffffff]];
+  assert.deepEqual(shaded(held, { heldOf: () => held }), set([[WHOLE, 0x404040], ['part:level-0', 0xffffff], ['part:outer-walls', 0x581010]]));
+  // a colour and a shade in one: the new walls, darker
+  assert.deepEqual(shaded([[WHOLE, 0xb02020]]), set([[WHOLE, 0x808080], ['part:outer-walls', 0x581010]]));
+  assert.deepEqual(shaded([], { release: '0.205.0' }), set([[WHOLE, 0x808080]]), 'and so on an older page');
+  const nodes = [{ id: 's', kind: 'eden:shop@1', parent: 'g', pose: { at: [0, 0, 0], orientation: [2 ** 30, 0, 0, 0] }, fields: {} }, { id: 'c', kind: 'eden:crate@1', parent: 'g', pose: { at: [9e6, 0, 0], orientation: [2 ** 30, 0, 0, 0] }, fields: {} }];
+  const { ops } = varyOps(nodes, ['s', 'c'], { shade: '0.5' }), made = paintedOps(ops, { kindOf: (id) => nodes.find((n) => n.id === id).kind, release: '0.206.0' }).ops;
+  assert.deepEqual(made.map((o) => [o.node, o.value, 'shade' in o]), [['s', [[WHOLE, 0x808080]], false], ['c', [[WHOLE, 0x808080]], false]]);
+  assert.deepEqual(paintedOps([null, ...set([[WHOLE, 5]])], { kindOf: () => 'eden:crate' }).ops, [null, ...set([[WHOLE, 5]])], 'what reads as no edit is the world\'s to answer');
 });

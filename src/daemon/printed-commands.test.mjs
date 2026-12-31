@@ -17,10 +17,11 @@ import { loadWaitNote } from '../carry/load-waits.mjs';
 import { holdSaid } from '../carry/hold-words.mjs';
 import { memberWaitNote } from '../carry/leave-waits.mjs';
 import { offersOf } from '../check/offers.mjs';
-import { COMMAND_WORDS, requestOf } from '../cli/souls.mjs';
+import { COMMAND_WORDS, LOOK_PRESETS, requestOf } from '../cli/souls.mjs';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { invitationWake } from '../schedule/invites.mjs';
 import { actsText, asksOf, rolesOf, turnText } from '../together/join.mjs';
+import { followNext } from '../together/follow.mjs';
 import { lineLine } from '../together/line.mjs';
 import { moveNotes } from '../together/members.mjs';
 import { restartNote } from './restarted.mjs';
@@ -35,8 +36,8 @@ const shellWords = (s) => [...s.matchAll(/(?:[^\s"']|"(?:[^"\\]|\\.)*"|'[^']*')+
 /** `command` with each word left to the agent filled: `<a|b>` and `a|b` by the first choice, `<word>` by `value`. */
 const filled = (command, value) => command.split(/<([^<>]+)>/).map((p, i) => (i % 2 === 0 ? p : p.includes('|') ? p.split('|')[0] : value)).join('').replace(/([\w-]+)(?:\|[\w-]+)+/g, '$1');
 
-/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event, a world's address. */
-const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called', 'https://a.example'];
+/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event, a world's address, a look. */
+const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called', 'https://a.example', LOOK_PRESETS[0]];
 
 /** What is wrong with `command` as printed, or null: each way of it (` | ` or `, or ` between them) is a command the client takes. */
 function wrongWith(command, values = VALUES) {
@@ -111,7 +112,7 @@ const SAMPLES = {
   'event-changed': [{ item: T, title: 'Supper', was: 'Tea', by: 'Bo' }, { item: T, title: 'Supper', time: true, at: '18:00', was_at: '17:00' }, { item: T, was: 'Tea', time: true }],
   line: [{ what: 'offered', ...at }, { what: 'offered', thing: T, act: 'post_question' }, { what: 'taken', ...at }, { what: 'not-taken', ...at }, { what: 'place', ...at, place: 2, off_s: 60 },
     { what: 'ended', ...at, why: 'souls:order-lapsed' }, { what: 'ended', ...at, why: 'souls:order-expired' }],
-  followed: [{ what: 'began', who: WHO }], 'ride-stands': [{ car: 'Open Car', id: T, at: 'on Avenue A, by the inn', driver: 'Bo' }, { car: 'Open Car', id: T, at: null, driver: null }],
+  followed: [{ what: 'began', who: WHO }, ...['souls:no-way', 'souls:order-expired', 'souls:order-target-gone'].map((why) => ({ what: 'ended', whom: WHO, why, order: 7, try: followNext({ what: 'ended', whom: WHO, why }) }))], 'ride-stands': [{ car: 'Open Car', id: T, at: 'on Avenue A, by the inn', driver: 'Bo' }, { car: 'Open Car', id: T, at: null, driver: null }],
   activity: [{ what: 'ended', ...untold }, { what: 'ended', ...untold, next: `it is over: \`leave ${T}\`` }, { what: 'not-released', ...untold, over: true, why: 'field_differs' }, { what: 'ended', ...untold, over: true },
     { what: 'hold-out-of-reach', ...untold, stand_at: [1, 2], next: `stand at 1,2 with your hands free (\`carry grip ${T} <left|right>\`)` },
     ...[{ what: 'hold-kept', why: 'member-gone' }, { what: 'hold-out-of-reach', next: 'stand at 1,2' }].map((n) => ({ ...untold, ...n, ...holdSaid(new Map([[WHO, { id: WHO, name: 'Bo' }]]), { activity: T, ...n }, { 4: T, 8: WHO }, [T]) })),
@@ -127,7 +128,7 @@ const SAMPLES = {
   'moved-asleep': [movedAsleepNote({ walker: WHO }, new Map())],
   'asked-aside': [ASIDE.told(ASKS, { rows: ASIDE_ROWS }), askedNote({ ...ASKS, stepTo: null }, { rows: new Map() })],
   'aside-over': [{ stays: T }, { led: 'a post goes in where you stand' }, { led: 'a post goes in where you stand', down: true }].map((end) => ASIDE.over(end)),
-  conversation: [{ what: 'invited', conversation: 'c_2', from: 'Bo' }], carry: [{ what: 'offered', offer: 'k_1', from: 'Bo' }], together: [{ what: 'offered', offer: 'o_4', touch: 'hug', from: 'Ada' }], give: [{ what: 'offered', offer: 'g_1', from: 'Ada' }],
+  conversation: [{ what: 'invited', conversation: 'c_2', from: 'Bo' }], carry: [{ what: 'offered', offer: 'k_1', from: 'Bo' }, { what: 'offered', offer: 'k_1', from: 'Bo', yours: { load: T, end: 'back', name: 'long bench' } }], together: [{ what: 'offered', offer: 'o_4', touch: 'hug', from: 'Ada' }], give: [{ what: 'offered', offer: 'g_1', from: 'Ada' }],
 };
 /** What is wrong with a line's text: a command in it that does not work as printed, or one an agent must pick out of a
  *  sentence (it has a value and stands outside backticks). */

@@ -18,7 +18,7 @@ const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const N = 8, TILE_MM = 24_000;
 
 /** The small world as a copy: `roots()` and `record(hash)` as `wire.Copy` answers them. */
-function world({ dug = true, defs = [], level = false } = {}) {
+function world({ dug = true, defs = [], level = false, house = null } = {}) {
   const records = new Map();
   const put = (m) => { const b = encode(m), h = hashOf(b); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const id = (c) => [SCOPE, c];
@@ -46,6 +46,12 @@ function world({ dug = true, defs = [], level = false } = {}) {
   children.push(put(new Map([[1, id(92)], [2, 'eden:place@1220dd'], [3, id(GROUND)], [6, new Map([[11, [[0, 0], [1000, 0], [0, 1000]]], [20, 'eden:landform']])]])));
   children.push(put(new Map([[1, id(93)], [2, 'eden:place@1220dd'], [3, id(GROUND)], [6, new Map([[11, [[50_000, 50_000], [60_000, 50_000], [55_000, 60_000]]], [18, -400], [20, 'eden:water']])]])));
   children.push(put(new Map([[1, id(94)], [2, 'eden:place@1220dd'], [3, id(GROUND)], [6, new Map([[11, [[-96_000, -96_000], [96_000, -96_000], [96_000, 96_000], [-96_000, 96_000]]], [20, 'eden:extent']])]])));
+  // a house of 12 by 8 m about `house`: a floor of its own that holds a room
+  if (house) {
+    const room = put(new Map([[1, id(702)], [2, 'eden:room@1220aa'], [3, id(701)], [7, pose(0, 0, 0)]]));
+    const floor = put(new Map([[1, id(701)], [2, 'eden:floor@1220aa'], [3, id(700)], [6, new Map([[14, [[0, [[-6000, -4000], [6000, -4000], [6000, 4000], [-6000, 4000]]]]]])], [7, pose(0, 0, 0)], [10, [room]]]));
+    children.push(put(new Map([[1, id(700)], [2, 'eden:house@1220aa'], [3, id(GROUND)], [7, pose(house[0] * 1_000_000, 0, house[1] * 1_000_000)], [10, [floor]]])));
+  }
   // more than 64 children: listed in chunk records of 64 (replica `tree::CHUNK`)
   const chunks = [];
   for (let k = 0; k < children.length; k += 64) chunks.push(put(new Map([[5, new Map([[1, 1]])], [10, children.slice(k, k + 64)]])));
@@ -386,4 +392,45 @@ test('#11609: a landform is named, goes beside a thing or over a place, and grou
   assert.deepEqual([flat[0].now, flat[1].code, flat[2].code], [true, 'land.nothing', 'land.nothing'], JSON.stringify(flat));
   assert.match(flat[0].says, /^the ground is so already, so nothing was sent: the ground is levelled to 0 m over 20 by 20 m/);
   assert.match(flat[1].detail, /past the edge/); assert.match(flat[2].detail, /too low or too small/);
+});
+
+test('#11633: a hill or a lake whose edge reaches a house keeps clear of it by itself, and says how; --exact refuses with both as commands', () => {
+  const copy = world({ level: true, house: [30, 0] }), h = `${S}-700`, ask = (...w) => god(copy, 'land', ...w);
+  // the cells are 3 m wide, so the ground changes to the end of the one that the edge is in
+  const small = ask('hill', '--at', '0,0', '--height', '6', '--radius', '30');
+  assert.ok(small.ops, JSON.stringify(small));
+  assert.match(small.says, new RegExp(`^2\\d(\\.5)? m from its middle to its edge, not 30: eden:house ${h} stands 24 m from its middle; --exact keeps to what was asked\\. a hill 6 m high`));
+  const beside = ask('hill', '--at', '22,0', '--height', '4', '--radius', '16');
+  assert.ok(beside.ops, JSON.stringify(beside));
+  assert.match(beside.says, new RegExp(`^\\d+(\\.\\d+)? m further on \\(.*\\): eden:house ${h} stands where the ground would change; --exact keeps`));
+  const exact = ask('hill', '--at', '22,0', '--height', '4', '--radius', '16', '--exact');
+  assert.equal(exact.code, 'land.building-there', JSON.stringify(exact));
+  // each command it gives is one that goes as it stands
+  const given = [...exact.detail.matchAll(/`land ([^`]+)`/g)].map((m) => m[1].match(/'[^']*'|\S+/g).map((w) => w.replace(/^'|'$/g, '')));
+  assert.equal(given.length, 1 + /smaller:/.test(exact.detail), exact.detail);
+  for (const w of given) { const made = ask(...w, '--exact'); assert.ok(made.ops, `${w.join(' ')}: ${JSON.stringify(made)}`); }
+  // a shape about its very ground is not made elsewhere; one that reaches no house says nothing new
+  const flat = ask('flatten', '--at', '30,0', '--radius', '5', '--height', '2'); assert.equal(flat.code, 'land.building-there', JSON.stringify(flat));
+  for (const far of [ask('hill', '--at', '-50,0', '--height', '6', '--radius', '20'), ask('hill', '--at', '-50,0', '--height', '6', '--radius', '20', '--exact')]) assert.match(far.says, /^a hill 6 m high/);
+});
+
+test('#11610: a lake made smaller for a house leaves ground to walk on before its wall', () => {
+  const copy = world({ level: true, house: [30, 0] });
+  for (const x of [0, 1, 2, 3]) {
+    const lake = god(copy, 'land', 'lake', '--at', `${x},0`, '--radius', '30', '--flood'), edge = Number(/^([\d.]+) m from its middle to its edge, not 30/.exec(lake.says)?.[1]);
+    assert.ok(edge > 0 && x + edge <= 22, `${x}: ${lake.says ?? JSON.stringify(lake)}`);
+  }
+});
+
+test('#11633: a lake is made clear of the things too, and what is asked for as a thing goes the same way', () => {
+  const copy = world({ level: true, house: [30, 0] }), lake = god(copy, 'place', 'eden:lake', '--circle', '22,0,14', '--flood');
+  assert.ok(lake.ops, JSON.stringify(lake));
+  assert.match(lake.says, /--exact keeps to what was asked/);
+  const exact = god(copy, 'place', 'eden:lake', '--circle', '22,0,14', '--flood', '--exact');
+  assert.equal(exact.code, 'land.building-there', JSON.stringify(exact));
+  // without --flood it lies where no thing would sink
+  const dry = god(copy, 'place', 'eden:lake', '--circle', '22,0,14'); assert.ok(dry.ops ?? dry.code === 'land.things-there', JSON.stringify(dry));
+  // what was said yes to is in the commands it gives, and goes as it stands
+  const given = [...exact.detail.matchAll(/`place ([^`]+)`/g)].map((m) => m[1].split(' ')); assert.ok(given.length, exact.detail);
+  for (const w of given) { assert.equal(w.at(-1), '--flood'); assert.ok(god(copy, 'place', ...w, '--exact').ops, w.join(' ')); }
 });

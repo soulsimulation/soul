@@ -6,16 +6,24 @@
 // - into another parent (out of its room), nor to another height there (another shelf);
 // - onto a path, a road or water, before a door, or where a Soul stands to use something.
 
+import { commandPrefix } from '../cli/help-text.mjs';
 import { HOLDERS_MOST, NOT_TAKEN_IN, outOf, standsIn, standsWords } from './in-own-thing.mjs';
 import { into, on } from './off-top.mjs';
 import { large } from './plan-geometry.mjs';
+import { THROUGH_FIX } from './through.mjs';
 import { blocking, blockingPlan, GATHER_M, inside, lies, overlap, planAt, reachAlong, STAND_KEEP_M, standsOf, WALK_CLEAR_M } from './space.mjs';
 
 /** The refusals that say a spot is taken. A spot in somebody else's claim or off the ground is another matter. */
-export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 'edit.place-in-passage', 'edit.would-bury', 'edit.would-cut-off']);
-/** How far a thing steps aside, mm: on the open ground, in a room, and by a thing it was put close to; and how much its
+export const TAKEN = new Set(['edit.overlaps-thing', 'edit.free-place-blocked', 'edit.place-in-passage', 'edit.would-bury', 'edit.would-cut-off', 'edit.door-shut', 'edit.on-way']);
+/** This client's own refusal, before anything is sent: a house moved there would have no way in (`shutIn`). */
+export const DOOR_SHUT = 'edit.door-shut';
+/** And this one: a house would stand on a way people walk through (`crosses`' `cut`). The world makes it, and the way runs on under its walls. */
+export const ON_WAY = 'edit.on-way';
+/** The refusals of this client's own: no free spot is named with them, and the ones round it are tried. */
+export const OWN = new Set([DOOR_SHUT, ON_WAY]);
+/** How far a thing steps aside, mm: on the open ground, a house off a way (which is wider than two metres, as the house is), in a room, and by a thing it was put close to; and how much its
  *  height may differ in a room or close by (a rug's), and on the open ground (a slope's). */
-export const OUTSIDE_MM = 2000, INSIDE_MM = 500, LEVEL_MM = 50, SLOPE_MM = 1000;
+export const OUTSIDE_MM = 2000, OFF_WAY_MM = 5000, INSIDE_MM = 500, LEVEL_MM = 50, SLOPE_MM = 1000;
 /** What stands so high over the ground or its floor is held by something, mm: a cup on a table. */
 export const RAISED_MM = 300;
 /** The ground a kind's record takes, `size` times as large as its kind is: its walk boxes, else its bounds (`space.mjs`' `solids`). */
@@ -49,6 +57,8 @@ export function freeIn(answer) {
  */
 export function stepAside(op, answer, { parent, indoors = false, close = false, guard = () => null }) {
   if (answer?.ok !== false || !TAKEN.has(answer.code) || !Array.isArray(op?.at) || op.slot !== undefined || !['place', 'move'].includes(op.op)) return null;
+  if (answer.code === DOOR_SHUT) return { to: op.at, by_mm: 0, no: 'its way in would be shut there' };
+  if (answer.code === ON_WAY) return { to: op.at, by_mm: 0, no: 'no spot near enough is off it' };
   const free = freeIn(answer);
   // words that name no parent mean the open ground: no spot for a room's thing
   if (!free || (free.parent === undefined && indoors)) return null;
@@ -100,12 +110,12 @@ export function spotsRound(space, t, { parent, indoors, from, entryOf: read, rec
   const usable = (id) => standsOf(entry).filter((st) => st.slots.length).every((st) => !blocking(solid, space.standAt(id, entry, st), [1.5 * WALK_CLEAR_M, 1.5 * WALK_CLEAR_M]).length);
   return {
     reachable(to) { const { id, plan } = at(to); return !blockingPlan(seats, plan).length && usable(id); },
-    near(most, no = () => null, had = []) {
+    near(most, no = () => null, had = [], { from: first = 100, apart = APART_MM } = {}) {
       const out = [];
-      for (let r = 100; r <= most && out.length < SPOTS_MOST - 1; r += r < 1000 ? 100 : 250) {
+      for (let r = first; r <= most && out.length < SPOTS_MOST - 1; r += r < 1000 ? 100 : 250) {
         for (let k = 0; k < 16 && out.length < SPOTS_MOST - 1; k++) {
           const a = (k * Math.PI) / 8, x = Math.round((from[0] + r * Math.cos(a)) / 10) * 10, z = Math.round((from[2] + r * Math.sin(a)) / 10) * 10, up = lift(x, z);
-          if (up === null || Math.abs(up) > SLOPE_MM || [...had, ...out].some((o) => Math.hypot(o.to[0] - x, o.to[2] - z) < APART_MM)) continue;
+          if (up === null || Math.abs(up) > SLOPE_MM || [...had, ...out].some((o) => Math.hypot(o.to[0] - x, o.to[2] - z) < apart)) continue;
           const to = [x, from[1] + Math.round(up), z], { id, plan } = at(to), by_mm = Math.round(Math.hypot(x - from[0], z - from[2]));
           if (by_mm <= most && (!ring || lies(plan, ring)) && !blockingPlan(all, plan).length && usable(id) && !no(to)) out.push({ to, by_mm });
         }
@@ -128,8 +138,20 @@ export const heldUp = (things, p) => things.some(({ at, q, boxes }) => on(boxes,
 
 const m = (mm) => Math.round(mm / 10) / 100;
 const spot = (at) => `${m(at[0])},${m(at[2])}`;
-/** The first line of an answer whose thing stepped aside: both spots, and why. */
-export const asideSaid = (from, { to, by_mm }, { what = 'it', would = false, hint = true } = {}) => `${what} ${would ? 'would stand' : 'stands'} at ${spot(to)}, ${m(by_mm)} m from ${spot(from)}, which is taken${hint ? ' (--exact refuses instead)' : ''}`;
+/** What a refusal says stands in the way, as it names it (`"Red Cottage" (<id>)`), or null. */
+export const takerIn = (detail) => /would stand through (.{1,120}? \([0-9a-f]{32}-\d+\))/.exec(String(detail ?? ''))?.[1] ?? null;
+/** What this client's own refusal says its spot is on (`the path "mill path" (<id>)`), or null. */
+export const wayIn = (detail) => /would stand on (the path .{1,160}? \([0-9a-f]{32}-\d+\))/.exec(String(detail ?? ''))?.[1] ?? null;
+/** The first line of an answer whose thing stepped aside: that it stands, where, how far from the spot that was asked for and why, and the
+ *  one command that puts it elsewhere. In the ten wishes of 29 Dec 2026 an agent read "it stands at ..., which is taken" as a refusal,
+ *  sent the command again and had two ships. `did`: what was done to it (`placed`, `moved`); `id`: its own; `through`: it may be meant to
+ *  stand through what is there. */
+export function asideSaid(from, { to, by_mm }, { what = 'it', did = 'placed', id, taker = null, would = false, hint = true, through = false, shut = false, way = null, creator } = {}) {
+  const why = `${m(by_mm)} m from ${spot(from)}, where ${shut ? 'its way in would be shut' : way ? `${way} runs` : `${taker ?? 'something else'} stands`}`;
+  if (would) return `${what} would stand at ${spot(to)}, ${why}${hint ? ` (--exact ${way || shut ? 'puts it there all the same' : 'refuses instead'})` : ''}`;
+  const move = id === undefined ? null : `\`${commandPrefix()} god move ${id} --at <x,z>${creator ? ` --creator ${creator}` : ''}\``;
+  return `done: ${what} is ${did} and stands at ${spot(to)}, ${why}. Do not send it again${move ? `: to put it elsewhere, ${move}${through ? ` (--at ${spot(from)} --through: there all the same, through that)` : way ? ` (--at ${spot(from)} --exact: there all the same, on that path)` : ''}` : ''}`;
+}
 /** The same as fields, metres. */
 export const shiftedSaid = ({ from, to, by_mm }) => ({ from: [m(from[0]), m(from[2])], at: [m(to[0]), m(to[2])], by_m: m(by_mm) });
 /** The refusal's text of one that did not: the free spot is named, and why it was not taken by itself. */
@@ -142,24 +164,26 @@ export const asideAsked = (close = []) => ({ aside: { close } });
 export const putAside = (op, { to }) => ({ ...op, at: op.on_ground === undefined ? to : [to[0], op.at?.[1] ?? 0, to[2]] });
 
 /** `askAside` for a thing whose parent takes it. */
-async function askOnce(ask, req, put, { exact, close, hint, turned }) {
-  if (exact) return ask(req);
+async function askOnce(ask, req, put, { exact, close, hint, turned, creator }) {
+  if (exact || req.ops[put].through) return ask(req);
   const { aside, ...a } = await ask({ ...req, ...asideAsked(close ? [put] : []) });
   if (a.ok !== false || !aside || aside.op !== put) return a;
   if (aside.no) return { ...a, detail: heldSaid(a.detail, aside) };
-  let b, tried = 0;
+  let b, _, tried = 0;
   for (const spot of [aside, ...(aside.next ?? [])]) {
     const to = { ...spot, from: aside.from };
     let ops;
     try { ops = req.ops.map((o, k) => (k === put ? turned(putAside(o, to)) : o)); } catch { return a; }
-    b = await ask({ ...req, ops });
+    ({ aside: _, ...b } = await ask({ ...req, ops, ...asideAsked(close ? [put] : []) })); // so that a house's way in is asked about there too
     tried++;
-    if (b.ok !== false) return { ok: true, says: asideSaid(to.from, to, { would: notYet(req, b), hint }), ...b, shifted: shiftedSaid(to) };
+    if (b.ok !== false) return { ok: true, says: asideSaid(to.from, to, { ...calledIn(req.ops[put], b), taker: takerIn(a.detail), would: notYet(req, b), hint, through: a.fix === THROUGH_FIX, shut: a.code === DOOR_SHUT, way: a.code === ON_WAY ? wayIn(a.detail) : null, creator }), ...b, shifted: shiftedSaid(to) };
     if (unsure(b)) return b;
     if (!String(b.code).startsWith('edit.')) break; // the world is away, or asks for quiet: no fault of the spot
   }
   return { ...a, detail: heldSaid(a.detail, { ...aside, no: `the world refused ${tried > 1 ? `the ${tried} free spots nearest to it` : 'that'} too: ${b.detail ?? b.code}` }) };
 }
+/** What the thing of operation `op` is called in the answer `a`: its kind and its number once it stands. */
+const calledIn = (op, a) => { const id = op.op === 'move' ? op.node : a.names?.[op.name ?? 1], kind = typeof op.kind === 'string' ? op.kind.split('@')[0].split(':').pop() : null; return { did: op.op === 'move' ? 'moved' : 'placed', ...(id === undefined ? {} : { id: String(id) }), ...(kind ? { what: `${kind}${id === undefined ? '' : ` ${String(id).split('-').pop()}`}` } : {}) }; };
 /** Only looked at, or held until a Soul has moved (--when-clear): nothing stands there yet. */
 const notYet = (req, a) => req.op === 'check' || a.held !== undefined;
 /** Nobody knows whether that edit was made: its own answer stands. */
@@ -171,10 +195,10 @@ const unsure = (a) => a.code === 'edit.unanswered' || a.sent === true;
  * `exact`: it does not step aside. `close`: it was put beside or against something. `turned(op)`: the operation again at
  * its new spot, for one that faces a thing. `hint`: whether its command has `--exact`. `plan()`: the copy's plan (`space`).
  */
-export async function askAside(ask, req, { exact = false, close = false, hint = true, turned = (op) => op, plan = async () => (await ask({ op: 'space', now: true })).nodes } = {}) {
+export async function askAside(ask, req, { exact = false, close = false, hint = true, creator, turned = (op) => op, plan = async () => (await ask({ op: 'space', now: true })).nodes } = {}) {
   const puts = (req.ops ?? []).flatMap((o, k) => (['place', 'move'].includes(o.op) ? [k] : []));
   if (puts.length !== 1 || !['edit', 'check'].includes(req.op)) return ask(req);
-  const [put] = puts, a = await askOnce(ask, req, put, { exact, close, hint, turned }), said = [];
+  const [put] = puts, a = await askOnce(ask, req, put, { exact, close, hint, turned, creator }), said = [];
   let ops = req.ops, b = a, nodes;
   while (b.ok === false && b.code === NOT_TAKEN_IN && b.op === put && said.length < HOLDERS_MOST) {
     nodes ??= await plan();
@@ -182,7 +206,7 @@ export async function askAside(ask, req, { exact = false, close = false, hint = 
     if (!op) break;
     ops = ops.map((o, k) => (k === put ? op : o));
     said.push([op, holder]);
-    b = await askOnce(ask, { ...req, ops }, put, { exact, close: true, hint, turned });
+    b = await askOnce(ask, { ...req, ops }, put, { exact, close: true, hint, turned, creator });
   }
   if (!said.length || unsure(b)) return b;
   if (b.ok === false) return { ...a, detail: `${a.detail ?? a.code}; and at that spot in ${ops[put].in}, where that stands: ${b.detail ?? b.code}` };

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -105,7 +106,7 @@ test('a carry the world stops at a thing in its way gives as its next step exact
     return Object.assign((...args) => cli(SOULS, home, args), { id });
   });
   ada('status'); bo('status');
-  for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (const rt of daemons) await ready(rt);
   ada('act', 'life:join'); bo('act', 'life:join');
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
   // the bent's two ends held by the two, one crew
@@ -126,6 +127,15 @@ test('a carry the world stops at a thing in its way gives as its next step exact
   }
   assert.equal(lifted.ok, true, JSON.stringify(lifted));
   await sleep(1000);
+
+  // soulsimulation/soulsimulation#11786: a walk by a clear point first ends at its goal, not at that point. Two metres
+  // east and back again: the one in front stands where she stood, and the answer is the second walk's.
+  const stands = async () => (await request(daemons[0].socket, { op: 'join', step: 'at' })).at_m, before = await stands();
+  const round = ada('carry', 'to', crew, '38,-14', '--via', '40,-14'), after = await stands();
+  assert.equal(round.phase, 'done', JSON.stringify(round));
+  assert.deepEqual(round.cleared?.via, [40, -14], `the answer says where the crew stepped first: ${JSON.stringify(round)}`);
+  const off = Math.hypot(after[0] - before[0], after[1] - before[1]);
+  assert.ok(off < 0.5, `the crew walked on after its side step: ${off.toFixed(2)} m from where it was sent`);
 
   // west along the line the rack frame stands on, 4 m off: the bent meets it
   const went = ada('carry', 'to', crew, '30,-14');

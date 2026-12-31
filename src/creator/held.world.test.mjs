@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -53,12 +54,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(50);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -91,8 +92,8 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await ready(daemons[0]);
+  await ready(daemons[1]);
 });
 
 after(async () => {
@@ -171,4 +172,44 @@ test('A2: --within 1 while the Soul never moves: dropped after a minute, nothing
   assert.deepEqual([done.outcome, done.sent, done.in_the_way[0].body], ['dropped', false, bodyId]);
   assert.deepEqual(cli(GOD, godHome, ['held']).held, []);
   assert.equal(tablesAt(at).length, 0, 'nothing was sent');
+});
+
+test('soulsimulation/soulsimulation#11633: what a selection moves onto a Soul waits for it, and is done once it has walked off', async () => {
+  const at = await standing([16, 12]);
+  const table = place([at[0] - 4, 0, at[2]]);
+  assert.equal(table.ok, true, JSON.stringify(table));
+  const by = ['select', '--ids', Object.values(table.names)[0], '--by', '4,0'];
+  const plain = cli(GOD, godHome, by);
+  assert.deepEqual([plain.ok, plain.code], [false, 'edit.would-bury'], JSON.stringify(plain));
+  const held = cli(GOD, godHome, [...by, '--when-clear']);
+  assert.deepEqual([held.ok, held.sent, held.in_the_way?.map((s) => s.body)], [true, false, [bodyId]], JSON.stringify(held));
+  await sleep(5000);
+  assert.equal(tablesAt(at).length, 0, 'nothing is moved while the Soul stands there');
+  await walk(16, 6);
+  await waitFor(() => tablesAt(at).length, 20_000);
+  assert.deepEqual(cli(GOD, godHome, ['held']).held, []);
+});
+
+test('soulsimulation/soulsimulation#11633: a kind defined with --when-clear and nobody in the way is defined at once', () => {
+  const record = { format: 'souls-entry/1', kind: 'yard:post', owner: 'thing', motion: { how: 'fixed' }, state: {}, forms: {}, geometry: { bounds_mm: [200, 900, 200] }, text: { name: 'post' } };
+  const file = join(dir, 'post.json');
+  writeFileSync(file, JSON.stringify(record));
+  const a = cli(GOD, godHome, ['define', file, '--when-clear']);
+  assert.deepEqual([a.ok, a.held], [true, undefined], JSON.stringify(a));
+});
+
+test('soulsimulation/soulsimulation#11610: a thing defined and put where the Soul stands waits for it: the kind at once, the thing once it has walked off', async () => {
+  const at = await walk(24, 6), record = { format: 'souls-entry/1', kind: 'yard:stone', owner: 'thing', motion: { how: 'fixed' }, state: {}, forms: {}, geometry: { bounds_mm: [600, 600, 600], solids_mm: [[0, 0, 300, 300, 0, 0, 600]] }, text: { name: 'stone' } };
+  const file = join(dir, 'stone.json');
+  writeFileSync(file, JSON.stringify(record));
+  const stones = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /^yard:stone/.test(n.kind));
+  const a = cli(GOD, godHome, ['define', file, '--place', '--at', `${at[0]},${at[2]}`, '--when-clear', '--within', '3']);
+  assert.deepEqual([a.ok, typeof a.held, a.within, a.in_the_way?.map((s) => s.body)], [true, 'number', 3, [bodyId]], JSON.stringify(a));
+  await sleep(3000);
+  assert.equal(stones().length, 0, 'nothing is put there while the Soul stands there');
+  await walk(24, 12);
+  await waitFor(() => stones().length, 20_000);
+  const done = cli(GOD, godHome, ['held', '--done']).done.find((d) => d.n === a.held);
+  assert.deepEqual([done.outcome, done.answer.ok], ['sent', true], JSON.stringify(done));
+  assert.ok(done.waited_s >= 3 && done.waited_s < 60, `${done.waited_s} s`);
 });

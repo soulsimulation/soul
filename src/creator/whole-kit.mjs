@@ -64,9 +64,9 @@ const between = (a, b, t) => a.map((p, i) => [0, 1].map((k) => p[k] * (1 - t) + 
 
 // ---- words and patterns on a side
 
-const HEX = /^#[0-9a-f]{6}$/i, SIDES = { front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] };
+const HEX = { test: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) }, SIDES = { front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] };
 const FACE = {
-  side: [(v) => Object.hasOwn(SIDES, v), `is one of ${Object.keys(SIDES).join(', ')}`], w: [(v) => Number.isFinite(v) && v > 0 && v <= SIDE_MOST, 'is its width'], h: [(v) => Number.isFinite(v) && v > 0 && v <= SIDE_MOST, 'is its height'],
+  side: [(v) => typeof v === 'string' && Object.hasOwn(SIDES, v), `is one of ${Object.keys(SIDES).join(', ')}`], w: [(v) => Number.isFinite(v) && v > 0 && v <= SIDE_MOST, 'is its width'], h: [(v) => Number.isFinite(v) && v > 0 && v <= SIDE_MOST, 'is its height'],
   at: [(v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), 'is [right, up] from the middle of the side'],
   text: [(v) => typeof v === 'string' || (some(v) && v.every((t) => typeof t === 'string')), 'is words: a string, or a list of lines'], font: [(v) => ['serif', 'sans', 'mono', 'hand'].includes(v), 'is serif, sans, mono or hand'],
   ink: [(v) => HEX.test(v), "is '#rrggbb'"], bg: [(v) => v === 'none' || HEX.test(v), "is '#rrggbb' or none"], align: [(v) => ['center', 'left'].includes(v), 'is center or left'],
@@ -260,12 +260,28 @@ export function drawsWhole(world) {
   return Boolean(a) && (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]));
 }
 
+/** The release from which on soul.game draws a thing larger or smaller than its kind (soulsimulation/soulsimulation#11544). */
+const SIZES_FROM = [0, 205];
+/** A `select --size` on its way to a world whose page is from before `SIZES_FROM` is refused in one sentence: seats and tops would
+ *  change where nobody sees it. A world that names no release may have any page: it is sent, and that is said (`say`). */
+export async function sizeDrawn(req, { world, say }) {
+  if (req?.world?.verb !== 'select' || req.world.size === undefined) return;
+  const release = (await world().catch(() => null))?.release, at = /^(\d+)\.(\d+)/.exec(release ?? '')?.slice(1).map(Number), from = SIZES_FROM.join('.');
+  if (!at) return void say(`This world did not say its release: a page from before ${from} draws each thing at its kind's own size.`);
+  if (at[0] < SIZES_FROM[0] || (at[0] === SIZES_FROM[0] && at[1] < SIZES_FROM[1])) throw noted('select.size-not-drawn', `this world runs release ${cleanName(String(release))}, whose page draws each thing at its kind's own size: nothing was changed; from ${from} on it is drawn as large as you say`);
+}
+
 /** What a world says of itself, asked once and only when somebody wants it. `config` asks its `/v1/config`. */
 export function worldSays(config) {
   let says;
   return () => (says ??= Promise.resolve().then(config).then((c) => c.world ?? {}));
 }
 const runs = (said) => (said?.release ? `This world runs release ${cleanName(String(said.release))}` : 'This world did not say its release, so nobody knows here what its page draws');
+/** How many shapes a thing has at most in the world that said `world`, in a sentence (soulsimulation/soulsimulation#12143). `most`: a page's of today. */
+export const mostHere = (world, most) => (drawsWhole(world) ? `This world runs release ${cleanName(String(world.release))}: a thing has ${most} shapes at most`
+  : `${runs(world)}: count on ${PLAIN_MOST} shapes in a thing at most${world?.release ? '' : `; a page from after ${PLAIN_TO} draws ${most}`}`);
+/** An answer's words with this world's number in them for a page's of today. */
+export const mostSaid = (text, world) => (drawsWhole(world) ? text : text.replace(/\(a thing has (\d+) at most\)/, (_, most) => `(${mostHere(world, most)})`).replace(/ \(a thing has \d+ at most\)/g, ''));
 const recordOf = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 /** For records that go into a world as they are (a pack's): what its page does not draw of them yet, in a sentence; null when it draws all.
  *  `world`: as in `forPage`, asked only when a record has something newer. */

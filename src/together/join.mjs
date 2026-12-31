@@ -23,7 +23,7 @@
 // the opener's every answer and event says its one next command.
 
 import { roomOnFloor } from '../brief/brief.mjs';
-import { crewNeeds, isCrew, loadOf, slotPoint, turn } from '../carry/carry.mjs';
+import { borrows, crewNeeds, isCrew, loadOf, slotPoint, turn } from '../carry/carry.mjs';
 import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn, slotsCard } from './members.mjs';
 import { LINE_FLAG, nth } from './line.mjs';
@@ -144,7 +144,7 @@ export const takesApart = (row, kinds) => memberState(row, kinds, 'member_parts'
 /** What its members call the work of one the world runs: a take-down, else a build. */
 export const workWord = (row, kinds) => (takesApart(row, kinds) ? 'take-down' : 'build');
 /** The word for an activity: its work's when the world runs it for an assembly, else its kind's own. */
-const wordOfRow = (rows, row, ctx) => (memberSteps(row, ctx?.kinds ?? {}) === 'assembly' && worldRunOf(rows, row, ctx) ? workWord(row, ctx.kinds) : activityWord(row.kind) ?? local(plainKind(row.kind)));
+export const wordOfRow = (rows, row, ctx) => (memberSteps(row, ctx?.kinds ?? {}) === 'assembly' && worldRunOf(rows, row, ctx) ? workWord(row, ctx.kinds) : activityWord(row.kind) ?? local(plainKind(row.kind)));
 
 const isAssembly = (row, entryOf) => Boolean(row && !row.members) && Object.values(entryOf(row)?.slots ?? {}).some((s) => s?.admits === 'thing');
 /** The work an assembly names for itself among its entry's `children`: an activity whose members' steps the world runs for
@@ -315,6 +315,61 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
   return out.sort((x, y) => x.m - y.m);
 }
 
+/** Who is in it, by name: three at most, then how many more. */
+const withNames = (members, nameOf) => { const names = members.map((m) => nameSaid(nameOf(m.body), 'somebody')); return `with ${names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : andList(names)}`; };
+
+/** soulsimulation/soulsimulation#12147: `open` with every other assembly that can be taken down, a finished one too, so that a name said with `down` is never read as the wrong
+ *  one's because its own is not open to build. */
+export function withTakeDowns(open, rows, { kinds, entryOf, metres }) {
+  const had = new Set(open.map((a) => a.build?.assembly?.id));
+  return [...open, ...[...rows.values()].filter((r) => !had.has(r.id) && takeDownOf(r, { kinds, entryOf })).map((r) => ({ id: r.id, word: 'build', members: [], places: [], m: metres(r.id), dir: metres.dir?.(r.id), build: { assembly: r } }))].sort((x, y) => x.m - y.m);
+}
+
+/** Words as they are compared: no case, no punctuation but the apostrophe inside a word, no article first. */
+const plainWords = (v) => String(v ?? '').toLowerCase().replace(/[\u2018\u2019`]/g, "'").replace(/[^\p{L}\p{M}\p{N}']+/gu, ' ').replace(/ +(?='s\b)/g, '').replace(/(^| )'+/g, '$1').trim().replace(/'+$/, '').replace(/^(?:the|an?) /, '');
+
+/**
+ * soulsimulation/soulsimulation#12147: which of what is open (`openNear`, at any distance) the words of a `join` mean, so that what a Soul heard
+ * ("join my rack", from Ada), and each name as `look` says it, is enough: a thing's own name, with its word or without (`the tea deck`, `piano
+ * "parlour-piano"`), its word alone (`dance`; near only), who is in it (`Ada`), or both (`Ada's rack`, `rack with Ada`). Those go before a name that
+ * only holds the words, at any distance; of several called the same, the ones near (`within` metres, what `look` lists) before the ones farther off.
+ * Half a name counts near only: nobody walks far for it, or begins a build there. Two that fit as well are asked about, never guessed. A last word
+ * that is one of its places is the place (`the tea deck side`), when `place` is not given; one given that is a word of the name (`"two-floor rack"'s
+ * build`, as a shell hands it over) is none (`place: null`). A take-down (`down`) wants the whole name of one
+ * thing alone, near or far: anything less is asked about, with the full command.
+ * `refuses(id, place)`: the refusal this Soul's join of that thing meets now, or null (`joinPlan`): only a command that is taken is a choice, and where
+ * none is, the answer is why.
+ * `namesOf(id)`: a thing's own names. → `{ id, place? }` (a take-down's thing: a plain join never takes down), or a refusal, with `choices`.
+ */
+export function joinNamed(words, open, { nameOf, namesOf = (id) => [nameOf(id)], refuses = () => null, place, within = JOIN_NEAR_M }) {
+  const acts = open.map((a) => {
+    const word = plainWords(a.word), thing = a.thing ? a.id : a.build?.assembly?.id;
+    const names = [...new Set([a.build?.assembly?.name, ...(thing ? namesOf(thing) : [])].filter(Boolean).map(plainWords))].filter((n) => n && !(a.thing && n === word));
+    const held = a.thing ? [...new Set(a.roles.flatMap((r) => r.held))].map((body) => ({ body })) : a.members;
+    const kinds = [word, ...(a.crew && !a.build ? ['crew', `${word} crew`] : [])].filter(Boolean), said = a.build?.assembly?.name ?? (a.thing && names.length ? namesOf(a.id)[0] : null) ?? a.word;
+    return { a, held, said, kinds, names: names.flatMap((n) => [n, ...(a.thing ? [`${word} ${n}`] : [`${n}'s ${word}`])]), who: held.map((m) => plainWords(nameOf(m.body))).filter(Boolean),
+      has: new Set([...names, ...kinds].flatMap((n) => n.split(' '))), places: (a.thing ? a.roles.map((r) => r.role) : a.places.map((p) => p.place)).map((p) => plainWords(local(p))), near: a.m <= within };
+  }).filter((x) => x.said);
+  const holds = (x, v) => { const asked = plainWords(v).split(' ').filter(Boolean); return asked.length > 0 && asked.every((w) => x.has.has(w)); };
+  const by = (x, v) => x.who.some((n) => v === n || [`${n}'s `, `${n}' `].some((own) => v.startsWith(own) && holds(x, v.slice(own.length))) || (v.endsWith(` with ${n}`) && holds(x, v.slice(0, -n.length - 6))));
+  const read = (v) => plainWords(v).replace(/ with (?:the|an?) /, ' with '), whole = read(place === undefined ? words : `${words} ${place}`), last = place === undefined ? /^(.*\S)\s+(\S+)$/s.exec(String(words ?? '').trim()) : null;
+  const rest = read(last ? last[1] : place === undefined ? '' : words), at = last ? plainWords(last[2]) : '', took = last ? { place: last[2].toLowerCase() } : {};
+  // each way to read the words, all of them its name or a place last, by one rule
+  const fit = (f) => acts.flatMap((x) => (whole && f(x, whole) ? [{ x, ...(place === undefined ? {} : { place: null }) }] : rest && (!last || x.places.includes(at)) && f(x, rest) ? [{ x, ...took }] : []));
+  const called = (x, v) => x.names.includes(v) || by(x, v);
+  const fits = [(x, v) => x.near && (called(x, v) || x.kinds.includes(v)), called, (x, v) => x.near && holds(x, v)].reduce((got, f) => (got.length ? got : fit(f)), []);
+  const whose = fits.some((f) => (place === DOWN ? f.place !== null : f.place === DOWN)) ? acts.filter((x) => x.names.includes(rest)) : null;
+  if (whose?.length) fits.splice(0, fits.length, ...whose.map((x) => ({ x, ...took })));
+  const idOf = ({ a }) => (a.apart ? a.build.assembly.id : a.id), quoted = nameSaid(words, 'that');
+  const half = whose?.length === 0;
+  if (fits.length === 1 && !half) return { id: idOf(fits[0].x), ...(fits[0].place !== undefined ? { place: fits[0].place } : {}) };
+  if (!fits.length) return no('join-unknown', `nothing open to join is called ${quoted}: \`look\` lists what is near (to_join), who is in it and its command`);
+  const meets = fits.map((f) => refuses(idOf(f.x), f.place === null ? undefined : f.place ?? place)), taken = fits.filter((f, i) => !meets[i]);
+  if (!taken.length) return no(meets[0].code, meets[0].detail);
+  return { ...no('join-which', half ? `taking something down needs its whole name or its id, and ${quoted} is neither: if you mean this, send its command` : `${fits.length} open things fit ${quoted}${taken.length < fits.length ? `, and ${taken.length} of them can take you now` : ''}: which one? Take its command, or say who is in it: \`join "Ada's rack"\``),
+    choices: taken.slice(0, TO_JOIN_MOST).map(({ x, place: p = place }) => `${nameSaid(x.said)}, ${x.held.length ? withNames(x.held, nameOf) : 'nobody in it yet'}${Number.isFinite(x.a.m) ? `, ${metresText(x.a.m, x.a.dir)}` : ''}: \`join ${idOf(x)}${p ? ` ${p}` : ''}\``) };
+}
+
 /**
  * `look`'s `to_join`: one plain line for each open activity near, then each assembly near in a few (E303,
  * `./assembly.mjs`: its count line, then the places that can be filled now that no crew is bringing), each ending in
@@ -334,7 +389,7 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
     // souls#6498: an activity the world runs: its members, its filled places and its one join, also with no member
     if (a.build) {
       const what = a.build.assembly ? `${nameSaid(a.build.assembly.name, 'an assembly')}'s ${a.word}` : a.word, n = a.members.length;
-      return `${what} (${a.id}, ${metresText(a.m, a.dir)}, ${n} ${n === 1 ? 'member' : 'members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}${a.build.waits && a.build.assembly ? `, waiting: \`look ${a.build.assembly.id}\` says why` : ''}) has free places: ${free}: \`join ${a.id}\``;
+      return `${what} (${a.id}, ${metresText(a.m, a.dir)}, ${n ? withNames(a.members, nameOf) : '0 members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}${a.build.waits && a.build.assembly ? `, waiting: \`look ${a.build.assembly.id}\` says why` : ''}) has free places: ${free}: \`join ${a.id}\``;
     }
     const who = nameSaid(nameOf(a.lead.body));
     if (a.crew) {
@@ -409,7 +464,7 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
     const end = p.place === 'side' ? `side${sides + 1}` : p.place;
     if (load && /^(front|back|side[1-4])$/.test(end)) return { ...out, load: load.id, walk: { carry: { thing: load.id, end } } };
   }
-  const lead = at(row.members[0].body), mine0 = me && at(me);
+  const lead = row.members.length ? at(row.members[0].body) : null, mine0 = me && at(me);
   if (!lead || !mine0) return { ...out, walk: null };
   const d = [lead.pos[0] - mine0.pos[0], lead.pos[2] - mine0.pos[2]], dist = Math.hypot(...d);
   const near = Number.isFinite(record?.near_m) ? record.near_m * 1_000_000 : 2_000_000;
@@ -547,7 +602,7 @@ export function crewLoad(rows, crew, { at, entryOf }) {
   const slot = goalSlot(rows, crew, entryOf), takes = slot ? new Set(slot.kinds.map(plainKind)) : null;
   let best = null;
   for (const r of rows.values()) {
-    if (r.soul || isCrew(rows.get(r.parent)?.kind) || (takes ? !takes.has(plainKind(r.entry ?? r.kind)) : !loadOf(entryOf(r)))) continue;
+    if (r.soul || isCrew(rows.get(r.parent)?.kind) || (takes ? !takes.has(plainKind(r.entry ?? r.kind)) : borrows(r) || !loadOf(entryOf(r)))) continue;
     if (slot && r.parent === slot.bay) continue;
     const p = at(r.id), d = p ? Math.hypot(p.pos[0] - lead.pos[0], p.pos[2] - lead.pos[2]) : Infinity;
     if (d <= 6_000_000 && (!best || d < best.d)) best = { id: r.id, d };
@@ -1602,17 +1657,22 @@ const WAY_WAITS_CODE = 'place-way-waits';
 /** How often a form refused `thing-reserved` (another Soul's act on the same thing is running: three listeners who
  *  leave at once) is sent again, and how long after, ms. */
 export const RESERVED_TRIES = 5, RESERVED_WAIT_MS = 1000;
+/** How often a leave asks whether the body is out, while the copy that says it is not is older than the leave. Each asks
+ *  the world and waits for it 2 s at most. */
+export const LEFT_TRIES = 4;
 
 /**
  * soulsimulation#8451: a role's leave the world ended `done`, from whether this Soul's body is still in a place of the
  * thing (`in`, the daemon's `join` step `in`). Let out: free. Still in it: the world took the leave of the role but kept
  * the body where it stands, its way out blocked for the whole wait (worldd's way-out bound, #7973), so it is never told
- * it is free: the plain fact, and the rise that steps it out once a way is open. An unknown answer is as before.
+ * it is free: the plain fact, and the rise that steps it out once a way is open. No answer, or one
+ * off a copy the world has not confirmed since (`stale`: it holds the body where it stood before the leave), says neither.
  * A role whose leave moves no body (`stands`, soulsimulation#9497: a band's player) is left all the same: nothing was
  * blocked, and it is told that it stands in the place still and how to step out for the next one.
  */
 export function leftAnswer(inPlace, plan) {
-  if (inPlace?.ok !== true || inPlace.in !== true) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
+  if (inPlace?.ok !== true || (inPlace.in === true && inPlace.stale && !plan.stands)) return { ok: true, left: plan.thing, role: plan.role, next: `you gave up the ${plan.role} at the ${plan.word}; the world has not shown yet whether your way out was clear: \`look\` says where you stand; still in its place, \`act rise\` steps out` };
+  if (inPlace.in !== true) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
   if (plan.stands) return { ok: true, left: plan.thing, role: plan.role, stands_in: plan.thing, next: `you are free, and still stand in a place of the ${plan.word}, which nobody else can take until you step out: \`act rise\`, then \`look\`` };
   return { ok: false, code: 'still-in-place', left: false, left_role: plan.role, held: plan.thing,
     note: `you gave up the ${plan.role} at the ${plan.word} (${plan.thing}), but you still hold its place: the way out was blocked, so the world kept you standing there`,
@@ -1707,7 +1767,12 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
         note: `${req.leave ? 'not left' : 'not joined'} yet: ${as}: ${doing}, still going (sequence ${seq}); \`wait\`, then \`look\` says when it is done; \`stop ${seq}\` ends it` };
     }
     if (done?.ok === true) {
-      if (req.leave) return leftAnswer(await Promise.resolve().then(() => ask({ op: 'join', step: 'in', activity: plan.thing })).catch(() => null), plan);
+      if (req.leave) {
+        const standsIn = () => Promise.resolve().then(() => ask({ op: 'join', step: 'in', activity: plan.thing })).catch(() => null);
+        let now = await standsIn();
+        for (let k = 1; k < LEFT_TRIES && now?.in === true && now.stale; k++) now = await standsIn(); // the world's word was late
+        return leftAnswer(now, plan);
+      }
       // What is asked after a confirmed join (the places, moves, a turn, a part) can fail for any reason: a time run
       // out, a daemon that closes or restarts just then. The join happened, so it is never answered as a failure.
       try {
@@ -1985,6 +2050,14 @@ async function openBuild(ask, asked, plan, end, { tries = 50, sleep }) {
  */
 export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}), ...(req.told ? { told: true } : {}), ...(req.wait ? { wait: true } : {}) };
+  // soulsimulation/soulsimulation#12147: asked by name: which one it is, once, for every step after this one
+  if (req.activity !== undefined && !req.leave && !ID.test(String(req.activity))) {
+    const one = await ask({ op: 'join', step: 'named', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}) });
+    if (one?.ok !== true || !one.id) return { ...one, ok: false, joined: false };
+    req = { ...req, activity: asked.activity = one.id };
+    if (one.place) req.place = asked.place = one.place;
+    else if (one.place === null) { delete req.place; delete asked.place; }
+  }
   let plan = await ask(asked), short = null;
   // soulsimulation/soulsimulation#9143: a full role, asked for with `--wait-in-line`: one order, and its place in line
   if (plan?.ok === true && plan.line) {

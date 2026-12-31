@@ -8,7 +8,7 @@
 //   --toward <dx,dz>  (later) what leans or falls does so about that way (a wind), not each its own
 //   --colors '#..,#..'        each one of these (--part <part>: that part of it)
 //   --shade <from>..<to>      0.1 to 1: each that much darker
-//   --size <from>..<to> (later) 0.2 to 5 times as large as its kind is made (soulsimulation/soulsimulation#11544)
+//   --size <from>..<to> 0.2 to 5 times as large as its kind is made (soulsimulation/soulsimulation#11544)
 //   --worn <from>..<to> (later) 0 to 100 per cent: how worn it looks (soulsimulation/soulsimulation#11553)
 //   --overgrown <from>..<to> (later) 0 to 100 per cent: how much grows on it
 //   --seed <words>            another draw; the same seed with smaller numbers is the same picture, milder
@@ -27,8 +27,8 @@
 import { createHash } from 'node:crypto';
 import { boxOf, shapesOf } from './kind.mjs';
 import { conj, qmul, quatOfYaw, rot, signed, unit } from './named.mjs';
-import { F_SCALE } from './painted.mjs';
-import { F_TINT, tintRows, WHOLE } from './recolor.mjs';
+import { F_SCALE, houseParts } from './painted.mjs';
+import { F_TINT, times, tintRows, WHOLE } from './recolor.mjs';
 import { hasSeat } from './space.mjs';
 import { F, F_WEATHERED, framesOf, topsOf, SELECT_LARGE, VARY_ACTS } from './things.mjs';
 
@@ -160,7 +160,6 @@ const tilted = (yaw, way, angle) => {
 };
 /** `way` of the parent's frame as a direction in the thing's own, which is turned by `yaw`. */
 const inOwn = (yaw, way) => { const [x, , z] = rot(conj(unit(quatOfYaw(yaw))), [Math.cos(way), 0, Math.sin(way)]); return [x, z]; };
-const times = (rgb, f) => [16, 8, 0].reduce((a, s) => a | (Math.round(((rgb >> s) & 255) * f) << s), 0);
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
 
 /** The yes or no of a kind by which a part of it glows while it is yes (its looks' `glow` row says so): `{ n, on }`, its field and what a new one has; or null. */
@@ -334,14 +333,15 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
 
   if (colours || shade) for (const id of ids) {
     const n = byId.get(id), held = n.fields?.[F_TINT];
-    let rows = Array.isArray(held) ? held.map(([p, c]) => [p, Number(c)]) : [];
+    let rows = Array.isArray(held) ? held.map(([p, c]) => [p, Number(c)]) : [], over;
     if (colours) { const rgb = colours[Math.floor(draw(seed, id, 'colour') * colours.length)]; rows = (part === WHOLE ? rowsFor(n.kind, rgb) : null) ?? tintRows(rows, part, rgb); count.coloured++; }
     if (shade) {
       const f = shade[0] + (shade[1] - shade[0]) * draw(seed, id, 'shade'), whole = rows.find((r) => r[0] === WHOLE)?.[1] ?? 0xffffff;
-      rows = tintRows(rows, WHOLE, times(whole, f)); // the page multiplies every part by the whole's: a part made darker too would be so twice
+      // a house's colours are sorted to its parts first (`paintedOps`), and the shade lies over them
+      if (houseParts(n.kind).length) over = f; else rows = tintRows(rows, WHOLE, times(whole, f)); // the page multiplies every part by the whole's: a part made darker too would be so twice
       count.shaded++;
     }
-    ops.push({ op: 'set', node: id, field: F_TINT, value: rows });
+    ops.push({ op: 'set', node: id, field: F_TINT, value: rows, ...(over === undefined ? {} : { shade: over }) });
   }
   const aged = ['worn', 'overgrown'].map((k) => (given(w, k) ? partOf(w[k]) : null));
   if (aged.some(Boolean)) for (const id of ids) {

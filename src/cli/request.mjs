@@ -97,7 +97,7 @@ export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next'
  * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
  * that are `act`, and the commands of the machinery an agent never needs.
  */
-export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'walk', 'lie', 'wear',
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'walk', 'lie',
   'browse', 'consolidate', 'daemons', 'digest', 'hook', 'mcp', 'presence', 'reap', 'stats']);
 
 /** The least single-letter slips (a letter more, less or other, or two swapped) that turn `a` into `b`. */
@@ -260,6 +260,8 @@ export function flagsBehind(words) {
 }
 
 /** This client's commands that take part in something, by the thing's id (`join`, `leave`): as an act too (#8359). */
+/** An id, not a name: a short one too, as the pages and tests write it. */
+const ID_WORD = /^[0-9a-f]+-\d+$/;
 const TAKE_PART = new Set(['join', 'leave']);
 
 /** The daemon request the arguments make, or a refusal by name. */
@@ -570,9 +572,11 @@ export function requestOf(argv, env = process.env) {
   }
   // G3: `look set <preset | params file>` is the Soul's own `life:look`, waited for like `act --wait`.
   if (op === 'look' && rest[0] === 'set') {
-    const look = lookParams(rest[1]);
+    // soulsimulation#11615: `--rejoin` takes a worn body off for the look: the Soul leaves and joins again.
+    const words = rest.slice(1).filter((w) => w !== '--rejoin'), rejoin = words.length < rest.length - 1;
+    const look = lookParams(words[0]);
     if (look.refused) return look;
-    return { req: { op: 'look-set', params: look.params }, soul: opts.soul, wait: true };
+    return { req: { op: 'look-set', params: look.params, ...(rejoin ? { rejoin: true, as: words[0] } : {}) }, soul: opts.soul, wait: true };
   }
   if (op === 'look' && rest[0] !== undefined) req.this = rest[0]; // E303: `look <assembly id>`
   if (op === 'converse') {
@@ -590,16 +594,22 @@ export function requestOf(argv, env = process.env) {
   if (op === 'give') {
     // 0.133 R4: give <thing id> --to <body id>, or give accept|decline <offer id>.
     const answers = rest[0] === 'accept' || rest[0] === 'decline';
-    if (rest.length > (answers ? 2 : 1)) return { refused: 'give-usage', detail: `${FLAG_FORMS.give[1]} | give accept|decline <offer id>` }; // a word too many was left out
+    if (rest.length > (answers ? 2 : 1) && (answers || !rest.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID_WORD.test(w)))) return { refused: 'give-usage', detail: `${FLAG_FORMS.give[1]} | give accept|decline <offer id>` }; // a word too many was left out
     if (answers) Object.assign(req, { do: rest[0], offer: rest[1] });
-    else Object.assign(req, { do: 'offer', thing: rest[0], to: opts.to });
+    else Object.assign(req, { do: 'offer', thing: rest.length > 1 ? rest.join(' ') : rest[0], to: opts.to });
   }
   // #5375: join <activity id> [<place> | any]: walks to the place and joins there, in one call (together/join.mjs).
   // souls#7922: `--told`: the owner told this Soul to go and do it; a plain join then takes a lead nobody holds
   if (op === 'join') {
     // soulsimulation/soulsimulation#9143: `--wait-in-line`: at a full role, stand in line for it (together/line.mjs)
     const told = rest.includes('--told'), wait = rest.includes('--wait-in-line'), words = rest.filter((w) => w !== '--told' && w !== '--wait-in-line');
-    if (words[0] === undefined || words.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any] [--told] [--wait-in-line]: `look` lists the open ones near (to_join), each with its command' };
+    // soulsimulation/soulsimulation#12147: by name, in as many words as it has; after one in quotes the last word is the place; without them only
+    // a last `any` or `down` is (which other last word is one, the thing's own places say: `joinNamed`)
+    if (words.length > 1 && !ID_WORD.test(words[0])) {
+      const last = words.at(-1), place = !/\s/.test(last) && (['any', 'down'].includes(last) || words.some((w) => /\s/.test(w)));
+      words.splice(0, words.length, (place ? words.slice(0, -1) : words).join(' '), ...(place ? [last] : []));
+    }
+    if (words[0] === undefined || words.length > 2) return { refused: 'join-usage', detail: 'join <activity id | its name | "Ada\'s rack"> [<place> | any] [--told] [--wait-in-line]: `look` lists the open ones near (to_join), each with its command' };
     Object.assign(req, { activity: words[0], ...(words[1] !== undefined ? { place: words[1] } : {}), ...(told ? { told: true } : {}), ...(wait ? { wait: true } : {}) });
   }
   // #5673, souls#6477: leave [<id> | <its name>]: what this Soul joined, by its own leave (together/join.mjs); none: the one it is in.
@@ -734,7 +744,7 @@ const LOOK_MOST = 2048;
  * JSON object of core/humanoid@2 params, at most 2 KiB. A refusal by name otherwise, before anything is sent.
  */
 export function lookParams(arg, read = (f) => readFileSync(f, 'utf8')) {
-  const usage = { refused: 'look-set-usage', detail: `look set <${LOOK_PRESETS.join('|')} | a params .json file>; to make a look from words or a photo: \`help looks\`` };
+  const usage = { refused: 'look-set-usage', detail: `look set <${LOOK_PRESETS.join('|')} | a params .json file> [--rejoin]; to make a look from words or a photo: \`help looks\`` };
   if (!arg) return usage;
   if (LOOK_PRESETS.includes(arg)) return { params: JSON.stringify({ preset: arg }) };
   let text;

@@ -14,14 +14,16 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { ownKindsDir } from '../home/kinds-dir.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -55,12 +57,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(50);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
@@ -94,8 +96,8 @@ before(async () => {
   daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await ready(daemons[0]);
+  await ready(daemons[1]);
 });
 
 after(async () => {
@@ -236,4 +238,18 @@ test('#6450: a part of a thing is found in it, walked to, moved and removed with
   assert.ok(Math.hypot(there[0] - 14, there[2] - 15.4) > 5);
   assert.equal((cli(SOULS, soulHome, ['find', 'cup rim']).found ?? []).some((r) => r.id === rim.part.id), false);
   assert.equal(cli(GOD, godHome, ['check', 'label', 'handle', '--on', cup]).ok, true, 'set down, it may be labelled again');
+});
+
+test('a home that holds none of the world\'s kinds yet: a label that borrows one fetches them, and a seat is still told by its kind', () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const none = () => rmSync(ownKindsDir(godHome, 'local'), { recursive: true });
+  none();
+  const made = cli(GOD, godHome, ['label', 'Late screen', '--at', '18,0,9', '--in', ground.id, '--as', 'eden:television']);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.equal(made.part.as, 'eden:television');
+  none();
+  const seat = cli(GOD, godHome, ['label', 'Late seat', '--at', '18,0,12', '--in', ground.id, '--as', 'eden:chair']);
+  assert.equal(seat.code, 'label.seat', JSON.stringify(seat));
+  const unknown = cli(GOD, godHome, ['label', 'Late thing', '--at', '18,0,12', '--in', ground.id, '--as', 'eden:fridge']);
+  assert.match(unknown.detail, /^eden:fridge is not a kind of this world/);
 });

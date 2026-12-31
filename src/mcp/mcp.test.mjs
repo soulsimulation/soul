@@ -224,14 +224,15 @@ test('A2: over 50 scripted calls, each tool\'s answer equals the thin command\'s
 });
 
 test('A4: an act retried with the same request id acts once', async () => {
-  const before = await tool('eden_status'); // a session gone with the thin command's stop is reopened
+  // a session gone with the thin command's stop is reopened
+  const before = await waitFor(async () => { const s = await tool('eden_status'); return s.connected && !s.syncing && s; }, 30_000);
   const id = 'act-retry-1';
   const first = await tool('eden_act', { verbs: ['eden:sit'] }, { id });
   const again = await tool('eden_act', { verbs: ['eden:sit'] }, { id });
   assert.deepEqual(again, first);
   const after = await tool('eden_status');
   assert.equal(after.sent, before.sent + 1, 'one intent sent');
-  assert.equal(after.sequence, before.sequence + 1);
+  assert.equal(after.sequence, first.sequence, 'and its number is the last'); // a client's first act is numbered by the clock, not after what came before
   const other = await tool('eden_act', { verbs: ['eden:sit'] }, { id: 'act-retry-2' });
   assert.equal(other.sequence, first.sequence + 1, `a new id is a new act: ${JSON.stringify(other)}`);
 });

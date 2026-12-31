@@ -7,6 +7,7 @@ import { beenHere } from '../../test/been-here.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -14,6 +15,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { saved } from '../../test/there.mjs';
 import { BRIEF_MOST } from '../brief/brief.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -127,7 +129,7 @@ test('A2, A3 (the daemon\'s half): over the budget, and with no reader, wakes me
   assert.equal(v.budget.deliveredLastHour, 6);
   assert.equal(v.queued[0].count, 1);
   // Kept on disk: a restarted daemon is held to the same count.
-  assert.equal(JSON.parse(readFileSync(rt.state, 'utf8')).wake.delivered.length, 6);
+  await saved(rt, (s) => s.wake?.delivered?.length === 6);
 });
 
 test('A4, A5: a mailbox message reaches the agent, its act closes it with the outcome, and its words reach no world file', async () => {
@@ -245,7 +247,9 @@ test('soulsimulation#10193: the world\'s gateway ends between a message\'s answe
   was.kill('SIGSTOP'); // it reads nothing more, so the close never gets past it
   const a = await ask({ op: 'ack', id, reply: 'past the oak', close: 'done' });
   assert.deepEqual([a.ok, a.sent], [true, true]);
+  const gone = once(was, 'exit');
   was.kill('SIGKILL');
+  await gone; // it holds the place the next one takes until it has ended
   assert.equal((await mailbox('read', { id })).state, 'open', 'the directory never had the close');
   assert.equal(await gatewayUp(gatewayAt), gatewayAt);
   const done = await waitFor(async () => { const r = await mailbox('read', { id }); return r.state !== 'open' && r; }, 20_000);

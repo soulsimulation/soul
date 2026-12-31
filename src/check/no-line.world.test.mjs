@@ -14,6 +14,7 @@ import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { BRIEF_MOST } from '../brief/brief.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -67,7 +68,7 @@ async function inWorld(things, at, use) {
     };
     daemon = runtimeOf(home, id);
     await soul('status');
-    for (let n = 0; ; n++) { const s = await request(daemon.socket, { op: 'status' }).catch(() => null); if (s?.connected && !s.syncing) break; assert.ok(n < 300, 'the Soul signs in'); await sleep(100); }
+    await ready(daemon);
     // the world's entries come beside the copy, a moment later: what goes where is read from them
     for (let n = 0; !existsSync(join(home, 'kinds', 'local', '.entries.json')); n++) { assert.ok(n < 300, 'the entries come'); await sleep(100); }
     for (let n = 0; !(await request(daemon.socket, { op: 'look' })).at_m; n++) { assert.ok(n < 100, 'it stands in the world'); await sleep(100); }

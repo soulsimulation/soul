@@ -22,7 +22,7 @@ import { readSeat } from '../home/home.mjs';
 import { pair } from '../pair/pair.mjs';
 import { areaOf, buildOf, creatorPageText, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
-import { groundOps } from './world.mjs';
+import { groundOps, sunAhead } from './world.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -40,6 +40,8 @@ const KINDS = `{1: "souls:place", 2: "place", 11: ["souls:room"]}
 {1: "r2:lamp", 2: "thing"}
 `;
 
+/** The world's local time at its world time 0, µs; its world time is this machine's clock. */
+const SKY_FROM = Date.UTC(2026, 10, 21) * 1000;
 const dir = mkdtempSync(join(tmpdir(), 'souls-g7-'));
 const home = join(dir, '.souls'), pageHome = join(dir, 'page', '.souls');
 const creatorScope = randomBytes(16).toString('hex');
@@ -91,6 +93,8 @@ function run(bin, args, ready) {
 const god = (...args) => godIn(home, ...args);
 /** The same creator on a connection of its own, past the relay, as the creator's page has one. */
 const page = (...args) => godIn(pageHome, ...args);
+/** The creator's rules on the copy alone, as a plan asks them: no `sure`, so the world hears nothing (soulsimulation/soulsimulation#12090). */
+const onCopy = (...ops) => call(home, ME, { op: 'check', ops }, { pkg: PKG, ms: 15_000 });
 function godIn(at, ...args) {
   return new Promise((ok) => {
     execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: at, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
@@ -124,7 +128,7 @@ before(async () => {
   const tokens = join(dir, 'tokens.txt');
   writeFileSync(tokens, [token, soulToken].map((t) => `${t.split('.')[0]} ${createHash('sha256').update(t).digest('hex')}\n`).join(''));
   const lineage = randomBytes(16).toString('hex');
-  procs.push(spawn(WORLDD, ['gateway-link', '--socket', world, '--lineage', lineage, '--epoch', '1', '--rooms', '1', '--bodies', '1', '--creator', `${creatorScope}-1`, '--sky', String(Date.UTC(2026, 10, 21) * 1000), '3695', '--no-measures', '--www', join(dir, 'www')], { stdio: 'ignore' }));
+  procs.push(spawn(WORLDD, ['gateway-link', '--socket', world, '--lineage', lineage, '--epoch', '1', '--rooms', '1', '--bodies', '1', '--creator', `${creatorScope}-1`, '--sky', String(SKY_FROM), '3695', '--no-measures', '--www', join(dir, 'www')], { stdio: 'ignore' }));
   for (const until = Date.now() + 10_000; ;) {
     try { if (statSync(world).isSocket()) break; } catch { /* not yet */ }
     if (Date.now() > until) throw new Error('no world socket');
@@ -188,7 +192,9 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   // R8c: history asks one place, thing or Soul, with an optional span in world µs
   assert.deepEqual(historyOf(['--at', 'square']), { op: 'history', at: 'square' });
   assert.deepEqual(historyOf(['--thing', 'aa-3', '--since', '100', '--until', '200']), { op: 'history', thing: 'aa-3', since: 100, until: 200 });
-  for (const bad of [[], ['--at', 'a', '--thing', 'b'], ['--soul', 'x', '--since', 'yesterday'], ['--at', 'a', 'extra']])
+  assert.deepEqual(historyOf([]), { op: 'history' }, 'none of the three: the whole world\'s');
+  assert.deepEqual(historyOf(['--since', '5']), { op: 'history', since: 5 });
+  for (const bad of [['--at', 'a', '--thing', 'b'], ['--soul', 'x', '--since', 'yesterday'], ['--at', 'a', 'extra']])
     assert.throws(() => historyOf(bad), (e) => e.code === 'usage', bad.join(' '));
   // R8a: a row or a grid is one batch of places, centred on --at, named 1..n in order
   assert.deepEqual(opsOf('place', ['lamp', '--in', 'aa-0', '--at', '0,0,5', '--row', '3', '--gap', '2']).map((o) => [o.name, o.at]),
@@ -252,7 +258,7 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   await connected();
   const dry = await god('check', 'weather', '--kind', 'storm', '--minutes', '30');
   assert.equal(dry.ok, true, JSON.stringify(dry));
-  assert.equal(dry.local, true);
+  assert.deepEqual([dry.checked, dry.local], [true, undefined], 'the world was asked, and would make it');
   assert.match(dry.would, /storm: clouds 100%, rain 90%, wind 80% for 30 world minutes/);
   assert.deepEqual(dry.ops.map((o) => o.field), [75, 76, 77, 78, 65]);
   const storm = await god('weather', '--kind', 'storm', '--minutes', '30');
@@ -281,7 +287,9 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   // soulsimulation/soulsimulation#11318: dusk is an hour, no colour. Refused with `time 18:45` until #11607; now that is what it does, and says
   const dusk = await god('sky', '--palette', 'dusk');
   assert.equal(dusk.ok, true, JSON.stringify(dusk));
-  assert.match(dusk.did, /^dusk is an hour: the sky is shown at 18:45, and stays there until time live/);
+  // by the sun of the day that world has now, to the minute (`said.test.mjs` has one day's hour as a number)
+  const min = 18 * 60 + 45 - Math.round(sunAhead(SKY_FROM + Date.now() * 1000)), at = `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
+  assert.ok(dusk.did.startsWith(`dusk is an hour: the sky is shown at ${at}, and stays there until time live`), `${at}: ${dusk.did}`);
   assert.equal((await god('time', 'live')).ok, true);
   const sky = await god('sky', '--palette', 'mars-desert');
   assert.equal(sky.ok, true, JSON.stringify(sky));
@@ -405,19 +413,23 @@ test('a creator describes, checks on its copy alone, and builds a room with a th
   const placeKind = Object.keys(d.kinds).find((k) => k.startsWith('souls:place@'));
   assert.deepEqual(d.kinds[placeKind].admits, ['souls:room']);
 
-  // A4: check runs on the copy and sends nothing to the world.
+  // A4: a check changes nothing. What the copy refuses goes no further; what it allows the world is asked about too
+  // (soulsimulation/soulsimulation#12090), so a yes here is the world's own.
+  const things = async () => (await god('describe')).nodes.map((n) => `${n.id} ${n.parent} ${n.kind}`).sort(), stood = await things();
   const before = relay.up;
   const bad = await god('check', 'place', 'lamp', '--in', place.id);
   assert.equal(bad.ok, false);
   assert.equal(bad.code, 'edit.child-not-admitted');
   assert.equal(bad.op, 0);
   assert.match(bad.fix, /admits/);
+  assert.equal(relay.up, before, 'what the copy refuses is not sent to the world');
   const good = await god('check', 'batch', JSON.stringify([
     { op: 'place', name: 1, kind: 'room', in: place.id },
     { op: 'place', name: 2, kind: 'lamp', in: 1, at: [0.5, 0, 0.5] },
   ]));
   assert.equal(good.ok, true, JSON.stringify(good));
-  assert.equal(good.kinds, true);
+  assert.deepEqual([good.kinds, good.checked, good.local], [true, true, undefined], JSON.stringify(good));
+  assert.deepEqual(await things(), stood, 'the world was asked, and nothing was made');
   // racks, lane C: a bare link (a creator's joint) is checked on the copy as the world checks it
   const joined = await god('check', 'batch', JSON.stringify([
     { op: 'place', name: 1, kind: 'room', in: place.id },
@@ -433,8 +445,9 @@ test('a creator describes, checks on its copy alone, and builds a room with a th
   const missing = await god('check', 'remove', `${creatorScope}-999`);
   assert.equal(missing.code, 'edit.node-missing');
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(relay.up, before, 'check sent nothing to the world');
-  console.log(`check: 5 checks, ${relay.up - before} bytes sent to the world`);
+  assert.deepEqual(await things(), stood, 'five checks, and nothing changed');
+  const asked = relay.up, planned = await onCopy({ op: 'place', name: 1, kind: 'room', in: place.id });
+  assert.deepEqual([planned.ok, planned.local, relay.up], [true, true, asked], 'a plan asks the copy alone, and sends nothing');
 
   // The edits, one answer each, the receipt naming the minted ids.
   const room = await god('place', 'room', '--in', place.id);
@@ -471,7 +484,7 @@ test('a creator describes, checks on its copy alone, and builds a room with a th
   assert.equal(gone.ok, false);
   assert.equal(gone.code, 'edit.node-missing');
   assert.equal(gone.sent, false);
-  assert.match(gone.fix, /describe/);
+  assert.match(gone.fix, /god search/);
   // Without the kinds text the copy checks only the nodes, and the world's own refusal comes back with the operation
   // that failed and a fix.
   const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
@@ -899,10 +912,13 @@ test('boot-body admission is shared by describe and local checks without revisin
     assert.deepEqual(Object.keys(described.kinds).sort(), Object.keys(original).sort(), 'all full hashes remain unchanged');
     assert.deepEqual(described.kinds[placeKind].admits, ['body', 'souls:room']);
     const before = relay.up;
-    const checked = await god('check', 'place', 'souls:body', '--in', place.id);
+    const checked = await onCopy({ op: 'place', name: 1, kind: 'souls:body', in: place.id });
     assert.equal(checked.ok, true, JSON.stringify(checked));
     assert.equal(checked.kinds, true);
     assert.equal(relay.up, before, 'the boot admission is checked locally without a world request');
+    // this world was booted without that admission: the command gives its refusal, not the copy's yes
+    const asked = await god('check', 'place', 'souls:body', '--in', place.id);
+    assert.deepEqual([asked.ok, asked.code], [false, 'edit.child-not-admitted'], JSON.stringify(asked));
     const copy = new wire.Copy();
     const ops = JSON.stringify([{ op: 'remove', node: place.id }]);
     for (const annotation of ['# souls-boot-body', '# souls-boot-body unknown@pin', `# souls-boot-body ${itemKind}`, `# souls-boot-body ${placeKind} thing`]) {
@@ -937,7 +953,7 @@ test('souls#7412: a thing placed at a kind revision older than the build\'s is c
     const described = await god('describe');
     assert.deepEqual(Object.keys(described.kinds).filter((n) => n.startsWith('souls:place@')), [held], 'one pin, the world\'s');
     assert.ok(['souls:room', 'souls:item'].every((a) => described.kinds[held].admits.includes(a)), 'under the build\'s rules');
-    const checked = await god('check', 'place', 'souls:item', '--in', place.id);
+    const checked = await onCopy({ op: 'place', name: 1, kind: 'souls:item', in: place.id });
     assert.equal(checked.ok, true, JSON.stringify(checked));
   } finally {
     writeFileSync(file, KINDS);
@@ -968,10 +984,7 @@ test('runtime activity projection shares exact pins and boot admissions across d
     for (const [name, kind] of Object.entries(original)) if (name !== placeKind) assert.deepEqual(projected[name], kind);
     const before = relay.up;
     for (const pin of pins) {
-      const checked = await god('check', 'batch', JSON.stringify([
-        { op: 'place', name: 1, kind: pin, in: place.id },
-        { op: 'move', node: 1, at: [1, 0, 1] },
-      ]));
+      const checked = await onCopy({ op: 'place', name: 1, kind: pin, in: place.id }, { op: 'move', node: 1, at: [1, 0, 1] });
       assert.equal(checked.ok, true, JSON.stringify(checked));
     }
     assert.equal(relay.up, before, 'runtime admission checks ask the world nothing');
@@ -1010,7 +1023,7 @@ test('coexisting pinned revisions stay described and checkable by full name', as
     assert.deepEqual(names.sort(), separately.sort(), 'exported revisions keep their original hashes');
     const room = d.nodes.find((n) => n.kind === 'souls:room');
     for (const kind of names) {
-      const check = await god('check', 'place', kind, '--in', room.id);
+      const check = await onCopy({ op: 'place', name: 1, kind, in: room.id });
       assert.equal(check.ok, true, JSON.stringify(check));
       assert.equal(check.kinds, true);
     }
@@ -1026,11 +1039,11 @@ test('coexisting pinned revisions stay described and checkable by full name', as
     assert.equal(r.code, 'edit.kind-unknown', JSON.stringify(r));
     assert.deepEqual(r.choices, halls);
     assert.ok(r.fix.includes(r.choices.join(', ')) && !r.fix.includes('describe'), r.fix);
-    const next = await god('check', 'place', r.choices[0], '--in', room.id);
+    const next = await onCopy({ op: 'place', name: 1, kind: r.choices[0], in: room.id });
     assert.equal(next.ok, true, JSON.stringify(next));
     // a kind pinned twice, as a part of rooms and as a thing (every world of the template has eden:window so): the plain name is the thing's
     writeFileSync(file, KINDS + '{1: "eden:pane", 2: "place"}\n{1: "eden:pane", 2: "thing", 11: ["thing"], 19: "glass"}\n');
-    const pane = await god('check', 'place', 'eden:pane', '--in', room.id);
+    const pane = await onCopy({ op: 'place', name: 1, kind: 'eden:pane', in: room.id });
     assert.equal(pane.ok, true, JSON.stringify(pane));
     writeFileSync(file, KINDS + revisions + '{1: "eden:hall", 2: "thing", 19: "big"}\n{1: "eden:hall", 2: "thing", 19: "small"}\n');
     // #10092: a name no kind has: at most three plain names, and the find that looks for its words

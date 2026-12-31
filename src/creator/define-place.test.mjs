@@ -153,6 +153,19 @@ test('the thing goes under the claim and the build its kind was defined under, b
   assert.ok(claim);
 });
 
+test('soulsimulation/soulsimulation#11610: with --when-clear the thing waits for a Soul on its spot, as `place` does, and the answer says so', async () => {
+  const f = file('w.json', TEXT), sent = [], held = { ok: true, sent: false, held: 4, in_the_way: [{ name: 'Ada' }], within: 3, say: 'held: sent when Ada (at 3, 4) has moved, within 3 min' };
+  const ask = async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: [{ id: '1-1', kind: 'eden:ground@1' }], kinds: {} } : held; };
+  for (const [within, whenClear] of [[[], {}], [['--within', '3'], { within: 3 }]]) {
+    const { req, put } = requestOf(['define', f, '--place', '--at', '3,4', '--when-clear', ...within]);
+    assert.deepEqual([req.whenClear, put.whenClear], [undefined, whenClear], 'the definition itself waits for nobody');
+    const a = await definedAndPlaced({ ok: true, names: { 1: '1-7' }, defines: ['mine:loom@1'] }, put.kind, put.where, (kind, where) => placeAdopted(kind, put.record, where, ask, dir, undefined, { ...put.under, whenClear: put.whenClear }));
+    assert.deepEqual(sent.at(-1).whenClear, whenClear);
+    assert.deepEqual([a.ok, a.held, a.thing, a.definition, a.sent, a.in_the_way[0].name], [true, 4, undefined, '1-7', undefined, 'Ada']);
+    assert.match(a.say, /^mine:loom is defined; the thing itself is held: sent when Ada/);
+  }
+});
+
 test('a record make or adopt kept is defined by the name their answers give it, wherever that is typed', () => {
   const was = process.env.SOULS_HOME, home = join(dir, 'home', '.souls');
   mkdirSync(join(home, 'kinds-own'), { recursive: true });

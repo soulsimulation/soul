@@ -15,9 +15,10 @@ import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { byItself } from '../home/lock.mjs';
 import { soulDay } from '../home/soul-day.mjs';
 import { NO_BROWSER, findPlaywright, globalNodeModules, picture, playwrightRoots, settle, withWorld } from './shoot.mjs';
-import { NOTABLE_MOST, fileOf, momentAddress, momentOf, pageFor, prune, readRecordings, recordingsDir, setRecordings, summaryOf, writeRecordings } from './recordings.mjs';
+import { NOTABLE_MOST, fileOf, momentAddress, momentOf, noteRefusal, pageFor, prune, readRecordings, recordingsDir, setRecordings, summaryOf, writeRecordings } from './recordings.mjs';
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
@@ -54,7 +55,7 @@ export async function filmMoment({ home, soul, record, moment: given = null, pag
   if (exact !== null) Object.assign(moment, { worldUs: exact.worldUs, clock: 'world', body: exact.body });
   const had = index.items.find((r) => r.record === record);
   if (had) return { ok: true, already: true, recording: summaryOf({ ...index, items: [had] }).items[0] };
-  const refuse = (code, detail) => { index.lastRefusal = { code, at: now() }; writeRecordings(soulDir, index); return { ok: false, code, detail }; };
+  const refuse = (code, detail) => { noteRefusal(soulDir, { code, at: now() }); return { ok: false, code, detail }; };
   if (!pw) return refuse('no-browser', NO_BROWSER);
   const address = momentAddress(pageFor(home, moment.world, { page, env }), moment), file = fileOf(record), dir = recordingsDir(soulDir);
   const out = join(dir, file.replace(/\.jpg$/, '.part.jpg'));
@@ -87,11 +88,14 @@ export async function filmMoment({ home, soul, record, moment: given = null, pag
   }
   renameSync(out, join(dir, file));
   const row = { record, at: moment.at, worldUs: moment.worldUs, drawnUs: shot.at, place: moment.place, name: moment.name ?? shot.spot?.name ?? null, file, bytes: statSync(join(dir, file)).size, made: now() };
-  const fresh = readRecordings(soulDir);   // as it is now, with the row
-  fresh.items = [...fresh.items.filter((r) => r.record !== record), row];
-  delete fresh.lastRefusal;
-  const removed = prune(soulDir, fresh, record);
-  writeRecordings(soulDir, fresh);
+  const { fresh, removed } = byItself(soulDir, () => {
+    const fresh = readRecordings(soulDir);   // as it is now, with the row
+    fresh.items = [...fresh.items.filter((r) => r.record !== record), row];
+    delete fresh.lastRefusal;
+    const removed = prune(soulDir, fresh, record);
+    writeRecordings(soulDir, fresh);
+    return { fresh, removed };
+  });
   return { ok: true, recording: summaryOf({ ...fresh, items: [row] }).items[0], removed, clock: moment.clock ?? 'wall', cost };
 }
 

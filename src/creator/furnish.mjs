@@ -41,6 +41,8 @@ const spotsOf = (entry, [w, , d]) => {
   const all = Object.values(entry?.points ?? {}), named = all.filter((q) => q.role === 'stand').map((q) => [q.at_mm[0], q.at_mm[2]]);
   return named.length || !Object.keys(entry?.forms ?? {}).length || !all.some((q) => q.role === 'contact') ? named : [[0, d / 2 + BODY], [w / 2 + BODY, 0], [-w / 2 - BODY, 0], [0, -d / 2 - BODY]];
 };
+/** Where a body gets into each place of `entry` it lies or sits in, [x, z] in its own frame; null of one with none. */
+const intoOf = (entry) => { const at = Object.values(entry?.slots ?? {}).filter((q) => q.admits === 'body').map((q) => entry.points?.[q.stand]?.at_mm).filter(Boolean); return at.length ? at.map((q) => [q[0], q[2]]) : null; };
 /** mm: a body steps up so much, and passes under a step that is so high. */
 const STEP = 220, OVER = 2_050;
 /** mm: the rail round an open well stands on the floor beside it, so thick. */
@@ -241,7 +243,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
     const ways = waysOf(outline, doors.filter((d) => d.level === level), stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).filter((p) => inside(outline, p)));
     /** The recipe item's first pose for a piece of `size` that stays in the room, out of every doorway and the stairs,
      *  clear of every piece and of the room's ways; else why none does. */
-    const fit = (it, size, tries = it.try ?? [[...(it.at ?? [0.5, 0.5]), it.face ?? 's']]) => {
+    const fit = (it, size, tries = it.try ?? [[...(it.at ?? [0.5, 0.5]), it.face ?? 's']], into = null) => {
       let why = 'no pose fits';
       for (const [fx, fz, face = 's'] of tries) {
         const fyaw = FRONT_YAW[face] ?? 0, side = face === 'e' || face === 'w';
@@ -259,10 +261,15 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
         if (mind && lightless(box, size)) { why = 'before a window'; continue; }
         const yaw = fyaw + th, depth = (side ? size[0] : size[2]) / 2 + 300, front = [p[0] + Math.sin(yaw) * depth, p[1] + Math.cos(yaw) * depth];
         if (solid(size)) { const w = ways.ok(taken, box, fronts, front); if (!w.ok) { why = w.why; continue; } }
-        if (mind && solid(size) && !roam.ok(taken, box)) { why = CUT; continue; }
+        if (solid(size) && !roam.ok(taken, box, into ? [into.map((q) => spot(p, yaw, q))] : [])) { why = CUT; continue; }
         return { got: { p, box, yaw: fyaw + th, front }, why };
       }
       return { got: null, why };
+    };
+    /** [`fit`], one of the places a body gets into it from left free; a seat with no such pose stands as before: the world gets a body into it from beside. */
+    const seated = (it, kind, size, tries) => {
+      const entry = entries[plain(kind)], into = intoOf(entry), got = fit(it, size, tries, into);
+      return got.got || !into || Object.values(entry.slots).some((q) => q.posture === 'lie') ? got : fit(it, size, tries);
     };
     const surfaces = (Array.isArray(f.fields?.[14]) ? f.fields[14] : []).map(([, ring]) => ring.map((p) => inFloor(f.id, p.map(Number))));
     const floored = ([a, b, c, d]) => !surfaces.length || [[a, b], [c, b], [c, d], [a, d]].every((p) => surfaces.some((s) => inside(s, p)));
@@ -270,7 +277,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
     // a house of one's own, whose rooms have any shape: a body still gets everywhere, asked with its stairs and the open well above them
     const mind = row !== null, unfloored = (c, body) => surfaces.length > 0 && [0, 1, 2, 3, 4, 5, 6, 7].some((i) => { const q = [c[0] + Math.cos((i * Math.PI) / 4) * (body + RAIL), c[1] + Math.sin((i * Math.PI) / 4) * (body + RAIL)]; return inside(outline, q) && !surfaces.some((s) => inside(s, q)); });
     const under_ = stairs.filter((s) => s.from === level).flatMap((s) => s.low), beside = ([x, z], body) => under_.some(([a, b, w]) => { const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / long, (b[1] - a[1]) / long], t = (x - a[0]) * u[0] + (z - a[1]) * u[1], o = Math.abs((x - a[0]) * u[1] - (z - a[1]) * u[0]); return Math.hypot(Math.max(-t, 0, t - long), Math.max(0, o - w)) < body; });
-    const roam = mind ? roamOf(outline, doors.filter((d) => d.level === level), stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).filter((p) => inside(outline, p)), (c, body) => beside(c, body) || unfloored(c, body)) : null;
+    const roam = roamOf(outline, doors.filter((d) => d.level === level), stairs.flatMap((s) => [...(s.from === level ? [s.foot] : []), ...(s.to === level ? [s.head] : [])]).filter((p) => inside(outline, p)), (c, body) => beside(c, body) || unfloored(c, body));
     const lightless = (box, size) => size[1] > TALL && windows.some((w) => Math.hypot(Math.max(box[0] - w.c[0], 0, w.c[0] - box[2]), Math.max(box[1] - w.c[1], 0, w.c[1] - box[3])) < 300);
     const corners = (p, yaw, size) => [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => spot(p, yaw, [(i * size[0]) / 2, (j * size[2]) / 2]));
     const whole = (p, yaw, size) => corners(p, yaw, size).every((c) => inside(outline, c) && (!surfaces.length || surfaces.some((s) => inside(s, c))));
@@ -346,7 +353,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
       let size = sizeOf(kind);
       if (!size) { dropped.push({ name, why: `no size known for ${plain(kind)}` }); continue; }
       const not = refused.get(name);
-      let { got, why } = not ? { got: null, why: not } : room ? lay(it, kind, size, room) : fit(it, size, tries);
+      let { got, why } = not ? { got: null, why: not } : room ? lay(it, kind, size, room) : seated(it, kind, size, tries);
       // #5006 row 22: a double bed with no pose that leaves room to reach it gives way to a single bed in the same
       // poses; with neither, the bed is dropped saying no bed fits, and why for each. The clearances stay as they are.
       // the table names what else will do where the first is too big
@@ -357,7 +364,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {}, withou
       }
       if (!got && !not && !room && plain(kind) === DOUBLE_BED) {
         const single = kindFor(SINGLE_BED, kinds), small = single && admits(kinds, r.kind, single) ? sizeOf(single) : null;
-        const second = small ? fit(it, small, tries) : null;
+        const second = small ? seated(it, single, small, tries) : null;
         if (second?.got) { instead.push({ name, kind: plain(single), for: plain(kind), why }); kind = single; size = small; got = second.got; }
         else why = `no bed fits: ${plain(kind)} ${why}; ${second ? `${plain(single)} ${second.why}` : 'no single bed among the world\'s kinds'}`;
       }

@@ -1,8 +1,12 @@
 // soulsimulation/soulsimulation#11577: what newer pages draw of a creator's shapes: checked as the page checks it, and written plainer for a world of an older release.
 import { strict as assert } from 'node:assert';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { drawable, kitEntry } from './kit.mjs';
-import { areaOf, drawsWhole, forPage, later, notYetDrawn, plain, slit, wholeWrong, worldSays } from './whole-kit.mjs';
+import { shapesHere } from './souls-god.mjs';
+import { areaOf, drawsWhole, forPage, later, mostHere, mostSaid, notYetDrawn, plain, sizeDrawn, slit, wholeWrong, worldSays } from './whole-kit.mjs';
 
 const sq = (a, o = [0, 0]) => [[-a, -a], [a, -a], [a, a], [-a, a]].map(([x, z]) => [x + o[0], z + o[1]]);
 const ex = (m) => ({ kind: 'extrude', at: [0, 0, 0], h: 0.5, polygon: sq(1), ...m }), lo = (m) => ({ kind: 'loft', at: [0, 0, 0], h: 1, polygon: sq(1), top: sq(0.5), ...m }), bx = (m) => ({ kind: 'box', at: [0, 1, 0], size: [2, 1, 0.1], ...m });
@@ -17,7 +21,7 @@ const cases = {
   planks: [bx({ pattern: 'planks', material: 'wood' })], words: [bx({ faces: [f()] })], 'words on a ball': [{ kind: 'sphere', at: [0, 1, 0], r: 1, faces: [f()] }], 'words and pattern': [bx({ faces: [f({ pattern: 'mosaic' })] })], 'glass': [bx({ faces: [{ pattern: 'stained-glass', palette: ['#aa0000', '#00aa00'] }] })],
   'words too wide': [bx({ faces: [f({ w: 3 })] })], 'words set off': [bx({ faces: [f({ w: 1, h: 0.4, at: [0.4, 0.2] })] })], 'words off the side': [bx({ faces: [f({ w: 1, h: 0.4, at: [0.7, 0.2] })] })], 'words on the thin side': [bx({ faces: [f({ side: 'left' })] })], 'words on the thin side, sharp': [bx({ round: 0, faces: [f({ side: 'left' })] })],
   'words on a turned box': [bx({ size: [0.1, 1, 2], yaw: 1.5708, faces: [f()] })], 'words on a lying extrude': [ex({ faces: [f()] })], 'words on top of an extrude': [ex({ faces: [f({ side: 'top' })] })], 'words on a standing extrude': [ex({ pitch: -1.5708, faces: [f()] })], 'words sized on an extrude': [ex({ faces: [f({ side: 'top', w: 1 })] })],
-  'long line': [bx({ faces: [f({ text: 'x'.repeat(65) })] })], '13 lines': [bx({ faces: [f({ text: Array(13).fill('a') })] })], 'words as a param': [bx({ faces: [f({ text: '$label' })] })], 'price': [bx({ faces: [f({ text: '$5' })] })], 'ink for a pattern': [bx({ faces: [{ pattern: 'mosaic', ink: '#000000' }] })], 'odd key': [bx({ faces: [f({ size: 3 })] })], 'bad ink': [bx({ faces: [f({ ink: 'red' })] })], '7 faces': [bx({ faces: Array(7).fill(f()) })], '33 faces': Array.from({ length: 33 }, () => bx({ faces: [f()] })),
+  'long line': [bx({ faces: [f({ text: 'x'.repeat(65) })] })], '13 lines': [bx({ faces: [f({ text: Array(13).fill('a') })] })], 'words as a param': [bx({ faces: [f({ text: '$label' })] })], 'price': [bx({ faces: [f({ text: '$5' })] })], 'ink for a pattern': [bx({ faces: [{ pattern: 'mosaic', ink: '#000000' }] })], 'odd key': [bx({ faces: [f({ size: 3 })] })], 'bad ink': [bx({ faces: [f({ ink: 'rouge' })] })], '7 faces': [bx({ faces: Array(7).fill(f()) })], '33 faces': Array.from({ length: 33 }, () => bx({ faces: [f()] })),
   '97 boxes': Array.from({ length: 97 }, () => bx()), '512 boxes': Array.from({ length: 512 }, () => bx()), '100 rboxes of many': Array.from({ length: 100 }, () => ({ ...bx(), kind: 'rbox', segments: 8 })), 'flat box with a hole beside': [ex({ holes: [sq(0.3)] }), bx({ size: [1, 0, 1] })], 'scale 0': [lo({ scale: [1, 0, 1] })], 'two pivots': [lo({ role: 'lid', pivot: [0, 0, 0] }), bx({ role: 'lid', pivot: [0, 1, 0] })], 'two wheels': [lo({ role: 'wheel', pivot: [0, 0, 0] }), bx({ role: 'wheel', pivot: [0, 1, 0] })],
 };
 /** Those the page's own rules refuse (`validateKit`, packages/generators/src/kit.ts), and then draw as one box. Each case was put to both;
@@ -55,6 +59,17 @@ test('what only newer pages draw is known by name; the rest needs no question', 
 test('a world tells by its release whether its page draws it all', () => {
   for (const [release, whole] of [['0.203', true], ['0.203.1', true], ['0.210', true], ['1.0', true], ['0.202', false], ['0.201', false], ['0.99', false], [null, false]]) assert.equal(drawsWhole({ release }), whole, String(release));
   assert.equal(drawsWhole(null), false, 'one that did not answer');
+});
+
+test('soulsimulation/soulsimulation#11544: another size is sent only where the page draws it; a world that names no release is told of', async () => {
+  const said = [], ask = (req, release) => sizeDrawn(req, { world: async () => ({ release }), say: (t) => said.push(t) }), size = { op: 'edit', world: { verb: 'select', ids: 'a-1', size: '2' } };
+  for (const r of ['0.205.0', '0.206', '1.0']) assert.equal(await ask(size, r), undefined, r);
+  for (const op of ['edit', 'check']) await assert.rejects(ask({ ...size, op }, '0.204.0'), (e) => e.code === 'select.size-not-drawn' && /runs release 0\.204\.0, .*nothing was changed; from 0\.205 on/.test(e.message));
+  assert.deepEqual(said, []);
+  await ask(size); await sizeDrawn(size, { world: async () => { throw new Error('no answer'); }, say: (t) => said.push(t) });
+  assert.equal(said.length, 2); assert.match(said[0], /did not say its release.*before 0\.205/);
+  // nobody is asked for anything else
+  await sizeDrawn({ op: 'edit', world: { verb: 'select', turn: '5' } }, { world: () => assert.fail('asked'), say: assert.fail });
 });
 
 test('an outline with holes becomes one outline of the same area', () => {
@@ -122,6 +137,29 @@ test('a world is asked once; one that names no release, or does not answer, is n
   const unnamed = { world: worldSays(async () => ({ world: { release: null, protocol: 2 } })), say: () => {} }, define = (shapes) => ({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(kept(shapes)) }] });
   await assert.rejects(forPage(define(cases['97 boxes']), unnamed), (e) => e.code === 'kind.not-drawn' && /^This world did not say its release, .* at most 96/.test(e.message));
   assert.equal(JSON.parse((await forPage(define(cases.loft), unnamed)).ops[0].entry).geometry.parts.length, 6);
+});
+
+// 29 Dec 2026: a house of 279 shapes was refused at 96 in a world that named no release, and each answer went on to say 512.
+test('soulsimulation/soulsimulation#12143: an answer names how many shapes a thing has in this world', () => {
+  const text = '3 written, 90 sent, every repeat written out (a thing has 512 at most); 2 boxes are stones';
+  assert.equal(mostSaid(text, { release: '0.205' }), text);
+  assert.equal(mostSaid(text, { release: '0.202' }), '3 written, 90 sent, every repeat written out (This world runs release 0.202: count on 96 shapes in a thing at most); 2 boxes are stones');
+  assert.match(mostSaid(text, null), /written out \(This world did not say its release, .*: count on 96 shapes in a thing at most; a page from after 0\.202 draws 512\); 2 boxes/);
+  assert.equal(mostHere({ release: '0.205' }, 512), 'This world runs release 0.205: a thing has 512 shapes at most');
+});
+
+test('soulsimulation/soulsimulation#12143: `help shapes` ends with this world\'s number; for a home of no world or several, and a world that is away, with nothing', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-shapes-')), put = (name, v) => writeFileSync(join(home, name), JSON.stringify(v), { mode: 0o600 });
+  const asked = [], says = (release) => async (site) => { asked.push(String(site)); return { world: { release } }; }, token = 'made-up', seat = `c_${'a'.repeat(32)}-1`;
+  assert.equal(await shapesHere(home, says('0.205')), '');
+  put('config.json', { worlds: { yard: { url: 'https://yard.test/w/yard' }, pond: { url: 'https://pond.test/w/pond' } } });
+  put('credentials.json', { souls: { [seat]: { yard: { token } } } });
+  assert.equal(await shapesHere(home, says('0.205')), '\nThis world runs release 0.205: a thing has 512 shapes at most.\n');
+  assert.equal(await shapesHere(home, says('0.202')), '\nThis world runs release 0.202: count on 96 shapes in a thing at most.\n');
+  assert.ok(asked.length === 2 && asked.every((s) => new URL(s).origin === 'https://yard.test'), asked.join(' '));
+  assert.equal(await shapesHere(home, async () => { throw new Error('away'); }), '');
+  put('credentials.json', { souls: { [seat]: { yard: { token }, pond: { token } } } });
+  assert.equal(await shapesHere(home, says('0.205')), '');
 });
 
 test('words that would stand on the edge of a turned box are refused with the side that is its broad one', () => {

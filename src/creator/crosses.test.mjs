@@ -144,3 +144,29 @@ test('the nearest clear ground outside for a thing in a room, however it is turn
   assert.ok(Math.abs(twice.at[0] + 35) >= 3.9 + 2 * half - 0.05 || Math.abs(twice.at[1] - 40) >= 3.9 + 2 * half - 0.05, `${twice.at} has room for it at twice its size`);
   assert.equal(clearOutside(undefined, 'r-1', [0, 0, 0], { plan, entryOf, open: () => true }), null, 'a thing with no shape');
 });
+
+test('soulsimulation/soulsimulation#12090: a house on a way people walk through is told apart from one at the end of its own path', () => {
+  const KIND = { geometry: { bounds_mm: [10_000, 6000, 6000] }, building: { floors: [{ y: 0, polygon: [[-5000, -3000], [5000, -3000], [5000, 3000], [-5000, 3000]] }] } };
+  const path = (id, line) => ({ id, name: id, kind: 'eden:footpath@1', parent: 'g', pos: at(0, 0), line, width: 1400 });
+  const cut = (paths, x, z, more = {}, kind = KIND) => crosses([{ op: 'place', name: 1, kind: 'eden:cottage', in: 'g', at: at(x, z), ...more.op }], { ground: 'g', entryOf: () => kind, rowOf: () => null, space: () => copySpace(structuredClone([land[0], ...paths])), ...more }).cut;
+  const long = path('long', [[-60_000, 0], [0, 0], [60_000, 0]]);
+  const [c] = cut([long], 0, 1);
+  assert.deepEqual([c.name, c.ways], [1, [{ id: 'long', name: 'long' }]]);
+  assert.ok(c.nearest.distance > 0 && c.nearest.distance < 6, JSON.stringify(c.nearest));
+  assert.deepEqual(cut([long], 0, 3.5), [], 'along its side: 0.2 m of it under the wall');
+  assert.deepEqual(cut([long], 0, 1, { op: { yaw: 90_000 } }).length, 1);
+  assert.deepEqual(cut([path('to-the-door', [[0, 0], [0, 20_000]])], 0, 1), [], 'a path that ends there leads to it');
+  // its wall (z -3 of its middle) from 0.5 m before the path's end to 2 m past it, and turned round
+  for (const by of [-0.5, -0.4, -0.2, 0, 0.2, 0.3, 0.5, 2]) for (const yaw of [0, 180_000]) assert.deepEqual(cut([path('up-to-it', [[0, 0], [0, -20_000]])], 0, 3 - by, { op: { yaw } }), [], `${by} m past the end`);
+  // two of its own that meet at the door, wherever it goes along them
+  const two = [path('a', [[0, 0], [0, 20_000]]), path('b', [[0, 0], [-20_000, -9000]])];
+  for (const z of [-3, 0, 2, 5]) assert.deepEqual(cut(two, 0, z, { leads: ['a', 'b'] }), []);
+  // the fork of 29 Dec 2026: three ways that each end under the house
+  const fork = [path('a', [[0, 0], [0, 20_000]]), path('b', [[0, 0], [-20_000, -9000]]), path('c', [[20_000, -9000], [0, 0]])];
+  assert.deepEqual(cut(fork, 0, 1)[0].ways.map((w) => w.id), ['a', 'b', 'c']);
+  assert.deepEqual(cut(fork.slice(0, 2), 0, 1, { leads: ['b'] }), [], 'one that led to it before is no way of others');
+  // past the ones an answer names, a house on a way is still told apart
+  const row = crosses(Array.from({ length: NAMED_MOST + 2 }, (_, k) => ({ op: 'place', name: k + 1, kind: 'eden:cottage', in: 'g', at: at(k * 11 - 50, 1) })), { ground: 'g', entryOf: () => KIND, rowOf: () => null, space: () => copySpace(structuredClone([land[0], long])) });
+  assert.deepEqual([row.things.length, row.more, row.cut.length], [NAMED_MOST, 2, NAMED_MOST + 2]);
+  assert.deepEqual(cut([long], 0, 1, {}, { geometry: KIND.geometry }), [], 'a statue or a stage may be meant to stand there');
+});

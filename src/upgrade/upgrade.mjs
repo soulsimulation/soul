@@ -28,6 +28,7 @@ import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownerOnly } from '../away/owner.mjs';
+import { byItself } from '../home/lock.mjs';
 import { CREDENTIALS, Refused, findHome, folderOf, soulRowsOf } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
 import { mustKeep } from '../home/keeps.mjs';
@@ -170,7 +171,8 @@ function recentRefusal(home, old, now) {
 const waitingOf = (old, r) => ({ formerly: old, refused: r.code, since: new Date(r.at).toISOString(), say: refusedSay(r.code) });
 
 /** One Soul's crossing, all synchronous so two answers in one process never interleave their writes. */
-function keep(home, soul, { token, grant }, gateway) {
+const keep = (home, soul, got, gateway) => byItself(home, () => keeping(home, soul, got, gateway), { anyway: true });
+function keeping(home, soul, { token, grant }, gateway) {
   const now = localId(grant), configFile = join(home, 'config.json'), credFile = join(home, CREDENTIALS);
   if (!existsSync(join(home, BEFORE))) put(join(home, BEFORE), readFileSync(configFile), 0o600);
   const creds = credentialsOf(home);
@@ -203,7 +205,8 @@ function move(home, from, to) {
 }
 
 /** After a rollback, the parked new tokens come back with no approval. */
-function restoreParked(home, souls, addresses) {
+const restoreParked = (home, souls, addresses) => byItself(home, () => restoring(home, souls, addresses));
+function restoring(home, souls, addresses) {
   const record = recordOf(home), creds = credentialsOf(home), came = [];
   for (const s of souls) {
     const now = record.souls[s.old];
@@ -254,7 +257,8 @@ export async function upgradeHome({ home, device = hostname().slice(0, 64), labe
  * `upgrade --rollback`: today's client again, as the last upgrade found it. Refused when the home keeps no previous
  * client. The client left is skipped by today's `upgrade` until a world serves a newer one, as today's rollback does.
  */
-export function rollbackHome(home, { running } = {}) {
+export const rollbackHome = (home, options) => byItself(home, () => rollingBack(home, options));
+function rollingBack(home, { running } = {}) {
   const configFile = join(home, 'config.json'), config = readJson(configFile), prev = config.previousClient;
   const kept = prev ? join(home, 'bin', `eden-${prev}.mjs`) : null;
   if (!kept || !existsSync(kept)) throw new Refused('nothing-to-roll-back', 'this home keeps no previous client');

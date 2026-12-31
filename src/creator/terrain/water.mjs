@@ -38,7 +38,8 @@ function raisedOf(hill, words) {
   const flags = {}, other = [], how = `a ${hill} is raised ground, which Souls walk up: ${hillCommand(hill)}, or --path '[[x,z],[x,z]]' for a ridge`;
   for (let i = 0; i < words.length; i++) {
     const w = String(words[i]), f = w.slice(2), next = words[i + 1], has = next !== undefined && !String(next).startsWith('--');
-    if (w.startsWith('--') && HILL_TAKES.includes(f) && has) flags[f] = words[++i];
+    if (w === '--exact') flags.exact = true;
+    else if (w.startsWith('--') && HILL_TAKES.includes(f) && has) flags[f] = words[++i];
     else { other.push(w); if (w.startsWith('--') && has) i++; }
   }
   if (other.length) throw refused('place.hill', `${how}; it takes ${HILL_TAKES.map((f) => `--${f}`).join(', ')}, not ${other.join(' ')}`);
@@ -63,7 +64,7 @@ export function waterOf(words) {
     const w = String(words[i]);
     if (!w.startsWith('--')) { plain.push(w); continue; }
     const f = w.slice(2), next = words[i + 1], has = next !== undefined && !String(next).startsWith('--');
-    if (f === 'flood') flags.flood = true;
+    if (f === 'flood' || (f === 'exact' && known(plain[0] ?? words[first])?.land !== 'bridge')) flags[f] = true;
     else if (TAKES.includes(f) && has) flags[f] = words[++i];
     else { other.push(w); if (has) i++; }
   }

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -36,12 +37,12 @@ function run(path, args, ready) {
 async function waitFor(f, ms = 30_000) {
   for (const until = Date.now() + ms; ;) { const v = await f(); if (v) return v; if (Date.now() > until) throw new Error(`timed out: ${f}`); await sleep(100); }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'god' : home.split('/').at(-2)} ${args.join(' ')}\n${last.slice(0, 1500)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -68,7 +69,7 @@ before(async () => {
   const godHome = homeFor('god', `c_${creator}`, godToken, url);
   daemons.push(runtimeOf(godHome, `c_${creator}`)); god = (...a) => cli(GOD, godHome, a);
   for (const f of [wren, god]) f('status');
-  for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (const rt of daemons) await ready(rt);
   wren('act', 'life:join'); await waitFor(() => wren('status').body);
   const ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id, made = (o) => { assert.equal(o.ok, true, JSON.stringify(o)); return Object.values(o.names)[0]; };
   const cafe = made(god('place', 'eden:counter', '--in', ground, '--at', '12,0,5', '--title', 'cafe counter'));

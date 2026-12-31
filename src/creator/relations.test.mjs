@@ -243,9 +243,10 @@ test('soulsimulation/soulsimulation#10091: --on a thing with no places of its ow
   world.kinds['r2:desk@00'] = { admits: ['thing'], slots: { 1: ['thing'] } }; // a body's place, as the world lists it
   const of = (...a) => { const r = requestOf(a); return resolve(r.req, r.relation, world); };
   const got = of('place', 'lamp', '--on', 'a-3');
-  assert.deepEqual(got.ops[0], { op: 'place', name: 1, kind: 'lamp', in: 'a-3', at: [0, 760, 0] });
+  assert.deepEqual(got.ops[0], { op: 'place', name: 1, kind: 'lamp', in: 'a-3', at: [0, 760, 0], support: { which: 1, node: 'a-3', height: 0 } }, 'resting on the desk, so the world leaves it at that height');
   assert.deepEqual(got.chose, { on: 'a-3', at: [0, 0.76, 0], top_m: 0.76 });
   assert.deepEqual(of('place', 'lamp', '--on', 'a-3', '--at', '0.4,0').ops[0].at, [400, 760, 0], 'a spot on it as asked, at its top');
+  assert.throws(() => of('place', 'lamp', '--on', 'a-3', '--at', '1.4,0'), (e) => e.code === 'on.beside-top' && e.nearest[0] <= 0.65, 'none hangs beside it');
   world.nodes.push({ id: 'a-5', kind: 'r2:lamp@00', parent: 'a-3', at: [0, 760, 0] });
   const next = of('place', 'lamp', '--on', 'a-3').ops[0].at;
   assert.ok(Math.max(Math.abs(next[0]), Math.abs(next[2])) >= 200, `beside the lamp that stands there: ${next}`);

@@ -36,8 +36,9 @@ export const KINDS = { clear: [10, 0, 10], cloudy: [75, 0, 20], rain: [90, 60, 3
  *  soulsimulation's `content/sky/palettes.json`, where a test asks that of each; soulsimulation/soulsimulation#11318). */
 export const PALETTES = [...SKY_LIST];
 /** Names that mean an hour, and the hour each is: a real-time world's sun rises near 06:00 and sets near 18:00 all
- *  year. Some were palettes once, and drew no colour. */
-export const SKY_HOURS = { dawn: '06:00', sunrise: '06:15', morning: '08:00', noon: '12:00', day: '14:00', 'golden-hour': '17:15', sunset: '18:00', dusk: '18:45', evening: '18:45', twilight: '19:00', night: '22:00', midnight: '00:00' };
+ *  year (`skyHour` has the day's own quarter of an hour). `sunrise` and `sunset` are the low sun with its long shadows:
+ *  with the sun on the horizon the land is dark already. Some were palettes once, and drew no colour. */
+export const SKY_HOURS = { dawn: '06:00', sunrise: '06:25', morning: '08:00', noon: '12:00', day: '14:00', 'golden-hour': '17:15', sunset: '17:35', dusk: '18:45', evening: '18:45', twilight: '19:00', night: '22:00', midnight: '00:00' };
 /** The open ground's palette (`replica::ground_palette::F_GROUND_PALETTE`), `souls:<name>`, and the names: the one list
  *  the world checks a set by and the page draws (carried from soulsimulation's `content/ground/palettes.json`). */
 export const GROUND_PALETTE = 103;
@@ -100,7 +101,7 @@ const level = (v, name) => {
   // `60%` and `60` are 0.6; between 1 and 2 nothing says which was meant
   const said = String(v).trim().toLowerCase(), m = /^(\d+(?:\.\d+)?)\s*(%|percent)?$/.exec(said), n = m ? Number(m[1]) : NaN;
   const x = Object.hasOwn(STRONG, said) ? STRONG[said] : m && (m[2] || n >= 2) ? n / 100 : Number(v);
-  return Number.isFinite(x) && x >= 0 && x <= 1 ? Math.round(x * 100) : no('weather.level', `--${name} is 0 to 1, not ${v}`);
+  return Number.isFinite(x) && x >= 0 && x <= 1 ? Math.round(x * 100) : no('weather.level', `--${name} is 0 to 1, or 2 to 100 for per cent, not ${v}`);
 };
 
 /** The sets a weather makes, at world time `now` (µs), on `world`; or a refusal. */
@@ -168,30 +169,42 @@ export function groundOps(ground, a) {
   return { ops: [{ op: 'set', node: ground.id, field: GROUND_PALETTE, value: `souls:${p}` }, ...colours], says: `the ground is ${p}${own ? `, with ${own.says}` : ''}` };
 }
 
+/** What goes by the sun, not by the clock. */
+const BY_THE_SUN = new Set(['dawn', 'sunrise', 'golden-hour', 'sunset', 'dusk', 'twilight']);
+/** How far the sun is ahead of the clock on the day of `civil` (µs, the world's local time), min: up to a quarter of an hour, as the page's sun has it. */
+export const sunAhead = (civil) => { const d = new Date(civil / 1000), day = (d.getTime() - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000, b = ((day - 80) * 2 * Math.PI) / 365; return 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b); };
+/** The hour `name` is (`SKY_HOURS`) in the world on its own day at world time `now`; without its calendar the year's middle. */
+export function skyHour(name, world, now) {
+  const civil = BY_THE_SUN.has(name) && Number(world?.fields?.get(SKY.DAY_S)) === 86_400 ? civilOf(world, now) : null, [h, m] = SKY_HOURS[name].split(':').map(Number);
+  return civil === null ? SKY_HOURS[name] : clockSaid((h * 60 + m - Math.round(sunAhead(civil))) * MINUTE_US);
+}
+
 /** The set a staged hour makes (`replica::sky::F_SKY_HOUR`): µs after local midnight the page draws the sky at, or
  *  `souls:live` for the world's own time; or a refusal. Display only: nothing in the world reads it. */
-export function hourOps(world, a) {
+export function hourOps(world, a, now = null) {
   if (!world) return no('time.no-sky', 'this world\'s node has no sky');
   if (a.speed !== undefined || a.pause !== undefined) return no('time.never-stops', 'world time never stops or changes speed: stage the hour shown with time <HH:MM>');
-  const asked = String(a.hour ?? '').trim().toLowerCase(), h = Object.hasOwn(SKY_HOURS, asked) ? SKY_HOURS[asked] : ['now', 'real'].includes(asked) ? 'live' : hourOf(asked, { alone: true }) ?? asked;
+  const asked = String(a.hour ?? '').trim().toLowerCase(), h = Object.hasOwn(SKY_HOURS, asked) ? skyHour(asked, world, now) : ['now', 'real'].includes(asked) ? 'live' : hourOf(asked, { alone: true }) ?? asked;
   if (h === 'live') return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: 'souls:live' }], says: 'the sky shows the world\'s own time' };
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h)) return no('time.form', `time <HH:MM | live>, not ${h || 'nothing'}`);
   const us = (Number(h.slice(0, 2)) * 60 + Number(h.slice(3))) * MINUTE_US;
   // soulsimulation/soulsimulation#11318: a world may still have an hour's name for a palette, by which a page lights its lamps
   const old = /^souls:(night|midnight|dusk|dawn|twilight|sunset)$/.exec(String(world.fields?.get(SKY.PALETTE) ?? ''))?.[1];
-  return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: us }], says: `the sky is shown at ${h}, and stays there until time live; the world's clock is unchanged${old ? `. Its sky palette is still ${old}, which keeps its lamps lit by day: sky --palette clear-day puts them out` : ''}` };
+  return { ops: [{ op: 'set', node: world.id, field: SKY.HOUR, value: us }], says: `the sky is shown at ${h}${asked === 'sunset' ? ', the sun low' : ''}, and stays there until time live; the world's clock is unchanged${old ? `. Its sky palette is still ${old}, which keeps its lamps lit by day: sky --palette clear-day puts them out` : ''}` };
 }
 
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 
 const clockSaid = (us) => { const m = Math.floor(us / MINUTE_US); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-/** The world's own hour at world time `now` (`replica::sky`: civil µs = origin + world µs · 86,400 / day length, and the offset in force); null where its calendar is not held. */
-function ownHour(world, now) {
+/** The world's local time at world time `now`, µs (`replica::sky`: civil µs = origin + world µs · 86,400 / day length, and the offset in force); null where its calendar is not held. */
+function civilOf(world, now) {
   const [day, origin, offsets] = [SKY.DAY_S, SKY.ORIGIN, SKY.OFFSETS].map((k) => world.fields.get(k));
   if (!Number(day) || origin === undefined || now === null || now === undefined) return null;
-  const offset = (Array.isArray(offsets) ? offsets : []).filter(([from]) => num(from) <= now).at(-1)?.[1] ?? 0, civil = Number(origin) + (now * 86_400) / Number(day) + Number(offset), DAY = 86_400_000_000;
-  return clockSaid(((civil % DAY) + DAY) % DAY);
+  const offset = (Array.isArray(offsets) ? offsets : []).filter(([from]) => num(from) <= now).at(-1)?.[1] ?? 0, civil = Number(origin) + (now * 86_400) / Number(day) + Number(offset);
+  return civil;
 }
+/** The world's own hour at world time `now`; null where its calendar is not held. */
+function ownHour(world, now) { const civil = civilOf(world, now), DAY = 86_400_000_000; return civil === null ? null : clockSaid(((civil % DAY) + DAY) % DAY); }
 const bare = (v) => String(v ?? '').replace(/^souls:/, '');
 /** #11607: how it is now, for a verb of the sky or the ground given alone: `{ now: true, says, ... }`; null where the verb asks for something. */
 function asItIs(found, w, now) {
@@ -286,13 +299,13 @@ export function worldOps(copy, w, now, spotOf) {
   const found = worldOf(copy), as = asItIs(found, w, now);
   if (as) return as;
   // `sky sunset` means the hour: the sky at it, for everybody who watches, as `time` shows it
-  const hour = w.verb === 'sky' && w.sun === undefined ? SKY_HOURS[String(w.palette ?? '').toLowerCase().replace(/^souls:/, '')] : undefined;
-  if (hour) { const t = hourOps(found.world, { hour }); return t.ok === false ? t : { ...t, says: `${w.palette} is an hour: ${t.says}` }; }
+  const name = String(w.palette ?? '').toLowerCase().replace(/^souls:/, ''), hour = w.verb === 'sky' && w.sun === undefined && Object.hasOwn(SKY_HOURS, name) ? name : undefined;
+  if (hour) { const t = hourOps(found.world, { hour }, now); return t.ok === false ? t : { ...t, says: `${w.palette} is an hour: ${t.says}` }; }
   if (w.verb === 'weather') return weatherOps(found.world, w, now);
   if (w.verb === 'sky') return skyOps(found.world, w);
   if (w.verb === 'ground') return groundOps(found.ground, w);
   if (w.verb === 'strike') return strikeOps(found, w, now, spotOf);
-  if (w.verb === 'time') return hourOps(found.world, w);
+  if (w.verb === 'time') return hourOps(found.world, w, now);
   if (w.verb === 'arrival') return arrivalOps(found, w);
   return no('edit.batch', `weather, sky, ground, strike, time or arrival, not ${w.verb}`);
 }

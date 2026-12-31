@@ -4,7 +4,7 @@
 //   god make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n]
 //       [--colour '#rrggbb' | <part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...]
 //       [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]
-//   god check make ... (or --dry-run): its size and parts, nothing made
+//   god check make ... (or --dry-run): its size and parts, and what the world would refuse of it; nothing made
 //
 // - **What it is like** gives everything: its shapes, colours, places, forms, state and words. Nothing of it is written
 //   by hand here, so what Souls do with the one they do with the other. `--like <id>` is a thing that stands there: its
@@ -35,7 +35,7 @@ import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n] [--colour '#rrggbb'|<part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...] [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]";
+const HOW = "make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n] [--colour '#rrggbb'|<part>=#rrggbb ...] [--without <part> ...] [--with <kind>[@x,y,z[,degrees]] ...] [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) [--through] | --instead <id>]";
 /** A kind this home has not, with the closest it has (`near`, a function of the words). */
 const unknown = (kind, near) => refused('make.unknown-kind', `no kind ${kind} in this home's library`, { near: near?.(String(kind).split(':').pop().replaceAll('_', ' ')) ?? [] });
 const NOT_OWN = new Set(['eden', 'souls']);
@@ -73,7 +73,7 @@ export function makeOf(words) {
     if (!name || ![3, 4].includes(n.length) || !n.every(Number.isFinite)) throw usage('--with <kind>[@x,y,z[,degrees]]: metres in the new kind\'s frame, y up from the ground; with no spot, on its top');
     return { kind: name, at: n.slice(0, 3).map((v) => Math.round(v * 1000)), yaw: Math.round((n[3] ?? 0) * 1000) };
   });
-  const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), dry = flag('--dry-run') >= 0;
+  const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), through = flag('--through') >= 0, dry = flag('--dry-run') >= 0;
   if (args.length && kind && like) throw usage(`make does not take ${args[0]}${/^--(facing|yaw|turn)$/.test(args[0]) ? ', and nothing was made: leave it out, and once it stands `move <id> --facing <id|n|e|s|w>` turns it' : ''}. ${HOW}`);
   if (args.length || !kind || !like) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
@@ -81,7 +81,7 @@ export function makeOf(words) {
   if (NOT_OWN.has(m[1])) throw refused('make.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
   if (seats !== undefined && !(/^\d+$/.test(seats) && Number(seats) >= 1 && Number(seats) <= 40)) throw usage(`--seats is 1 to 40, not ${seats}`);
   if (instead !== undefined && (p >= 0 || near !== undefined || at !== undefined)) throw usage(`--instead puts it where that thing stands: no --place with it. ${HOW}`);
-  if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
+  if (p < 0 && (near !== undefined || at !== undefined || through)) throw usage(`--at, --near and --through go with --place: ${HOW}`);
   if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
   let place;
   if (at !== undefined) {
@@ -89,6 +89,7 @@ export function makeOf(words) {
     if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
     place = { at: xz };
   } else if (near !== undefined) place = { near };
+  if (through) place.through = true;
   return { kind, like, size, ...(seats !== undefined ? { seats: Number(seats) } : {}), colours, without, added, aliases, ...(card ? { card } : {}), ...(place ? { place } : {}), ...(instead ? { instead } : {}), ...(dry ? { dry } : {}) };
 }
 
@@ -137,6 +138,12 @@ export function sized(s, by, whole) {
 /** Places whose measures only their own size fits: hand holds, a game's board, a row laid out by the world. */
 const FIXED = ['holds_mm', 'grips_mm', 'board_mm', 'hands_at', 'arrange'];
 const WHOLES = ['building', 'vehicle', 'ride', 'roams', 'crew'];
+/** How to go on where the world takes no record of a creator's with this section of the library's. It says so itself, so one it takes some day is made. */
+const WAYS_ON = [
+  ['ride', "it carries people round, which no kind of your own does yet. Place the library's own as it is, or draw one that moves and has a seat for while it rests (help movements)"],
+  ['building', "place the library's own as it is, or draw a house of your own (help houses)"],
+  ['vehicle', "place the library's own as it is; one of your own stands where it is put"],
+];
 /** The record `e` in the size `want` mm [w, h, d]. */
 function resized(e, want) {
   const whole = e.geometry?.bounds_mm;
@@ -144,7 +151,7 @@ function resized(e, want) {
   const by = want.map((v, k) => v / whole[k]);
   if (by.every((f) => f === 1)) return e;
   const fixed = [...WHOLES.filter((k) => e[k] !== undefined), ...['stairs', 'ladders'].filter((k) => e.geometry[k] !== undefined), ...(Object.values(e.slots ?? {}).some((s) => FIXED.some((k) => s[k] !== undefined)) ? ['places for hands'] : [])];
-  if (fixed.length) throw refused('make.size-fixed', `${plainOf(e.kind)} keeps its size: its ${fixed.join(' and ')} would no longer fit it; its colours and name can change`);
+  if (fixed.length) throw refused('make.size-fixed', `${plainOf(e.kind)} keeps its size: its ${fixed.join(' and ')} would no longer fit it${WAYS_ON.some(([k]) => e[k] !== undefined) ? '' : '; its colours and name can change'}`);
   const at = (p) => p.map((v, k) => round(v * by[k]));
   // beside it, the distance from its edge is kept
   const beside = (p) => p.map((v, k) => { const half = whole[k] / 2; return k !== 1 && Math.abs(v) > half ? round(Math.sign(v) * (half * by[k] + Math.abs(v) - half)) : round(v * by[k]); });
@@ -259,6 +266,7 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
     throw refused('make.no-shape', `${plainOf(like.kind)} is drawn from a model of your own, and make changes shapes only. In another size: god adopt <its file> --name ${a.kind} --height ${by ? round(was[1] * by) / 1000 : '<metres>'}${used ? ' --like <the same kind as before>, or nobody can use it' : ''}`);
   }
   if (!shapesOf(e).length) throw refused('make.no-shape', `${plainOf(like.kind)} has no shapes of its own to change (it is drawn from a model, or not at all): find <words> names others`);
+  if (!e.geometry?.bounds_mm) throw refused('make.no-size', `${plainOf(like.kind)} has no size of its own, so none is made like it: place it as it is`);
   // a colour a thing was given that its kind has no part for shows nowhere: left out
   const kept = Object.entries(tint).filter(([p]) => (p === '*' ? painted(e, tint[p]) : Object.keys(paletteOf(e)).some((k) => k.toLowerCase() === p))).map(([p, c]) => [p === '*' ? '' : p, c]);
   const given = [a.size.width, a.size.height, a.size.depth], was = like.geometry?.bounds_mm;
@@ -333,12 +341,19 @@ export function withFullNames(record, full) {
 
 // ---------------------------------------------------------------- the verb
 
-/** The edit that puts a thing of `kind` where `id` stands, turned as it is, with its words and state, and takes `id` away. */
-export async function insteadOps(id, kind, record, ask, entries = {}) {
+/** `send({ ops, read })`, the edit that puts a thing of `kind` where `id` stands, turned as it is, with its words and state, and takes
+ *  `id` away. The words and state are read before; when somebody changed the thing since, they are read again. */
+export async function sendInstead(id, kind, record, ask, entries, send) {
+  for (let k = 1; ; k++) {
+    const a = await send(await insteadOps(id, kind, record, ask, entries));
+    if (a?.code !== 'edit.stale' || k === 3) return a;
+  }
+}
+async function insteadOps(id, kind, record, ask, entries = {}) {
   const world = await exported(ask), n = world.nodes?.find((x) => x.id === String(id));
   if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
   const { ops } = reparentOps({ node: id, into: n.parent, as: kind }, world, { ...entries, [kind]: record });
-  return ops;
+  return { ops, read: world.at };
 }
 
 /** The copy as an export of it says it, by a file of its own that is gone after. */
@@ -351,6 +366,8 @@ export async function exported(ask) {
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
+/** The name of the kind in an edit that is only checked: none its place takes. */
+const DEFINED = 1000;
 /** Millimetres as metres, as a command takes them. */
 const inM = (mm) => Math.round(mm) / 1000, SAID_MOST = 6;
 /**
@@ -384,7 +401,7 @@ function nextName(kind, names) {
 /**
  * `make`, in order: the kind it is like found and its record written (a refusal stops here, nothing sent), saved,
  * defined, placed when asked. `io`: `ask`, `library()` (the home's kinds and the creator's own, a list), `place`
- * (`(kind, record, where) => answer`) and `instead` (`(id, kind, record) => answer`).
+ * (`(kind, record, where, ask, under) => answer`) and `instead` (`(id, kind, record, ask, under) => answer`), `under` what goes over their request.
  */
 export async function runMake(a, { home, ask, library, place, instead, near }) {
   const all = await library(), other = (name) => kindNamed(all, name);
@@ -409,18 +426,34 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
     const slots = Object.values(record.slots ?? {}), old = other(nodes.find((x) => String(x.id) === String(a.instead))?.kind ?? '')?.geometry?.bounds_mm?.[1], no = notNow(a.instead, nodes, old ? record.geometry.bounds_mm[1] / old : 1, slots.every((x) => x?.admits === 'thing') ? slots.length : 0);
     if (no) throw no;
   }
-  if (a.dry) return { ok: true, sent: false, ...said, note: 'nothing was made: the same without check makes it' };
-  const file = ownRecord(home, a.kind), was = existsSync(file) ? readFileSync(file) : null;
-  mkdirSync(join(home, 'kinds-own'), { recursive: true });
-  writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
-  const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  const file = ownRecord(home, a.kind), was = existsSync(file) ? readFileSync(file) : null, entry = JSON.stringify(record);
+  if (!a.dry) {
+    mkdirSync(join(home, 'kinds-own'), { recursive: true });
+    writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
+  }
+  // soulsimulation/soulsimulation#12143: `check` asks the world what the define asks, so it says what that would be told
+  const defined = await ask(a.dry ? { op: 'check', sure: true, ops: [{ op: 'define', name: 1, entry }] } : { op: 'edit', ops: [{ op: 'define', name: 1, entry }] });
   if (defined.ok === false && defined.code === 'kind.invalid' && ANOTHER.test(defined.detail ?? '')) {
-    if (was) writeFileSync(file, was); else rmSync(file, { force: true }); // what stands under the name is what the file says
+    if (a.dry || readFileSync(file, 'utf8') !== JSON.stringify(record, null, 2) + '\n'); else if (was) writeFileSync(file, was); else rmSync(file, { force: true }); // what stands under the name is what the file says; not where another has written it since
     const name = nextName(a.kind, [...Object.keys(kinds ?? {}), ...all.map((e) => e.kind)]);
     return { ...said, ok: false, code: 'kind.other-size', detail: `${a.kind} is in this world in another size, and the world keeps one size of it under one name, as others may be built to fit it. Nothing was made`, fix: `send the same with --name ${name}` };
   }
   // the very same is there already: it is placed, as asked
-  if (defined.ok === false && !(defined.code === 'kind.collision' && (a.place || a.instead))) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', saved };
-  const put = a.instead ? await instead(a.instead, a.kind, record) : a.place ? await place(a.kind, record, a.place) : null;
+  const there = defined.ok === false && defined.code === 'kind.collision', way = WAYS_ON.find(([k]) => record[k] !== undefined)?.[1];
+  if (defined.ok === false && !(there && (a.place || a.instead))) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', ...(way && /^kind\./.test(defined.code) ? { fix: way } : {}), ...(a.dry ? { sent: false } : { saved }) };
+  if (a.dry) {
+    // its place is asked for with the kind in the same edit: it is in no world yet
+    // The define goes in front, so the world counts the caller's operations from 1: told so on the way out, and counted back in the answer.
+    const asked = async (req) => {
+      if (req.op !== 'check') return ask(req);
+      if (there) return ask({ ...req, sure: true });
+      const { op, aside, ...answer } = await ask({ ...req, sure: true, ...(req.aside ? { aside: { ...req.aside, close: (req.aside.close ?? []).map((k) => k + 1) } } : {}), ops: [{ op: 'define', name: DEFINED, entry }, ...req.ops.map((o) => (o.op === 'place' && o.kind === a.kind ? { ...o, kind: { defined: DEFINED } } : o))] });
+      return { ...answer, ...(op > 0 ? { op: op - 1 } : {}), ...(aside ? { aside: { ...aside, op: aside.op - 1 } } : {}) };
+    };
+    const put = a.instead ? await instead(a.instead, a.kind, record, asked, { op: 'check' }) : a.place ? await place(a.kind, record, a.place, asked, { op: 'check' }) : null, unasked = put?.unasked ?? defined.unasked;
+    if (put?.ok === false) return { ok: false, sent: false, ...said, code: put.code, detail: put.detail, ...(put.fix ? { fix: put.fix } : {}), note: 'nothing was made: the kind itself would be taken, its place would not' };
+    return { ok: true, sent: false, ...said, ...(put?.says ? { would: put.says } : {}), ...(unasked ? { unasked } : {}), note: 'nothing was made: the same without check makes it' };
+  }
+  const put = a.instead ? await instead(a.instead, a.kind, record, ask, {}) : a.place ? await place(a.kind, record, a.place, ask, {}) : null;
   return { ok: put?.ok !== false, ...said, saved, defined, ...(put ? { placed: put } : { next: `place ${a.kind} --in <id> --at <x,z>` }), ...(put?.ok === false ? { code: put.code, detail: put.detail, fix: `${a.kind} is made; only its place was refused, as \`detail\` says: see to that, then send the same again` } : {}) };
 }

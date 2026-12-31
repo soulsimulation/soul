@@ -236,6 +236,10 @@ pinned Rust toolchain in your own `RUSTUP_HOME`. Close the shell, or set `HOME` 
 
 ## Where a change goes, and the rest of the way
 
+A change goes in a checkout, which you run as it is, or install in a rehearsal home with `node served/build.mjs --install`.
+The files unpacked in a home's `bin/client/` are not the place: a command runs the modules its own `soul.mjs` carries,
+whatever was changed there.
+
 This page is one step of a longer way: from something that felt wrong in play to a change in Souls that reaches
 your world. The client carries the whole of it, a page at a time, for an owner who asks: `develop` prints the steps
 and the rules that hold at each (the owner's separate yes for their words, for compute and for publishing; text

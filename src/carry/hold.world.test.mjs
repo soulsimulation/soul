@@ -21,6 +21,7 @@ import { RADIUS } from './body-size.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -141,7 +142,7 @@ test('a holder of a part standing on the ground walks straight to where its entr
   daemons.push(runtimeOf(godHome, `c_${creator}`));
   god = (...args) => cli(GOD, godHome, args);
   for (const one of [...souls, god]) await one('status');
-  for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (const rt of daemons) await ready(rt);
   for (const one of souls) { await one('act', 'life:join'); one.body = await waitFor(async () => (await one('status')).body); }
   const soul = souls[0], body = soul.body, nodes = async () => (await god('describe')).nodes;
   nodeOf = async (n) => (await nodes()).find((x) => x.id === n);

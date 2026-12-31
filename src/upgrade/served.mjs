@@ -28,6 +28,7 @@ import { request } from '../daemon/client.mjs';
 import { HOME_NAME, Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
 import { putPrivate } from '../home/held.mjs';
+import { byItself } from '../home/lock.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { heldSay, putFilesBack, replaceFile } from './replace.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -205,14 +206,16 @@ export function readConfig(home) {
 /**
  * Reads config.json, lets `f` change it, and writes it whole (souls#7207: the owner's answer to the skill's offer too),
  * by a file of this process's own beside it: with one name for all, two commands at once wrote into one file, and
- * config.json was read empty or kept half written (soulsimulation/soulsimulation#10118).
+ * config.json was read empty or kept half written (soulsimulation/soulsimulation#10118). And one at a time (`byItself`).
  */
 export function updateConfig(home, f) {
-  const cfg = readConfig(home);
-  f(cfg);
-  makeHome(home);
-  putPrivate(configFile(home), cfg);
-  return cfg;
+  return byItself(home, () => {
+    const cfg = readConfig(home);
+    f(cfg);
+    makeHome(home);
+    putPrivate(configFile(home), cfg);
+    return cfg;
+  });
 }
 
 /** The home's one trusted site: the first pair's, else the first world of an origin today's client trusted. */
@@ -278,7 +281,8 @@ function putBack(home, was) {
  */
 const install = (home, site, c, got) => orPutBack(home, () => installing(home, site, c, got));
 /** `step`, or the home as it was before it and `upgrade.failed`, saying why and, for a held file, what to do (#8782). */
-function orPutBack(home, step) {
+const orPutBack = (home, step) => byItself(home, () => steppingBack(home, step)); // what is put back is config.json too
+function steppingBack(home, step) {
   let was;
   try { was = saved(home); return step(); } catch (e) {
     let left = [];
