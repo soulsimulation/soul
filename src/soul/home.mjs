@@ -14,20 +14,14 @@ export const HOME_NAME = ".souls", LEGACY_STATE = ".eden-agent.json", STATE_FILE
 export const RUNTIME_LOCKS = [".listen.lock", ".eden-serve.lock"];
 const SERVE_SOCKET = ".eden-serve.sock";
 const SOUL_ID = /^s_[A-Za-z0-9_-]+$/;
-/** Run in a seat (the world's waiting room), never as a Soul: they make or pair one. */
-export const SEAT_COMMANDS = new Set(["register", "create", "pair", "adopt", "approval", "login", "revoke", "retire"]);
 /** What a Soul brought in by import can do before it is paired: it knows itself and its memory, and needs no world for that. */
 export const LOCAL_READS = new Set(["status", "memory"]);
-/** Work on the home itself, as no one in particular. */
-export const HOME_COMMANDS = new Set(["list", "doctor", "default", "export", "import", "init", "upgrade", "guide", "help", "version", "news", "accounts", "logout"]);
 /** What a legacy folder hands over on import. Anything else (1.9's `delegations` holds tokens) stays in its own file. */
 export const IMPORTED_FIELDS = ["world", "worldId", "accountAuth", "identity", "soul", "token", "home", "cursor", "ownerMark", "lastReceipt", "lastActAt", "lastAcked", "lastAckedAt", "lastAckedActed", "links", "pendingCreate"];
 const IMPORTED_RUNTIME = [".eden-serve.json"];
 const GOD_LEGACY = ".eden-god.json", GOD_KEPT = /^\.eden-god\.(cache|bakes|claim-c_[0-9a-f]{8})\.json$/;
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-/** A home with its config moved aside is still a home: doctor finds its Souls again. */
-const isHome = (root) => existsSync(join(root, "config.json")) || existsSync(join(root, "souls"));
 
 /** Where this folder's Souls live. SOULS_HOME wins; else the nearest `.souls/` going up, stopping at the user's home
  *  folder without crossing it; a `.eden-agent.json` in this very folder is a legacy one-Soul folder. */
@@ -80,52 +74,6 @@ export function mergeSoulGuide(existing, text) {
 /** A CLAUDE.md that imports AGENTS.md already reads the guide there: a second copy would cost every chat twice. */
 export const importsAgents = (text) => /^@AGENTS\.md\s*$/m.test(String(text ?? ""));
 
-export function findHome({ cwd, env = {}, homedir }) {
-  if (env.SOULS_HOME) { const root = resolve(cwd, env.SOULS_HOME); return { kind: isHome(root) ? "home" : "none", root }; }
-  const start = real(cwd), stop = homedir ? real(homedir) : null;
-  if (!isHome(join(start, HOME_NAME)) && existsSync(join(start, LEGACY_STATE))) return { kind: "legacy", root: join(start, HOME_NAME) };
-  for (let dir = start; ; dir = dirname(dir)) {
-    if (isHome(join(dir, HOME_NAME))) return { kind: "home", root: join(dir, HOME_NAME) };
-    if (dir === stop || dirname(dir) === dir) return { kind: "none", root: join(start, HOME_NAME) };
-  }
-}
-
-export function globalRoot(homedir) { return join(homedir, HOME_NAME); }
-const HOMES_FILE = "homes.json";
-/** The live Souls a home holds, read without opening it. */
-export function soulsIn(root) {
-  const c = readJsonQuietly(join(root, "config.json"));
-  return Object.entries(c?.souls ?? {}).filter(([, e]) => e?.state === "active").map(([id, e]) => ({ id, name: plainName(e.name) || id, world: e.world }));
-}
-/** The homes this machine knows of: the user-level one and the folder homes it lists. */
-export function knownHomes(homedir) {
-  const g = globalRoot(homedir), listed = readJsonQuietly(join(g, HOMES_FILE))?.homes;
-  return [...new Set([g, ...(Array.isArray(listed) ? listed.filter((r) => typeof r === "string") : [])])].filter(isHome);
-}
-/** A folder home joins the user-level home's list, and only once that exists: then another folder can say where its Souls are. */
-export function rememberHome(homedir, root) {
-  const g = globalRoot(homedir), r = real(root);
-  if (!isHome(g) || r === real(g)) return false;
-  try {
-    const was = readJsonQuietly(join(g, HOMES_FILE))?.homes, list = Array.isArray(was) ? was.filter((x) => typeof x === "string" && isHome(x)) : [];
-    if (list.includes(r)) return false;
-    writeJson(join(g, HOMES_FILE), { version: 1, homes: [...list, r] });
-    return true;
-  } catch { return false; }
-}
-/** A home with nothing in it yet: no Soul, no god seat, no approval waiting. */
-export function emptyHome(root) {
-  // Anything unreadable or unexpected counts as in use: a home that can't be read is never removed.
-  const strict = (file, fallback) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch (e) { if (e.code === "ENOENT" && fallback !== undefined) return fallback; throw e; } };
-  try {
-    const c = strict(join(root, "config.json")), creds = strict(join(root, CREDENTIALS), {}), pending = join(root, "pending");
-    const held = (o) => Object.values(o ?? {}).some((v) => v && typeof v === "object" && Object.keys(v).length);
-    const seats = existsSync(pending) ? readdirSync(pending).map((k) => strict(join(pending, k, STATE_FILE), {})) : [];
-    return !Object.keys(c.souls ?? {}).length && !Object.keys(c.gods ?? {}).length && !held(creds.souls) && !held(creds.gods) && !held(creds.approvals) && !held(creds.accounts)
-      && !seats.some((st) => st.pendingApproval || st.pendingLogin || st.pendingCreate || st.soul)
-      && !["souls", "gods", "memory", "MEMORY.md"].some((n) => existsSync(join(root, n)) && (n === "MEMORY.md" || readdirSync(join(root, n)).length));
-  } catch { return false; }
-}
 /** The skill's own version, from its frontmatter. */
 export const skillVersionOf = (text) => /^\s*version:\s*"?([0-9][0-9.]*)"?\s*$/m.exec(String(text ?? ""))?.[1] ?? null;
 /** Where a home keeps the skill: SKILL.md beside .souls/, and the project copies where a person put them. */
@@ -162,19 +110,6 @@ function keepOutOfGit(root) {
   } catch { /* a home it can't write to still opens */ }
 }
 
-/** Make a home at `root`. `cli` is the bundle to keep in bin/. Safe to call on an existing home. */
-export function createHome(root, { cli, version } = {}) {
-  mkdirSync(join(root, "souls"), { recursive: true, mode: 0o700 });
-  if (!existsSync(join(root, "config.json"))) writeJson(join(root, "config.json"), { version: 1, client: version ?? null, default: null, currentWorld: null, worlds: {}, souls: {}, gods: {}, accounts: {}, activeAccount: {}, awaitingFirstWorld: true });
-  if (!existsSync(join(root, CREDENTIALS))) writeJson(join(root, CREDENTIALS), { version: 1, souls: {}, worlds: {}, approvals: {}, gods: {}, accounts: {}, logins: {} });
-  keepOutOfGit(root);
-  if (cli && !existsSync(join(root, "bin", "eden.mjs"))) {
-    mkdirSync(join(root, "bin"), { recursive: true, mode: 0o700 });
-    try { copyFileSync(cli, join(root, "bin", "eden.mjs")); } catch { /* the folder's own copy still runs */ }
-  }
-  return root;
-}
-
 /** A world's short name: its `/w/<slug>`, else its host and port. */
 export function slugOf(url) {
   const m = /\/w\/([a-z0-9-]+)\/*$/.exec(String(url));
@@ -201,12 +136,6 @@ export const feedSites = (cfg) => [...new Set(Object.values(cfg.worlds ?? {}).fi
 /** The sites checked more than 6 h ago and not tried in the last 10 minutes (a failed check is retried after that). */
 export const feedDue = (cfg, now) => feedSites(cfg).filter((s) => { const f = cfg.feeds?.[s] ?? {}; return now - (f.checkedAt ?? 0) > FEED_EVERY_MS && now - (f.triedAt ?? 0) > FEED_RETRY_MS; });
 const unreadOf = (f) => (f?.items ?? []).filter((i) => feedNum(i.id) > feedNum(f.read));
-/** What a command adds to its JSON: `{unread, update?}`; update is the newest minClient above this client among unread releases. */
-export function newsOf(cfg, version) {
-  const unread = feedSites(cfg).flatMap((s) => unreadOf(cfg.feeds?.[s]));
-  const update = unread.filter((i) => i.kind === "release" && newerThan(i.minClient, version)).map((i) => i.minClient).reduce((a, b) => (newerThan(b, a) ? b : a), null);
-  return unread.length ? { unread: unread.length, ...(update ? { update } : {}) } : null;
-}
 /** A world's name for a Soul or itself, as this home keeps it: one plain line. It reaches the guide an agent reads, and a
  *  world may be hostile, so no line breaks, control or invisible characters, and a cap well above any name a world allows. */
 export const plainName = (v, max = 64) => cleanName(v, max);
@@ -224,8 +153,6 @@ export function splitSecrets(s) {
 }
 /** #2246: a waiting retire's poll secret sits in credentials.logins beside the seat's login, under its own key. */
 const retireKey = (seatKey) => `retire:${seatKey}`;
-/** #2244: an account's short name in this home, as a person types it after --as. */
-export const ALIAS = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** The Soul a person named, among those that can be addressed. `sel` is name, id, name@world or id@world. */
 export function selectSoul(cfg, sel, { cmd } = {}) {
@@ -236,44 +163,6 @@ export function selectSoul(cfg, sel, { cmd } = {}) {
   if (live.length > 1) throw new Error(`soul.ambiguous: several Souls answer to ${who}: ${live.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Say which.`);
   if (named.length) throw new Error(`${named[0][1].name} is ${named[0][1].state} and takes no commands here. See: list, doctor, adopt.`);
   return null;
-}
-export const looksLikeSelector = (cfg, word) => word.startsWith("@") ? !!cfg.worlds[word.slice(1)] : Object.entries(cfg.souls).some(([id, e]) => {
-  const who = word.includes("@") ? word.slice(0, word.lastIndexOf("@")) : word;
-  return id === who || norm(e.name) === norm(who);
-});
-
-/** Who a command speaks for: {soul: id}, {seat: worldKey} or {} when the home has no world yet. Pure. */
-export function chooseContext(cfg, { cmd, selector, url, seatState = () => ({}) }) {
-  const live = Object.entries(cfg.souls).filter(([, e]) => e.state === "active");
-  const atWorld = selector?.startsWith("@") ? selector.slice(1) : null;
-  const named = selector && !atWorld ? selectSoul(cfg, selector, { cmd }) : null;
-  if (selector && !atWorld && !named) throw new Error(`No Soul here answers to ${selector}.`);
-  if (SEAT_COMMANDS.has(cmd)) {
-    if ((cmd === "register" || cmd === "login") && url) return { seat: keyOf(cfg.worlds, url) };
-    const chosen = atWorld ?? (named ? cfg.souls[named].world : null);
-    if (chosen) return { seat: chosen };
-    if (cmd === "approval") {
-      const waiting = Object.keys(cfg.worlds).filter((k) => seatState(k).pendingApproval);
-      if (!waiting.includes(cfg.currentWorld) && waiting.length > 1) throw new Error(`Approvals wait in several worlds (${waiting.join(", ")}). Say which: @${waiting[0]} approval wait`);
-      if (!waiting.includes(cfg.currentWorld) && waiting.length === 1) return { seat: waiting[0] };
-    }
-    return cfg.currentWorld ? { seat: cfg.currentWorld } : {};
-  }
-  if (named) return { soul: named };
-  if (atWorld) {
-    const here = live.filter(([, e]) => (e.at ?? e.world) === atWorld);
-    if (here.length === 1) return { soul: here[0][0] };
-    if (here.length > 1) throw new Error(`soul.ambiguous: several Souls are in ${atWorld}: ${here.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Say which.`);
-    return { seat: atWorld };
-  }
-  if (live.length === 1) return { soul: live[0][0] };
-  if (live.length > 1) {
-    if (cfg.default && cfg.souls[cfg.default]?.state === "active") return { soul: cfg.default };
-    throw new Error(`soul.ambiguous: several Souls live here: ${live.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Name one first, like: ${commandPrefix()} ${norm(live[0][1].name)} ${cmd ?? "here"} (or set one: default <name>)`);
-  }
-  const unpaired = Object.entries(cfg.souls).filter(([, e]) => e.state === "unpaired");
-  if (LOCAL_READS.has(cmd) && unpaired.length === 1) return { soul: unpaired[0][0] };
-  return cfg.currentWorld ? { seat: cfg.currentWorld } : {};
 }
 
 /** The pids of runtime locks left in `dir` and whether each still lives. */

@@ -52,15 +52,6 @@ export function worldKey(world, id) {
   return SAFE_ID.test(key) ? key : `${world}:h-${sha(String(id)).slice(0, 40)}`;
 }
 
-/** A world's presence files, for `status`. Reads only. */
-export function presences(soulDir) {
-  const dir = join(soulDir, "worlds");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => {
-    try { const { openFor, near, ...p } = JSON.parse(readFileSync(join(dir, f), "utf8")); return [p]; } catch { return []; }
-  });
-}
-
 function dayFrom(text) { const m = /\bworld day (\d{1,12})\b/i.exec(String(text ?? "")); return m ? count(Number(m[1])) : null; }
 /** The lines under a heading, up to the next one. */
 function readLines(file, heading, most = 12) {
