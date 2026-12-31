@@ -3,9 +3,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const [file, rounds, beside] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])];
+const [file, rounds, beside] = [resolve(process.argv[2]), Number(process.argv[3]), Number(process.argv[4])];
 const dir = mkdtempSync(join(tmpdir(), 'unpack-many-'));
 const start = (cwd) => new Promise((ok) => {
   const at = Date.now(), p = spawn(process.execPath, [file, 'help', 'find'], { cwd, env: { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, SOULS_HOME: join(cwd, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
