@@ -3,7 +3,7 @@
 // says where it is. The world lays the places of the thing's entry on that outline, and a body in one of its slots is
 // recorded from the slot's point, so whoever adds such a place to the node's own puts it about 100 m away.
 //
-// The rule is the world's (v2/tools/import-eden/src/lib.rs `OnOutline`), in whole µm: the entry's footprint
+// The rule is the world's (v2/crates/import-eden/src/lib.rs `OnOutline`), in whole µm: the entry's footprint
 // (`geometry.bounds_mm`) fitted to the box round the outline, each axis stretched, a quarter turn when their long sides
 // lie across each other (never on a square). A slot the node has a row for (field 13) is where that row says: the world
 // has worked it out already. A thing with no outline is never touched: its places are read as before.

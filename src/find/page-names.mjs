@@ -1,5 +1,5 @@
 // The world page's names for its places (#5940). Explore lists a world's places from `<world>/v1/world/context`
-// (apps/web/src/WorldContextViews.ts; for a moved world, tools/world-launcher cutover.mjs `snapshotPlaces`): each
+// (apps/web/src/places/WorldContextViews.ts; for a moved world, tools/world-launcher cutover.mjs `snapshotPlaces`): each
 // one's authored title, else its id made readable ("East canopy"). The copy knows the same things by the names the
 // import gave them (`courtyard-gallery-upper`, "west block"), and each imported node keeps its old id (copy.mjs
 // `origin`), which is the listing's `ref`. Read here in the background, never waited on, the page's names become

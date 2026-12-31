@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // souls#7545: the reference ladders `look ladder <name>` writes (src/help/ladders.mjs): rendered pictures of GENERATED
 // looks only, each rung labelled with the setting it shows. Rendered on the CPU by soulsimulation/soulsimulation'
-// `tools/humanoid/render-looks.mjs` (the page's own humanoid kit, so a rung looks as the world page draws it), laid
+// `tools/make/humanoid/render-looks.mjs` (the page's own humanoid kit, so a rung looks as the world page draws it), laid
 // out with ImageMagick and kept as JPEG, base64, in src/help/looks-ladders.json, which the client carries as text.
 //
 //   node tools/looks-ladders.mjs --souls <a souls checkout with the looks kit and its assets> [--font <ttf>]
@@ -15,8 +15,8 @@ import { parseArgs } from 'node:util';
 import { ROOT } from './kit.mjs';
 
 const { values: o } = parseArgs({ options: { souls: { type: 'string' }, font: { type: 'string' } } });
-if (!o.souls || !existsSync(join(o.souls, 'tools/humanoid/render-looks.mjs'))) {
-  console.error('usage: looks-ladders.mjs --souls <souls checkout with tools/humanoid/render-looks.mjs> [--font <ttf>]');
+if (!o.souls || !existsSync(join(o.souls, 'tools/make/humanoid/render-looks.mjs'))) {
+  console.error('usage: looks-ladders.mjs --souls <souls checkout with tools/make/humanoid/render-looks.mjs> [--font <ttf>]');
   process.exit(2);
 }
 const font = o.font ?? ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find(existsSync);
@@ -46,7 +46,7 @@ try {
   for (const [name, l] of Object.entries(LADDERS)) {
     const list = join(work, `${name}.json`), dir = join(work, name);
     writeFileSync(list, JSON.stringify(l.rungs));
-    const r = spawnSync(process.execPath, ['tools/humanoid/render-looks.mjs', list, '--views', l.view, '--size', String(l.size), '--out', dir], { cwd: o.souls, stdio: 'inherit' });
+    const r = spawnSync(process.execPath, ['tools/make/humanoid/render-looks.mjs', list, '--views', l.view, '--size', String(l.size), '--out', dir], { cwd: o.souls, stdio: 'inherit' });
     if (r.status !== 0) throw new Error(`render-looks exited ${r.status}`);
     const tiles = readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => join(dir, f));
     // a full body from behind, cut to the head and back: a bun on top and hair to mid-back both show

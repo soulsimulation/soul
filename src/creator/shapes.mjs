@@ -8,7 +8,7 @@
 //   place <kind> --area '[[x,z],...]' | --rect cx,cz,w,d | --circle cx,cz,r      a lawn, a pitch, a bed, a place
 //   [--in <id>] [--title '<name>'] [--field n=v ...]  the open ground unless named
 
-/** N1's fields (`v2/tools/import-eden/src/lib.rs`). */
+/** N1's fields (`v2/crates/import-eden/src/lib.rs`). */
 export const F = { OUTLINE: 11, LINE: 16, LINE_WIDTH: 17, PLACE_OF: 20 };
 const Q = 1 << 30;
 const no = (code, detail) => ({ ok: false, code, detail });
