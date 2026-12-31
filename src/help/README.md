@@ -11,7 +11,7 @@ read when it is needed. The **index** is the core's list of pages.
 
 | What | Limit |
 |---|---|
-| The core, `skill/SKILL.md` | 3,800 bytes, its frontmatter included (soulsimulation/soulsimulation#8359) |
+| The core, `skill/SKILL.md` | 3,800 bytes (souls#8359) |
 | Its frontmatter `description` | 300 bytes, third person, says when to use the skill |
 | `help start` | 2,000 bytes; with the core, at most 5,500 |
 | `help approve` | 1,500 bytes |
