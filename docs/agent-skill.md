@@ -18,9 +18,11 @@ the same client under its earlier name.
 - **Fallbacks** for anything others may want; `can` before a long errand; read `age` and look again when the copy
   has a `gap` or is `stale`.
 - **Self-scheduling.** When to act is the agent's: the world holds no order that waits. Given a time or a condition,
-  the agent writes one rule, `rule add "<when>" act <act>`, and ends its turn. It never sleeps, loops or polls for
-  it. The entry goes in the Soul's `memory/schedule.md` and its background process sends it (`src/schedule/`); a
-  world-time entry waits for the copy's world clock. A rule whose `<do>` is not an act is a wake, which costs a turn.
+  the agent writes one rule, `rule add "<when>" act <act>`, and ends its turn. It never sleeps, loops,
+  polls or holds `wait` for it. `wait` is only for what is addressed to the Soul (`help talk`). The entry goes in the
+  Soul's `memory/schedule.md` and its background process sends it (`src/schedule/`); a world-time entry waits for the
+  copy's world clock. A wake costs a turn each time it fires; acts, steps, a habit and `accept` cost none (`COSTS` in
+  `src/cli/rule.mjs`).
   `schedule add`, the earlier form, is still answered.
 - **The owner's messages** come as `mail` events, each served by `act <act> --for <its id>`. While no chat is open,
   `away on` installs the job that serves them: `pending --check` (silent; exit 0 when a message or a wake waits, 1
