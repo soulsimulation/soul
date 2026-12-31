@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -52,7 +53,7 @@ const cli = (s, ...args) => {
   console.log(`${s.name}$ ${args.join(' ')}\n${last.slice(0, 700)}`);
   return JSON.parse(last);
 };
-const sequenceOf = (s) => JSON.parse(readFileSync(s.rt.state, 'utf8')).sequence; // the last act its client sent
+const sequenceOf = async (s) => (await request(s.rt.socket, { op: 'status', peek: true })).sequence; // the last act its client sent
 const habitOf = (s) => cli(s, 'rule').rules.find((r) => r.do === 'habit');
 
 before(async () => {
@@ -75,7 +76,7 @@ before(async () => {
     const s = { id, name, home, rt: runtimeOf(home, id) };
     souls.push(s);
     cli(s, 'status');
-    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status', peek: true }); return r.connected && !r.syncing; });
+    await ready(s.rt, { peek: true });
     assert.equal(cli(s, 'act', 'life:join').ok, true);
     s.body = await waitFor(() => cli(s, 'status').body, 20_000);
   }
@@ -129,10 +130,10 @@ test('`automation pause` holds every kind and says which; what falls due is list
   const timed = cli(a, 'rule', 'add', 'in 12s', 'act', 'clap', '--missed', 'late', '30m').added, every = cli(a, 'rule', 'add', 'every 1m', 'act', 'nod').added;
   const p = cli(a, 'automation', 'pause');
   assert.deepEqual(p.held[0].what.map((w) => w.split(':')[0]).sort(), ['h1', timed.id ?? timed, every.id ?? every, 'r1'].sort(), JSON.stringify(p.held));
-  const { done, left } = habitOf(a), sent = sequenceOf(a);
+  const { done, left } = habitOf(a), sent = await sequenceOf(a);
   assert.equal(cli(c, 'act', 'walk:7,4', '--wait').ok, true);
   await sleep(75_000); // both moments and their five seconds pass
-  assert.deepEqual([habitOf(a).done, habitOf(a).left, sequenceOf(a)], [done, left, sent], 'nothing was sent');
+  assert.deepEqual([habitOf(a).done, habitOf(a).left, await sequenceOf(a)], [done, left, sent], 'nothing was sent');
   const r = cli(a, 'automation', 'resume');
   assert.deepEqual(r.missed[0].what.map((w) => w.split(':')[0]).sort(), [timed.id ?? timed, every.id ?? every].sort(), JSON.stringify(r.missed));
   await sleep(4000);
@@ -146,11 +147,11 @@ test('`automation pause` holds every kind and says which; what falls due is list
 test('an ended habit does nothing more', async () => {
   const [a, b] = souls;
   assert.equal(cli(a, 'rule', 'remove', 'h1').removed, 'h1');
-  const sent = sequenceOf(a);
+  const sent = await sequenceOf(a);
   assert.equal(cli(b, 'act', 'walk:7,5', '--wait').ok, true);
   assert.equal(cli(a, 'rule').rules.some((r) => r.do === 'habit'), false);
   await sleep(3000);
-  assert.equal(sequenceOf(a), sent);
+  assert.equal(await sequenceOf(a), sent);
 });
 
 test('a walk habit never gets a Soul up from the ground, and goes once it stands', async () => {

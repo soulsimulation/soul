@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { worldLabel } from './guide.mjs';
 import { putPrivate } from './held.mjs';
 import { CREDENTIALS, Refused, readJson, soulsWithTokens, worldsOf } from './home.mjs';
-import { withHomeLock } from './lock.mjs';
+import { byItself, withHomeLock } from './lock.mjs';
 
 const tokensOf = (worlds) => Object.keys(worlds ?? {}).filter((k) => typeof worlds[k]?.token === 'string');
 // A world's key as part of a folder's name. One with other characters, or upper case (a Mac's folders do not tell it
@@ -33,7 +33,7 @@ export function splitSeats(home) {
   const file = join(home, CREDENTIALS);
   const shared = (creds) => Object.entries(creds.souls ?? {}).filter(([id, worlds]) => isCreator(id) && tokensOf(worlds).length > 1);
   if (!shared(readJson(file)).length) return;
-  const done = withHomeLock(home, 'credentials', () => {
+  const done = byItself(home, () => withHomeLock(home, 'credentials', () => {
     const creds = readJson(file), souls = { ...creds.souls };
     for (const [id, worlds] of shared(creds)) {
       const first = { ...worlds };
@@ -42,7 +42,7 @@ export function splitSeats(home) {
     }
     putPrivate(file, { ...creds, souls });
     return true;
-  });
+  }));
   if (!done) throw new Refused('home-busy', 'another command is changing this home\'s seats: try again');
 }
 

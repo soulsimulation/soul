@@ -114,7 +114,7 @@ const KNOWN = {
   'src/creator/known-kinds.mjs': [1, 'a look and its name, matched by their hash and never printed here; what is said is of the world\'s own list'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
   'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
-  'src/creator/souls-god.mjs': [2, 'kinds\' forms, sizes and states; field 110 read to be written again'],
+  'src/creator/souls-god.mjs': [3, 'kinds\' forms, sizes and states; field 110 read to be written again, and compared with what was read before: its words are cleaned where they are said (`kindWordsOnce`)'],
   'src/creator/terrain/land.mjs': [1, 'a kind\'s whole record, compared with one made here, not printed'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
@@ -123,6 +123,7 @@ const KNOWN = {
   'src/daemon/ops-creator.mjs': [10, 'kinds\' forms, sizes and states, no words; a file\'s definition, read for its check'],
   'src/daemon/saved-copy.mjs': [2, 'the copy as it is saved: cleaned when its rows are made'],
   'src/daemon/shown.mjs': [1, 'cleaned on the next line'],
+  'src/daemon/worn.mjs': [1, 'the Soul\'s own look, compared with the one it asked for, never printed'],
   'src/develop/outgoing.mjs': [1, 'this computer\'s own files'],
   'src/history/history.mjs': [1, 'the record reader'],
   'src/home/whole-look.mjs': [1, 'the Soul\'s own look: settings read to be sent again with what was said over them, never printed'],
@@ -141,14 +142,14 @@ const KNOWN_JSON = Object.fromEntries([
     'home/automation 1, home/away-review 3, home/cards 1, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
     'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 2, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
     'mcp/server 2, mcp/sessions 1, memory/memory 3, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
-    'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
+    'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 5'],
   ['what whoever sends the command wrote',
-    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/define-place 2, creator/models/shown 1, creator/pack 5, creator/record-read 1, creator/said 1, creator/scenes 4, creator/shapes 1, creator/terrain/land 3, home/cast-up 2, schedule/plan 2, creator/terrain/land-said 1, ' +
+    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/define-place 2, creator/models/shown 1, creator/pack 5, creator/record-read 1, creator/said 1, creator/scenes 4, creator/shapes 1, creator/terrain/clear 1, creator/terrain/land 3, home/cast-up 2, schedule/plan 2, creator/terrain/land-said 1, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean; a creator\'s own rooms\' names, kept as written and cleaned where a row is made (`nodeOf`)',
     'brief/copy 5, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, clock/weather 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/from-anywhere 1, creator/furnish 1, creator/named 4, creator/names 2, creator/make 1, creator/moves-said 1, creator/own-names 1, creator/souls-god 19, creator/whole-kit 1, daemon/ops-creator 24, creator/lead-on 1, creator/define-instead 2, creator/part-again 1'],
+    'creator/catalog 1, creator/from-anywhere 1, creator/furnish 1, creator/leads 1, creator/named 4, creator/names 2, creator/never 2, creator/make 1, creator/moves-said 1, creator/own-names 1, creator/souls-god 19, creator/whole-kit 1, creator/wordless 1, daemon/ops-creator 24, creator/lead-on 1, creator/define-instead 2, creator/part-again 1'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
@@ -166,7 +167,7 @@ const KNOWN_JSON = Object.fromEntries([
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
     'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 3'],
-  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 15'],
+  ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean; what a try changed, whose words `try.mjs` cleans', 'daemon/daemon 16'],
   ['marks and refusal codes; the kinds and served files are written here as they came and cleaned where they are read (`shownKindsIn`, `activitiesServed`)', 'pair/pair 6'],
 ].flatMap(([why, files]) => files.split(', ').map((f) => { const [file, n] = f.split(' '); return [`src/${file}.mjs`, [Number(n), why]]; })));
 const HERE = fileURLToPath(new URL('../..', import.meta.url));

@@ -64,7 +64,7 @@ const souls = (...args) => {
   const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr, ms: performance.now() - t0 };
 };
-const sent = () => JSON.parse(readFileSync(rt.state, 'utf8')).sequence;
+const sent = async () => (await ask({ op: 'status', peek: true })).sequence;
 const arrivals = () => { try { return readFileSync(join(dir, 'world', 'arrivals.txt'), 'utf8'); } catch { return ''; } };
 
 before(async () => {
@@ -123,7 +123,8 @@ test('A1: pending --check prints nothing; it exits 1 with nothing waiting, 0 whi
 test('A2: with the daemon stopped, pending --check starts it and sends no intent', async () => {
   await ask({ op: 'stop' });
   await waitFor(() => !existsSync(rt.lock));
-  const before = { sequence: sent(), arrivals: arrivals() };
+  // Stopped, it answers nothing: its file, written before its lock went, is its last word.
+  const before = { sequence: JSON.parse(readFileSync(rt.state, 'utf8')).sequence, arrivals: arrivals() };
   // A message written while the daemon is down is there once it signs in.
   const { id } = await mailbox('put', { soul: GRANT, text: 'are you there?' });
   const t0 = performance.now(), first = souls('pending', '--check');
@@ -135,7 +136,7 @@ test('A2: with the daemon stopped, pending --check starts it and sends no intent
   report.coldFirstExit = first.code;
   assert.equal(first.code, 0, 'the message written while it was down is seen on the first check');
   await sleep(500);
-  assert.equal(sent(), before.sequence, 'no intent: the sequence is unchanged');
+  assert.equal(await sent(), before.sequence, 'no intent: the sequence is unchanged');
   assert.equal((await ask({ op: 'status' })).sent, 0, 'nothing sent since it started');
   assert.equal(arrivals(), before.arrivals, 'nothing reached the world');
   await ask({ op: 'act', verb: 'r2:switch_off', target: LAMP, for: id }); // served, so A5 starts with nothing waiting
@@ -182,10 +183,10 @@ test('away claims survive restart, readers cannot steal them, and owner return r
   const away = { generation: req.generation, turnId: req.turnId };
   assert.equal((await ask({ op: 'pending', list: true, away })).wakes.length, wakeIds.length);
   assert.equal((await ask({ op: 'presence', do: 'claim', sessionId: 'owner-chat' })).ok, true);
-  const before = sent();
+  const before = await sent();
   const refused = await ask({ op: 'act', verb: 'r2:switch_on', target: LAMP, away });
   assert.equal(refused.code, 'away-owner-present', JSON.stringify(refused));
-  assert.equal(sent(), before);
+  assert.equal(await sent(), before);
   const ownerRead = await ask({ op: 'pending', list: true });
   assert.equal(ownerRead.wakes?.length, wakeIds.length, 'owner chat receives revoked unattended wakes');
   await ask({ op: 'look' });
@@ -209,14 +210,14 @@ test('missed-only work survives repeated snapshots and a restart; off keeps inte
   assert.equal((await ask({ op: 'away', do: 'snapshot' })).pending.filter(w => w.wakeId === id).length, 1);
   const area = join(home, 'away'); mkdirSync(area, { recursive: true });
   writeFileSync(join(area, 'state.json'), JSON.stringify({ enabled: false, generation: 'off-generation' }));
-  const before = sent();
+  const before = await sent();
   writeFileSync(file, `- s91 · ${new Date(Date.now() + 500).toISOString()} · act r2:switch_on:${LAMP}\n`);
-  await waitFor(() => sent() > before);
-  assert.ok(sent() > before, 'the off file stops unattended turns only: the owner\'s scheduled act still goes');
+  await waitFor(async () => (await sent()) > before);
+  assert.ok(await sent() > before, 'the off file stops unattended turns only: the owner\'s scheduled act still goes');
   assert.match(readFileSync(file, 'utf8'), /s91/, 'owner intention stays on disk');
   const direct = await ask({ op: 'act', verb: 'r2:switch_off', target: LAMP });
   assert.equal(direct.ok, true, JSON.stringify(direct));
-  assert.ok(sent() > before, 'direct owner command still goes');
+  assert.ok(await sent() > before, 'direct owner command still goes');
   const cancelled = await ask({ op: 'away', do: 'cancel', intentionId: 's91' });
   assert.equal(cancelled.ok, true, JSON.stringify(cancelled));
   assert.equal(cancelled.activeAct, 'unchanged');

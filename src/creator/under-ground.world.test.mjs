@@ -19,6 +19,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { copySpace } from './space.mjs';
+import { current, currentFrom, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -52,12 +53,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ souls-god ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 /** Every entry of the library, as `<family>-<file>`. */
 const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
@@ -106,7 +107,7 @@ before(async () => {
   socket = rt.socket;
   daemons.push(rt);
   cli(GOD, godHome, ['status']);
-  await waitFor(async () => { const s = await request(socket, { op: 'status' }); return s.connected && !s.syncing; });
+  await ready(rt);
   ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id;
 });
 
@@ -135,7 +136,7 @@ test('the bench 3 m under the ground is made, with its depth and a command that,
 test('move into the ground answers the same, on the hill by the hill\'s height; the command keeps the way it faces', async () => {
   const id = placed(quiet(god('place', 'eden:bench', '--in', ground, '--at', '60,20', '--facing', 'e')));
   assert.deepEqual(await standsAt(id, 2.5), [60, 2.5, 20]);
-  const turnOf = async () => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot;
+  const turnOf = async () => (await currentFrom(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot;
   const facing = await turnOf();
   assert.notDeepEqual(facing.map(Number), [2 ** 30, 0, 0, 0]);
   const said = god('check', 'move', id, '--at', '62,0,20', '--facing', 'e');
@@ -150,7 +151,7 @@ test('move into the ground answers the same, on the hill by the hill\'s height; 
 
 test('one set partly into the ground, one on a floor under the lawn and one in its room get no warning', async () => {
   quiet(god('place', 'eden:bench', '--in', ground, '--at', '20,-0.4,14'));
-  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = (await currentFrom(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
   const room = nodes.find((n) => /:room$/.test(String(n.kind).split('@')[0]) && Math.abs(height(n) + 3) < 0.01);
   assert.ok(room, 'a room whose floor is 3 m under the lawn');
@@ -172,7 +173,7 @@ test('move --at x,z of a cup on a table keeps it on the table\'s top, facing as 
 });
 
 test('a cup moved past its table\'s edge is said to be in the air; the command, run as printed, sets it on the lawn, or upstairs on the room\'s own floor', async () => {
-  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = (await currentFrom(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
   const rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(q) - height(p));
   assert.ok(height(rooms[0]) - height(rooms.at(-1)) > 2, `a room upstairs: ${rooms.map(height)} m`);
@@ -186,7 +187,7 @@ test('a cup moved past its table\'s edge is said to be in the air; the command, 
     assert.equal(words[words.indexOf('--in') + 1], where, off.warning);
     const back = quiet(god(...words)), now = back.moved.now;
     const stands = await waitFor(() => { const c = god('describe', now).at; return Array.isArray(c) ? c : null; }, 10_000);
-    assert.equal((await request(socket, { op: 'space' })).nodes.find((n) => n.id === now)?.parent, where);
+    assert.equal((await currentFrom(socket, { op: 'space' })).nodes.find((n) => n.id === now)?.parent, where);
     if (where === ground) await onTheGround([now], 'the cup off its table');
     else assert.ok(Math.abs(stands[1]) < 0.01, `on the room's floor: ${stands}`);
   }
@@ -199,7 +200,7 @@ async function onTheGround(ids, what, over = 0) {
     assert.ok(Math.abs(at[1] - over - groundAt(at[0], at[2])) <= 0.0015, `${what}: ${id} at ${at}, the ground there at ${groundAt(at[0], at[2])}`);
   }
 }
-const turnOf = async (id) => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot.map(Number);
+const turnOf = async (id) => (await currentFrom(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot.map(Number);
 
 test('#9634: a scene across the foot of the hill, on it and in the hollow: each thing on the ground under it, one edit, one undo', async () => {
   for (const at of ['38,20', '70,30', '-40,-40', '20,30']) {
@@ -209,19 +210,20 @@ test('#9634: a scene across the foot of the hill, on it and in the hollow: each 
     const ys = new Set(await Promise.all(scene.ops.filter((o) => o.in === 'spot').map((o) => god('describe', a.things[o.name]).at[1])));
     assert.ok(ys.size > 2, `they stand at ${[...ys]}: on a slope`);
     assert.equal(god('undo').ok, true);
-    await waitFor(async () => { const ids = new Set((await request(socket, { op: 'space' })).nodes.map((n) => n.id)); return Object.values(a.things).every((id) => !ids.has(id)); }, 10_000);
+    await waitFor(async () => { const ids = new Set((await currentFrom(socket, { op: 'space' })).nodes.map((n) => n.id)); return Object.values(a.things).every((id) => !ids.has(id)); }, 10_000);
   }
 });
 
 test('#9634: near and beside a thing on the slope, in the hollow or up on a deck stand on the ground; up a storey, on that floor', async () => {
   const slope = placed(quiet(god('place', 'eden:bench', '--in', ground, '--at', '39,-6'))), bed = placed(quiet(god('place', 'eden:bench', '--in', ground, '--at', '-40,-46')));
-  const deck = placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', '10,3,-14')));
+  const high = god('place', 'eden:cup', '--in', ground, '--at', '10,3,-14'), deck = placed(high); // it hangs there, and the answer says so
+  assert.match(high.warning, /hangs in the air/);
   for (const [words, what] of [[['--near', slope], 'near, on the slope'], [['--beside', slope, '--dir', 'w', '--dist', '2'], 'beside, down the slope'], [['--near', bed], 'in the hollow'], [['--near', deck], 'near a thing 3 m up']]) {
     const checked = quiet(god('check', 'place', 'eden:cup', ...words)), a = quiet(god('place', 'eden:cup', ...words));
     if (a.chose) assert.deepEqual([a.chose, a.chose.at.length], [checked.chose, 2]);
     await onTheGround([placed(a)], what);
   }
-  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = (await currentFrom(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
   const upstairs = nodes.find((n) => /:room$/.test(String(n.kind).split('@')[0]) && Math.abs(height(n)) < 0.01 && /:floor$/.test(String(byId.get(n.parent)?.kind).split('@')[0]) && byId.get(byId.get(n.parent).parent)?.pos?.[1] < 0);
   assert.ok(upstairs, 'a room of the upper storey');
@@ -255,12 +257,12 @@ test('#9634: a scene saved on the slope stands on the level lawn and on the slop
 });
 
 test('a rack bay is refused on the slope, with the nearest flat ground; it goes down there, and on the flat top of the hill', async () => {
-  const was = (await request(socket, { op: 'space' })).nodes.length;
+  const was = (await currentFrom(socket, { op: 'space' })).nodes.length;
   const no = god('scene', 'place', 'rack-bay', '--at', '38,-60');
   assert.deepEqual([no.ok, no.code, no.most_m], [false, 'scene.uneven', 0.02], JSON.stringify(no));
   // 2.5 m of height in 4 m of slope, and places over half a metre from the plan's middle along it
   assert.ok(no.uneven_m > 0.3, `${no.uneven_m} m`);
-  assert.equal((await request(socket, { op: 'space' })).nodes.length, was, 'nothing was placed');
+  assert.equal((await currentFrom(socket, { op: 'space' })).nodes.length, was, 'nothing was placed');
   for (const at of [no.nearest.at.join(','), '70,-60']) {
     const a = quiet(god('scene', 'place', 'rack-bay', '--at', at));
     assert.equal(a.placed, 14);
@@ -277,7 +279,7 @@ test('what is laid along a line takes its title in the same command', () => {
   const pier = placed(god('place', 'eden:pier', '--path', '[[-20,60],[-20,80]]', '--width', '6', '--title', 'the long pier'));
   assert.equal(god('describe').nodes.find((n) => n.id === pier).name, 'the long pier');
 });
-test('a thing placed at a point on a pier stands in the pier\'s own deck, on its planks, with no parent named or the ground named', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#11070' }, async () => {
+test('a thing placed at a point on a pier stands in the pier\'s own deck, on its planks, with no parent named or the ground named', async () => {
   const pier = god('describe').nodes.find((n) => n.name === 'the long pier').id;
   const deck = await waitFor(() => god('describe').nodes.find((n) => n.parent === pier && n.kind.startsWith('eden:floor')), 10_000);
   for (const words of [['--at', '-20,70'], ['--in', ground, '--at', '-18,72'], ['--at', '-22,74', '--facing', 'e']]) {
@@ -294,11 +296,20 @@ test('a thing placed at a point on open ground stands in the ground, with no par
   assert.equal(god('describe', placed(free)).in[0].id, ground);
 });
 
-// soulsimulation/soulsimulation#11484: a path has no solids, so the world takes a cottage across it; the answer says so.
-test('a cottage across a path is made and told so, by a check too, and the command it prints, run as printed, stands it clear', async () => {
+// soulsimulation/soulsimulation#12090: a path has no solids, so the world takes a cottage across it, and who walks there comes to its walls.
+test('a cottage asked for on a path stands beside it, by a check too; --exact makes it across and says so, and the command it prints, run as printed, stands it clear', async () => {
   const path = placed(god('place', 'eden:footpath', '--path', '[[-90,100],[-50,100]]', '--width', '3', '--title', 'the mill path'));
   await waitFor(() => god('describe').nodes.some((n) => n.id === path), 10_000);
-  const words = ['place', 'eden:cottage', '--at', '-70,101', '--title', 'Mill cottage'], over = [[path, 'path']];
+  const asked = ['place', 'eden:cottage', '--at', '-70,101', '--title', 'Mill cottage'], words = [...asked, '--exact'], over = [[path, 'path']];
+  const would = god('check', ...asked);
+  assert.deepEqual([would.ok, would.shifted?.from, would.crosses], [true, [-70, 101], undefined], JSON.stringify(would));
+  assert.match(would.says, / would stand at /);
+  const beside = god(...asked), clear = placed(beside);
+  assert.deepEqual([beside.shifted?.at, beside.crosses], [would.shifted.at, undefined], JSON.stringify(beside));
+  assert.ok(beside.says.startsWith('done: ') && beside.says.includes('the mill path'), beside.says);
+  await waitFor(() => god('describe').nodes.some((n) => n.id === clear), 10_000);
+  god('remove', clear);
+  await waitFor(() => !god('describe').nodes.some((n) => n.id === clear), 10_000);
   const said = god('check', ...words);
   assert.deepEqual([said.ok, said.crosses?.[0].over.map((w) => [w.id, w.what])], [true, over], JSON.stringify(said));
   const a = god(...words), id = placed(a);
@@ -373,12 +384,12 @@ test('a bench at a spot that is taken stands beside it, both spots said; --exact
   const no = god('place', 'eden:bench', '--at', '-60,30', '--exact');
   assert.deepEqual([no.ok, no.code, no.shifted], [false, 'edit.overlaps-thing', undefined], JSON.stringify(no));
   const would = god('check', 'place', 'eden:bench', '--at', '-60,30');
-  if (would.shifted) assert.match(would.says, /^it would stand at /);
+  if (would.shifted) assert.match(would.says, /^bench would stand at /);
   assert.equal(count(), was, 'neither made one');
   const a = god('place', 'eden:bench', '--at', '-60,30');
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.deepEqual([a.shifted.from, a.shifted.by_m > 0 && a.shifted.by_m <= 2], [[-60, 30], true]);
-  assert.ok(a.says.startsWith(`it stands at ${a.shifted.at.join(',')}, `), a.says);
+  assert.ok(a.says.startsWith('done: ') && a.says.includes(` is placed and stands at ${a.shifted.at.join(',')}, `), a.says);
   const there = await waitFor(() => { const n = god('describe', placed(a)); return n.at ? n : null; }, 10_000);
   assert.ok(Math.hypot(there.at[0] - a.shifted.at[0], there.at[2] - a.shifted.at[1]) < 0.02, `${there.at}`);
   const batch = god('batch', 'place eden:bench --at -50,40\nplace eden:bench --at -50,40\nplace eden:cup --at -50,30');
@@ -395,7 +406,7 @@ test('a bench at a spot that is taken stands beside it, both spots said; --exact
 
 // soulsimulation/soulsimulation#11484: in a room the world names the room beside the free spot, in its words.
 test('a chair at a spot that is taken in a room stands beside it, up to half a metre off, in the same room; --exact refuses', async () => {
-  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = (await currentFrom(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
   const size = (n) => ((o) => (o?.length ? [0, 1].map((k) => Math.max(...o.map((p) => p[k])) - Math.min(...o.map((p) => p[k]))).reduce((a, b) => a * b) : 0))(n.outline);
   // the largest of the highest storey: each spot tried is well inside it (a bedroom's wall is 1.36 m from its middle)
@@ -414,10 +425,10 @@ test('a chair at a spot that is taken in a room stands beside it, up to half a m
   assert.deepEqual([no.ok, no.code, no.shifted], [false, 'edit.overlaps-thing', undefined], JSON.stringify(no));
   const a = put(wish), id = placed(a);
   assert.ok(a.shifted?.by_m > 0 && a.shifted.by_m <= 0.5, JSON.stringify(a));
-  assert.ok(a.says.startsWith(`it stands at ${a.shifted.at.join(',')}, `), a.says);
+  assert.ok(a.says.startsWith('done: ') && a.says.includes(` is placed and stands at ${a.shifted.at.join(',')}, `), a.says);
   const there = await waitFor(() => { const n = god('describe', id); return n.at ? n : null; }, 10_000);
   assert.ok(Math.hypot(there.at[0] - a.shifted.at[0], there.at[2] - a.shifted.at[1]) < 0.02, `${there.at}`);
-  assert.equal((await request(socket, { op: 'space' })).nodes.find((n) => n.id === id)?.parent, room.id, 'in the same room');
+  assert.equal((await currentFrom(socket, { op: 'space' })).nodes.find((n) => n.id === id)?.parent, room.id, 'in the same room');
 });
 
 // soulsimulation/soulsimulation#11484: a kit's kind takes nothing into itself, so what one put on one's own shelf was refused.
@@ -498,7 +509,7 @@ test('a building\'s part gets another measure under its own name: the loose ones
 });
 
 test('#11609: a filled pond is said to be there still, and the command said takes it away; a ramp and a hill beside a thing are ground to stand on', async () => {
-  const gone = (id) => waitFor(async () => !(await request(socket, { op: 'space' })).nodes.some((n) => n.id === id), 10_000), done = (a) => { assert.equal(a.ok, true, JSON.stringify(a)); return a; };
+  const gone = (id) => waitFor(async () => !(await currentFrom(socket, { op: 'space' })).nodes.some((n) => n.id === id), 10_000), done = (a) => { assert.equal(a.ok, true, JSON.stringify(a)); return a; };
   const heightOn = async (at) => { const cup = placed(god('place', 'eden:cup', '--in', ground, '--at', at)); return (await waitFor(() => { const a = god('describe', cup).at; return Array.isArray(a) ? a : null; }, 10_000))[1]; };
   const pond = placed(god('land', 'pond', '--at', '-90,60', '--radius', '10', '--depth', '2'));
   await waitFor(() => god('describe', pond).ok, 10_000);
@@ -514,12 +525,12 @@ test('#11609: a filled pond is said to be there still, and the command said take
   assert.ok(await heightOn(at) > 3, 'the knoll is there');
   assert.deepEqual(god('describe', bench).at, [-90, 0, -60], 'and the bench where it was');
   const tree = god('place', 'eden:oak_tree', '--in', ground, '--at', '-90,0,90', '--size', '8');
-  assert.match(tree.detail, /a size is the kind's/);
+  assert.match(tree.detail, /`select --ids <id> --size 1\.5` makes a thing that stands half as large again/);
 });
 
 // soulsimulation/soulsimulation#11656: one meant for the ground at a point in a room belonged to the ground under the house.
 test('a thing put at a point in a room is the room\'s, whichever way the point was said, and the answer names the room and the house', async () => {
-  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = (await currentFrom(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
   const rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)), low = rooms[0], house = (r) => byId.get(byId.get(r.parent).parent).id, up = rooms.filter((r) => house(r) === house(low)).at(-1), space = copySpace(nodes);
   assert.ok(height(up) - height(low) > 2, `two storeys: ${rooms.map(height)} m`);
@@ -554,7 +565,7 @@ test('a thing put at a point in a room is the room\'s, whichever way the point w
 
 // soulsimulation/soulsimulation#11684: a thing moved into a room was the lawn's still, and one moved out of it the room's.
 test('a thing moved to a point belongs to what is there: into a room, about in it, out of it, one undo; two at once are named', async () => {
-  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n])), space = copySpace(nodes);
+  const nodes = (await currentFrom(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n])), space = copySpace(nodes);
   const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
   const house = (r) => byId.get(byId.get(r.parent).parent).id, rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(p) - height(q)), up = rooms.filter((r) => house(r) === house(rooms[0])).at(-1), [x, z] = space.planOf(up.id).centre; // over the stairs: the spots are beside them
   const words = (p) => p.map((v) => v.toFixed(3)).join(','), inRoom = (p) => words(space.toLocal(up.id, p).map((v) => v / 1000)), parent = (id) => god('describe', id).in[0].id;
@@ -585,11 +596,36 @@ test('a thing moved to a point belongs to what is there: into a room, about in i
   const full = god('check', 'move', table, '--at', words([x, z + 1.6]));
   assert.deepEqual([full.moved, full.off_floor?.[0]?.holds], [undefined, [on]], JSON.stringify(full));
 });
-test('a bench moved off a pier onto the lawn is the lawn\'s, and the pier\'s again back on its planks', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#11070' }, async () => {
+test('a bench moved off a pier onto the lawn is the lawn\'s, and the pier\'s again back on its planks', async () => {
   const nodes = god('describe').nodes, pier = nodes.find((n) => n.name === 'the long pier').id, deck = nodes.find((n) => n.parent === pier && n.kind.startsWith('eden:floor'));
   const bench = placed(quiet(god('place', 'eden:bench', '--at', '-20,66'))), parent = (id) => god('describe', id).in[0].id;
   const off = quiet(god('move', bench, '--by', '-8,0'));
   assert.deepEqual([off.moved.where, parent(off.moved.now)], ['on the open ground', ground]);
   const back = quiet(god('move', off.moved.now, '--by', '8,0'));
   assert.deepEqual([back.moved.where, parent(back.moved.now)], ['on the deck of "the long pier"', deck.id]);
+});
+// soulsimulation/soulsimulation#11654: half a ship in a house was refused, whichever way it was put there.
+test('a hull put through a hall\'s outer wall with --through is the hall\'s own, at the same spot, put in the room, on the lawn or moved there; without the word it is refused and told of it', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#11654' }, async () => {
+  const kit = { name: 'hull', shapes: [{ kind: 'box', at: [0, 1, 0], size: [6, 2, 1.5] }] }, made = god('define-kit', JSON.stringify(kit), '--ns', 'mine');
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const hall = god('describe').nodes.find((n) => n.name === 'the hall' && !/:room@/.test(n.kind)).id, hull = (at, ...more) => god('place', 'mine:hull', '--at', at, ...more);
+  const stands = async (a, id, at) => {
+    assert.deepEqual([a.ok, a.housed?.map((h) => [h.id, h.in])], [true, [[id, hall]]], JSON.stringify(a));
+    await waitFor(() => god('describe', id).in?.[0]?.id === hall, 10_000);
+    const [x, z] = copySpace((await currentFrom(socket, { op: 'space' })).nodes).planOf(id).centre;
+    assert.ok(Math.hypot(x - at[0], z - at[1]) < 0.02, `at ${x}, ${z}`);
+  };
+  const no = hull('14,48', '--exact');
+  assert.deepEqual([no.ok, no.code], [false, 'edit.overlaps-thing'], JSON.stringify(no));
+  assert.match(no.fix, /--through$/);
+  // the hall is x -15 to 15: the first spot is in its room, the second on the lawn beside it, and the hull is 6 m long
+  for (const at of [[14, 48], [16.6, 48]]) {
+    const a = hull(at.join(','), '--through');
+    await stands(a, placed(a), at);
+    assert.equal(god('undo').ok, true);
+    await waitFor(() => god('describe', placed(a)).ok === false, 10_000);
+  }
+  const free = placed(quiet(hull('30,48'))), a = god('move', free, '--at', '16.6,0,48', '--through');
+  assert.equal(a.moved?.was, free, JSON.stringify(a));
+  await stands(a, a.moved.now, [16.6, 48]);
 });

@@ -9,7 +9,7 @@
 
 import { commandPrefix } from '../cli/help-text.mjs';
 import { cleanName, plainWord } from '../soul/clean.mjs';
-import { partsOf } from './painted.mjs';
+import { houseParts, partsOf } from './painted.mjs';
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
@@ -112,6 +112,7 @@ const LEVEL = 1000, CLEAR_MM = 20, STEP = 40, TOP_LEAST_MM2 = 120_000;
 /**
  * The level top a thing is put on: `{ y, x: [x0, x1], z: [z0, z1], round? }` in mm, the largest flat face that nothing
  * roofs, or null. A face is a box's, an extrude's or an upright cylinder's; one tilted over a degree is not level.
+ * `others`: the further ones as high and large enough, a terrace's second table.
  */
 export function topOf(e) {
   const shapes = shapesOf(e).filter((s) => shownAtFirst(e, s)), found = [], round = roundOf(e);
@@ -126,12 +127,18 @@ export function topOf(e) {
   const area = (f) => (f.x[1] - f.x[0]) * (f.z[1] - f.z[0]), most = Math.max(0, ...found.map(area));
   const rises = shapes.map((s) => boxOf(s, round));
   const open = (f) => spotOn({ ...f, rises }, [0, 0], []) !== null;
-  return found.filter((f) => area(f) >= Math.max(TOP_LEAST_MM2, most * 0.4) && open(f)).sort((a, b) => b.y - a.y || area(b) - area(a)).map((f) => ({ ...f, rises }))[0] ?? null;
+  const [top, ...rest] = found.filter((f) => area(f) >= Math.max(TOP_LEAST_MM2, most * 0.4) && open(f)).sort((a, b) => b.y - a.y || area(b) - area(a)).map((f) => ({ ...f, rises }));
+  const others = rest.filter((f) => top.y - f.y <= CLEAR_MM);
+  return top ? { ...top, ...(others.length ? { others } : {}) } : null;
 }
 
-/** The free spot nearest a top's middle for a thing `half` [x, z] mm each way, clear of what rises from the top and of
+/** Whether the point `[x, z]` lies on the top `t`. */
+const onIt = (t, [x, z]) => x >= t.x[0] && x <= t.x[1] && z >= t.z[0] && z <= t.z[1]
+  && (!t.round || Math.hypot(x - (t.x[0] + t.x[1]) / 2, z - (t.z[0] + t.z[1]) / 2) <= (t.x[1] - t.x[0]) / 2);
+
+/** The free spot nearest a top's middle, or nearest `to` (`[x, z]`) where that is given, for a thing `half` [x, z] mm each way, clear of what rises from the top and of
  *  `taken` (`{ x, z, hx, hz }` rows), with `tall` mm of room over it: `[x, z]`, or null when there is none. */
-export function spotOn(top, half, taken, tall = 300) {
+export function spotOn(top, half, taken, tall = 300, to = undefined) {
   const [hx, hz] = half, mid = [(top.x[0] + top.x[1]) / 2, (top.z[0] + top.z[1]) / 2], spots = [];
   const walls = (top.rises ?? []).filter((b) => b.hi[1] > top.y + CLEAR_MM && b.lo[1] < top.y + tall);
   const free = (x, z) => !walls.some((b) => x + hx > b.lo[0] && x - hx < b.hi[0] && z + hz > b.lo[2] && z - hz < b.hi[2])
@@ -142,7 +149,8 @@ export function spotOn(top, half, taken, tall = 300) {
   // a table's in steps of a hand; a lake's or a field's in as many
   const line = (r) => { const step = Math.max(STEP, r / 40), l = [0]; for (let i = 1; i * step <= r; i++) l.push(i * step, -i * step); return l; };
   for (const x of line(rx)) for (const z of line(rz)) spots.push([x, z]);
-  spots.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+  const from = to ? [to[0] - mid[0], to[1] - mid[1]] : [0, 0], away = ([x, z]) => Math.hypot(x - from[0], z - from[1]);
+  spots.sort((a, b) => away(a) - away(b));
   for (const [x, z] of spots) if (free(mid[0] + x, mid[1] + z)) return [Math.round(mid[0] + x), Math.round(mid[1] + z)];
   return null;
 }
@@ -155,15 +163,18 @@ export function onlyBodies(entries, kind) {
 
 /** A kind's top (`topOf`) on a thing `size` times as large. */
 const atSize = (top, size) => (!top || size === 1 ? top : { ...top, y: Math.round(top.y * size), ...(top.x ? { x: top.x.map((v) => v * size), z: top.z.map((v) => v * size) } : {}),
-  ...(top.rises ? { rises: top.rises.map((b) => ({ lo: b.lo.map((v) => v * size), hi: b.hi.map((v) => v * size) })) } : {}) });
+  ...(top.rises ? { rises: top.rises.map((b) => ({ lo: b.lo.map((v) => v * size), hi: b.hi.map((v) => v * size) })) } : {}),
+  ...(top.others ? { others: top.others.map((f) => atSize(f, size)) } : {}) });
 
 /**
  * Where `place <kind> --on <thing>` puts a thing whose other has no places for things: on its level top, mm in the
  * other's frame: `{ at, y, over? }`. Refused `on.no-top` for one with no level top, `on.out-of-reach` for one above a
  * standing Soul's reach, `on.no-room` when what stands there leaves no spot. `held`: the things in it, `{ kind, at, size }`.
- * `size`: how large the other is, times its kind's own (`select --size`), as each of `held` says too.
+ * `size`: how large the other is, times its kind's own (`select --size`), as each of `held` says too. `spot`: `[x, z]` mm in the
+ * other's frame, where one was asked for: it is taken as it is; one beside the top is refused `on.beside-top`, for a thing
+ * there would hang in the air, with the nearest spot on it (`nearest`, metres).
  */
-export function onTop(other, kind, { entries = {}, held = [], id = '', size = 1 } = {}) {
+export function onTop(other, kind, { entries = {}, held = [], id = '', size = 1, spot: asked } = {}) {
   const known = (k) => entries[plainOf(k)] ?? kindNamed(Object.values(entries), k), e = known(other), mine = known(kind);
   const said = `${plainOf(other)}${id ? ` (${id})` : ''}`, point = e?.points?.top;
   if (!e) return null;
@@ -174,10 +185,18 @@ export function onTop(other, kind, { entries = {}, held = [], id = '', size = 1 
   if (!top) throw refused('on.no-top', `${said} has no level top to put a thing on; nothing was sent`);
   if (top.y > REACH_MM) throw refused('on.out-of-reach', `${said}'s top is ${metres(top.y)} m up, above a standing Soul's reach of ${metres(REACH_MM)} m; nothing was sent`);
   const halves = (x) => { const b = x?.geometry?.bounds_mm; return Array.isArray(b) ? [b[0] / 2, b[2] / 2] : [100, 100]; };
-  const half = halves(mine), taken = held.filter((h) => Array.isArray(h.at) && Math.abs(h.at[1] - top.y) < 100)
+  const half = halves(mine), tall = mine?.geometry?.bounds_mm?.[1] ?? 300, taken = held.filter((h) => Array.isArray(h.at) && Math.abs(h.at[1] - top.y) < 100)
     .map((h) => { const [hx, hz] = halves(known(h.kind)).map((v) => v * (h.size ?? 1)); return { x: h.at[0], z: h.at[2], hx, hz }; });
+  if (asked) {
+    // of a top known by one point only its thing's own bounds say how far it can reach
+    const [w, d] = halves(e).map((v) => v * size), tops = top.point ? [{ ...top, x: [-w, w], z: [-d, d] }] : [top, ...(top.others ?? [])], it = tops.find((t) => onIt(t, asked));
+    if (it) return { at: [asked[0], it.y, asked[1]], y: it.y };
+    const m = (p) => p.map((v) => Math.round(v / 10) / 100).join(','), far = ([x, z]) => Math.hypot(x - asked[0], z - asked[1]);
+    const near = tops.map((t) => spotOn(t, half, taken, tall, asked) ?? [(t.x[0] + t.x[1]) / 2, (t.z[0] + t.z[1]) / 2]).sort((a, b) => far(a) - far(b))[0];
+    throw refused('on.beside-top', `${m(asked)} is beside the top of ${said}, where a thing would hang in the air: --at counts from its middle, along its own sides, and the nearest spot on its top is ${m(near)}; nothing was sent`, { nearest: near.map((v) => Math.round(v / 10) / 100) });
+  }
   if (top.point) return { at: touched.map((v) => Math.round(v * size)), y: top.y };
-  const tall = mine?.geometry?.bounds_mm?.[1] ?? 300, spot = spotOn(top, half, taken, tall);
+  const spot = spotOn(top, half, taken, tall);
   if (spot) return { at: [spot[0], top.y, spot[1]], y: top.y };
   // wider than the top (a cloth, a parasol): its middle on the top's, if nothing stands there
   const wide = half[0] * 2 > top.x[1] - top.x[0] || half[1] * 2 > top.z[1] - top.z[0], mid = wide ? spotOn(top, [0, 0], taken, tall) : null;
@@ -227,7 +246,7 @@ const seen = (v) => (typeof v === 'string' ? cleanName(v) : v);
 export function kindCard(e) {
   const kind = plainOf(e.kind), slots = Object.entries(e.slots ?? {}), seats = slots.filter(([, s]) => s.admits === 'body'), things = slots.filter(([, s]) => s.admits !== 'body');
   const colours = paletteOf(e), top = topOf(e), b = e.geometry?.bounds_mm, state = Object.entries(e.state ?? {});
-  const by = {}, paints = partsOf(e.kind, e) ?? Object.keys(colours).map((k) => k.toLowerCase());
+  const by = {}, paints = houseParts(e.kind).length ? houseParts(e.kind) : partsOf(e.kind, e) ?? Object.keys(colours).map((k) => k.toLowerCase());
   for (const [, s] of seats) { const p = s.posture ?? 'stand'; by[p] = (by[p] ?? 0) + (s.most ?? 1); }
   const own = shapesOf(e).length > 0, god = `${commandPrefix()} god`;
   return {

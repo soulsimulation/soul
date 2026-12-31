@@ -20,6 +20,6 @@ When: steps, held edits.
 - A house on a slope: `place`, `move`, `clone`, `batch`, `scene place` put level ground under it and before its doors in the same
   edit (at most 1.5 m cut or raised, never under a road, water or a thing); `land` in the answer says how much, or what is
   in the way (then `no_way_in` has the nearest good place). One `undo` takes back both. `--keep-land` leaves the land.
-- A Soul in the way: `place`, `move`, `remove`, `batch`, `select --remove` ... `--when-clear [--within <min>]` holds the edit and sends
-  it once the Soul moves (10 min, at most 60); answers `held` and who. `held`: what is held; `held cancel <n>`
+- A Soul in the way: `place`, `move`, `remove`, `batch`, `land`, `expand`, `furnish`, `select`, `define` ... `--when-clear
+  [--within <min>]` holds the edit until it moves (10 min, at most 60); answers `held` and who. `held`: what is held; `held cancel <n>`
   drops one; `held --done`: what went or was dropped, with its answer.

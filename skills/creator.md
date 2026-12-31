@@ -85,7 +85,7 @@ grass. A few things of the world do (`place`; `--scatter`: `help many`). Then `l
 | `about <id> --title '<name>'` | its name (`help places-and-parts`) |
 | `scene place <name> --at x,z` | a whole place (`rack-bay`; `help scenes`) |
 | `time 18:30` · `weather --kind rain` | for all who watch (`help mood`) |
-| `check <verb> ...` | on your copy: nothing sent |
+| `check <verb> ...` | asks the world; nothing changes |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list` |
 
 `god` alone prints every verb and flag. `"ok": false` changed nothing: do what its

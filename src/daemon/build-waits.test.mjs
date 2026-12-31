@@ -586,6 +586,7 @@ test('the real client: look and events carry the reason while the build waits, a
   dead.destroy();
   await gives('a wait after it', rest, (l) => l[1]?.includes('at rest'));
   roots.away = true; roots.cut();
+  await until('the client knows the line is gone', async () => !(await ask({ op: 'status', peek: true })).connected);
   assert.deepEqual(await next(), [], 'the connection lost: whether it waits still, the client cannot say');
   roots.away = false;
   await shows('the world again', (l) => l[1]?.includes('at rest'));
@@ -627,9 +628,10 @@ test('a `wait` by hand says how to stop only when it ran out with nothing to tel
   const wait = (seconds) => ask({ op: 'wait', seconds });
   await wait(0);
   // a step the world takes by itself ends none: told at the next reading
-  const quiet = wait(2);
+  let passed = wait(2);
   roots.now = building(2, [[2, Buffer.from('member.lets-pass')], [4, 1], [5, [SCOPE, 4]]], entries);
-  const passed = await quiet;
+  passed = await passed;
+  for (const end = Date.now() + 30_000; passed.timedOut && !passed.events.length && Date.now() < end;) passed = await wait(2); // read later than the first wait held
   assert.deepEqual([passed.timedOut, passed.events.filter((e) => e.kind === 'build').map((e) => [e.what, e.why])], [true, [['waiting', 'member.lets-pass']]], JSON.stringify(passed));
   assert.match(passed.next, /^this build is waiting: you let others past first; .*: end your turn, with no more `wait`; .* and when it is over; if your owner wants the end told in this same turn, run `next --within 9m`/);
   await wait(0);

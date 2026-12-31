@@ -68,3 +68,21 @@ test('two places of one name: what is in both is chosen, and where they lie is s
   const bar = (id, x0, z0, x1, z1) => ({ ...square(id, 0, 0, 1), fields: { 1: 'Yard', 11: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map((p) => p.map((v) => v * 1000)) } });
   assert.equal(seen(bar('a', 0, 4, 10, 6), bar('b', 4, 0, 6, 10)).apart, undefined, 'a cross, no corner of one in the other');
 });
+
+test('#12175: an unknown word offers every area whose name holds it first, a path too, and each works as the next --in', () => {
+  const at = (id, name, fields, kind = 'eden:place@1') => ({ id, kind, parent: 'g', fields: { 1: name, ...fields }, pose: { at: [0, 0, 0], orientation: [1 << 30, 0, 0, 0] } });
+  const way = (z) => ({ 16: [[0, z], [30000, z], [30000, z + 20000]], 17: 4000 }), ring = (x) => ({ 11: [[x, 0], [x + 9000, 0], [x + 9000, 9000], [x, 9000]] });
+  const many = [{ id: 'g', kind: 'eden:field@1', parent: null, fields: {} }, at('r', 'Resort Promenade', ring(500000)), at('e', 'East Promenade', way(100000)), at('w', 'West Promenade', way(200000), 'eden:footpath@1'),
+    at('p', 'Pond', ring(700000)), at('l', 'Long Lane', way(300000)), at('h', 'Promenade Hedge', { ...way(400000), 12: [[0, 0, 100, 100]] }), at('b', 'bench', {}, 'eden:bench@1')];
+  many.at(-1).pose.at = [30_000_000, 0, 110_000_000];
+  const called = new Map(many.filter((n) => n.fields[1]).map((n) => [n.id, [n.fields[1]]]));
+  const no = areaNamed(many, called, 'promenade');
+  assert.deepEqual([no.code, no.choices.slice(0, 3).sort()], ['select.area-unknown', ['East Promenade', 'Resort Promenade', 'West Promenade']]);
+  assert.ok(!no.choices.includes('Long Lane') && !no.choices.includes('Promenade Hedge'), 'a path the word is not in, and a hedge, are no area to choose');
+  for (const c of no.choices) assert.equal(areaNamed(many, called, c).ok, true, c);
+  const east = areaNamed(many, called, 'east promenade');
+  assert.deepEqual([east.rings.length, east.apart], [2, undefined], 'a stretch a ring, and one place');
+  assert.deepEqual(selectOf(many, { ...selectIn(many, called, 'East Promenade') }).map((r) => r.id), ['b'], 'what stands on the path');
+  assert.match(east.path, /^a path/, 'and the answer says so');
+  assert.equal(areaNamed(many, called, 'pond').path, undefined);
+});

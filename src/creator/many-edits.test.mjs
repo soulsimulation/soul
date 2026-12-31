@@ -35,6 +35,20 @@ test('the parts are steps of one build; a thing in one an earlier part made is p
   assert.equal(a.undo, `undo --build ${a.build}`);
   const own = worldOf(), b = await sendParts(many(300), own.send, { build: 'barn', step: 'floor' });
   assert.deepEqual([own.sent.map((r) => [r.build, r.step]), b.undo], [[['barn', 'floor'], ['barn', 'floor']], 'undo, 2 times'], 'the rest of that build is not to go too');
+  // kept as one (soulsimulation/soulsimulation#12198): one undo takes them, also what stands of one refused part of the way
+  const put = (n, more = {}) => sendParts(many(600), worldOf((o) => (o.name === n ? 'a wall' : null)).send, { build: 'barn', step: 'floor', keep: async () => true, ...more });
+  assert.equal((await put(0)).undo, 'undo');
+  const some = await put(600);
+  assert.deepEqual([some.undo, some.detail], ['undo', 'a wall. The first 512 of 600 operations are made, 2 edits: `undo` takes them back']);
+  // of the one nobody answered it is not known whether it is the newest
+  let k = 0;
+  const lost = await sendParts(many(600), async (r) => (++k === 3 ? { ok: false, code: 'edit.unanswered' } : { ok: true, names: {}, build: r.build }), { build: 'barn', step: 'floor', keep: async () => true });
+  assert.match(lost.detail, /2 edits: `undo --list` shows which stand, each to be taken back by its number; of the next 88 nobody knows/);
+});
+
+test('#11583: what each part says of its things is said of all, and so are the counts of those it did not name', async () => {
+  const w = worldOf(), a = await sendParts(many(600), async (r) => ({ ...await w.send(r), under_ground: [{ id: '1-1' }], under_ground_more: 7 }));
+  assert.deepEqual([a.under_ground.length, a.under_ground_more], [3, 21]);
 });
 
 test('a part refused: what stands and how to take it back is said, the operation counted in the whole list', async () => {

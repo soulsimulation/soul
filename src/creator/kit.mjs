@@ -11,8 +11,9 @@ import { readFileSync } from 'node:fs';
 import { cleanName } from '../soul/clean.mjs';
 import { heightOf, writtenBox } from './kind.mjs';
 import { KIT, recordOut, saidOf, writtenOut } from './repeat.mjs';
+import { colourMeant } from './said.mjs';
 import { COLOURS, building } from './storeys.mjs';
-import { later, wholeWrong, wordsElsewhere } from './whole-kit.mjs';
+import { later, PLAIN_MOST, PLAIN_TO, wholeWrong, wordsElsewhere } from './whole-kit.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
  *  its rule, as JSON Schema}, not_drawn}`. Written in the engine's repository from those rules and carried here byte for
@@ -96,11 +97,11 @@ export function kindName(ns, name) {
   return `${ns}:${n}`;
 }
 
-const tooMany = (n) => `${n} shapes: a page draws a kind of at most ${SHAPES_MOST}, and nothing at all of one with more. Use fewer, larger shapes`;
+const tooMany = (n) => `${n} shapes: a page draws a kind of at most ${SHAPES_MOST} (${PLAIN_MOST} up to release ${PLAIN_TO}), and nothing at all of one with more. Use fewer, larger shapes`;
 
 /** What a shape may be made of, as a page knows it. A colour's name in the palette goes in `tint`. */
 const { enum: MATERIALS } = PAGE.fields.material, { minimum: SEGMENTS_LEAST, maximum: SEGMENTS_MOST } = PAGE.fields.segments;
-const HEX = /^#[0-9a-f]{6}$/i, whole = (v) => Number.isInteger(v);
+const HEX = { test: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) }, whole = (v) => Number.isInteger(v);
 const numbers = (n) => (v) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
 /** A list of points: as many as the page takes of `field`, `what` they are. */
 const points = (field, n, what) => { const { minItems: least, maxItems: most } = PAGE.fields[field], one = numbers(n); return [(v) => Array.isArray(v) && v.length >= least && v.length <= most && v.every(one), `is ${least} to ${most} ${what}`]; };
@@ -120,6 +121,23 @@ const FIELD = {
   profile: points('profile', 2, 'points [radius, height]'), polygon: points('polygon', 2, 'corners [x, z]'), path: points('path', 3, 'points [x, y, z]'),
   top: points('top', 2, 'corners [x, z]'), holes: outlines('holes', 'outlines, each a list of 3 to 64 corners [x, z]'), pattern: [(v) => PAGE.fields.pattern.enum.includes(v), `is one of ${PAGE.fields.pattern.enum.join(', ')}`],
 };
+/** soulsimulation/soulsimulation#12101: `shapes` and `palette` with each colour as a page reads it, `#rrggbb`, where what is written can mean only one
+ *  (`colourMeant`); `told`: those read so, for the answer. What means none stays, and is refused with the right form. */
+function coloursRead(shapes, palette, told) {
+  const one = (v) => { const c = v === undefined || HEX.test(v) || v === 'none' ? null : colourMeant(v); if (!c) return v; told.add(`${JSON.stringify(v)} as ${c}`); return c; };
+  const face = (f) => (f && typeof f === 'object' && !Array.isArray(f) ? { ...f, ...Object.fromEntries(['ink', 'bg'].filter((k) => f[k] !== undefined).map((k) => [k, one(f[k])])), ...(Array.isArray(f.palette) ? { palette: f.palette.map(one) } : {}) } : f);
+  return {
+    shapes: Array.isArray(shapes) ? shapes.map((s) => (s && typeof s === 'object' && (s.color !== undefined || s.colour !== undefined || Array.isArray(s.faces)) ? { ...s, ...Object.fromEntries(['color', 'colour'].filter((k) => s[k] !== undefined).map((k) => [k, one(s[k])])), ...(Array.isArray(s.faces) ? { faces: s.faces.map(face) } : {}) } : s)) : shapes,
+    palette: palette && typeof palette === 'object' && !Array.isArray(palette) ? Object.fromEntries(Object.entries(palette).map(([k, v]) => [k, one(v)])) : palette,
+  };
+}
+const readAs = (told) => (told.size ? `colours read: ${[...told].slice(0, 8).join(', ')}${told.size > 8 ? ` and ${told.size - 8} more` : ''}` : null);
+/** Refuses a palette a page would leave a colour out of: what it paints would be of another. */
+function paletteRead(palette, code, where) {
+  if (palette === undefined) return;
+  if (!palette || typeof palette !== 'object' || Array.isArray(palette)) throw refuse(code, `${where} is {"name": "#rrggbb"}, not ${String(JSON.stringify(palette)).slice(0, 60)}`);
+  for (const [k, v] of Object.entries(palette)) if (!HEX.test(v)) throw refuse(code, `${where}.${cleanName(k)} is '#rrggbb', not ${String(JSON.stringify(v)).slice(0, 60)}`);
+}
 /** Why a page does not draw the kept shape `s`, in words; null when it does. `ends`: it may stand from one point to
  *  another, as a kit's shapes and `geometry.parts` may; a look's (`looks.shape`) stand at a point. */
 function notDrawn(s, ends = true) {
@@ -162,16 +180,25 @@ export function drawable(record, from = {}) {
     }
     const { looks, geometry } = record, [older, v, only] = where === 'geometry.parts' ? ['geometry.v', geometry.v, { geometry }] : ['looks.shape.v', looks.shape.v, { looks }], news = v === 1 ? later(only) : [];
     if (news.length) throw refuse('kind.not-drawn', `${older}: 1 is the older way to draw, which does not draw ${news.join(', ')}: leave v out`);
+    paletteRead((where === 'geometry.parts' ? geometry : looks.shape).palette, 'kind.not-drawn', where === 'geometry.parts' ? 'geometry.palette' : 'looks.shape.palette');
     allDrawn(shapes, 'kind.not-drawn', where, where === 'geometry.parts' ? undefined : record.looks.shape.round, from[where]);
   }
   return record;
 }
 
+/** The colours of a look or a geometry, its list of shapes under `list`. */
+function coloursIn(of, list, told) {
+  const { shapes, palette } = coloursRead(of[list], of.palette, told);
+  return { ...(of[list] !== undefined ? { [list]: shapes } : {}), ...(of.palette !== undefined ? { palette } : {}) };
+}
 /** A creator's record as it is sent: its repeats written out, checked as a page draws it. `{ record, said }`, `said` what was written out, or null. */
 export function drawnOut(record) {
-  const out = recordOut(record, SHAPES_MOST);
-  drawable(out.record, out.from);
-  return { record: out.record, said: saidOf(out, SHAPES_MOST) };
+  const out = recordOut(record, SHAPES_MOST), told = new Set(), { looks, geometry } = out.record ?? {};
+  const read = out.record && typeof out.record === 'object' ? { ...out.record,
+    ...(looks?.shape && typeof looks.shape === 'object' ? { looks: { ...looks, shape: { ...looks.shape, ...coloursIn(looks.shape, 'shapes', told) } } } : {}),
+    ...(geometry && typeof geometry === 'object' ? { geometry: { ...geometry, ...coloursIn(geometry, 'parts', told) } } : {}) } : out.record;
+  drawable(read, out.from);
+  return { record: told.size ? read : out.record, said: [saidOf(out, SHAPES_MOST), readAs(told)].filter(Boolean).join('; ') || null };
 }
 
 /**
@@ -215,7 +242,7 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (kit?.schema === 'def/1') throw refuse('kit.invalid', 'a def/1 definition is today\'s server format: write a kit {name, shapes} or a souls-entry/1 record');
   const rows = kit?.shapes ?? (kit?.building ? [] : undefined);
   if (!kit?.name || !Array.isArray(rows) || (rows.length === 0 && !kit.building)) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}, or {"name": .., "building": {..}} for a house with storeys, stairs and doors (help houses)');
-  const { shapes, from, stones, written } = writtenOut(rows, KIT, { most: SHAPES_MOST });
+  const { shapes: out, from, stones, written } = writtenOut(rows, KIT, { most: SHAPES_MOST }), told = new Set(), { shapes, palette: own } = coloursRead(out, kit.palette, told);
   if (shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(shapes.length));
   const drawn = shapes.map((s, i) => part(s, i, from[i]));
   allDrawn(drawn, 'kit.invalid', 'shapes', undefined, from);
@@ -225,7 +252,8 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (house) bounds = bounds.map((n, k) => Math.max(n, house.bounds[k]));
   if (bounds.length !== 3 || bounds.some((n) => n < 50 || n > 400_000)) throw refuse('kit.invalid', 'box is [w, h, d], 0.05 to 400 m');
   bounds = bounds.map((n) => Math.max(50, n));
-  const own = kit.palette && typeof kit.palette === 'object' ? kit.palette : undefined, palette = house ? { ...COLOURS, ...own } : own;
+  paletteRead(own, 'kit.invalid', 'palette');
+  const palette = house ? { ...COLOURS, ...own } : own;
   const entry = {
     format: 'souls-entry/1',
     kind: kindName(ns, kit.name),
@@ -235,7 +263,7 @@ export function kitEntry(kit, { ns = 'kit' } = {}) {
     ...(house ? { building: house.section } : {}),
     ...(Array.isArray(kit.tags) && kit.tags.length ? { card: { tags: kit.tags.map(String) } } : {}),
   };
-  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), size_m: bounds.map((v) => v / 1000), notes: notesOf(shapes, house ? undefined : kit.box, drawn, bounds), said: shapes === rows ? null : saidOf({ written, made: shapes.length, stones }, SHAPES_MOST), ...(house ? { building: house.said } : {}) };
+  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), size_m: bounds.map((v) => v / 1000), notes: notesOf(shapes, house ? undefined : kit.box, drawn, bounds), said: [out === rows ? null : saidOf({ written, made: shapes.length, stones }, SHAPES_MOST), readAs(told)].filter(Boolean).join('; ') || null, ...(house ? { building: house.said } : {}) };
 }
 
 /** soulsimulation/soulsimulation#11583: what a kit made that its maker may not have meant, in words: shapes under the ground

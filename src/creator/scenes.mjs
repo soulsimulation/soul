@@ -65,12 +65,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
+import { standsOfAll } from './many-edits.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { leftOut, linesOf, saidFirst, SCENE_MARK, WORDS, wordsOf } from './left-out.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
+import { asOne } from './as-one.mjs';
 import { furnishAfter } from './furnish-after.mjs';
 import { byPiece, eldestFirst, isFull } from './revisions.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
@@ -663,7 +665,7 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
   for (const [k, e] of edits.entries()) {
     const req = { op: 'edit', ops: e.ops };
     const answer = await ask(req);
-    if (answer.ok === false) return { ...refusal(answer, e, k, k), ...(k ? { undo: `${k} edit${k > 1 ? 's' : ''} went in before this one: one undo takes back each` } : {}) };
+    if (answer.ok === false) return { ...refusal(answer, e, k, k), ...(k ? { undo: `${k} edit${k > 1 ? 's' : ''} went in before this one: ${answer.code === 'edit.unanswered' ? 'nobody knows whether this one did too, `undo --list` shows which stand, each to be taken back by its number' : await asOne(ask, sequences, `part of a street of ${scene.name}`) ? 'one undo takes back all of them' : 'one undo takes back each'}` } : {}) };
     made.push(answer);
     if (answer.sequence !== undefined) sequences.push(answer.sequence);
     for (const c of e.copies) {
@@ -675,12 +677,16 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
   }
   const lands = [...new Set(made.map((m) => m.land).filter(Boolean))];
   const furnished = await furnishAfter(placedCopies.flatMap((c) => markedOf(ops, c.things, c.copy)), ask), more = furnished.filter((f) => f.ok).length, all = edits.length + more;
+  const one = await asOne(ask, sequencesOf(made, furnished), `a street of ${copies.length} times ${scene.name}`);
   return {
-    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...(lands.length ? { land: lands.join('; ') } : {}), ...(furnished.length ? { furnished } : {}),
-    undo: all === 1 ? 'one undo takes the whole street back' : `${edits.length} edit${edits.length > 1 ? 's' : ''} of at most ${OPS_MOST} operations${more ? ` and ${more} furnishing${more > 1 ? 's' : ''}` : ''}: one undo takes back one edit, ${all} undos the whole street`,
+    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...standsOfAll(made), ...(lands.length ? { land: lands.join('; ') } : {}), ...(furnished.length ? { furnished } : {}),
+    undo: all === 1 || one ? 'one undo takes the whole street back' : `${edits.length} edit${edits.length > 1 ? 's' : ''} of at most ${OPS_MOST} operations${more ? ` and ${more} furnishing${more > 1 ? 's' : ''}` : ''}: one undo takes back one edit, ${all} undos the whole street`,
     req: last.req,
   };
 }
+
+/** The sequences of all the edits of a placing: its own, and those that furnished it. */
+const sequencesOf = (made, furnished) => [...made, ...furnished.filter((f) => f.ok)].map((x) => x.sequence);
 
 /** The things of a placing to furnish: its ops marked `furnish`, by the ids the edit gave them. */
 const markedOf = (ops, things, copy) => ops.filter((o) => o.furnish !== undefined && things[o.name]).map((o) => ({ ...(copy ? { copy } : {}), name: o.name, thing: things[o.name], style: o.furnish }));
@@ -749,7 +755,8 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
     delete answer.furnish;
     Object.assign(answer, bareSaid(bareHouses(made.ops, answer.names, own, own).filter((h) => !furnished.some((f) => f.ok && f.thing === h.thing))));
   }
-  const undo = furnished.some((f) => f.ok) ? `one undo takes back each furnishing (${furnished.filter((f) => f.ok).length}), then one the scene` : 'one undo takes the whole scene back';
+  const one = !a.dry && await asOne(ask, sequencesOf([answer], furnished), `the scene ${scene.name} and its furniture`);
+  const undo = furnished.some((f) => f.ok) && !one ? `one undo takes back each furnishing (${furnished.filter((f) => f.ok).length}), then one the scene` : 'one undo takes the whole scene back';
   return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo }), ...(furnished.length ? { furnished } : {}), req };
 }
 

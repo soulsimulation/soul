@@ -1,6 +1,7 @@
 // `inspect`, the other offer after a refused act (R1b) and `history` (part of the resident daemon, daemon.mjs,
 // moved here by #6098).
 
+import { borrows, loadOf, movedBy } from '../carry/carry.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shownState, STATE_WORDS_NOTE } from './shown.mjs';
@@ -24,6 +25,7 @@ import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { eachGround } from '../check/area-named.mjs';
+import { ownerSaid } from '../check/who.mjs';
 import { exactlyNamed, oneOfName } from '../find/exact.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { whatSaid } from '../brief/customs.mjs';
@@ -339,7 +341,7 @@ export function thingOf(id) {
   // #8198: a titled thing (a book) by its title, as `look` and `find` name it
   const rows = titledRows(rowsOf(copy), heldKinds()), row = rowOfId(rows, id);
   if (!row) {
-    return { ok: false, code: 'inspect.unknown-id', detail: `${id ?? '(none)'} is not an id this Soul's copy holds; ids come from look and find`, did_you_mean: nearestIds(rows.values(), id) };
+    return { ok: false, code: 'inspect.unknown-id', detail: `${id ?? '(none)'} is not an id this Soul's copy holds; ids come from look and find${/[g-z]/i.test(String(id ?? '')) ? ': `find` takes a name or a sort of thing' : ''}`, did_you_mean: nearestIds(rows.values(), id) };
   }
   // A Soul's body has the family's forms (E21, #2791), as `can` and `act` read them.
   const kinds = heldKinds(), entry = kinds[row.entry ?? row.kind];
@@ -385,6 +387,12 @@ export function stateAfter(rows, id, verb) {
   return state.length ? Object.fromEntries(state) : null;
 }
 
+/** Whose it is, where its marks or its claim name a Soul or a group, and whether it is private: nothing is said of a thing that is nobody's. */
+function ownedAs(rows, row, entry) {
+  const { owner, private: shut } = ownerSaid({ rows, id: row.id, entry, me: ME, links: heldState(heldKinds()).nodes[row.id]?.links });
+  return { ...(owner ? { owner } : {}), ...(shut ? { private: true } : {}) };
+}
+
 /** `inspect <id, or a name one thing here has>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
 export async function inspect(req) {
   // K08: answered at once from the copy, with its age; a compare starts behind it (`--fresh` waits for one first). An
@@ -403,6 +411,8 @@ export async function inspect(req) {
   // soulsimulation#9782: who holds it is said though none of its state was ever written (a band before its first tune)
   const shown = shownState(row, entry, fields, rows);
   // a bus, a train, a wagon or a stop nothing goes with: why, from the copy's own rows, which hold what a line says
+  // soulsimulation/soulsimulation#12172: who moves it; not of a part seated in its bay, which is taken down (`take_down`), not carried off
+  const moved = row.members || row.scale === 'soul' || (loadOf(entry)?.joins && poses.get(row.id)?.slot != null) ? null : movedBy(entry, row.id, borrows(row));
   const held = rowsOf(copy), line = noLineOf(held.get(row.id), held, heldKinds());
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
@@ -414,6 +424,7 @@ export async function inspect(req) {
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)
     ...whatSaid(row), ...(row.uses ? { uses: row.uses } : {}),
     ...(fields ? { state: shown.state } : {}), ...(Object.keys(shown.linked).length ? { linked: shown.linked } : {}),
+    ...(moved ? { moved_by: moved } : {}), ...(row.scale === 'soul' ? {} : ownedAs(rows, row, entry)),
     ...(shown.quoted ? { note: STATE_WORDS_NOTE } : {}), ...(row.hours ? { hours: row.hours } : {}),
     ...(ways?.places.length ? { places: ways.places.map((p) => ({ id: p.id, name: p.name, walk: `act ${p.id}` })) } : {}),
     ...(parts.length ? { parts: parts.map((p) => ({ id: p.id, name: p.name, ...(p.state ? { state: p.state } : {}), ...(p.by ? { by: p.by } : {}), act: p.act })) } : {}),
@@ -459,15 +470,14 @@ export async function historyAnswer(req) {
   // souls#6346: a seat read before `doctor --fix` (or `upgrade`) filled the world's history reads it once more here.
   const base = seat.history || savedHistory();
   if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it, once. If it says the world publishes none, nothing past can be read there` };
-  const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
-  if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
+  const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : 'world';
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();
   for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, cleanName(v.person.name, 40) || v.person.id);
   // #6062: a joined body is its own node; the world's history and memory name its Soul, so `--soul <name>` asks that.
   for (const r of rows.values()) if (r.soul && r.name && !names.has(r.soul)) names.set(r.soul, r.name);
   if (by === 'thing') rememberedThings(memory, names, rows);
-  const asked = String(req.at ?? req.thing ?? req.soul), id = askedId(by, asked, { rows, names, me: ME, soul });
-  if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
+  const asked = String(req.at ?? req.thing ?? req.soul), id = by === 'world' ? null : askedId(by, asked, { rows, names, me: ME, soul });
+  if (!id && by !== 'world') return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
   const get = async (key) => { const r = await fetchFresh(new URL(key, base), {}, { keep: true }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });

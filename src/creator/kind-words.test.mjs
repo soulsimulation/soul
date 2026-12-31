@@ -2,7 +2,7 @@
 // reading of the field and `find`'s reading of it as the kind's own card synonyms.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KIND_WORDS_BYTES, KIND_WORDS_MOST, kindWordsOf, kindWordsText, requestOf, runKindWords } from './souls-god.mjs';
+import { KIND_WORDS_BYTES, KIND_WORDS_MOST, kindWordsOf, kindWordsText, requestOf, runCustoms, runKindWords, runLayer } from './souls-god.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { find, keptWorldWords, withWorldWords } from '../find/find.mjs';
 
@@ -30,10 +30,10 @@ test('kind-words: one kind\'s line changed, the others kept, and the field read 
 
 test('kind-words: reads the root, sends one set of field 110 with the whole text, false when the last line goes', async () => {
   const sent = [];
-  const ask = (words) => async (req) => (req.op === 'fields' ? { ok: true, id: 'r-1', fields: {}, ...(words ? { words: { [F_KIND_WORDS]: words } } : {}) } : (sent.push(req), { ok: true, version: 'v' }));
+  const ask = (words) => async (req) => (req.op === 'fields' ? { ok: true, id: 'r-1', at: 7, fields: {}, ...(words ? { words: { [F_KIND_WORDS]: words } } : {}) } : (sent.push(req), { ok: true, version: 'v' }));
   const out = await runKindWords({ kind: 'eden:bench', words: ['pew'] }, ask('eden:chair = seat'), { 'eden:bench': {}, 'eden:chair': {} });
   assert.equal(out.ok, true);
-  assert.deepEqual(sent.pop(), { op: 'edit', ops: [{ op: 'set', node: 'r-1', field: F_KIND_WORDS, value: { words: 'eden:chair = seat\neden:bench = pew' } }] });
+  assert.deepEqual(sent.pop(), { op: 'edit', read: 7, ops: [{ op: 'set', node: 'r-1', field: F_KIND_WORDS, value: { words: 'eden:chair = seat\neden:bench = pew' } }] });
   await runKindWords({ kind: 'eden:bench', words: [] }, ask('eden:bench = pew'), null);
   assert.deepEqual(sent.pop().ops[0].value, false, 'the last line gone clears the field');
   const unknown = await runKindWords({ kind: 'eden:pew', words: ['bench'] }, ask(null), { 'eden:bench': {} });
@@ -42,6 +42,20 @@ test('kind-words: reads the root, sends one set of field 110 with the whole text
   const none = async (req) => { assert.notEqual(req.op, 'context', 'a clear does not ask whether the kind stands'); return ask('eden:pew = bench')(req); };
   assert.equal((await runKindWords({ kind: 'eden:pew', words: [] }, none, { 'eden:bench': {} })).ok, true);
   assert.deepEqual(sent.pop().ops[0].value, false, 'the words of a kind that is gone can be cleared');
+});
+
+test('kind-words, customs and zone: the world\'s own node written in between (its sky does that too) is read anew and written again, six times at most', async () => {
+  const wrote = (stale) => { const sent = []; let n = 0; return { sent, ask: async (req) => (req.op === 'fields' ? { ok: true, id: 'r-1', fields: {}, words: { [F_KIND_WORDS]: n++ ? 'eden:chair = stool' : 'eden:chair = seat' } } : (sent.push(req.ops[0].value), sent.length <= stale ? { ok: false, code: 'edit.stale' } : { ok: true })) }; };
+  const one = wrote(1);
+  assert.equal((await runKindWords({ kind: 'eden:bench', words: ['pew'] }, one.ask, null)).ok, true);
+  assert.deepEqual(one.sent, [{ words: 'eden:chair = seat\neden:bench = pew' }, { words: 'eden:chair = stool\neden:bench = pew' }], 'the second with what was written meanwhile');
+  const ever = wrote(9);
+  assert.equal((await runKindWords({ kind: 'eden:bench', words: ['pew'] }, ever.ask, null)).code, 'edit.stale');
+  assert.equal(ever.sent.length, 6);
+  const c = wrote(1), z = wrote(1);
+  assert.equal((await runCustoms({ words: 'Everybody runs.' }, c.ask)).ok, true);
+  assert.equal((await runLayer({ act: 'zone', name: 'yard', use: 'park', outline: [0, 0, 1, 0, 1, 1] }, z.ask)).ok, true);
+  assert.deepEqual([c.sent.length, z.sent.length], [2, 2]);
 });
 
 test('kind-words: a kind only a thing here has, as `find` prints it, is taken; the second page is read too; one no thing has is refused', async () => {

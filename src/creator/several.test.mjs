@@ -121,6 +121,11 @@ test('`check undo` tells what would go, and asks the world for nothing but its l
   // plain `undo` takes the newest, the page's too, and so its preview says
   const page = await wouldUndo({}, world([{ edit: 60, did: 'placed a tree' }, ...EDITS]).ask);
   assert.deepEqual(page.would.map((e) => e.edit), [60]); assert.match(page.note, /not sent by this client since it started: 60/);
+  // the newest is one of several that one command sent: all of them go, wherever the others lie; `undo 1` is the newest alone
+  const many = [{ edit: 70, did: 'changed 3 floors', yours: true, as_one: 'import-a' }, { edit: 69, did: 'placed a tree' }, { edit: 68, did: 'placed 9 things', yours: true, as_one: 'import-a' }, ...EDITS];
+  assert.deepEqual((await wouldUndo({}, world(many).ask)).would.map((e) => e.edit), [70, 68]);
+  assert.deepEqual((await wouldUndo({}, world(many.slice(1)).ask)).would.map((e) => e.edit), [69]);
+  assert.deepEqual((await wouldUndo(said(['check', 'undo', '1']).wouldUndo, world(many).ask)).would.map((e) => e.edit), [70]);
   assert.deepEqual(said(['undo', '3', '--dry']).wouldUndo, { n: 3, bare: true });
   assert.equal(said(['check', 'undo', '--list']).req.op, 'kept');
 });

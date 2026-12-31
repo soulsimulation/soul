@@ -98,6 +98,7 @@ export function parseTrigger(text) {
   if (/^(item|every) /.test(t)) throw new Refused('when-not-a-time', `${t.slice(0, 60)}: item <calendar id>, every <mon..sun|day> HH:MM, or every <n>m|h`);
   const at = WORLD_US.exec(t);
   if (at && Number.isSafeInteger(Number(at[1]))) return { worldUs: Number(at[1]) };
+  if (!ISO.test(t)) throw new Refused('when-not-a-time', `${t.slice(0, 40)}: 20:00, tomorrow 09:00, every day 19:00 (the world's time), in 10m, or an ISO time with its zone`);
   return { real: realTime(t, 'when-not-a-time') };
 }
 

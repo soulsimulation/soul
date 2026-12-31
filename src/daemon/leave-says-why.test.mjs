@@ -82,7 +82,8 @@ async function wren(t) {
     }
   };
   const look = () => ask('look', { fresh: true });
-  const said = async (bytes) => { roots.push(bytes); await look(); }; // a look asks the world, and its answer comes after the entry
+  const heard = async () => (await ask('status', { peek: true })).entries;
+  const said = async (bytes) => { const had = await heard(); roots.push(bytes); await until('the entry is here', async () => (await heard()) > had); await until('a look the world answered', async () => !(await look()).stale); };
   await until('in the build', async () => (await look()).in?.[0]?.startsWith('you are in') || null);
   const leave = async () => { const { sequence } = await ask('carry', { do: 'leave', crew: id(BUILD) }); await until('the leave stands', async () => (await ask('receipt', { sequence })).receipt.answers.length || null); return sequence; };
   return { stops, stands, ask, look, leave, said, until };

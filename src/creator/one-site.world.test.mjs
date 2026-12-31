@@ -20,6 +20,7 @@ import { runtimeOf } from '../home/home.mjs';
 import { clientUpdate, keptStanding, readConfig, releaseKept } from '../upgrade/served.mjs';
 import { later } from './whole-kit.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -124,7 +125,7 @@ before(async () => {
   for (const w of Object.keys(RELEASE)) {
     daemons.push(runtimeOf(home, worlds[w].seat));
     await god('status', '--world', w);
-    await waitFor(async () => { const s = await request(runtimeOf(home, worlds[w].seat).socket, { op: 'status' }); return s.connected && !s.syncing; });
+    await ready(runtimeOf(home, worlds[w].seat));
   }
 });
 after(async () => {

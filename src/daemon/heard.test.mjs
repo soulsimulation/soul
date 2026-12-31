@@ -157,7 +157,9 @@ test('A says a line and is not woken by it; B hears it and is woken; A\'s memory
   await request(runtimeOf(home, A).socket, { op: 'read' });
   await request(runtimeOf(home, B).socket, { op: 'read' });
   const said = 'the kettle is on';
-  const waitA = soulsLater(A, 'wait', '4'), waitB = soulsLater(B, 'wait', '20');
+  // B's wait ends for whatever is new to it, a late answer to the test before too: it waits again until it hears.
+  const hears = async (more = 5) => { const got = await soulsLater(B, 'wait', '20'); return heardIn(got.answer).length || got.answer.timedOut || !got.answer.ok || !more ? got : hears(more - 1); };
+  const waitA = soulsLater(A, 'wait', '4'), waitB = hears();
   await sleep(300); // both waits are waiting
   assert.equal(souls(A, 'say', said).ok, true);
   const [{ answer: gotA }, { answer: gotB }] = await Promise.all([waitA, waitB]);

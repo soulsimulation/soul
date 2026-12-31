@@ -1,13 +1,13 @@
 // The page kept open between looks (soulsimulation/soulsimulation#11473): one for many looks, and who ends it and when. The browser is a stand-in.
 import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { freeShare, lookKept, looker, mostBytes, serve, weightOf } from './keeper.mjs';
+import { freeShare, lookKept, looker, mostBytes, openSoon, serve, weightOf } from './keeper.mjs';
 import { atKeeper, keeperAt } from './shoot.mjs';
 
 const W = 'soulsimulation/soulsimulation#11473: ', unix = { skip: process.platform === 'win32' };
@@ -29,7 +29,7 @@ function kept(t, { opens, ...more } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'souls-keeper-')), profile = join(dir, 'shoot-browser'), { seen, open, pw } = browser();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let over; const ended = new Promise((ok) => { over = ok; }), started = [], said = [], refused = [];
-  const start = (at, how) => { started.push(how); void serve(at, { idle: 150, beat: 20, weighs: async () => 1, free: async () => 1, over, open: opens?.(seen) ?? open, pw, log: (l) => said.push(l), ...more, address: how.address }).catch((e) => refused.push(e.message)); };
+  const start = (at, how) => { started.push(how); void serve(at, { idle: 150, beat: 20, weighs: async () => 1, free: async () => 1, over, open: opens?.(seen) ?? open, pw, log: (l) => said.push(l), ...more, address: how.address, soon: how.soon }).catch((e) => refused.push(e.message)); };
   const look = (page = PAGE, o = asked) => lookKept(profile, { o, address: page, out: join(dir, 'out', 'x.jpg') }, { start });
   /** It ended by itself within `ms`, for this reason, its browser closed and nothing left. */
   const over_ = async (why, ms = 3_000) => {
@@ -54,6 +54,30 @@ test(`${W}the page is opened once for many looks; one still loading is waited fo
   assert.deepEqual([await look('21:00'), seen.opened.at(-1), seen.closed], ['opened', `${PAGE}?hour=21%3A00`, 1]);
   await eyes.stop();
   assert.equal(seen.closed, 2);
+});
+
+test(`${W}a page opened before anybody looks is the one looked through, and is not opened twice`, async () => {
+  const { seen, open, pw } = browser(), eyes = looker('/nowhere', { address: PAGE, open, pw }), look = async (hour) => (await eyes.look({ o: asked, hour, out: '/nowhere/x.jpg' })).page;
+  await eyes.opens({ size: [64, 64], hour: '12:00' }); await eyes.opens({ size: [64, 64], hour: '12:00' });
+  assert.deepEqual([await look('12:00'), await look('12:00'), seen.opened.length], ['kept open', 'kept open', 1]);
+  assert.equal(await look('21:00'), 'opened', 'another hour is another page');
+  await eyes.stop(); assert.equal(seen.closed, 2);
+});
+
+test(`${W}the page of the look to come is opened behind an edit: only where one looked before, and once until somebody looks`, unix, async (t) => {
+  const { profile, seen, started, start, look, over } = kept(t, { idle: 400 }), soon = () => openSoon(profile, { address: `${PAGE}?token=secret`, size: [64, 64], beside: null }, start);
+  assert.equal(soon(), false, 'no picture was ever drawn here');
+  mkdirSync(profile);
+  assert.equal(soon(), true);
+  await there(() => seen.opened.length); assert.equal(soon(), false, 'it is open');
+  assert.equal((await look()).page, 'kept open'); assert.deepEqual([seen.opened.length, started.length, started[0].address.includes('secret')], [1, 1, false]);
+  await over(/nobody looked/);
+  const other = kept(t, { idle: 100 }); mkdirSync(other.profile);
+  const again = () => openSoon(other.profile, { address: PAGE, size: [64, 64] }, other.start);
+  assert.equal(again(), true); await other.over(/nobody looked/);
+  assert.equal(again(), false, 'nobody looked at the last one');
+  await other.look(); assert.equal(existsSync(`${other.profile}.soon`), false, 'somebody looked');
+  await atKeeper(keeperAt(other.profile), { op: 'quit' }, 2_000);
 });
 
 test(`${W}a page that crashes under a look is opened afresh once, without a word; one that crashes again is a refusal`, async () => {

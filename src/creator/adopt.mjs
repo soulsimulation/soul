@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
 //
 //   god adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>]
-//       [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>]]
+//       [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>] [--through]]
 //       [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]
 //
 // - **Checked here first, and made light when it is too heavy.** The file is read in this client and held against the
@@ -54,7 +54,7 @@ const TOP_LEAST_MM2 = 20_000;
 const NOT_OWN = new Set(['eden', 'souls']);
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>] [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>]] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
+const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>] [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>] [--through]] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
 
 /** `--about`'s line, as every Soul in the world reads it: one plain line. */
 const ABOUT_MOST = 200, ABOUT = /^[^\p{C}\p{Zl}\p{Zp}<>]+$/u;
@@ -68,13 +68,15 @@ export function adoptOf(words) {
   if (about !== undefined && (!ABOUT.test(about) || about.length > ABOUT_MOST)) throw usage(`--about is one plain line of at most ${ABOUT_MOST} characters, without < and >: --about 'a red enamel chair'`);
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
+  const t = args.indexOf('--through'), through = t >= 0; // through.mjs
+  if (through) args.splice(t, 1);
   if (args.includes('--instead')) throw usage('--instead goes with define: adopt it without --place, then `define kinds-own/<namespace>.<name>.json --instead <id>` (its record, in the home); nothing was sent');
   noMore(args, 1, HOW);
   if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.split(':').pop().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
   if (NOT_OWN.has(m[1])) throw refused('adopt.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
-  if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
+  if (p < 0 && (near !== undefined || at !== undefined || through)) throw usage(`--at, --near and --through go with --place: ${HOW}`);
   if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
   if (p < 0 && facing !== undefined) throw usage(`--facing goes with --place, for it turns the thing that is placed: ${HOW}`);
   if (facing !== undefined && !COMPASS[facing] && !/\d/.test(facing)) throw usage(`--facing takes ${Object.keys(COMPASS).join(', ')} or a thing's id, not ${facing}`);
@@ -85,6 +87,7 @@ export function adoptOf(words) {
     place = { at: xz };
   } else if (near !== undefined) place = { near };
   if (facing !== undefined) place.facing = facing;
+  if (through) place.through = true;
   return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(about ? { about } : {}), ...(aliases.length ? { aliases } : {}), ...(place ? { place } : {}), ...(Object.keys(answers).length ? { answers } : {}) };
 }
 
@@ -345,7 +348,7 @@ function fits(buf) {
 function withLight(a, file) {
   const word = (w) => (/^[\w@+=:,./-]+$/.test(w) ? w : quotedWords(w)), at = a.place?.at, near = a.place?.near, facing = a.place?.facing;
   return [`${commandPrefix()} god adopt`, commandPath(file), '--name', a.kind, ...(a.aliases ?? []).flatMap((n) => ['--alias', word(n)]), ...(a.about ? ['--about', word(a.about)] : []), ...(a.like ? ['--like', word(a.like)] : []),
-    ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : []), ...(facing !== undefined ? ['--facing', word(facing)] : [])].join(' ');
+    ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : []), ...(facing !== undefined ? ['--facing', word(facing)] : []), ...(a.place?.through ? ['--through'] : [])].join(' ');
 }
 
 /**

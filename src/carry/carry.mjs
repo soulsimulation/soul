@@ -213,6 +213,46 @@ export const loadOf = onceAnEntry((entry) => {
   return { axis, long, halfLength: half, halfX: b[0] * 500, halfWidth, wide, hold, joins, inner, middle: [0, b[1] * 500, 0], reach, places: [along[0] - reach[0], along.at(-1) + reach[1]], inside, crew, carried: carriedOf(b, axis, grips[0].at, grips.at(-1).at) };
 });
 
+/** The act by which one Soul alone moves a thing of kind entry `entry` (its `motion.how`): what is carried, by the entry's own act that puts it in
+ *  the hand, else the body's `pick_up`; what is pushed, by the body's `push`; null where one alone does neither. A thing with grips for two as well (`loadOf`) can be either's. */
+/** Whether a thing (its row) borrows another kind's entry: it is used and carried by one as that says, but the world reads a load for two from a
+ *  thing's own kind alone, so `loadOf` of a borrowed entry says nothing of it. */
+export const borrows = (row) => row?.entry !== undefined && String(row.entry).split('@')[0] !== String(row.kind).split('@')[0];
+/** A part that a crew holds where it is seated, whether or not it has grips to be lifted by. */
+const isHeld = (entry) => entry?.state?.hold_crew !== undefined;
+const PUSHED = new Set(['pushed_by_one', 'wheeled']);
+function takenBy(entry) {
+  if (PUSHED.has(entry?.motion?.how)) return 'push';
+  if (!['one_hand', 'two_hands'].includes(entry?.motion?.how)) return null;
+  return Object.entries(entry.forms ?? {}).find(([, f]) => f?.who !== 'world' && Array.isArray(f?.effects) && f.effects.some((x) => x?.change === 'reparent' && x.what === 'this' && x.into === 'actor_hand'))?.[0] ?? 'pick_up';
+}
+/** How many carry a load together at least, as its entry says it (`carry_crew`, else `hold_crew`); two where it says none. */
+const crewLeast = (entry) => { const n = (entry.state?.carry_crew ?? entry.state?.hold_crew)?.default; return Number.isInteger(n) && n > 2 ? String(n) : 'two'; };
+/** What `carry grip` says of a load beside its next step: whether one alone could take it too, or how many it needs. Null for a part crews seat
+ *  (it has joints: one who carries it off alone cannot put it in) and for a kind not read here. */
+export function handsFor(entry, thing, borrowed = false) {
+  const load = !borrowed && loadOf(entry), own = takenBy(entry);
+  return !load || load.joins ? null : own ? `${crewLeast(entry)} can carry it, and one alone can ${own === 'push' ? 'push it' : 'too'}: \`act ${own} ${thing}\`` : `it takes ${crewLeast(entry)}`;
+}
+/** Who moves a thing of kind entry `entry`, for `inspect`: one alone, with the command, a crew, or either. Null for what nobody moves. */
+export function movedBy(entry, thing, borrowed = false) {
+  const own = takenBy(entry), one = own && `one ${own === 'push' ? 'pushes' : 'carries'} it: \`act ${own} ${thing}\``, crew = !borrowed && loadOf(entry) && `${crewLeast(entry)} carry it together: \`help carry\``;
+  return [one, crew].filter(Boolean).join('; or ') || null;
+}
+
+/**
+ * soulsimulation/soulsimulation#12172: why no crew carries a thing of kind entry `entry`, `{code, detail, try}`, before anybody walks to it:
+ * the world lifts only what `loadOf` reads (`lift-not-a-load`). What one Soul carries (its entry's `motion.how`) comes with the
+ * command that takes it: the entry's own act, else the body's `pick_up`. Null for a load, and for a kind not read here.
+ */
+export function noCrewFor(entry, thing, { crew, borrowed = false } = {}) {
+  if (!entry?.geometry || (!borrowed && loadOf(entry))) return null;
+  const leave = crew ? `; let go of the crew: \`carry leave ${crew}\`` : '';
+  const own = takenBy(entry);
+  if (!own) return { code: 'carry-not-a-load', detail: `nothing was sent: no crew can lift this, and no one alone carries or pushes it${leave}`, try: `inspect ${thing}` };
+  return { code: 'carry-one-alone', detail: `nothing was sent: one ${own === 'push' ? 'pushes' : 'carries'} this alone (\`${own}\`), so nobody else is needed${leave}`, try: `act ${own} ${thing}` };
+}
+
 /** sim::activity::carry::Load::carried_at for a load lifted as its entry lies (E210, E103 D4): its carry's node above
  *  its carriers' feet, µm, so its two end grips (`back`, `front`, mm in its own frame) are HEIGHT up; its lowest side
  *  never under LOW_CLEAR; a load whose top would then be above TOP_CLEAR at HEIGHT, or higher to keep its lowest side
@@ -630,10 +670,21 @@ export function clearStart(ctx, crew, goal) {
 export async function goOn(answer, ask) {
   if (!answer || typeof answer !== 'object' || !answer.then) return answer;
   const { then, via, clear, ...first } = answer;
-  // refused, still going after the command's wait (the asked walk would replace the step), or a keyed command's kept
-  // answer (its second step was sent with the first): the first answer as it is
-  if (first.ok !== true || first.stillRunning || first.repeat) return first;
-  const on = await ask(then);
+  if (first.ok !== true) return first;
+  // still stepping aside when the wait was over: the walk to the goal was not sent, and the command says so
+  if (first.stillRunning) return { ...first, say: `still on the way to the side point${via ? ` ${via.join(',')}` : ''}: the walk to ${then.where} is not sent yet. Once the crew stands there: \`carry to ${then.crew} ${then.where}${then.slot !== undefined ? ` ${then.slot}` : ''}\`` };
+  // The caller's key keeps only the sidestep. Its receipt cannot tell us how the destination walk ended,
+  // or whether it was sent. Never send it again or present the sidestep's in_place as arrival.
+  if (first.repeat || first.phase !== 'done' || first.sent === false || first.in_place === false) {
+    const { next, ...step } = first;
+    return { ok: false, phase: 'not-known', code: 'carry-destination-unknown',
+      ...(first.repeat ? { repeat: true, sent: false } : {}), sidestep: { ...step, via, ...clear },
+      detail: 'Only the first step of this carry is known. Check where the crew and load are before moving again.' };
+  }
+  // #11786: a continuation from the daemon can still have the first walk's transport name. Let the
+  // client name the new walk once for all its retries, or the cache will return the first answer.
+  const { asked, ...walk } = then;
+  const on = await ask(walk);
   return on && typeof on === 'object' ? { ...on, cleared: { via, ...(clear ?? {}) } } : on;
 }
 
@@ -776,6 +827,8 @@ function intentsOf(req, ctx) {
     case 'offer': {
       const to = [req.to].flat().filter((t) => t !== undefined);
       if (!to.length || to.length > 5 || !to.every(id) || (req.on !== undefined && !id(req.on))) return usage;
+      const alone = req.on !== undefined && !isHeld(kinds[kindOf(req.on)]) ? noCrewFor(kinds[kindOf(req.on)], req.on, { borrowed: borrows(ctx.rowOf?.(req.on)) }) : null;
+      if (alone) return alone;
       const carry = carryEntryOf(kinds);
       if (!carry) return no('carry-kind-unknown', 'no carry entry among the kinds this machine holds (`kinds/`)');
       const front = `${carry[0].split(':')[0]}:front`;
@@ -801,13 +854,15 @@ function intentsOf(req, ctx) {
     case 'accept': case 'decline': case 'leave':
       return id(req.crew) ? [{ verb: `activity:${req.do}`, target: req.crew }] : usage;
     case 'lift':
-      return id(req.crew) && id(req.load) ? [{ verb: 'carry:lift', target: req.crew, params: { 1: req.load } }] : usage;
+      return id(req.crew) && id(req.load) ? noCrewFor(kinds[kindOf(req.load)], req.load, { crew: req.crew, borrowed: borrows(ctx.rowOf?.(req.load)) }) ?? [{ verb: 'carry:lift', target: req.crew, params: { 1: req.load } }] : usage;
     case 'set-down':
       return id(req.crew) ? [{ verb: 'carry:set-down', target: req.crew }] : usage;
     case 'grip': {
       if (!id(req.thing) || !/^(front|back|left|right|top|foot|side[1-4])$/.test(String(req.end))) return usage;
       const at = placeOf(req.thing);
       if (!at) return no('carry-thing-unseen', `${req.thing} is not in the copy`);
+      const alone = isHeld(kinds[kindOf(req.thing)]) ? null : noCrewFor(kinds[kindOf(req.thing)], req.thing, { borrowed: borrows(ctx.rowOf?.(req.thing)) });
+      if (alone) return alone;
       if (req.end === 'top' || req.end === 'foot') {
         // #5067: where a part's raise crew stands (sim's carry::raise): the lifter beside its top end, the footer beside
         // its base on the other side.
@@ -1247,6 +1302,28 @@ export function crewOffered(word, offers, nameOf) {
   return no('carry-no-offer', `no open crew offer from ${String(word).slice(0, 40)}: the open ones are from ${offers.map((o) => nameSaid(nameOf(o.from), o.from)).join(', ')}`);
 }
 
+/** How near its place at a load's end a Soul stands to be there, µm on the plan. */
+const AT_END = 700_000;
+/**
+ * soulsimulation/soulsimulation#12147: the end of a load that a crew's offer leaves to the one asked: its back, when just one is asked (`asked`)
+ * and the offerer, who is the crew's front, stands at the front of a thing two can carry on the open ground. → `{ load, end }`, the load's id,
+ * or null when the copy does not show it. `ctx`: `rows`, `kinds`, `ground`, `placeOf` (`placer`).
+ */
+export function endLeft({ opener, asked }, { rows, kinds, ground, placeOf }) {
+  const p = asked.length === 1 ? placeOf(opener)?.pos : null;
+  if (!p || !ground) return null;
+  let best = null;
+  for (const r of rows.values()) {
+    if (r.parent !== ground || r.soul || isCrew(r.kind)) continue;
+    const load = !borrows(r) && loadOf(kinds[r.entry ?? r.kind]), at = load && placeOf(r.id);
+    if (!at) continue;
+    const off = (end) => { const s = gripSpot(at, load, end, null, null, true); return Math.hypot(s[0] - p[0], s[1] - p[2]); };
+    const d = off('front');
+    if (d <= AT_END && d < off('back') && (!best || d < best.d)) best = { d, load: r.id };
+  }
+  return best && { load: best.load, end: 'back' };
+}
+
 /**
  * Whom `carry offer anyone` asks: every other body within `within` metres, nearest first, at most OFFER_MOST.
  * `bodies`: [{id, m}] (metres from this Soul). → ids, or a refusal by name when nobody is near.
@@ -1296,8 +1373,9 @@ const holdsOnce = (on) => `you hold it once you stand at its end with your hands
  *  `load`: the name of what the crew holds; `bay`: `slotsCard` of the thing a part was put into, when it was; `goal`:
  *  the crew's goal as the copy holds it (#5373's field 148), `{bay, slot}` with the slot by name. With a goal, each
  *  step's next is the one command of the step after it (#5375: one command per step). `on`: the seated part a hold crew
- *  is on, `{id, name}` (offered `--on` it). */
-export function nextStep(req, { load = null, bay = null, goal = null, via = null, on = null } = {}) {
+ *  is on, `{id, name}` (offered `--on` it); `yours`: `endLeft` of the offer accepted; `hands`: `handsFor` of what
+ *  was walked to. */
+export function nextStep(req, { load = null, bay = null, goal = null, via = null, on = null, yours = null, hands = null } = {}) {
   const c = req.crew ?? '<crew id>';
   const step = req.kind === 'part' ? `part ${req.do}` : req.do;
   if (goal && req.crew) {
@@ -1306,11 +1384,11 @@ export function nextStep(req, { load = null, bay = null, goal = null, via = null
     if (step === 'to') return `at its goal: seat it: \`part put ${c} ${goal.bay} ${goal.slot}\``;
   }
   switch (step) {
-    case 'grip': return 'you are at your end: the one who leads offers the crew (carry offer <name>); each other accepts (carry accept <their name>)';
+    case 'grip': return `you are at your end${hands ? ` (${hands})` : ''}. If you lead: \`carry offer <name>\`${req.end === 'back' ? '' : ', and they are told their end and its command'}. If you were offered it: \`carry accept <their name>\``;
     case 'offer': if (on) return `wait for an accept (\`wait\` shows joined): the crew then holds ${nameSaid(on.name, on.id)}, and ${holdsOnce(on)}`;
-      return `wait for an accept (\`wait\` shows joined); then take or lift it (part take ${c} <part> | carry lift ${c} <load>) and say where it goes`;
+      return `wait for an accept (\`wait\` shows joined); then take or lift it (part take ${c} <part> | carry lift ${c} <load>) and say where it goes. Asked alone, while you stand at the load's front, they are told their end and its command; with several, say in plain words who takes which end`;
     case 'accept': if (on) return `you are in the crew that holds ${nameSaid(on.name, on.id)}: ${holdsOnce(on)}`;
-      return `you are in the crew: be at your end (carry grip <load> back) before it is taken; when one of you walks it (carry to ${c} <where>), the whole crew walks, each in its place`;
+      return `you are in the crew: be at your end (${yours ? `\`carry grip ${yours.load} ${yours.end}\`` : 'carry grip <load> back'}) before it is taken; when one of you walks it (carry to ${c} <where>), the whole crew walks, each in its place`;
     case 'lift': case 'part take': case 'part unseat': return `${nameSaid(load, 'it')} is up: say where it goes; any of you sends carry to ${c} <x,z | bay id> [<slot>] and the crew walks with it, each in its place (into a slot, it turns the load square too)`;
     case 'to': return `when every carrier has arrived, one of you seats it (part put ${c} <bay id> <slot>) or sets it down (carry set-down ${c})`;
     // #5375: each says its one command in backquotes, so no other words read as one.

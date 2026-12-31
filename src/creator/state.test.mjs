@@ -6,7 +6,7 @@ import { FIX, requestOf, withFix } from './souls-god.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { encode, hashOf } from '../sync/apply.mjs';
 import { ownEntries } from './scenes.mjs';
-import { movesOne, placeGiven, plainMove, reparentOps, stateOps, withOwn, withoutEntry } from './state.mjs';
+import { movedThere, movesOne, placeGiven, plainMove, reparentOps, stateOps, withOwn, withoutEntry } from './state.mjs';
 
 const entries = {
   'eden:candle': { format: 'souls-entry/1', kind: 'eden:candle', state: { lit: { n: 28, type: 'bool', default: false } } },
@@ -239,4 +239,14 @@ test('state.unknown says what does it, by what was named', () => {
   const entries = { 'eden:lamp': { kind: 'eden:lamp', state: { lit: { n: 28, type: 'bool' } } }, 'eden:rock': { kind: 'eden:rock' } };
   const fix = (kind, field) => { try { return stateOps([{ op: 'set', node: 'a-1', field, value: 'x' }], entries, () => kind); } catch (e) { return withFix({ ok: false, code: e.code, detail: e.message }).fix; } };
   for (const [kind, field, way] of [['eden:lamp', 'title', /about <id> --title/], ['eden:lamp', 'yaw', /move <id> --yaw/], ['eden:lamp', 'colour', /recolor <id>/], ['eden:rock', 'open', /no state to set/], ['1f212e34', 'beats', /find <words>/], ['eden:lamp', 'open', /name a state field/]]) assert.match(fix(kind, field), way, `${kind} ${field}`);
+});
+
+test('soulsimulation/soulsimulation#11654: a move into what is at its point keeps --through, by --at and by --by, down to the thing placed there', () => {
+  const S = '4d'.repeat(16), t = (n) => `${S}-${n}`, pose = { at: [0, 0, 0], orientation: [2 ** 30, 0, 0, 0] };
+  const nodes = [{ id: t(2), kind: 'eden:ground', parent: null }, { id: t(3), kind: 'eden:bench', parent: t(2), pose }, { id: t(5), kind: 'eden:house', parent: t(2), pose }], there = { in: t(5), node: t(3), spot: [1000, 0, 2000] };
+  for (const [words, through] of [[['--at', '3,0,4', '--through'], true], [['--by', '1,0', '--through'], true], [['--at', '3,0,4'], undefined], [['--by', '1,0'], undefined]]) {
+    const { req } = requestOf(['move', t(3), ...words]); assert.equal(movesOne(req), true, words.join(' '));
+    const mv = movedThere(req, there); assert.equal(mv.through, through, words.join(' '));
+    assert.deepEqual(reparentOps({ ...mv, into: mv.in }, { nodes }).ops.map((o) => [o.op, o.through]), [['remove', undefined], ['place', through]], words.join(' '));
+  }
 });

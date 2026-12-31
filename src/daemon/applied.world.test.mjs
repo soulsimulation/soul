@@ -22,6 +22,7 @@ import { CURRENT_MS } from '../check/check.mjs';
 import { FRESH_MS } from './age.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -90,8 +91,16 @@ const shown = async (id) => { const t0 = performance.now(), a = await ask(soul, 
 /** The Soul's daemon between syncs, and the creator's brought current (a creator's command asks the world first). */
 const both = async () => {
   await cli(GOD, godHome, ['describe', ground]);
+  // the describe may leave a compare under way: it is waited out, or each round would find the one it began itself
+  for (const end = Date.now() + 5000; Date.now() < end && (await ask(god, { op: 'status', peek: true })).syncing;) await sleep(50);
   const [s, g] = await Promise.all([ask(soul, { op: 'status' }), ask(god, { op: 'status' })]);
   return { s, g, same: !s.syncing && !g.syncing && Object.keys(s.roots).length > 0 && Object.entries(s.roots).every(([k, h]) => g.roots[k] === h) };
+};
+/** Both copies the same, waited for. */
+const level = async (ms) => {
+  let b;
+  const of = (s) => ({ at: s.at, syncing: s.syncing, roots: s.roots, compares: s.apply.compares, why: s.apply.why });
+  return waitFor(async () => { b = await both(); return b.same && b; }, ms).catch((e) => { throw new Error(`the two copies differ: ${JSON.stringify([of(b.s), of(b.g)])}\n${e.message}`); });
 };
 
 before(async () => {
@@ -114,7 +123,7 @@ before(async () => {
   god = runtimeOf(godHome, `c_${creator}`);
   await cli(SOULS, soulHome, ['status']);
   await cli(GOD, godHome, ['status']);
-  await waitFor(async () => (await ask(god, { op: 'status' })).connected);
+  for (const rt of [god, soul]) await ready(rt);
   assert.equal((await cli(SOULS, soulHome, ['act', 'life:join'])).ok, true);
   await waitFor(async () => { const s = await ask(soul, { op: 'status' }); return s.connected && !s.syncing && s.unanswered.length === 0 && typeof s.hearing === 'string' && s.viewGrants > 0; });
   ground = (await cli(GOD, godHome, ['describe'])).nodes.find((n) => /:ground$/.test(n.kind)).id;
@@ -129,13 +138,13 @@ after(async () => {
 
 test('#8243: the Soul applies its walk\'s entries; its copy is the world\'s whole read by them, no compare repairing it', { timeout: 120_000 }, async () => {
   const far = placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '22,0,5']));
-  await waitFor(async () => (await both()).same);
+  await level();
   const s0 = await ask(soul, { op: 'status' });
   assert.equal(s0.apply.on, true);
   const walked = await cli(SOULS, soulHome, ['act', far, '--wait']);
   assert.equal(walked.phase ?? walked.final ?? walked.result, 'done', JSON.stringify(walked));
   const end = await ask(soul, { op: 'status' });
-  const now = await waitFor(async () => { const b = await both(); return b.same && b; }, 15_000);
+  const now = await level(15_000);
   if (REPORT) console.log(JSON.stringify({ test: 'applied', before: s0.apply, end: end.apply, now: now.s.apply }));
   assert.ok(end.apply.applied > s0.apply.applied, `the walk's entries applied: ${JSON.stringify(end.apply)}`);
   assert.equal(now.s.apply.repaired, end.apply.repaired, `the copy the world's with no compare repairing it: ${JSON.stringify({ end: end.apply, now: now.s.apply })}`);
@@ -146,7 +155,7 @@ test('#8243: a plain read is never called more current than its last compare, wh
     placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '5,0,6'])),
     placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '21,0,6'])),
     placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '13,0,12']))];
-  await waitFor(async () => (await both()).same);
+  await level();
   const rounds = [], ages = [];
   // Each walk is about 16 m: its entries are applied all the while.
   for (const target of [to, back]) {
@@ -185,28 +194,36 @@ test('#8243: a plain read is never called more current than its last compare, wh
   assert.deepEqual(ages.filter((a) => a.stale), [], JSON.stringify(ages));
 });
 
-test('#8243: a compare just after a change is answered from the world\'s last seal: the read that misses it says an age that covers it', { timeout: 120_000 }, async () => {
+const SEAL_MS = 250; // the world seals the copy it answers compares from at most this often (`v2/crates/worldd/src/syncs.rs`)
+test('#8243: a compare just after a change is answered from the world\'s last seal: the read that misses it says an age that covers it', { timeout: 120_000 }, async (t) => {
   const [candle, other] = [
     placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '6,0,9'])),
     placed(await cli(GOD, godHome, ['place', 'eden:candle', '--in', ground, '--at', '8,0,9']))];
-  await waitFor(async () => (await both()).same);
+  await level();
   const lit = (node, n) => ask(god, { op: 'edit', ops: [{ op: 'set', node, field: 28, value: n % 2 ? 0 : 1 }] });
   const reads = [];
-  for (let n = 0; n < 5; n++) {
+  // Five more, twice at most, and not three: a round costs about three seconds, and on a busy machine one in several is of use.
+  for (let n = 0; n < 5 || (n < 15 && (n % 5 || reads.every((r) => r.changed))); n++) {
     await sleep(CURRENT_MS + 300); // so that the Soul's own read below asks the world
     const was = (await shown(candle)).state;
     await sleep(CURRENT_MS + 300);
-    // The world seals its copy for the creator's compare; the change after it waits for the next seal, 250 ms on.
+    // The world seals its copy for the creator's compare; the change after it waits for the next seal, 250 ms on. The seal
+    // that holds the first change is made after that was sent, and maybe before its answer is here: counted from the sending.
+    const sealing = performance.now();
     assert.equal((await lit(other, n)).ok, true);
     await ask(god, { op: 'inspect', this: other, fresh: true });
     assert.equal((await lit(candle, n)).ok, true);
     const changedBy = performance.now();
     await ask(soul, { op: 'inspect', this: candle, fresh: true });
     const r = await shown(candle);
-    reads.push({ ms: Math.round(r.t0 - changedBy), age: r.a.age, changed: r.state !== was });
+    reads.push({ ms: Math.round(r.t0 - changedBy), age: r.a.age, changed: r.state !== was, sealed: Math.round(r.t0 - sealing) });
     await waitFor(async () => (await shown(candle)).state !== was, 15_000);
   }
   if (REPORT) console.log(JSON.stringify({ test: 'seal', reads }));
-  assert.ok(reads.some((r) => !r.changed), `a read misses the change in some round, or this row shows nothing: ${JSON.stringify(reads)}`);
+  // An edit is answered once it is on the disk. Where that takes until the next seal, a read shows the change, rightly.
+  // Such a round is no use, and none of use in fifteen shows nothing: red with why, but where the client is made slow on purpose.
+  const slow = reads.every((r) => r.changed && r.sealed >= SEAL_MS), said = slow ? `this machine is too slow for it, no edit was done within ${SEAL_MS} ms of the seal in ${reads.length} rounds` : 'a read misses the change in some round';
+  if (slow && process.env.SOULS_SLOWED === '1') return t.skip(`${said}: ${JSON.stringify(reads)}`);
+  assert.ok(reads.some((r) => !r.changed), `${said}: ${JSON.stringify(reads)}`);
   assert.deepEqual(reads.filter((r) => !r.changed && r.age < r.ms), [], JSON.stringify(reads));
 });

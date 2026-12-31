@@ -1,0 +1,1 @@
+A creator's agent sees what it furnished: `look <room>` shows the room cut open from above and from its door, `look <house>` its outside and every storey cut open from above, in one picture, and the answer names what stands in each room.

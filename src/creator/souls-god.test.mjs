@@ -83,7 +83,7 @@ test('soulsimulation/soulsimulation#11831: `help number` gives the face that sho
 });
 
 test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is something an undo can do, and does not lead back to it', () => {
-  for (const code of ['edit.would-bury', 'edit.would-cut-off', 'edit.in-use']) {
+  for (const code of ['edit.would-bury', 'edit.would-cut-off', 'edit.in-use', 'edit.terrain-under-soul']) {
     const no = { ok: false, code, detail: 'held' };
     assert.match(withFix(no).fix, /--when-clear/, `${code}: an edit can wait`);
     assert.equal(withFix(no, { undo: true }).fix, UNDO_FIX[code]);

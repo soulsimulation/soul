@@ -2,7 +2,7 @@
 // given as the refusal's `try`. A world that sends none is answered from the words, as before.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { answerNext, answerParted, nextOf, partsOf, stepTry } from './next-step.mjs';
+import { answerFree, answerNext, answerParted, nextOf, partsOf, stepTry } from './next-step.mjs';
 import { againTry } from './refusal.mjs';
 
 // `{1: 4, 2: {1: actor, 2: 9, 3: 2, 4: "field_differs", 5: 4, <more>}}`: the frame of world-stand.txt's first line with
@@ -11,6 +11,17 @@ const frame = (more, n) => Uint8Array.from(Buffer.from(`a2010402a${n}01a20101028
 const ID = (b, n) => `8250${b.repeat(16)}0${n}`, RACK = `${'5a'.repeat(16)}-7`, CUP = `${'6b'.repeat(16)}-8`;
 const text = (t) => (0x60 + t.length).toString(16) + Buffer.from(t).toString('hex');
 const step = (args) => frame(`0aa${args ? 3 : 2}01${text('stow')}02${ID('5a', 7)}${args ? `03${args}` : ''}`, 6);
+
+test('#11587: the free spot of a refused edit is a fact: which operation, in what, and where, in µm', () => {
+  // 4,200,000; 0; -4,000,000
+  const at = '09831a004016400' + '03a003d08ff', free = (more, n) => answerFree(2, frame(`0aa${n}${more}`, 6));
+  assert.deepEqual(free(`070108${ID('5a', 7)}${at}`, 3), { op: 1, in: RACK, atUm: [4_200_000, 0, -4_000_000] });
+  assert.deepEqual(free(`0700${at}`, 2), { op: 0, atUm: [4_200_000, 0, -4_000_000] }, 'on the open ground');
+  assert.equal(nextOf(frame(`0aa20700${at}`, 6)), null, 'no act to do first');
+  // a receipt, an older world, an act's step, and one not wholly read
+  assert.equal(answerFree(1, frame(`0aa20700${at}`, 6)), null);
+  for (const f of [frame('', 5), step(), frame('0aa10700', 6), frame(`0aa2070009820000`, 6), frame(`0aa30700080${at.slice(0, 1)}${at}`, 6), new Uint8Array([1])]) assert.equal(answerFree(2, f), null);
+});
 
 test('#9480: the step is read from the bytes: an act, its arguments, or a wait; none for any other answer', () => {
   assert.equal(nextOf(frame('', 5)), null, 'an older world sends no field 10');

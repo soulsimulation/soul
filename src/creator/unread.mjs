@@ -5,8 +5,8 @@
 // later has this without a line of its own.
 
 /** Words that are no flag of the command: what the client itself adds to them, the thing a verb is for, or a yes that is
- *  looked at only where there is something to say yes to (`--flood`). */
-const OWN = new Set(['verb', 'land', 'kind', 'ref', 'refs', 'name', 'place', 'hour', 'extent', 'fields', 'only', 'asked', 'banks', 'spot', 'span', 'flood', 'in']);
+ *  looked at only where there is something to say yes to (`--flood`, `--exact`). */
+const OWN = new Set(['verb', 'land', 'kind', 'ref', 'refs', 'name', 'place', 'hour', 'extent', 'fields', 'only', 'asked', 'banks', 'spot', 'span', 'flood', 'exact', 'in']);
 /** Verbs whose words are looked at together before anything is made (`selectRefusal`, `manyOf`): each says its own refusal. */
 const apart = (w) => w.verb === 'select' || w.each !== undefined || w.scatter !== undefined;
 

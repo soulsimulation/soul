@@ -79,7 +79,7 @@ async function client(t) {
     const said = map({ 1: sequence, 2: at, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: id(5) }), 5: whisper ? map({ 1: 2, 2: id(4) }) : map({ 1: 1 }), 6: id(5), 7: [], 8: [map({ 1: 'souls:said', 2: map({ 1: map({ 21: id(300 + sequence) }), 2: 3000, 3: [id(4)], 4: 1_000_000 }) })] });
     const live = encode(map({ 31: encode(map({ 1: 9, 2: encode(said), 3: Buffer.from(words) })) }));
     return {
-      words,
+      words, push: () => roots.push(live), // sent, and nothing asked of the client after it
       live: async () => { roots.push(live); await until(`live: ${words}`, async () => (await ask('events', { since: 0 })).events.some((e) => e.sequence === sequence)); },
       kept: async () => { c.frame([item]); await until(`kept: ${words}`, () => roots.told.some((f) => f.inboxAck?.ids.includes(item.id))); },
     };
@@ -109,6 +109,8 @@ test('words that come live and in the inbox are handed once, by each way of read
     for (const copy of order) await l[copy]();
     assert.deepEqual(await c.reads[by](), [[l.words], 0], `${what}: the words once, and no wake for the other copy`);
     assert.deepEqual(await c.rest(), [], `${what}: and nothing of it later`);
+    // A stream reads on, which is its word that it printed what it had: with none for 2 s its words are given back to the others.
+    if (by === 'stream') assert.deepEqual(await c.reads.stream(), [[], 0], `${what}: and nothing by the stream again`);
   }
 });
 
@@ -483,6 +485,63 @@ test('two readers at one moment: exactly one is handed the words, whichever came
   await m.live(); await m.kept();
   await c.ask('wait', { seconds: 0, hand: 'slow' }); await c.ask('told', { hand: 'slow', unread: true }); await c.ask('told', { hand: 'slow', whole: [] });
   assert.deepEqual(await c.rest(), []);
+});
+
+test('soulsimulation#12135: whoever waits while a listener takes words said to this Soul is told so at once, and the words are told once', async (t) => {
+  const c = await client(t), W = (a) => [...JSON.stringify(a).matchAll(/"words":"(Wren[^"]*)"/g)].map((m) => m[1]), BO = `${HEX}-5`;
+  /** What a `wait` says of `l`, which the listener `by` has: who spoke and where to read it, never the words. */
+  const says = async (a, l, by) => {
+    assert.deepEqual([a.events.filter((e) => e.kind === 'heard'), W(a), a.timedOut, a.listener_has?.map((x) => [x.from, x.by])], [[], [], undefined, [[BO, by]]], `${by}: ${JSON.stringify(a)}`);
+    assert.match(a.next, new RegExp(`your listener \\(\`${by}\`\\) .*\`events --since \\d+\``));
+    assert.deepEqual(W((await c.ask('events', { since: Number(/events --since (\d+)/.exec(a.next)[1]) })).events[0]), [l.words], 'and there they are');
+  };
+  let k = 0;
+  const next = (o = {}) => c.ask('next', { listener: `n${++k}`, start: true, seconds: 10, ...o });
+  const listens = () => c.until('a listener waits', async () => (await c.ask('status')).listener.next?.id === `n${k}`);
+  for (const by of ['next', 'stream']) {
+    const l = c.line(`Wren, are you coming? ${by}`);
+    await c.ask('look');
+    const { cursor } = await c.ask('events', { since: 0 });
+    const listener = by === 'next' ? next() : c.ask('stream', { stream: 's', since: cursor, turns: true, seconds: 10 });
+    if (by === 'next') await listens(); else await new Promise((ok) => setTimeout(ok, 300));
+    const from = Date.now(), waits = c.ask('wait', { seconds: 8 });
+    await new Promise((ok) => setTimeout(ok, 300));
+    await l.live(); await l.kept();
+    assert.deepEqual(W(await listener), [l.words], by);
+    await says(await waits, l, by);
+    assert.ok(Date.now() - from < 6000, 'at once, not at the end of its time');
+    assert.deepEqual((await c.ask('wait', { seconds: 0 })).listener_has, undefined, 'said once');
+    assert.deepEqual(await c.rest(), [], `${by}: and told once`);
+  }
+  // said between the question and the `wait`: the listener has ended, and the agent, in the middle of its turn, doesn't know it
+  const l = c.line('Wren, yes!'), first = next();
+  await listens(); l.push();
+  assert.deepEqual(W(await first), [l.words]);
+  await says(await c.ask('wait', { seconds: 8 }), l, 'next');
+  // an agent the listener woke knows of it: it has sent a command since, or listens again
+  let open;
+  for (const since of [() => c.ask('look'), async () => { open = next({ seconds: 1 }); await listens(); }]) {
+    const m = c.line(`Wren, number ${++k}`), n = next();
+    await listens(); m.push(); assert.deepEqual(W(await n), [m.words]); await since();
+    // what else is new to it comes first, whenever it does; then nothing waits, and no answer names the listener
+    for (let a, tries = 0; !a?.timedOut; tries++) {
+      assert.ok(tries < 50, `still something new: ${JSON.stringify(a)}`);
+      a = await c.ask('wait', { seconds: 0 });
+      assert.deepEqual([a.listener_has, W(a)], [undefined, []], JSON.stringify(a));
+    }
+  }
+  await open;
+});
+
+test('soulsimulation#12147: a line with an id in it is not sent aloud, its answer says so; whispered it is, and one that looks like a command with a hint', async (t) => {
+  const c = await client(t), before = (await c.ask('status')).sequence, line = `Stand there: carry grip ${HEX}-5 back.`;
+  for (const [op, o] of [['say', {}], ['say', { loud: true }], ['say', { to: `${HEX}-5` }], ['converse', { do: 'say', conversation: `${HEX}-9` }]]) {
+    const a = await c.ask(op, { ...o, words: line });
+    assert.deepEqual([a.ok, a.sent, a.code, a.sequence, typeof a.instead], [false, false, 'words-hold-an-id', undefined, 'string'], `${op} ${JSON.stringify(a)}`);
+  }
+  assert.equal((await c.ask('status')).sequence, before, 'nothing went out');
+  const plain = await c.ask('say', { words: 'Stand at the back end, please.' }), hinted = await c.ask('say', { words: 'Then `carry accept Ada`.' }), low = await c.ask('whisper', { to: `${HEX}-5`, words: line });
+  assert.deepEqual([plain.ok, plain.hint, hinted.ok, typeof hinted.hint, low.ok, low.hint], [true, undefined, true, 'string', true, undefined]);
 });
 
 test('an unattended turn that read words and confirmed nothing leaves them to the owner\'s agent', async (t) => {

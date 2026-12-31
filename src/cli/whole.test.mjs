@@ -24,11 +24,15 @@ const LONG = '長'.repeat(28_000);
 
 // Two made-up Souls: which one is meant is asked back with the whole command, once with each one's name.
 const TWO = ['a', 'b'].map((c) => `s_${c.repeat(32)}-1`);
-for (const [who, file, args] of [['god mode', '../creator/souls-god.mjs', ['help', LONG]], ['a Soul', './souls.mjs', ['act', LONG]]]) test(`${who}'s long refusal comes whole to a slow reader, and its code`, async () => {
+// The creator of two worlds with a long name each: which one is meant is asked back, both named.
+const GOD = `c_${'ab'.repeat(16)}-4`, CREATES = { eden: GOD, mars: `${GOD}-in-mars` };
+for (const [who, file, args] of [['god mode', '../creator/souls-god.mjs', ['status']], ['a Soul', './souls.mjs', ['act', LONG]]]) test(`${who}'s long refusal comes whole to a slow reader, and its code`, async () => {
   const home = mkdtempSync(join(tmpdir(), 'whole-'));
   mkdirSync(join(home, '.souls'));
-  writeFileSync(join(home, '.souls', 'config.json'), JSON.stringify({ worlds: { eden: { url: 'http://127.0.0.1:1/' } }, souls: Object.fromEntries(TWO.map((id, i) => [id, { name: ['Juno', 'Pip'][i], world: 'eden' }])) }));
-  writeFileSync(join(home, '.souls', 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(TWO.map((id) => [id, { eden: { token: `soul-${id.slice(2)}.${'cd'.repeat(32)}` } }])) }), { mode: 0o600 });
+  writeFileSync(join(home, '.souls', 'config.json'), JSON.stringify({ worlds: Object.fromEntries(Object.keys(CREATES).map((world) => [world, { url: 'http://127.0.0.1:1/', name: LONG }])),
+    souls: Object.fromEntries([...TWO.map((id, i) => [id, { name: ['Juno', 'Pip'][i], world: 'eden' }]), ...Object.entries(CREATES).map(([world, id]) => [id, { name: 'Creator', world }])]) }));
+  writeFileSync(join(home, '.souls', 'credentials.json'), JSON.stringify({ souls: Object.fromEntries([...TWO.map((id) => [id, { eden: { token: `soul-${id.slice(2)}.${'cd'.repeat(32)}` } }]),
+    ...Object.entries(CREATES).map(([world, id]) => [id, { [world]: { token: `creator-${GOD.slice(2)}.${'cd'.repeat(32)}` } }])]) }), { mode: 0o600 });
   try {
     const { out, code } = await read([path(file), ...args], { lateMs: 2_000, env: { ...process.env, HOME: home, SOULS_HOME: join(home, '.souls') } });
     assert.ok(out.length > LONG.length, `${out.length} of more than ${LONG.length} characters came`);

@@ -78,8 +78,8 @@ test('no piece shuts a doorway as the world counts it: a body gets straight in, 
 
 test('a walk to a furnished room ends in it: floor is left farther from every doorway than nobody stops within', () => {
   // the engine's number (`sim::spots`): no place within 700 of a doorway's end (CLEAR), which lies 340 to 490 past the wall; a body
-  // keeps 340 clear of a piece, whose corners the world grows square, and 10 more here, as a strip that wide is no place
-  const clear = 350, toSide = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
+  // keeps 340 clear of a piece, whose corners the world grows square, and 20 more here, as a strip that wide is no place
+  const clear = 360, toSide = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
   const past = (p, { at, yaw, half }) => { const [x, z] = turn([p[0] - at[0], p[1] - at[1]], -yaw); return Math.max(Math.abs(x) - half[0], Math.abs(z) - half[1]); };
   const library_ = Object.entries(all).filter(([, e]) => e.building?.rooms?.length).map(([kind, e]) => [kind, e.building, furnishOps(putDown(e.building, kind), top, { kinds, entries: all })]);
   const own = Object.entries(HOUSES).map(([name, b]) => { const { section, out } = furnished(b); return [name, section, out]; });
@@ -97,6 +97,34 @@ test('a walk to a furnished room ends in it: floor is left farther from every do
   });
   assert.deepEqual(none, []);
   assert.ok(rooms > 60, `${rooms} rooms looked at`);
+});
+
+test('every bed is got into: at one of its sides there is floor within reach that a body walks to from a door, in every house', () => {
+  // the engine's number: a body lies down from up to 300 mm off the bed's own spot (`SIT_REACH`, less a walk's `AT_GOAL`)
+  const reach = 300, clear = 340, cell = 40, toSide = ([x, z], [a, b], [c, d]) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2 || 1))); return Math.hypot(x - a - t * (c - a), z - b - t * (d - b)); };
+  const library_ = Object.entries(all).filter(([, e]) => e.building?.rooms?.length).map(([kind, e]) => [kind, e.building, furnishOps(putDown(e.building, kind), top, { kinds, entries: all })]);
+  const own = Object.entries(HOUSES).map(([name, b]) => { const { section, out } = furnished(b); return [name, section, out]; });
+  const shut = [];
+  let beds = 0;
+  for (const [name, section, out] of [...library_, ...own]) section.rooms.forEach((r, i) => {
+    const pieces = out.ops.filter((o) => o.at && Number(o.in.split('-')[1]) === 10 + i).map((o) => ({ entry: all[o.kind.replace(/@.*/, '')], kind: o.kind.split(/[:@]/)[1], at: [o.at[0], o.at[2]], yaw: 2 * Math.atan2(o.orientation[2], o.orientation[0]) })).filter((p) => p.entry.geometry.bounds_mm[1] > 60);
+    const lain = pieces.filter((p) => Object.values(p.entry.slots ?? {}).some((q) => q.posture === 'lie'));
+    if (!lain.length) return;
+    const poly = r.polygon, x0 = Math.min(...poly.map((p) => p[0])), z0 = Math.min(...poly.map((p) => p[1])), nx = Math.ceil((Math.max(...poly.map((p) => p[0])) - x0) / cell), nz = Math.ceil((Math.max(...poly.map((p) => p[1])) - z0) / cell);
+    const centre = (k) => [x0 + ((k % nx) + 0.5) * cell, z0 + (Math.floor(k / nx) + 0.5) * cell];
+    const off = (p, q) => { const [x, z] = turn([p[0] - q.at[0], p[1] - q.at[1]], -q.yaw), [w, , d] = q.entry.geometry.bounds_mm; return Math.hypot(Math.max(Math.abs(x) - w / 2, 0), Math.max(Math.abs(z) - d / 2, 0)); };
+    const free = Array.from({ length: nx * nz }, (_, k) => { const p = centre(k); return inside(poly, p) && poly.every((q, j) => toSide(p, q, poly[(j + 1) % poly.length]) >= clear) && pieces.every((q) => off(p, q) >= clear); });
+    const doors = section.openings.filter((q) => q.kind === 'door' && q.level === r.floor && (q.from === r.id || q.to === r.id)).map((o) => turn([o.at[0] - r.pose[0], o.at[1] - r.pose[2]], (-(r.pose[3] ?? 0) / 1000) * (Math.PI / 180)));
+    const walked = new Set(free.flatMap((on, k) => (on && doors.some((d) => Math.hypot(centre(k)[0] - d[0], centre(k)[1] - d[1]) < 560) ? [k] : []))), todo = [...walked];
+    while (todo.length) { const k = todo.pop(), x = k % nx; for (const n of [x ? k - 1 : -1, x < nx - 1 ? k + 1 : -1, k - nx, k + nx]) if (free[n] && !walked.has(n)) { walked.add(n); todo.push(n); } }
+    for (const b of lain) {
+      beds += 1;
+      const sides = Object.values(b.entry.slots).filter((q) => q.posture === 'lie').map((q) => b.entry.points[q.stand].at_mm).map((q) => { const [x, z] = turn([q[0], q[2]], b.yaw); return [b.at[0] + x, b.at[1] + z]; });
+      if (!sides.some((p) => [...walked].some((k) => Math.hypot(centre(k)[0] - p[0], centre(k)[1] - p[1]) <= reach))) shut.push(`${name}: ${r.id}, ${b.kind}`);
+    }
+  });
+  assert.deepEqual(shut, []);
+  assert.ok(beds > 15, `${beds} beds looked at`);
 });
 
 test('a lamp stands where a body gets beside it: clear of the pieces and of the open well of the stairs', () => {

@@ -272,7 +272,7 @@ test('the words: what each takes, and a filter as for any change', () => {
   for (const f of VARY_LATER) assert.throws(() => worldVerbOf('select', ['--in', 'park', '--turn', '8', `--${f}`, '1']), /select takes/, f);
   // and no answer sends anybody to one of them
   const here = new URL('./', import.meta.url), names = new RegExp(`\\bselect [^\`\\n]*--(?:${VARY_LATER.join('|')})\\b`);
-  assert.match('god select --ids <id> --size 2', names);
+  assert.match('god select --ids <id> --worn 50', names);
   assert.deepEqual(readdirSync(here).filter((f) => /\.mjs$/.test(f) && !/\.test\.mjs$/.test(f)).flatMap((f) => readFileSync(new URL(f, here), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && names.test(l)).map((l) => `${f}: ${l.trim().slice(0, 120)}`)), []);
   assert.equal(worldVerbOf('select', ['--kind', 'house', '--colors', '#aabbcc,#ddeeff', '--part', 'Roof']).part, 'part:roof');
   for (const [w, says] of [[{ lean: '60' }, /--lean/], [{ lean: 'x' }, /--lean/], [{ fall: '2' }, /--fall/], [{ shade: '0..1' }, /--shade/], [{ size: '0..1' }, /--size/], [{ worn: '50..101' }, /--worn/], [{ overgrown: '0.5' }, /--overgrown/], [{ colors: 'red' }, /--colors/], [{ toward: '0,0', lean: 1 }, /--toward/], [{ toward: '1,0' }, /goes with/], [{ seed: 'b' }, /--seed goes/]]) assert.match(varyRefusal(w) ?? '', says, JSON.stringify(w));

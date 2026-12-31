@@ -1,9 +1,11 @@
 // soulsimulation/soulsimulation#7183: `follow`'s intent, its words, and the stream lines a follow makes. No world, no daemon.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNotes, followSaid, followsOver, OUT_OF_SIGHT } from './follow.mjs';
+import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNext, followNotes, followSaid, followsOver, OUT_OF_SIGHT } from './follow.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { lineOf } from '../daemon/stream-lines.mjs';
+import { NextQueue } from '../daemon/next-queue.mjs';
+import { lineOf, needsTurn } from '../daemon/stream-lines.mjs';
+import { unchargedWhy } from '../wake/turns.mjs';
 
 test('follow sends the world\'s souls:follow on the body named: the gap and the bound past it, in µm, for under an hour', () => {
   assert.deepEqual(followIntent({ to: 'b_ada', nowUs: 5e9 }),
@@ -45,10 +47,27 @@ test('soulsimulation#10059: a follow says in words who and why it ended, its ids
     { kind: 'followed', what: 'ended', whom: 'b_bo', name: 'Bo', why: 'souls:order-replaced', note: 'you follow Bo no more: another act took its place', untrusted: true });
   assert.equal(line({ what: 'ended', whom: 'b_bo', why: 'souls:order-cancelled' }).note, 'you follow Bo no more: it was stopped');
   assert.equal(line({ what: 'stopped', who: 'b_bo', why: 'souls:no-way' }).note, 'Bo follows you no more: there is no way to walk there');
+  const shut = line({ what: 'ended', whom: 'b_bo', why: 'goal-unreachable' });
+  assert.deepEqual([shut.note, shut.why], ['you follow Bo no more: people stood in the way, with no getting past them', 'goal-unreachable']); // #12134
   assert.equal(line({ what: 'follows', who: 'b_bo' }).note, 'Bo follows you');
   const unknown = line({ what: 'ended', whom: 'b_cy', why: 'souls:new-reason' });
   assert.deepEqual([unknown.note, unknown.name], ['you follow somebody no more: the world ended it (souls:new-reason)', undefined]);
   assert.equal(line({ what: 'ended', whom: 'b_bo', why: null }).note, 'you follow Bo no more: the world does not say why');
+});
+
+test('soulsimulation#12136: an end the world made by itself comes with the next step and wakes the listener; one the Soul made is news', () => {
+  const q = new NextQueue(), line = (why, goneOn = () => false, what = 'ended') => {
+    const n = { what, whom: 'b-bo', why }, next = followNext(n);
+    return lineOf({ kind: 'followed', ...followSaid(n, () => 'Bo'), ...(next ? { order: 7, try: next } : {}) }, { goneOn });
+  };
+  for (const why of ['souls:no-way', 'souls:order-expired', 'souls:order-target-gone', 'souls:new-reason', null]) {
+    const l = line(why);
+    assert.deepEqual([needsTurn(l), l.order, q.add(l), unchargedWhy([l])], [true, 7, true, 'the world ended its follow'], why);
+    assert.deepEqual(q.hand().map((x) => x.kind), ['followed'], why);
+  }
+  for (const why of ['souls:order-cancelled', 'souls:order-replaced', 'souls:order-displaced']) assert.deepEqual([needsTurn(line(why)), q.add(line(why))], [false, false], why);
+  assert.equal(line('souls:no-way', (s) => s === 7).try, undefined, 'it has gone on by itself since');
+  assert.equal(followNext({ what: 'stopped', who: 'b-bo', why: 'souls:no-way' }), null, 'another\'s follow of it');
 });
 
 const ME_ALONE = ['s-me', 'b-me'];

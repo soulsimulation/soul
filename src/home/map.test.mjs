@@ -109,6 +109,7 @@ test('the page serves the map only with its capability and asks nothing else', a
 });
 
 test('a real client answers `status` with its map, and a peek writes no trace line and takes nothing', async (t) => {
+  mkdirSync(join(repo, '.local'), { recursive: true }); // a fresh checkout has none
   const dir = mkdtempSync(join(repo, '.local', 'map-client-')), h = join(dir, '.souls'), soul = 's_maptest';
   const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
   mkdirSync(h);

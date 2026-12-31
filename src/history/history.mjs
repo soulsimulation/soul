@@ -224,7 +224,7 @@ export function memoryLines(records, { by, id, me, nameOf = (x) => x, bodies = [
 }
 
 /**
- * The answer to one question. `ask` is `{ by: 'place'|'thing'|'soul', id, since?, until? }` (world µs); `get(key)` gives
+ * The answer to one question. `ask` is `{ by: 'place'|'thing'|'soul'|'world', id (none for the world), since?, until? }` (world µs); `get(key)` gives
  * a history file's bytes or null; `rows` is the copy's rows by id; `names` names Souls as the asker's memory knows them
  * (before the copy's names, and for a Soul that has left); `memory` is the asker's memory records; `me` its Soul id;
  * `kept(from)` gives a creator's own edits the world keeps for undo back to then, or null for anyone else.
@@ -232,15 +232,15 @@ export function memoryLines(records, { by, id, me, nameOf = (x) => x, bodies = [
 export async function history(ask, { get, rows = new Map(), names = new Map(), memory = [], me = null, now = Date.now() * 1000, kept = async () => null }) {
   const { by, id } = ask;
   const nameOf = (x) => (x === me ? 'me' : names.get(x) ?? rows.get(x)?.name ?? x);
-  const nodes = by === 'place' ? under(rows, id) : new Set([id]);
+  const everywhere = by === 'world', nodes = by === 'place' ? under(rows, id) : new Set([id]);
   const [{ end, byDay }, edits] = await Promise.all([recordEnd(get, now), kept(ask.since ?? now - LOOK_BACK_MOST * DAY)]);
-  const own = ownRows(edits ?? []).filter((f) => nodes.has(f.node) || nodes.has(f.parent) || (by === 'soul' && f.actor === id));
+  const own = ownRows(edits ?? []).filter((f) => everywhere || nodes.has(f.node) || nodes.has(f.parent) || (by === 'soul' && f.actor === id));
   const last = [end, ...own.map((f) => f.at)].filter((at) => at !== null);
   const to = ask.until ?? (last.length ? Math.max(...last) : null);
   // an act done to a Soul names its body
   const bodies = by === 'soul' ? [...rows.values()].filter((r) => r.soul === id).map((r) => r.id) : [];
-  const mine = memoryLines(memory, { by, id, me, nameOf, bodies });
-  const out = { ok: true, by, about: nameOf(id), memory: mine, ...(edits ? { closed: CLOSED_NOTE } : {}) };
+  const mine = everywhere ? [] : memoryLines(memory, { by, id, me, nameOf, bodies }); // what one remembers is asked by place, thing or Soul
+  const out = { ok: true, by, about: everywhere ? 'the whole world' : nameOf(id), memory: mine, ...(edits ? { closed: CLOSED_NOTE } : {}) };
   if (to == null) return fit({ ...out, span: null, found: 0, lines: [] });
   let from = ask.since ?? to - LOOK_BACK * DAY, beyond = null;
   if (to - from > LOOK_BACK_MOST * DAY) {
@@ -250,7 +250,7 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
     for (const [day, n] of byDay) if (day >= Math.floor(asked / DAY) && day < Math.floor(from / DAY)) { days++; events += n; }
     beyond = { asked: when(asked), mostDays: LOOK_BACK_MOST, leftOut: { days: Math.ceil((from - asked) / DAY), daysWithEvents: days, publicEvents: events } };
   }
-  const found = [...told((await scan(get, from, to, matcher(nodes, by === 'soul' ? id : null))).found, rows),
+  const found = [...told((await scan(get, from, to, everywhere ? () => true : matcher(nodes, by === 'soul' ? id : null))).found, rows),
     ...own.filter((f) => f.at >= from && f.at <= to)].sort((a, b) => a.at - b.at);
   const kinds = {};
   for (const f of found) kinds[plain(f.kind)] = (kinds[plain(f.kind)] ?? 0) + 1;
@@ -264,7 +264,9 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   const did = (f) => (f.by === 2 && plain(f.kind) === 'made' ? 'placed' : WORDS[plain(f.kind)] ?? plain(f.kind));
   const lines = found.slice(-LINES_MOST).reverse().map((f) => [when(f.at), by === 'soul' && f.actor === id ? null : who(f),
     f.closed ? ownLine(f, rows, id) : did(f), f.closed || f.node === id ? null : whole(nameOf(f.node))].filter(Boolean).join(' '));
-  return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, kinds, lines });
+  // nothing found up to where the record ends is no word on what was done since
+  const later = !found.length && ask.until == null ? { later: `the record is written every ten minutes: what was done after ${when(to)} is not in it yet` } : {};
+  return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, ...later, kinds, lines });
 }
 
 /** The answer within ANSWER_MOST bytes: memory lines and then index lines dropped, oldest first, and counted. */

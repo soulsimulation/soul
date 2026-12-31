@@ -88,10 +88,10 @@ test('how it is now: sky, ground, time and arrival alone send nothing', () => {
   assert.match(as('arrival').says, /^new Souls arrive where the world's host put them\. Another: arrival <place>, one of square$/);
   assert.match(as('arrival', copyOf({ 92: [new Uint8Array(16).fill(0xab), 3] })).says, /^new Souls arrive at square \(2, 1 m\)/);
   assert.deepEqual([as('sky', copyOf({})).palette, as('ground', copyOf({})).palette], [null, null]);
-  // an hour asked of the sky is the hour
+  // an hour asked of the sky is the hour: sunset by the sun of the world's own day, here a first of January
   const sunset = worldOps(copy, { verb: 'sky', palette: 'sunset' }, now);
-  assert.deepEqual(sunset.ops.map((o) => [o.field, o.value]), [[SKY.HOUR, 18 * 3_600_000_000]]);
-  assert.match(sunset.says, /^sunset is an hour: the sky is shown at 18:00/);
+  assert.deepEqual(sunset.ops.map((o) => [o.field, o.value]), [[SKY.HOUR, (17 * 60 + 39) * 60_000_000]]);
+  assert.match(sunset.says, /^sunset is an hour: the sky is shown at 17:39, the sun low/);
   for (const [hour, us] of [['noon', 12], ['14', 14], ['2:30 pm', 14.5], ['night', 22]]) assert.equal(worldOps(copy, { verb: 'time', hour }, now).ops[0].value, us * 3_600_000_000, hour);
   assert.equal(worldOps(copy, { verb: 'time', hour: 'soon' }, now).code, 'time.form');
 });

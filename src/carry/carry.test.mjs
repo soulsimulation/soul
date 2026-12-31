@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, GRIP_SIZED_WORDS, GRIP_SIZING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines, crewWork, crewWorkText } from './carry.mjs';
+import { borrows, handsFor, movedBy, noCrewFor, APART, BESIDE, crewOf, endLeft, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, GRIP_SIZED_WORDS, GRIP_SIZING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines, crewWork, crewWorkText } from './carry.mjs';
 import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -369,6 +369,20 @@ test('a carry\'s offer reaches the asked Soul as a carry; the crews are listed w
   assert.deepEqual(crewsIn(held), [{ id: id(8), on: id(1), holds: [{ id: id(10), name: 'rack_beam 10', kind: 'mars:rack_beam' }] }]);
 });
 
+test('#12147: the one asked is told which end is left, with its command, when the copy shows where the offerer stands', () => {
+  const beam = loadOf(kinds['mars:rack_beam']), stood = (end) => { const [x, z] = gripSpot(at(id(2)), beam, end, null, null, true); return new Map([...rows, [id(6), { ...rows.get(id(6)), pos: [x + 200_000, 0, z] }]]); };
+  const left = (r, asked = [id(7)]) => endLeft({ opener: id(6), asked }, { rows: r, kinds, ground: id(1), placeOf: placer(r, (n) => (n === id(4) ? 1 : null), (x) => kinds[x?.kind]) });
+  assert.deepEqual(left(stood('front')), { load: id(2), end: 'back' });
+  for (const [r, asked, why] of [[stood('back'), undefined, 'it stands at the back itself'], [rows, undefined, 'it stands at no end'], [stood('front'), [id(7), id(9)], 'several are asked'], [stood('front'), [], 'nobody is named']]) assert.equal(left(r, asked), null, why);
+  const lent = stood('front'); lent.set(id(2), { ...lent.get(id(2)), kind: 'mars:bench', entry: 'mars:rack_beam' });
+  assert.equal(endLeft({ opener: id(6), asked: [id(7)] }, { rows: lent, kinds, ground: id(1), placeOf: placer(lent, (n) => (n === id(4) ? 1 : null), (x) => kinds[x?.entry ?? x?.kind]) }), null, 'a thing that only borrows a load\'s entry (#12172)');
+  assert.equal(endLeft({ opener: id(99), asked: [id(7)] }, { rows, kinds, ground: id(1), placeOf: at }), null, 'a body the copy does not hold');
+  assert.match(nextStep({ do: 'accept', crew: id(8) }, { yours: left(stood('front')) }), new RegExp(`be at your end \\(\`carry grip ${id(2)} back\`\\)`));
+  assert.match(nextStep({ do: 'accept', crew: id(8) }), /be at your end \(carry grip <load> back\)/);
+  assert.match(nextStep({ do: 'offer' }), /Asked alone, while you stand at the load's front, they are told their end and its command; with several, say in plain words who takes which end$/);
+  assert.deepEqual(['front', 'back'].map((end) => /told their end/.test(nextStep({ do: 'grip', end }))), [true, false]);
+});
+
 test('a thing is named by its title as look shows it, in any case; crews stay ids; none or several is refused', () => {
   const named = new Map([...rows, [id(4), { ...rows.get(id(4)), name: 'rack frame 1' }], [id(5), { ...rows.get(id(5)), name: 'Rack Bay', aliases: ['the bay'] }],
     [id(2), { ...rows.get(id(2)), name: 'beam' }], [id(9), { ...rows.get(id(9)), name: 'beam' }]]);
@@ -608,6 +622,39 @@ test('#5067: part raise into a bay slot, named or found at the foot; lower away 
   assert.deepEqual(requestOf(['part', 'put', id(8), id(5), '5', '--joins', `${id(2)},${id(9)}`]).req.joins, `${id(2)},${id(9)}`);
 });
 
+test('soulsimulation/soulsimulation#12172: what one carries alone says so at the first step, with its command, and nobody walks; what takes two is as it was', () => {
+  const bench = { ...entry('seating', 'bench_seat.json'), points: {}, state: {} }, sent = (kind, req, held = {}) => carryIntents(req, { ...ctx, kinds: { ...kinds, ...held }, kindOf: (i) => (i === id(20) ? kind : ctx.kindOf(i)), placeOf: (i) => (i === id(20) ? { pos: [2e6, 0, 3e6] } : ctx.placeOf(i)) });
+  const said = (req) => { const a = sent('eden:bench_seat', req, { 'eden:bench_seat': bench }); return [a.code, a.try]; }, one = ['carry-one-alone', `act pick_up ${id(20)}`];
+  for (const end of ['front', 'back', 'left', 'right', 'side1', 'top']) assert.deepEqual(said({ do: 'grip', thing: id(20), end }), one, end);
+  assert.deepEqual(said({ do: 'offer', to: [id(3)], on: id(20) }), one);
+  assert.deepEqual(said({ do: 'lift', crew: id(8), load: id(20) }), one);
+  assert.match(sent('eden:bench_seat', { do: 'lift', crew: id(8), load: id(20) }, { 'eden:bench_seat': bench }).detail, new RegExp(`alone.*carry leave ${id(8)}`));
+  // by the entry alone: its own act where it has one, none for what nobody carries; one this machine has not read is left to the world
+  const like = (more) => noCrewFor({ ...bench, ...more }, id(20))?.try, taken = { effects: [{ change: 'reparent', what: 'this', into: 'actor_hand' }] };
+  assert.deepEqual([like({ forms: { take: taken } }), like({ forms: { drop: { ...taken, who: 'world' } } }), like({ motion: { how: 'fixed' } }), like({ motion: { how: 'wheeled' } }), noCrewFor(undefined, id(20))], [`act take ${id(20)}`, `act pick_up ${id(20)}`, `inspect ${id(20)}`, `act push ${id(20)}`, null]);
+  // a thing can be both: two offer and lift it as any load, and whoever walks to it reads that one alone could take it
+  const grips = { a: { role: 'grip', at_mm: [-650, 400, 0] }, b: { role: 'grip', at_mm: [650, 400, 0] } }, both = { ...bench, points: { ...bench.points, ...grips } }, pair = { ...both, motion: { how: 'two_souls' } };
+  assert.deepEqual([both, pair].map((e) => [noCrewFor(e, id(20)), handsFor(e, id(20))]), [[null, `two can carry it, and one alone can too: \`act pick_up ${id(20)}\``], [null, 'it takes two']]);
+  assert.equal(handsFor({ ...both, motion: { how: 'pushed_by_one' } }, id(20)), `two can carry it, and one alone can push it: \`act push ${id(20)}\``);
+  assert.equal(sent('eden:bench_seat', { do: 'offer', to: [id(3)], on: id(20) }, { 'eden:bench_seat': both })[0]?.verb, 'activity:offer');
+  // a part a crew holds where it is seated is walked to and offered on though it has no grips; lifted it is not
+  const held = { 'eden:bench_seat': { ...bench, state: { hold_crew: { type: 'int', default: 2 } } } }, seat = (req) => sent('eden:bench_seat', req, held);
+  assert.deepEqual([seat({ do: 'offer', to: [id(3)], on: id(20) })[0]?.verb, seat({ do: 'grip', thing: id(20), end: 'left' }).code === 'carry-one-alone', seat({ do: 'lift', crew: id(8), load: id(20) }).code], ['activity:offer', false, 'carry-one-alone']);
+  assert.match(nextStep({ do: 'grip', end: 'front' }, { hands: handsFor(pair, id(20)) }), /^you are at your end \(it takes two\)\. If you lead: `carry offer <name>`/);
+  assert.deepEqual([bench, entry('construction', 'rack_beam.json')].map((e) => handsFor(e, id(20))), [null, null], 'no load for two; a part crews seat');
+  // a thing that borrows another kind's entry is no load for two, whatever that entry has: the world reads a load from its own kind
+  const lent = (how, req) => { const e = { ...both, motion: { how } }, a = carryIntents(req, { ...ctx, kinds: { ...kinds, 'eden:sofa': e }, kindOf: () => 'eden:sofa', rowOf: () => ({ kind: 'mars:red_sofa', entry: 'eden:sofa' }), placeOf: () => ({ pos: [2e6, 0, 3e6] }) }); return [a.code, a.try]; };
+  assert.deepEqual([lent('pushed_by_one', { do: 'grip', thing: id(20), end: 'front' }), lent('two_souls', { do: 'lift', crew: id(8), load: id(20) })], [['carry-one-alone', `act push ${id(20)}`], ['carry-not-a-load', `inspect ${id(20)}`]]);
+  assert.deepEqual([movedBy(both, 'x', true), movedBy(pair, 'x', true), handsFor(both, 'x', true)], ['one carries it: `act pick_up x`', null, null]);
+  assert.deepEqual([{ kind: 'a:b@1220aa', entry: 'a:b' }, { kind: 'a:b' }, { kind: 'a:b', entry: 'c:d' }, undefined].map(borrows), [false, false, true, false]);
+  // `inspect` says it beforehand
+  assert.deepEqual([bench, both, pair, { ...bench, motion: { how: 'fixed' } }, entry('construction', 'generator.json'), undefined].map((e) => movedBy(e, 'x')), ['one carries it: `act pick_up x`', 'one carries it: `act pick_up x`; or two carry it together: `help carry`', 'two carry it together: `help carry`', null, '4 carry it together: `help carry`', null]);
+  // two are needed: walked to, offered and lifted as before
+  for (const [dir, file] of [['construction', 'rack_beam.json'], ['construction', 'rack_upright.json'], ['construction', 'plywood_sheet.json']]) assert.equal(noCrewFor(entry(dir, file), id(20)), null, file);
+  const beam = (req) => sent('mars:rack_beam', req)[0]?.verb;
+  assert.deepEqual([beam({ do: 'grip', thing: id(20), end: 'front' }), beam({ do: 'offer', to: [id(3)], on: id(20) }), beam({ do: 'lift', crew: id(8), load: id(20) })], ['eden:walk', 'activity:offer', 'carry:lift']);
+});
+
 test('racks T2: the deck kinds are loads: a 4x6 sheet and a 6 ft 2x4 carried by two from their ends, a 12 ft frame by two', () => {
   const sheet = loadOf(entry('construction', 'plywood_sheet.json')), joist = loadOf(entry('construction', 'two_by_four.json'));
   // both lie lower than a walker is blocked by, so each end carrier stands 0.34 m past its end (E202)
@@ -724,7 +771,7 @@ test('#5501: a post in the back carrier\'s first metre steps the crew square to 
   assert.equal(carryIntents({ do: 'to', crew: CREW, where: '4.35,0', via: 'west' }, ctx).code, 'carry-usage');
   // The command sends the second step once the first has ended; a first step refused is the answer.
   const asked = [];
-  const done = await goOn({ ok: true, to: [1.35, -0.5], then: out.then, via: out.via, clear: out.clear }, async (r) => { asked.push(r); return { ok: true, phase: 'done' }; });
+  const done = await goOn({ ok: true, phase: 'done', to: [1.35, -0.5], then: out.then, via: out.via, clear: out.clear }, async (r) => { asked.push(r); return { ok: true, phase: 'done' }; });
   assert.deepEqual(asked, [out.then]);
   assert.deepEqual(done, { ok: true, phase: 'done', cleared: { via: [1.35, -0.5], carrier: BACK, thing: POST } });
   assert.deepEqual(await goOn({ ok: false, code: 'souls:crew-held-up', then: out.then }, () => assert.fail('not sent')), { ok: false, code: 'souls:crew-held-up' });

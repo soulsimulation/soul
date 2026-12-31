@@ -178,6 +178,17 @@ test('the copy gives the page\'s answers for the same world', () => {
   assert.equal(clearOf({ ...g('0,-3', 140), point: f.at }, [2, 2]).clear, true);
 });
 
+test('of rooms over each other, `where` names the one on the storey the thing or the Soul is on; at a point the lowest', () => {
+  const box = [[0, 0], [4000, 0], [4000, 2000], [0, 2000]], up = [
+    { id: 'h-1', name: 'house 1', kind: 'eden:townhouse@x', parent: 's-0', pos: um(50, 0, 50) },
+    // the upper storey first: the order they were made in says nothing
+    { id: 'h-2', name: 'floor 2', kind: 'eden:floor@x', parent: 'h-1', pos: um(0, 2.8, 0) }, { id: 'h-3', name: 'Landing', kind: 'eden:room@x', parent: 'h-2', outline: box },
+    { id: 'h-4', name: 'floor 4', kind: 'eden:floor@x', parent: 'h-1' }, { id: 'h-5', name: 'Hall', kind: 'eden:room@x', parent: 'h-4', outline: box },
+    { id: 'h-6', name: 'Ada', kind: 'souls:body@x', parent: 'h-5', pos: um(1, 0, 1), soul: 'ab-2' }, { id: 'h-7', name: 'Cy', kind: 'souls:body@x', parent: 'h-2', pos: um(1, 0, 1), soul: 'ab-3' },
+  ], s = copySpace([...copied(), ...up]), room = (who) => whereOf(s.gather(who, 80)).room?.name;
+  assert.deepEqual(['Ada', 'Cy', '51,51', '60,60'].map(room), ['Hall', 'Landing', 'Hall', undefined]);
+});
+
 test('frames compose as the engine\'s: a turned building, its room\'s own outline, a cup in a turned slot', () => {
   const s = copySpace(copied()), g = (at) => s.gather(at, 80);
   assert.deepEqual(whereOf(g('101,-2')).room, { id: 'b-3', name: 'kitchen' }, 'the room is x 100..102, z -4..0 once turned');
@@ -567,4 +578,14 @@ test('soulsimulation#10084: a hedge, a fence and a bridge\'s rails fill the grou
       assert.ok(Math.abs(from - (width + 0.25 + 0.05)) < 1e-6, `${of}: 5 cm off it, ${from} m from its line`);
     }
   }
+});
+
+test('soulsimulation/soulsimulation#11663: a thing by its name is shown inside too, unless a side or a person\'s eyes were asked for', () => {
+  const rooms = (...args) => { const o = parseLook(args); return [!!o.rooms, !!o.inside]; };
+  assert.deepEqual([rooms('Kitchen'), rooms('Kitchen', '--inside')], [[true, false], [true, true]]);
+  for (const words of [['Kitchen', '--eyes'], ['Kitchen', '--from', 'north'], ['Kitchen', '--from', '3,4']]) {
+    assert.deepEqual(rooms(...words), [false, false], words.join(' '));
+    assert.throws(() => parseLook([...words, '--inside']), /--inside takes a room/, words.join(' '));
+  }
+  assert.throws(() => parseLook(['3,4', '--inside']), /--inside takes a room/);
 });

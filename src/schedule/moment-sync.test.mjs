@@ -17,6 +17,7 @@ import { call, DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { addEntry } from './schedule.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const TICK = 50_000;
 const v2 = resolve(dirname(new URL(import.meta.url).pathname), '../..');
@@ -126,7 +127,7 @@ test('a world moment is sent at its moment while a sync is held across a beat', 
     const moment = Math.ceil((Date.now() + 8_000) * 1000 / TICK) * TICK;
     const entry = addEntry(join(home, 'souls', SOUL, 'memory/schedule.md'), { when: `world ${moment}us`, does: `act testworld:visit:${idText(shop)}` }, Date.now());
     await call(home, SOUL, { op: 'status' }, { pkg: PKG, within: 30_000, ms: 30_000 });
-    await waitFor(async () => (await ask({ op: 'status' })).connected);
+    await ready(rt);
     const target = await waitFor(() => JSON.parse(readFileSync(rt.state, 'utf8')).schedule?.targets?.[entry.key]);
     assert.equal(target.realMs, moment / 1000);
     const at = target.realMs;
