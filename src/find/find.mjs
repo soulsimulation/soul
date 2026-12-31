@@ -652,13 +652,13 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
 function search(rows, asked, opts = {}) {
-  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, hour = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true, toUse = false } = opts;
+  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, hour = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true, toUse = false, notMine = null } = opts;
   // souls#6452: a path is read as its last part, kept to the rows whose chain holds the parts before it
-  const parts = pathParts(asked), { nearest, words } = nearestSaid(parts ? parts.at(-1) : asked), before = parts ? parts.slice(0, -1) : null;
+  const parts = pathParts(asked), { nearest, words } = nearestSaid(pointed(parts ? parts.at(-1) : asked)), before = parts ? parts.slice(0, -1) : null;
   // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
   const mine = (row) => (self != null && (row.id === self || row.soul === self)) || partAway(rows, row, spot);
   // #6062: an id given whole (a row's, or a Soul's for its body, as `memory` names people) is that row, first.
-  const said0 = tokensOf(words), kindWords = new Map(), whole = String(asked ?? '').trim();
+  const canI = I_CAN.test(words), said0 = tokensOf(canI ? words.replace(I_CAN, ' ').replace(WHICH, ' ') : words), kindWords = new Map(), whole = String(asked ?? '').trim();
   // #6456: a person word asks for people: it and the words that only join the question are taken out, and only
   // Souls' bodies are answered
   // #6457: a join word or "what is on" asks for activities: those words are taken out, and only activities answered
@@ -685,6 +685,13 @@ function search(rows, asked, opts = {}) {
   if (usedFor || toUse) filters.push((row, w) => row.scale !== 'soul' || q.some((word) => hit(word, [...w.name, ...w.alias, ...w.id], false)));
   if (usedFor) filters.push((row, w) => usedFor.some((u) => USED.some((f) => hit(u, (f === 'card' ? w.cardWords : f === 'lets' ? w.letWords : w[f]) ?? [], f !== 'lets'))));
   if (!q.length && !filters.length) return { found: [], note: 'Say what to find.' };
+  // soulsimulation/soulsimulation#11537: asked for what this Soul can do ("doors I can lock"), a thing whose act only another may do is no answer
+  let yours = false;
+  const others = new Map(), barred = !notMine || !(does || canI) ? () => null : (row, w) => {
+    const acts = (w.verbs ?? []).filter((v) => (does ? v === does : q.some((word) => hit(word, tokensOf(v))))), why = acts.map((v) => notMine(row, v));
+    if (why.length && !why.every(Boolean)) yours = true;
+    return why.length && why.every(Boolean) ? { act: acts[0].replaceAll('_', ' '), whose: why[0].whose } : null;
+  };
   const map = rows instanceof Map ? rows : null, x = map ? indexOf(map, kinds) : null;  // K16: the places holding rows by their outlines
   const ins = map ? insideOf(map) : null;
   const list = map || Array.isArray(rows) ? rows : [...rows];
@@ -842,6 +849,8 @@ function search(rows, asked, opts = {}) {
       if (s && before && q.length && !q.some((word) => fieldOf(word, { ...w, up: [] }))) continue;
       // souls#6452: a path's earlier parts in what the row is in, in order; else it is passed over, and how far it fit kept
       if (s && before) { const k = pathHeld(before, up); if (k < before.length) { if (!missed || k > missed.k) missed = { k, out: [] }; if (k === missed.k) missed.out.push({ s, row, w, up, m: metresOf(row, w) }); continue; } }
+      const not = s ? barred(row, w) : null;
+      if (not) { others.set(row.id, { row, w, up, not, m: metresOf(row, w) }); continue; }
       // #5926: a creator's kind record (`souls:kind`) is no place or thing; it shows only when asked for.
       if (s && !kindRows && isKindRow(row)) hidden++;
       else if (s) out.push({ s, row, w, up, m: metresOf(row, w), k: q.length ? kindToo(q, w) : 0, fit });
@@ -984,6 +993,11 @@ function search(rows, asked, opts = {}) {
     return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(parts || paths ? { path: pathOf(up, row) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m), ...dirOfRow(row, w) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(w.act ? activityOf(row, w.act, joins) : {}), ...(why.length ? { why } : {}) };
   };
   const shown = (r) => shownAs(r, true), nearShown = (r) => shownAs(r, false);
+  // #11537: all that has the act is another's, and what else was found is found with the act left out: whose they are, and who may
+  if (others.size && !yours) {
+    const list = [...others.values()].sort((a, b) => a.m - b.m), some = list.slice(0, 3), rest = list.length - some.length;
+    return { found: [], note: `Nothing here is yours to ${list[0].not.act}: only its owner may. ${some.map((o) => `${nameSaid(o.row.name)} ${o.not.whose ? `is ${o.not.whose}'s` : 'has no Soul as its owner'}`).join('; ')}${rest ? `; and ${rest} more` : ''}.`, near: some.map(nearShown) };
+  }
   /** souls#6451: a part as `find` shows it: its id `<thing id>/<slot or point>`, its name, its thing (`of`) and that
    *  thing's slot or point apart (an id with "/" is no row's: `inspect` takes the thing's), where it is (in its thing),
    *  a slot's state and who is in it, and the act that uses it. */
@@ -1342,6 +1356,11 @@ const SOFT = new Set(['free', 'empty', 'vacant', 'available', 'unused', 'busy', 
   'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it',
   // souls#7175: whose it is ("the guitar on its stand")
   'its', 'his', 'her', 'their']);
+/** "that house", "in this room": a word that points, before what it points at, says no more than "the" (a stove's description has a "that" in it, and was
+ *  the first of what goes by "that house"). After a noun it begins a clause (`CLAUSE`), and stays. */
+const pointed = (words) => (typeof words === 'string' ? words.replace(/(^\s*|\b(?:in|inside|at|on|of|to|by|near|from|with|behind|beside)\s+)(?:this|that|these|those)\s+(?=[\p{L}\p{N}])/giu, '$1the ') : words);
+/** Asked for what the asker can do: "doors I can lock", "what may I open". */
+const I_CAN = /\b(?:i\s+(?:can|could|may|am\s+allowed\s+to)|(?:can|could|may|am)\s+i)\b|\bi'm\s+allowed\s+to\b/i, WHICH = /^\s*(?:which|what)\b/i;
 /** Words that begin a clause about its state ("the lecture that has been announced"): the words before it name the thing. */
 const CLAUSE = new Set(['that', 'which', 'who', 'being', 'been', 'where', 'when']);
 /** Alternatives tried for one query, at most. */

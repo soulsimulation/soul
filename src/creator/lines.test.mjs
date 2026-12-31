@@ -138,6 +138,9 @@ test('a batch of more than one edit is one build: one undo takes it back; not in
   assert.deepEqual([c.undo, one.sent[0].build], [undefined, undefined]);
   const own = worldOf(), d = await run(lines, own, { many: 'many-x', more: { build: 'barn', step: 'floor' } });
   assert.deepEqual([d.undo, own.sent.map((r) => r.build)], ['2 edits: god undo 2 times takes all back', ['barn', 'barn']]);
+  // soulsimulation/soulsimulation#12198: kept as one by the daemon, one undo takes them all, in somebody's own build too
+  const asked = [], kept = worldOf(), e = await run(lines, { ...kept, asks: async (r) => { asked.push(r); return r.op === 'as-one' ? { ok: true } : { ...await kept.asks(r), sequence: asked.length }; } }, { many: 'many-x', more: { build: 'barn', step: 'floor' } });
+  assert.deepEqual([e.undo, asked.at(-1)], ['2 edits: god undo takes all back', { op: 'as-one', sequences: [1, 2], what: 'a batch of 300 lines' }]);
 });
 
 test('the third edit in a row sent by itself is answered with the three as one, and what it gives reads back', () => {
@@ -270,10 +273,11 @@ test('a house nobody can walk into is told of whichever edit of the lines placed
   const w = worldOf(), asks = w.asks, shut = (id) => ({ id, kind: 'eden:cottage', at: [0, 0, 0] });
   const a = await run("place eden:cottage --at 40,2\nplace eden:road --path '[[0,0],[9,0]]' --width 3\nplace eden:cottage --at 80,2", { ...w, asks: async (req) => {
     const said = await asks(req), first = Object.values(said.names ?? {})[0];
-    return req.ops?.some((o) => o.kind === 'eden:cottage') ? { ...said, no_way_in: [shut(first)], no_way_in_more: 1, furnish: `furnish ${first}` } : said;
+    return req.ops?.some((o) => o.kind === 'eden:cottage') ? { ...said, no_way_in: [shut(first)], no_way_in_more: 1, in_air: [{ id: first }], in_air_more: 2, furnish: `furnish ${first}` } : said;
   } });
   const houses = w.sent.filter((r) => r.ops?.some((o) => o.kind === 'eden:cottage')).length;
   assert.deepEqual([a.ok, a.made, a.no_way_in?.length, a.no_way_in_more], [true, 3, houses, houses], JSON.stringify(a));
+  assert.deepEqual([a.in_air?.length, a.in_air_more], [houses, 2 * houses], 'and so is what hangs in the air');
   assert.equal(a.furnish.split('; ').length, houses, 'a batch leaves its houses empty and says how each is furnished');
 });
 
@@ -339,4 +343,11 @@ test('--beside with no --dist is clear of what is beside: 1 m, or more for somet
   assert.deepEqual(await at(stall, 'place eden:bench --beside "fruit stall" --dir w --yaw 1.5708'), [63500, 0, 53000], 'as it is turned');
   assert.deepEqual(await at(stall, 'place eden:stool --beside "fruit stall" --dir w --dist 0.5'), [64500, 0, 53000], 'as asked');
   assert.deepEqual(await at('place eden:stool --at 5,5 --title s', 'place eden:stool --beside s'), [6000, 0, 5000]);
+});
+test('a line with --through stands where it was put or is refused; a refused line says how it is meant so, and what the world put into a house is said (soulsimulation/soulsimulation#11654)', async () => {
+  const w = worldOf((o) => (o.kind === 'eden:trunk' ? 'it would stand through the table; free spot: (5.50, 0.00, 5.00) m' : null)), asks = w.asks;
+  w.asks = async (r) => { const a = await asks(r); return a.ok === false ? { ...a, fix: 'say it' } : { ...a, housed: [{ in: 'g-5' }] }; };
+  const a = await run('place eden:trunk --at 5,5 --through\nplace eden:lamp --at 9,9 --through', w);
+  assert.deepEqual([a.made, a.refused.map((r) => [r.line, r.fix]), a.shifted, a.housed], [1, [[1, 'say it']], undefined, [{ in: 'g-5' }]]);
+  assert.deepEqual(w.sent[0].ops.map((o) => o.through), [true, true]);
 });

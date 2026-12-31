@@ -1,12 +1,12 @@
 # god help grow
 When: ground, water, hours, owners, arrival, customs.
 
-- `node ~/.souls/soul.mjs god expand <m>` grows the ground to a square `m` metres a side, round the middle;
+- `node ~/.souls/soul.mjs god expand <m>` makes the ground a square of `m` metres, round the middle;
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1`. New ground
   is level with the old edge. The world only grows, about 390 tiles of 64 m at once (`expand.too-large`: in steps).
 - `land <hill|knoll|mountain|raise|lower|flatten|fill|smooth|plateau|terrace|valley|ditch|cliff|ramp> --at x,z`,
   `--near <id>` or `--in <place>`: one edit, its size optional; what stands on it moves with it; a Soul on it
-  refuses it.
+  refuses it. Near a house: smaller or beside it, said first; `--exact` refuses.
 - Water is dug, Souls go round: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Banks differ 1.5 m at most. Refused where a thing stands (free
   ground named); `--flood` lets it sink. `undo` takes it back.
@@ -19,7 +19,7 @@ When: ground, water, hours, owners, arrival, customs.
   `place ... --state lit=true` sets one at placing; `stock <id> [n]`, `place ... --stocked [n]`: its stock
   (letters) full, or n.
 - `own <id> <soul id|god|none>`, `access <id> private|public|none`, `zone <name> <use> --rect ...`: who owns a thing or
-  place; a private one; a land-use zone. `history --at <place>|--thing <id>|--soul <name>`: what happened there.
+  place; a private one; a land-use zone. `history [--at <place>|--thing <id>|--soul <name>]`: what happened.
 - `arrival <place>` or `arrival --clear`: where new Souls arrive, round the middle of a place (an area or line on the
   open ground: its `describe` id or facts id, `site`), from the next birth; `--clear`: the host's. Built over
   later: the host's spot, or the entry (`help refusals`).

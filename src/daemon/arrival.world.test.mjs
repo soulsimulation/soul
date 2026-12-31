@@ -15,6 +15,7 @@ import { after, afterEach, before, test } from 'node:test';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready, saved } from '../../test/there.mjs';
 
 const root = resolve(import.meta.dirname, '../..'), SOULS = join(root, 'src/cli/souls.mjs');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -76,7 +77,6 @@ function newSoul(gateway, name) {
   if (name) called(s, name);
   return s;
 }
-const kept = (s) => JSON.parse(readFileSync(s.rt.state, 'utf8'));
 const stop = async (s) => { await ask(s, { op: 'stop' }); await until('the client gone', () => ask(s, { op: 'status' }).then(() => false, () => true)); };
 /** How many of that name another Soul sees in the world, once there is one. */
 const seen = (name) => until(`${name} in the world`, async () => (await ask(sees, { op: 'find', words: name, limit: 5, kinds: true })).found?.filter((r) => r.name === name).length);
@@ -84,12 +84,12 @@ const seen = (name) => until(`${name} in the world`, async () => (await ask(sees
 async function lost(name) {
   const s = newSoul(`127.0.0.1:${proxy.port}`);
   await cli(s, 'status');
-  await until('the world is here', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
+  await ready(s.rt);
   proxy.swallow = true;
   called(s, name);
   const said = await cli(s, 'act', 'life:join');
   assert.deepEqual([said.ok, said.sequence > 0, said.arriving], [true, true, true], JSON.stringify(said));
-  const { arrived, arrival, sequence, unanswered } = await until('its state on disk', () => (kept(s).sequence ? kept(s) : null));
+  const { arrived, arrival, sequence, unanswered } = await saved(s.rt, (k) => k.sequence);
   assert.deepEqual({ arrived, arrival, sequence, unanswered }, { arrived: true, arrival: said.sequence, sequence: said.sequence, unanswered: [said.sequence] }, 'as it is written down');
   return Object.assign(s, { first: said.sequence });
 }
@@ -125,7 +125,8 @@ test('the client is stopped before the world took the join: started again, its S
   await stop(s);
   await cli(s, 'status');
   await until('signed in again', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing && r.body; });
-  assert.deepEqual([(await ask(s, { op: 'status' })).sequence, kept(s).arrival], [s.first + 1, undefined], 'and none at the next start');
+  await saved(s.rt, (k) => k.arrival === undefined);
+  assert.equal((await ask(s, { op: 'status' })).sequence, s.first + 1, 'and none at the next start');
 });
 
 test('the connection is cut before the world took the join: the Soul comes in by itself, with no command', { timeout: 120_000 }, async () => {

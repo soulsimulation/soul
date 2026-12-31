@@ -23,7 +23,7 @@ const commandIn = (line) => {
 import { slotsCard } from './members.mjs';
 import { lagging } from './line.mjs';
 import { notOffered } from '../check/wrong-form.mjs';
-import { ARRIVE_M, buildAt, buildOf, takeDownLine, takeDownOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, buildAt, buildOf, takeDownLine, takeDownOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinNamed, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -223,6 +223,9 @@ test('#5377: a crew whose node names its load is for that load, not the nearest 
   const rows = rowsOf([[crew, near]]);
   // with no load named, the nearest to its opener (the frame on the stand, 2 m off Ada)
   assert.equal(crewLoad(rows, rows.get(crew), { at: atOf(rows), entryOf })?.id, frame);
+  // one nearer that only borrows a load's entry is none: the world reads a load from its own kind (soulsimulation/soulsimulation#12172)
+  const lent = new Map(rows).set(frame, { ...rows.get(frame), kind: 'mars:bench', entry: rows.get(frame).kind });
+  assert.notEqual(crewLoad(lent, lent.get(crew), { at: atOf(lent), entryOf })?.id, frame);
   Object.defineProperty(near, 'load', { value: frame2 });
   assert.equal(crewLoad(rows, rows.get(crew), { at: atOf(rows), entryOf })?.id, frame2);
 });
@@ -797,7 +800,7 @@ test('soulsimulation#9725: with N free seats and N-1 of them held by Souls on th
 
 // soulsimulation#8451: a leave the world ended `done` while the body still holds its place there (its way out blocked
 // by bodies for the whole way-out wait, #7973) is never "you are free": the plain fact and the rise to try again. Let
-// out, and when the copy cannot say, it is free as before.
+// out, it is free; when the copy cannot say, the answer says that.
 test('soulsimulation#8451: a leave done with the body still in its place says so, never free', async () => {
   const plan = { ok: true, thing: talk, word: 'band', role: 'leader', form: 'leave_leader', act: [`leave_leader:${talk}`] };
   const kept = recorder((r) => (r.op === 'join' ? (r.step === 'in' ? { ok: true, in: true } : plan) : { ok: true, phase: 'done' }));
@@ -808,8 +811,17 @@ test('soulsimulation#8451: a leave done with the body still in its place says so
   assert.doesNotMatch(JSON.stringify(a), /you are free/);
   const out = recorder((r) => (r.op === 'join' ? (r.step === 'in' ? { ok: true, in: false } : plan) : { ok: true, phase: 'done' }));
   assert.deepEqual(await joinSteps(out.ask, { activity: talk, leave: true }, out.end), { ok: true, left: talk, role: 'leader', next: 'you are free: `look`' });
+  // the copy is from before the leave: asked again until the world has said, and never told as a blocked way
+  let late = 2;
+  const slow = recorder((r) => (r.op === 'join' ? (r.step === 'in' ? (late-- > 0 ? { ok: true, in: true, stale: true } : { ok: true, in: false }) : plan) : { ok: true, phase: 'done' }));
+  assert.equal((await joinSteps(slow.ask, { activity: talk, leave: true }, slow.end)).left, talk);
+  assert.equal(slow.asked.filter((r) => r.step === 'in').length, 3);
+  const behind = recorder((r) => (r.op === 'join' ? (r.step === 'in' ? { ok: true, in: true, stale: true } : plan) : { ok: true, phase: 'done' }));
+  const notYet = { ok: true, left: talk, role: 'leader', next: 'you gave up the leader at the band; the world has not shown yet whether your way out was clear: `look` says where you stand; still in its place, `act rise` steps out' };
+  assert.deepEqual(await joinSteps(behind.ask, { activity: talk, leave: true }, behind.end), notYet, 'neither free nor blocked: nobody knows it yet');
+  assert.equal(behind.asked.filter((r) => r.step === 'in').length, 4, 'and it ends');
   const unknown = recorder((r) => { if (r.step === 'in') throw Object.assign(new Error('x'), { code: 'daemon-not-answering' }); return r.op === 'join' ? plan : { ok: true, phase: 'done' }; });
-  assert.equal((await joinSteps(unknown.ask, { activity: talk, leave: true }, unknown.end)).left, talk);
+  assert.deepEqual(await joinSteps(unknown.ask, { activity: talk, leave: true }, unknown.end), notYet, 'no answer at all is the same');
 });
 
 // #5795: the world refuses a sit whose way another body stands in (`place-way-taken`, P4e), as the stage 3 hall did
@@ -1651,6 +1663,39 @@ test('souls#6498 A1: an assembly\'s build the world runs is listed with no membe
   // without the entry's fact, a crew with no member is not listed, and one under a structure is refused as today
   assert.deepEqual(openNear(rows, { served, kinds: without, mine, metres, entryOf: entryWithout }), []);
   assert.equal(joinPlan(rows, { activity: crew }, { served, kinds: without, mine, me, at: atOf(rows), entryOf: entryWithout }).code, 'carry-holding');
+});
+
+test('soulsimulation#12147: the line names who is in it, three at most, and a join finds it by its name, by who is in it, or asks which one', () => {
+  const wk = runs('assembly'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null), names = { 60: 'Ada', 61: 'Tom', 62: "O'Neil Bly", 63: 'Cy', 64: 'Di' }, nameOf = (k) => names[Number(k.split('-')[1])];
+  const at = (...who) => who.map((n) => ({ role: 'mars:side', body: id(n) }));
+  const line = (members) => { const rows = rowsOf([buildRow(members)]); return toJoinLines(openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek }), [], { nameOf })[0]; };
+  assert.match(line(at(60)), /11 m, with Ada, not started yet, /);
+  assert.match(line(at(60, 61, 62)), /, with Ada, Tom and "O'Neil Bly", /);
+  assert.match(line(at(60, 61, 62, 63, 64)), /, with Ada, Tom, "O'Neil Bly" and 2 more, /);
+  const deck = (n, members, more = {}) => ({ id: id(n), word: 'build', members, places: [], m: n - 700, build: { assembly: { id: id(n + 100), name: 'the tea deck' } }, ...more });
+  const open = [deck(701, at(60, 61)), deck(702, at(62)), { id: id(703), word: 'dance', members: at(63), places: [], m: 3 }], asked = (words, list = open) => joinNamed(words, list, { nameOf });
+  for (const [words, n] of [["Ada's tea deck", 701], ['tom\u2019s deck', 701], ['the tea deck with Ada', 701], ['Ada', 701], ["O'Neil Bly's deck", 702], ["Cy's dance", 703], ['the dance', 703], ['Dance', 703]]) assert.deepEqual(asked(words), { id: id(n) }, words);
+  const which = asked('the tea deck');
+  assert.equal(which.code, 'join-which');
+  assert.deepEqual(which.choices, [`"the tea deck", with Ada and Tom, 1 m: \`join ${id(701)}\``, `"the tea deck", with "O'Neil Bly", 2 m: \`join ${id(702)}\``]);
+  for (const words of ["Ada's dance", "Bo's deck", 'the boat', 'tea deck party', "Ada's", '  ']) assert.equal(asked(words).code, 'join-unknown', words);
+  // a take-down is never joined by a name alone: the thing's own id, whose plain join says what goes on
+  assert.deepEqual(asked("Ada's deck", [deck(701, at(60), { apart: true })]), { id: id(801) });
+});
+
+test('soulsimulation#12147: joined by name, each step after the first has the id; a name that fits none or several joins nothing', async () => {
+  const plan = { ok: true, activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true };
+  const d = recorder((r) => (r.step === 'named' ? { ok: true, id: crew } : r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 8 }));
+  assert.equal((await joinSteps(d.ask, { activity: "Ada's rack" }, d.end)).joined, crew);
+  assert.deepEqual(d.asked, [{ op: 'join', step: 'named', activity: "Ada's rack" }, { op: 'join', step: 'plan', activity: crew }, { op: 'join', step: 'take', activity: crew, role: 'souls:any' }]);
+  const no = recorder(() => ({ ok: false, code: 'join-which', detail: 'two', choices: ['a', 'b'] }));
+  assert.deepEqual(await joinSteps(no.ask, { activity: 'rack' }, no.end), { ok: false, code: 'join-which', detail: 'two', choices: ['a', 'b'], joined: false });
+  assert.equal(no.asked.length, 1);
+});
+
+test('soulsimulation#12147: an activity the world does not run, with nobody in it, is planned without a walk, and nothing breaks', () => {
+  const rows = rowsOf([[crew, { id: crew, kind: 'mars:carry_activity', parent: ground, members: [] }]]);
+  assert.doesNotThrow(() => joinPlan(rows, { activity: crew }, { served, kinds: without, mine: [], me, at: atOf(rows), entryOf: entryWithout }));
 });
 
 test('soulsimulation#10059: a build with every place filled is not listed as one to join; one place short, it is', () => {

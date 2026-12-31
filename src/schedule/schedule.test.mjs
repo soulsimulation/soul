@@ -204,8 +204,7 @@ test('A2: a killed daemon, restarted, fires each occurrence once', async () => {
 });
 
 test('A3: after two hours off, the next answer lists what was missed', async () => {
-  await ask({ op: 'stop' });
-  await sleep(300);
+  await ask({ op: 'stop' }); // answered once its last write is done
   const now = Date.now(), iso = (ms) => new Date(now - ms).toISOString();
   appendFileSync(file, [`- s90 · ${iso(3_600_000)} · act walk:${LAMP}`, `- s91 · ${iso(5_400_000)} · act walk:${LAMP} · missed drop`,
     `- s92 · ${iso(1_800_000)} · act r2:switch_on:${LAMP} · missed late 3h`].join('\n') + '\n');
@@ -229,12 +228,12 @@ test('E14b: a scheduled act sends a slot of another thing as the act path does; 
   const good = await souls('schedule', 'add', 'in 2s', `r2:switch_on:${LAMP}`, `seat=${seat}/1`);
   const bad = await souls('schedule', 'add', 'in 2s', `r2:switch_on:${LAMP}`, `seat=${seat}/99999999999999999999999`);
   assert.equal(good.ok && bad.ok, true, JSON.stringify([good, bad]));
-  const before = JSON.parse(readFileSync(rt.state, 'utf8')).sequence;
+  const sent = async () => (await ask({ op: 'status', peek: true })).sequence, before = await sent();
   const { mark } = await answeredAt(good.added.id);
   const failed = await waitFor(() => Object.entries(marks()).find(([k]) => k.startsWith(`${bad.added.id}@`))?.[1]);
   assert.equal(failed.sequence, undefined, 'the failed one holds no sequence');
   assert.match(String(failed.failed), /^param/, JSON.stringify(failed));
-  assert.equal(JSON.parse(readFileSync(rt.state, 'utf8')).sequence, before + 1, 'only the sent one took a sequence');
+  assert.equal(await sent(), before + 1, 'only the sent one took a sequence');
   await waitFor(() => Object.entries(marks()).find(([k]) => k.startsWith(`${good.added.id}@`))?.[1].refused);
   const list = await souls('schedule', 'list');
   const of = (id) => list.entries.find((e) => e.id === id);

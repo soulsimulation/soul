@@ -81,7 +81,7 @@ test('every creator command: a flag with nothing after it, or an empty value, is
 
 /** The changing commands RIGHT leaves out, or gives in one form only. */
 const MORE = [
-  ['remove', 'a:1'], ['undo'], ['redo'], ['stop'], ['quit'], ['move', 'a:1', '--at', '1,2'], ['place', 'eden:bench', '--in', 'g', '--stocked', '2'], ['set', 'a:1', 'lit', 'true'], ['stock', 'a:1', '2'], ['recolor', 'a:1', '#8b5a2b'],
+  ['remove', 'a:1'], ['undo'], ['redo'], ['try', 'ring:a:1', 'hard=yes', '--then', 'open:a:1', '--again', '2'], ['stop'], ['quit'], ['move', 'a:1', '--at', '1,2'], ['place', 'eden:bench', '--in', 'g', '--stocked', '2'], ['set', 'a:1', 'lit', 'true'], ['stock', 'a:1', '2'], ['recolor', 'a:1', '#8b5a2b'],
   ['batch', '[{"op":"remove","node":"a:1"}]'], ['select', '--kind', 'eden:bench', '--remove'], ['strike', '1,2'], ['time', '12:00'], ['time', '--pause'], ['sky', '--sun', '12'], ['ground', '--palette', 'sand'], ['arrival', 'a:1'], ['arrival', '--clear'],
   ['expand', '300'], ['furnish', 'a:1', '--style', 'plain'], ['own', 'a:1', 'god', '--private'], ['access', 'a:1', 'public'], ['build', 'release', 'k1'], ['build', 'district', 'd1', '--file', 'plan.json'], ['build', 'rewind', 'shed', '--to', 'roof', '--dry'],
   ['reshape', 'yard', '--rect', '0,0,4,4'], ['held', 'cancel', '1'], ['import', 'w.json'], ['import', 'w.json', '--without-them'], ['import', 'w.json', '--with-land', '--over-mine'], ['import', 'w.json', '--dry'], ['upload', 'x.png'], ['uploads', 'remove', `1220${'a'.repeat(64)}`], ['apply-batch', 'x.json'], ['pair', 'https://world.example', '--force'], ['define', 'x.json'], ['define-kit', 'x.json'], ['define-activity', 'x.json'],

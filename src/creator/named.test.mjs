@@ -241,6 +241,32 @@ test('souls#6453: an about names its node by id if of its kind, else by kind and
   assert.deepEqual([two.status, two.choices], ['ambiguous', [id(9), id(18)]]);
 });
 
+test('soulsimulation/soulsimulation#12197: an about whose id is another\'s by now goes to the node of its spot or its name, and says so', () => {
+  const title = { title: 'New Name' };
+  const w = world();
+  w.nodes.push(node(20, 1, 'eden:place@x', { 1: hex('e_pond.area'), 4: named('pond'), 20: 'eden:area' }, on(1, [0, 0, 0])));
+  w.nodes.push(node(21, 1, 'eden:place@x', thing('bed-3', 'core-garden-bed@1'), on(1, [0, 0, 0])));
+  const of = (op) => { const [e] = planOf({ ops: [{ op: 'about', ...op, ...title }] }, w, flat); return [e.status, e.id ?? null, e.detail ?? null]; };
+  const said = (n, kind, name) => `${id(n)} is another ${kind} here; ${name} is found by its name or where it stands`;
+  // an area has no spot: its name finds it, not the pond that has its old id
+  assert.deepEqual(of({ id: id(20), kind: 'eden:place', node: 'bed-3' }), ['ready', id(21), said(20, 'place', 'bed-3')]);
+  // a thing: the same name in another building, by name and by spot
+  assert.deepEqual(of({ id: id(9), kind: 'eden:floor_lamp', node: 'tower-a/entrance-lamp' }), ['ready', id(5), said(9, 'floor_lamp', 'tower-a/entrance-lamp')]);
+  assert.deepEqual(of({ id: id(9), kind: 'eden:floor_lamp', at: [80.58, 9.91, -152.02], node: 'old-lamp' }), ['ready', id(5), said(9, 'floor_lamp', 'old-lamp')]);
+  // the id agrees with the name: an area and the thing it was made from share one, and a thing moved since keeps its words
+  assert.deepEqual(of({ id: id(17), kind: 'eden:place', node: 'deck' }), ['ready', id(17), null]);
+  assert.deepEqual(of({ id: id(5), kind: 'eden:floor_lamp', at: [-2.02, 0, 47.98], node: 'tower-a/entrance-lamp' }), ['ready', id(5), null]);
+  // only a node of the row's kind is taken: the deck's area, not the deck; and an area renamed since, with no import name left, keeps its row
+  assert.deepEqual(of({ id: id(20), kind: 'eden:place', node: 'deck' }), ['ready', id(17), said(20, 'place', 'deck')]);
+  w.nodes.find((n) => n.id === id(17)).fields[4] = named('sun-terrace');
+  assert.deepEqual(of({ id: id(17), kind: 'eden:place', node: 'deck' }), ['ready', id(17), null]);
+  // a row with no kind: the thing of that name
+  assert.deepEqual(of({ id: id(20), node: 'podium' }), ['ready', id(16), said(20, 'place', 'podium')]);
+  // nothing here goes by the name, or several do: the id decides
+  assert.deepEqual(of({ id: id(20), kind: 'eden:place', node: 'gone' }), ['ready', id(20), null]);
+  assert.deepEqual(of({ id: id(21), kind: 'eden:place', node: 'entrance-lamp' }), ['ready', id(21), null]);
+});
+
 test('souls#6453: merge adds aliases and uses to the creator\'s own, those first, no word twice, the import name kept; a second run sends nothing', () => {
   const w = world(), words = (k) => ({ map: [[21, { id: k }]] });
   w.words = { t: 'Entrance Lamp', a: 'door lamp\nentrance-lamp', u: 'read by' };

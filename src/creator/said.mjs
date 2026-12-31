@@ -85,6 +85,17 @@ export function colourSaid(text) {
   return v && { text: part + (/^#?[0-9a-f]{6}$/i.test(c) ? c : v), ...(/^[a-z]/i.test(c) && !/^(?:rgb\(|[0-9a-f]{6}$)/i.test(c) ? { said: `${c} as ${v}` } : {}) };
 }
 
+/** A colour in a kit or a record, as `#rrggbb`, where only one can be meant: a word or a hex (`colourOf`), a list of one, three numbers 0 to
+ *  255, or three from 0 to 1 with a fraction among them; null for anything else (soulsimulation/soulsimulation#12101). */
+export function colourMeant(v) {
+  if (typeof v === 'string') return /^#[0-9a-f]{6}$/i.test(v) ? v : colourOf(v);
+  if (!Array.isArray(v)) return null;
+  if (v.length === 1) return typeof v[0] === 'string' ? colourMeant(v[0]) : null;
+  if (v.length !== 3 || !v.every((n) => Number.isFinite(n) && n >= 0)) return null;
+  const of = v.every(Number.isInteger) && v.some((n) => n > 1) && v.every((n) => n <= 255) ? 1 : v.every((n) => n <= 1) && !v.every(Number.isInteger) ? 255 : 0;
+  return of ? `#${v.map((n) => Math.round(n * of).toString(16).padStart(2, '0')).join('')}` : null;
+}
+
 /** Minutes: `90`, `90min`, `2h`, `1h30`, `1.5 hours`, `2 days`; null for anything else. */
 export function minutesOf(text) {
   const t = String(text ?? '').trim().toLowerCase(), both = /^(\d+)\s*h(?:ours?)?\s*(\d{1,2})\s*(?:m|min|minutes?)?$/.exec(t);

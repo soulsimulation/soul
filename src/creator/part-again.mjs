@@ -11,6 +11,7 @@
 //   ones out for a moment. Not answered, or the client's program silent: the copy is asked whether it came, and nothing
 //   is taken back that may have been made.
 import { cleanName } from '../soul/clean.mjs';
+import { asOne } from './as-one.mjs';
 import { buildNamed } from './many-edits.mjs';
 
 /** The most operations of one edit; how often an unanswered edit is looked for, and ms between; how many an answer lists. */
@@ -123,7 +124,9 @@ const wouldSay = (kind, p) => {
  * the command; `dry`: looked at only. → define-instead's answer, or a refusal that says what stands.
  */
 export async function definedAgain(record, entry, { ask: send, world, passOf, under = {}, dry = false, known = {}, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), build: made = buildNamed() }) {
-  const { build: its, step: _, ...rest } = under, build = its ?? made, undo = its === undefined ? `undo --build ${build}` : 'undo, 2 times', failed = (e) => ({ ok: false, code: e.code ?? 'define.failed', sent: false, detail: e.message, ...(e.more ?? {}) });
+  const { build: its, step: _, ...rest } = under, build = its ?? made;
+  let undo = its === undefined ? `undo --build ${build}` : 'undo, 2 times';
+  const failed = (e) => ({ ok: false, code: e.code ?? 'define.failed', sent: false, detail: e.message, ...(e.more ?? {}) });
   // a step's name is at most 64 bytes
   const step = (n) => ({ build, step: `${record.kind.split(':').pop().slice(0, 40)}-${made}-${n}` }), one = step(1), two = step(2);
   // the client's own program did not answer in time, or ended: the edit may have gone, and what stands is still to be said
@@ -163,6 +166,7 @@ export async function definedAgain(record, entry, { ask: send, world, passOf, un
     }
     return { ...b, build, ...(its === undefined ? { undo } : {}), detail: `the old ones are out, and nobody knows whether the new ones came: ${b.detail ?? b.code}. Look with god describe; ${wayBack}` };
   }
+  if (await asOne(ask, [a.sequence, b.sequence], `the new measure of ${record.kind}`)) undo = 'undo';
   const now = (list) => Object.fromEntries(list.map((x) => [x.was, b.names?.[x.name] ?? null])), { went, untied } = p.ties, parts = p.things.filter((t) => !t.plan), sites = p.things.filter((t) => t.plan);
   return {
     ...b, kind: record.kind, edits: 2, build, undo, replaced: now(parts), ...(sites.length ? { sites: now(sites) } : {}), ...(p.contents.length ? { contents: now(p.contents) } : {}),

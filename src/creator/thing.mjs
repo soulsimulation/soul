@@ -14,7 +14,8 @@ const entryOf = (entries, kind) => entries[String(kind).split('@')[0]] ?? null;
 export function describeThing(id, d, fields, entries = {}) {
   const nodes = new Map(d.nodes.map((n) => [String(n.id), n]));
   const n = nodes.get(String(id));
-  if (!n) return { ok: false, code: 'edit.node-missing', detail: `${id} is not in the copy` };
+  const old = d.stale ? { stale: true, ...(d.gap ? { gap: d.gap } : {}) } : {}; // the world did not answer in time: what is told is from before
+  if (!n) return { ok: false, code: 'edit.node-missing', detail: `${id} is not in the copy${d.stale ? ', which is older than the world: a thing made just now is not in it yet' : ''}`, ...(d.stale ? { fix: 'the same command again' } : {}), ...old };
   const entry = entryOf(entries, n.kind);
   // each frame it is in, nearest first, to the world's root
   const frames = [];
@@ -41,8 +42,17 @@ export function describeThing(id, d, fields, entries = {}) {
     fields: named, ...(slots ? { slots } : {}),
     holds: inside.map((c) => ({ id: c.id, kind: c.kind, ...(c.slot !== undefined ? { slot: c.slot } : {}) })),
     ...(rooms.length ? { rooms } : {}),
-    ...(n.marks ? { marks: n.marks } : {}), ...(n.text ? { text: n.text } : {}), ...(n.hours ? { hours: n.hours } : {}),
+    ...(n.marks ? { marks: n.marks } : {}), ...(n.text ? { text: n.text } : {}), ...(n.hours ? { hours: n.hours } : {}), ...old,
   };
+}
+
+/** How often the world is asked for a thing its copy here does not have, while that copy is older than the world: each waits 2 s at most. */
+const THERE_TRIES = 4;
+/** The world as `describe` reads it (`read`), asked again while it is behind (`stale`) and has no thing `id`; `d`: as read before. */
+export async function worldWith(id, read, d = null) {
+  let now = d ?? await read();
+  for (let k = 1; k < THERE_TRIES && now.stale && !now.nodes?.some((n) => String(n.id) === String(id)); k++) now = await read();
+  return now;
 }
 
 /** Of a thing just made, what is asked of it next (`said`, `describeThing`'s answer; `yaw`, its turn in the world, radians): where it stands, its rooms by the ids a walk takes,

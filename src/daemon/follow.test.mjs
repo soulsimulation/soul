@@ -262,7 +262,9 @@ test('R9b A3: losing and regaining the stream resumes by hash and fires no refle
   // Resumed by its cursor, then brought current by hash: the copy is the world's place, with no command asking.
   assert.equal(s.cannotResume, s0.cannotResume);
   await waitFor(async () => rootOf(await status()) !== rootOf(s0));
-  const { clean, status: now } = await compared(status, waitFor);
+  // It is brought current by its compares: of the next three (what came late may take one or two) one finds nothing left.
+  let now, clean = false;
+  for (let n = 0; n < 3 && !clean; n++) ({ clean, status: now } = await compared(status, waitFor));
   assert.ok(clean, `the copy was not the world: ${JSON.stringify(now.apply)}`);
   assert.ok(now.follows > s0.follows);
   // The line said while away is not replayed; the next one fires the rule once, and nothing fires twice.

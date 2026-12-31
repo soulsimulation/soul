@@ -31,5 +31,6 @@ test('souls#6346 A4: history reads the world\'s history from config.json when th
   config({ eden: { gateway: seat.gateway, history: `http://127.0.0.1:${server.address().port}/s/w/abc/history/` } });
   const answered = await historyAnswer({ soul: 'me' });
   assert.notEqual(answered.code, 'no-history', JSON.stringify(answered));
+  assert.deepEqual([(await historyAnswer({})).about, (await historyAnswer({ thing: 'no such' })).code], ['the whole world', 'history-unknown']);
   assert.ok(asked.length && asked.every((u) => u.startsWith('/s/w/abc/history/')), 'the world\'s history was asked, at the address written');
 });

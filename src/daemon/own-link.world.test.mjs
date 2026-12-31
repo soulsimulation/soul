@@ -24,6 +24,7 @@ import { DEFAULT_PKG, request } from './client.mjs';
 import { KEYED } from './intents.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -129,7 +130,7 @@ before(async () => {
   unnamed = homeFor('unnamed', idOf(tokens[3]), tokens[3], m[1]);
   nameless = (k, gateway = m[1]) => homeFor(`nameless-${k}`, idOf(tokens[4 + k]), tokens[4 + k], gateway);
   for (const s of [a, b, god]) await cli(s === god ? GOD : SOULS, s.home, ['status']);
-  for (const s of [a, b, god]) await until('signed in', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
+  for (const s of [a, b, god]) await ready(s.rt);
   for (const s of [a, b]) {
     assert.equal((await cli(SOULS, s.home, ['act', 'life:join'])).ok, true);
     s.body = await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);

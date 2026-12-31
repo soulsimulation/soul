@@ -24,6 +24,10 @@ export const GAP_M = 0.8;
 export const DOOR_M = 1.5, SOUL_M = 1, STEEP = 0.7;
 /** Spots tried for each thing wanted; spots the world may refuse before the refusal is told. */
 const TRIES = 120;
+/** The steps in which a wood's last gaps are gone through, m: wider in a large place, so that there are never more points than
+ *  FILL_POINTS; and however full the world is, the look for them ends after WOOD_MS,
+ *  and a later one, for a tree the world refused, has REPAIR_MS of its own when those are used up. */
+const FILL_M = 0.5, FILL_POINTS = 20_000, WOOD_MS = 1500, REPAIR_MS = 200;
 export const PASSED_MOST = 40;
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
@@ -81,9 +85,10 @@ const rect = ([x, z], [w, d]) => box(x - w / 2, z - d / 2, x + w / 2, z + d / 2)
  * `size` the plan it covers. `nodes`: the world's (`{ id, kind, fields }`, an export's); `ground`: the open ground's
  * id; `lift(x, z)`: its height there, m, null off it; `coverOf(kind)`: whether the kind grows as cover; `claims`:
  * `[{ id, area: [x0, z0, x1, z1] m }]`, `claim` this seat's own; `within`: ids of the area asked for, which is no obstacle;
- * `souls`: where Souls are, `[[x, z]]` m.
+ * `souls`: where Souls are, `[[x, z]]` m; `beside`: right beside a way is off it, else half the thing's own size further.
  */
-export function guardOf({ space, nodes, lift, coverOf = () => false, claims = [], claim = null, within = [], souls = [] }) {
+export function guardOf({ space, nodes, lift, coverOf = () => false, claims = [], claim = null, within = [], souls = [], beside = false }) {
+  const ways = beside ? space.ways() : [];
   const waters = space.waters().map((w) => ({ ring: w.poly })), wet = new Set(space.waters().map((w) => w.id)), roads = [], courts = [], doors = [], mine = claims.find((c) => c.id === claim), mm = (v) => Number(v ?? 0) / 1000;
   for (const n of nodes) {
     const kind = plain(n.kind), f = n.fields ?? {};
@@ -105,7 +110,7 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
     const r = Math.hypot(...size) / 2;
     if (!indoors) {
       if (on(waters, p, r, size)) return 'water';
-      if (on(roads, p, r, size)) return 'road';
+      if (beside ? ways.some((w) => overlap(rect(p, size), w.poly)) : on(roads, p, r, size)) return 'road';
       if (on(from ? courts.filter((c) => !inside(c.ring, from)) : courts, p, r, size)) return 'court';
       if (doors.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < DOOR_M + r)) return 'door';
     }
@@ -133,30 +138,75 @@ function seeded(text) {
 }
 /** Half the plan a kind covers, m, along its own x and z. */
 const halfOf = (kind, entry, space) => { const b = entry?.geometry?.bounds_mm; return Array.isArray(b) ? [b[0] / 2000, b[2] / 2000] : space.sampleOf(kind)?.half ?? [THING_M / 2, THING_M / 2]; };
+/** Whether a kind is a tree or a tall bush: such things stand as close as a wood does, crown beside crown. */
+const isTree = (e) => e?.card?.category === 'plant' && Number(e.geometry?.bounds_mm?.[1]) >= 2500;
 const turned = ([a, b], yaw) => { const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw)); return [2 * (a * c + b * s), 2 * (a * s + b * c)]; };
 
 /**
  * `n` spots over `rings` for `kinds`, `[{ kind, at: [x, z] m, yaw }]`, each clear by `guard` and `gap` m from every thing and
  * from each other. `avoid`: spots (`[x, z]`) not to give again, the world having refused them. Too little room is `place.no-room`,
  * with how many do fit and what took the rest; with `fewer(why)`, called with that, those that fit are the answer.
+ * Several kinds come in equal parts, as far as there is room for each. A wood of trees is set close: they are turned by quarters,
+ * as the world counts a tree as wide as its crown, and what random spots leave over is gone through once more in steps of FILL_M.
+ * That look is made once for a wish: `memo`, an object its caller keeps for as long as the world refuses spots of it, holds what was
+ * free and the trees chosen; asked again, those stay but for the ones to `avoid`, and others are taken from what was free.
  */
-export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = '', fewer }, { space, entryOf, guard }) {
+export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = '', fewer }, { space, entryOf, guard, memo = {} }) {
   const all = rings.flat(), lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
   const mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], halves = new Map(kinds.map((k) => [k, halfOf(k, entryOf(k), space)]));
   const reach = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) / 2 + 12, g = space.gather(`${mid[0]},${mid[1]}`, reach);
   const stands = g.things.filter((t) => !t.soul).flatMap((t) => { const e = entryOf(space.planOf(t.id)?.kind); return standsOf(e).map((st) => space.standAt(t.id, e, st)); });
-  const input = { ...g, named: null }, rand = seeded(seed), out = [], why = new Map(), said = (k) => why.set(k, (why.get(k) ?? 0) + 1);
-  for (let k = 0; k < Math.max(n, TRIED_FOR) * TRIES && out.length < n; k++) {
-    const p = [0, 1].map((i) => Math.round((lo[i] + rand() * (hi[i] - lo[i])) * 100) / 100), yaw = rand() * 2 * Math.PI, kind = kinds[Math.floor(rand() * kinds.length)];
-    if (!rings.some((r) => inside(r, p)) || avoid.some((a) => Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.3)) continue;
+  const input = { ...g, named: null }, rand = seeded(seed), out = [], why = memo.why ?? new Map(), said = (k) => why.set(k, (why.get(k) ?? 0) + 1);
+  const wood = kinds.every((k) => isTree(entryOf(k))), had = new Map(kinds.map((k) => [k, 0]));
+  const refused = (p) => avoid.some((a) => Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.3);
+  /** Whether nothing of the world is in the way of one at `p`. */
+  const free = (p, yaw, kind) => {
+    if (!rings.some((r) => inside(r, p))) return false;
     const size = turned(halves.get(kind), yaw), wide = size.map((s) => s + 2 * gap), plan = rect(p, size), no = rings.some((r) => plan.every((c) => inside(r, c))) ? guard(p, size) : 'over';
-    if (no) { said(no); continue; }
-    if (blocking(input, p, wide).length || stands.some((s) => Math.hypot(s[0] - p[0], s[1] - p[1]) < STAND_KEEP_M + Math.hypot(...size) / 2)) { said('thing'); continue; }
-    if (out.some((o) => overlap(rect(p, wide), rect(o.at, o.size)))) continue;
-    out.push({ kind, at: p, yaw, size });
+    if (no) { said(no); return false; }
+    if (blocking(input, p, wide).length || stands.some((s) => Math.hypot(s[0] - p[0], s[1] - p[1]) < STAND_KEEP_M + Math.hypot(...size) / 2)) { said('thing'); return false; }
+    return true;
+  };
+  /** Whether none of those chosen is in the way of one at `p`: quickly seen, so it is asked before the world is. */
+  const clear = (p, yaw, kind) => {
+    const size = turned(halves.get(kind), yaw), wide = size.map((s) => s + 2 * gap);
+    return !refused(p) && !out.some((o) => Math.abs(o.at[0] - p[0]) < (o.size[0] + wide[0]) / 2 && Math.abs(o.at[1] - p[1]) < (o.size[1] + wide[1]) / 2 && overlap(rect(p, wide), rect(o.at, o.size)));
+  };
+  const put = (p, yaw, kind, stand = () => free(p, yaw, kind)) => {
+    if (!clear(p, yaw, kind) || !stand()) return false;
+    out.push({ kind, at: p, yaw, size: turned(halves.get(kind), yaw) }); had.set(kind, had.get(kind) + 1);
+    return true;
+  };
+  const turn = () => (wood ? Math.floor(rand() * 4) * (Math.PI / 2) : rand() * 2 * Math.PI);
+  // the kind there is least of comes next; one that finds no room for so long is left to the others
+  const missed = new Map(kinds.map((k) => [k, 0])), next = () => { const open = kinds.filter((k) => missed.get(k) < TRIED_FOR * TRIES / 8), of = open.length ? open : kinds, least = Math.min(...of.map((k) => had.get(k))), few = of.filter((k) => had.get(k) === least); return few[Math.floor(rand() * few.length)]; };
+  const again = wood && memo.out;
+  const left = []; // the spots given up since the last look
+  if (again) for (const o of memo.out) { if (refused(o.at)) left.push(o.at); else { out.push(o); had.set(o.kind, had.get(o.kind) + 1); } }
+  else for (let k = 0; k < Math.max(n, TRIED_FOR) * TRIES && out.length < n; k++) {
+    const p = [0, 1].map((i) => Math.round((lo[i] + rand() * (hi[i] - lo[i])) * 100) / 100), yaw = turn(), kind = next();
+    missed.set(kind, put(p, yaw, kind) ? 0 : missed.get(kind) + 1);
   }
+  if (wood && out.length < n) {
+    if (!memo.points) { // [x, z] for each point, with what the world said of it, asked only where a tree could go
+      const step = Math.max(FILL_M, Math.sqrt(((hi[0] - lo[0]) * (hi[1] - lo[1])) / FILL_POINTS)), points = [];
+      for (let x = lo[0]; x <= hi[0]; x += step) for (let z = lo[1]; z <= hi[1]; z += step) points.push({ p: [x, z].map((v) => Math.round(v * 100) / 100), said: new Map() });
+      // where they all found room by chance, one that makes a refused one good does too: only a full place is gone through row by row
+      if (again) for (let k = points.length - 1; k > 0; k--) { const j = Math.floor(rand() * (k + 1)); [points[k], points[j]] = [points[j], points[k]]; }
+      Object.assign(memo, { points, done: 0, spent: 0 });
+    }
+    const began = performance.now(), most = Math.max(WOOD_MS - memo.spent, again ? REPAIR_MS : 0), late = () => (memo.short = performance.now() - began > most);
+    const one = ({ p, said: known }) => { [...kinds].sort((a, b) => had.get(a) - had.get(b)).some((kind) => (halves.get(kind)[0] === halves.get(kind)[1] ? [0] : [0, Math.PI / 2]).some((yaw) => put(p, yaw, kind, () => { const k = `${kind} ${yaw}`; if (!known.has(k)) known.set(k, free(p, yaw, kind)); return known.get(k); }))); };
+    // of the points gone through before, only those by a tree given up can have room now
+    const wide = 2 * Math.max(...[...halves.values()].flat()) * 2 + gap;
+    if (left.length) for (let k = 0; k < memo.done && out.length < n && !late(); k++) { const f = memo.points[k]; if (left.some((q) => Math.abs(q[0] - f.p[0]) < wide && Math.abs(q[1] - f.p[1]) < wide)) one(f); }
+    for (; memo.done < memo.points.length && out.length < n && !late(); memo.done++) one(memo.points[memo.done]);
+    memo.spent += performance.now() - began;
+  }
+  if (wood) Object.assign(memo, { out: [...out], why });
   if (out.length < n) {
     const most = [...why].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => WHY[k]);
+    if (memo.short) most.push('so much stands there that not all of it was looked through');
     if (out.length && fewer) { fewer(most); return out; }
     throw fail('scatter.no-room', `${out.length ? `only ${out.length} of ${n} fit` : 'none fits'} there with ${gap} m to walk between them${most.length ? ` (in the way: ${most.join(', ')})` : ''}: ${out.length ? `ask for ${out.length}, or give` : 'give'} a wider place`, { fits: out.length });
   }

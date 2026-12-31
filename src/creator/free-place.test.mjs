@@ -58,7 +58,7 @@ test('a move too; not one in a slot, one refused for something else, or one the 
 });
 
 test('the words: both spots when it stepped aside, the reason when it did not', () => {
-  assert.equal(asideSaid([3000, 0, 4000], { to: [3420, 0, 4000], by_mm: 420 }, { what: 'the bench' }), 'the bench stands at 3.42,4, 0.42 m from 3,4, which is taken (--exact refuses instead)');
+  assert.equal(asideSaid([3000, 0, 4000], { to: [3420, 0, 4000], by_mm: 420 }, { what: 'the bench' }), 'done: the bench is placed and stands at 3.42,4, 0.42 m from 3,4, where something else stands. Do not send it again');
   assert.equal(heldSaid('taken', { to: [1, 0, 1], no: 'it is on a way' }), 'taken. Not taken by itself: it is on a way');
   assert.equal(heldSaid('taken', null), 'taken');
 });
@@ -112,12 +112,13 @@ const aside = { op: 0, from: [3000, 0, 4000], to: [3420, 700, 4000], by_mm: 420 
 
 test('one thing at a taken spot is sent again at the free one, once, and both spots are said first', async () => {
   const { said, sent } = await asked([{ ...no(3.42, 4), aside }, { ok: true, names: { 1: '1-9' } }]);
-  assert.deepEqual([sent.length, sent[0].aside, sent[1].aside, sent[1].ops[0].at], [2, { close: [] }, undefined, [3420, 0, 4000]], 'its height stays the ground\'s');
+  assert.deepEqual([sent.length, sent[0].aside, sent[1].aside, sent[1].ops[0].at], [2, { close: [] }, { close: [] }, [3420, 0, 4000]], 'its height stays the ground\'s');
   assert.deepEqual(Object.keys(said).slice(0, 2), ['ok', 'says']);
-  assert.deepEqual([said.says, said.shifted, said.names], ['it stands at 3.42,4, 0.42 m from 3,4, which is taken (--exact refuses instead)', { from: [3, 4], at: [3.42, 4], by_m: 0.42 }, { 1: '1-9' }]);
+  assert.match(said.says, /^done: bench 9 is placed and stands at 3\.42,4, 0\.42 m from 3,4, where something else stands\. Do not send it again: to put it elsewhere, `[^`]*god move 1-9 --at <x,z>`$/);
+  assert.deepEqual([said.shifted, said.names], [{ from: [3, 4], at: [3.42, 4], by_m: 0.42 }, { 1: '1-9' }]);
   const check = await asked([{ ...no(3.42, 4), aside }, { ok: true }], { hint: false, close: true }, { op: 'check', ops: [op()] });
-  assert.deepEqual([check.said.says, check.sent[0].aside, check.sent[1].ops[0].at], ['it would stand at 3.42,4, 0.42 m from 3,4, which is taken', { close: [0] }, [3420, 700, 4000]]);
-  assert.match((await asked([{ ...no(3.42, 4), aside }, { ok: true, sent: false, held: 3 }])).said.says, /^it would stand at /, 'held until a Soul has moved');
+  assert.deepEqual([check.said.says, check.sent[0].aside, check.sent[1].ops[0].at], ['bench would stand at 3.42,4, 0.42 m from 3,4, where something else stands', { close: [0] }, [3420, 700, 4000]]);
+  assert.match((await asked([{ ...no(3.42, 4), aside }, { ok: true, sent: false, held: 3 }])).said.says, /^bench would stand at /, 'held until a Soul has moved');
   assert.equal((await asked([{ ...no(3.42, 4), aside }, { ok: true }], { turned: (o) => ({ ...o, yaw: o.at[0] }) })).sent[1].ops[0].yaw, 3420, 'it faces what it faced');
 });
 

@@ -10,9 +10,10 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /** Whether process `pid` still runs. */
 export const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
-/** Kills `pid` if it still runs; one that has ended meanwhile is no error. */
-export function killIfRunning(pid, signal = 'SIGKILL') {
-  try { process.kill(pid, signal); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+/** Kills `pid` if it still runs; one that has ended meanwhile is no error, nor is one that is just ending: Windows answers EPERM for it
+ *  (one that truly stays is seen by `ended` and `removeDir`, which wait for it). */
+export function killIfRunning(pid, signal = 'SIGKILL', { kill = process.kill, platform = process.platform } = {}) {
+  try { kill.call(process, pid, signal); } catch (e) { if (e.code !== 'ESRCH' && !(platform === 'win32' && e.code === 'EPERM')) throw e; }
 }
 
 /** Waits until none of `pids` runs, at most `within` ms. */

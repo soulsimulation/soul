@@ -1,5 +1,5 @@
 // K25 (#6076): the queue `next` reads (v2/docs/automation-contract.md section 2). Each item that needs a model turn
-// (an owner's message, an act's end for an open one, an activity this Soul is in ended, an invitation, a name called) waits here, saved with the Soul's
+// (an owner's message, an act's end for an open one, its follow ended by the world, an activity this Soul is in ended, an invitation, a name called) waits here, saved with the Soul's
 // automation state, so nothing is lost between two runs of `next` or across a restart of the client's background
 // process. An item is waiting, handed (written to a listener) or taken (a command of the turn showed it has it):
 //
@@ -35,7 +35,9 @@ export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 export const GATHERING_WAKE_MS = 3000;
 /** The order a delivery is handed in: the owner first, then people, then events; words said where this Soul is
  *  gathered last. */
-const ORDER = ['mail', 'mail-over', 'act-end', 'member', 'creator', 'invite', 'called', 'heard'];
+const ORDER = ['mail', 'mail-over', 'act-end', 'followed', 'member', 'creator', 'invite', 'called', 'heard'];
+/** The kinds that are news without their `try`, and wait here only with it. */
+const WITH_TRY = new Set(['followed', 'member', 'creator', 'heard']);
 /** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`); #8306: and the end of one whose time
  *  is up (`over`), which waits as long for the world to let this Soul out. */
 export const waitsAWhile = (l) => l.kind === 'heard' || l.over === true;
@@ -64,11 +66,11 @@ export class NextQueue {
   snapshot() { return { items: this.items, n: this.n }; }
 
   /** Queues a line (a `stream` line: mail, act-end, invite, called; a member line only with its `try`, an activity this
-   *  Soul is in ended, souls#7209). A message already here (any state) is not added again: the world gives open
+   *  Soul is in ended, souls#7209; so a `followed` one, its follow ended by the world, soulsimulation#12136). A message already here (any state) is not added again: the world gives open
    *  messages again at each sign-in. `said`: for words said to this Soul, which line they are ({key, at, sequence},
    *  soulsimulation#9773); kept beside the line, not in it. Returns whether it was added. */
   add(line, now = Date.now(), said = null) {
-    if (!ORDER.includes(line?.kind) || ((line.kind === 'member' || line.kind === 'heard' || line.kind === 'creator') && line.try === undefined)) return false;
+    if (!ORDER.includes(line?.kind) || (WITH_TRY.has(line.kind) && line.try === undefined)) return false;
     const id = line.kind === 'mail' ? line.id : `${line.kind}-${++this.n}`;
     if (this.items.some((i) => i.id === id)) return false;
     // soulsimulation#8823: one creator line waits at most; a newer one takes its place (a creator's edits cost one turn).

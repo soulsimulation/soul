@@ -19,6 +19,7 @@ import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { rememberIn, soulDirOf } from '../memory/memory.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -93,7 +94,8 @@ test('turn: a message and an invitation for one Soul shown once and taken; next 
   };
   try {
     for (const s of [mira, bo]) {
-      await waitFor(async () => (await s.ask({ op: 'status' })).connected);
+      await s.ask({ op: 'status' }); // starts its client
+      await ready(s.rt);
       const joined = await s.ask({ op: 'act', verb: 'life:join' });
       assert.equal(joined.ok, true, JSON.stringify(joined));
     }

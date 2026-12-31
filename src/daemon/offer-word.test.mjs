@@ -45,3 +45,7 @@ test('each activity `help together` names is one the kit has by that word', () =
   for (const w of named) assert.ok(activityNamed(list, w), `${w}: \`together offer ${w}\``);
   assert.equal(activityNamed(list, 'dance'), null, 'several begin with it');
 });
+
+test('soulsimulation#12146: `help together` says one\'s own open offer may stay when another\'s is accepted', () => {
+  assert.match(readFileSync(new URL('../help/together.md', import.meta.url), 'utf8'), /`together accept <id\|word>` \(or `decline`\); your own can stay open/);
+});

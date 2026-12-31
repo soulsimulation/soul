@@ -16,6 +16,7 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { mcpService } from './server.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const bin = (name) => process.env[name.toUpperCase()] ?? join(root, 'kit/bin/linux-x64', name);
@@ -95,7 +96,7 @@ before(async () => {
   writeFileSync(join(godHome, 'credentials.json'), JSON.stringify({ souls: { [`c_${creator}`]: { local: { token: godToken } } } }), { mode: 0o600 });
   chmodSync(join(godHome, 'credentials.json'), 0o600);
   god(['status']);
-  await waitFor(async () => (await request(runtimeOf(godHome, `c_${creator}`).socket, { op: 'status' })).connected);
+  await ready(runtimeOf(godHome, `c_${creator}`));
   const ground = god(['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id;
   const placed = god(['place', 'eden:bench', '--in', ground, '--at', '8,0,5']);
   assert.equal(placed.ok, true, JSON.stringify(placed));

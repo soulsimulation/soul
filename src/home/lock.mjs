@@ -76,6 +76,23 @@ export function holdFile(file, { sleepMs = (ms) => Atomics.wait(new Int32Array(n
   }
 }
 
+/** The folders this process has for itself now. */
+const forItself = new Set();
+/** Runs `fn`, which reads files of the folder `dir` and writes them back whole, while no other command and no client does so there
+ *  (`<dir>/.lock`): of two at once the later would write back what it read before, and the earlier one's change were gone. So `fn`
+ *  reads them itself, waits for nothing and ends at once. One inside another goes on under the first one's lock. Where a lock cannot
+ *  be made at all, `fn` runs: the folder is one nobody can write either, and its own write says so; or it is not there yet and has
+ *  nothing to lose (never made here: a new home gets its `.gitignore` from who makes it). `anyway`: it runs too
+ *  where another has the lock all the while (refused `home-busy` otherwise), for what is handed over once, as a token is. `must`: never without the lock; what the
+ *  system says of one that cannot be made or removed is thrown. */
+export function byItself(dir, fn, { anyway = false, must = false, ...options } = {}) {
+  if (forItself.has(dir)) return fn();
+  let release = null;
+  try { release = holdFile(join(dir, '.lock'), options); } catch (e) { if (must || (e instanceof Refused && !anyway)) throw e; }
+  forItself.add(dir);
+  try { return fn(); } finally { forItself.delete(dir); release?.(); }
+}
+
 const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
 // Windows (souls#6700): a folder another process is reading in (its holder.json open) is not removed until it closes
 // the file (EPERM, EBUSY, ENOTEMPTY), and a folder still being removed refuses a new one of its name (EPERM, EACCES).

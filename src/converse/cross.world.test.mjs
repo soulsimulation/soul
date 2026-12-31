@@ -7,7 +7,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -99,7 +100,8 @@ test('converse: a start answers an open offer, two crossed offers end as one con
   const events = async (s) => (await request(s.rt.socket, { op: 'events', since: 0 })).events ?? [];
   try {
     for (const s of [ada, bo]) {
-      await waitFor(async () => (await s.ask({ op: 'status' })).connected);
+      await s.ask({ op: 'status' }); // starts its client
+      await ready(s.rt);
       const joined = await s.ask({ op: 'act', verb: 'life:join' });
       assert.equal(joined.ok, true, JSON.stringify(joined));
     }

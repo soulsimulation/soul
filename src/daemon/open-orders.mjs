@@ -24,6 +24,7 @@ export const ordersKept = (kept, now = Date.now()) => (Array.isArray(kept) ? kep
  * - `heard(events)`: an entry's events, any body's: an order that is not this Soul's names no intent kept here;
  * - `closed(sequence)`: the world said there is no such order open (a stop of it, done or refused `order-not-open`);
  * - `lapse()`: those whose time is over by now.
+ * `own(intent)`: this Soul's open order of that intent, or undefined (a follow the world keeps for a thing it runs is none).
  * `kept`: the orders open when the process before this one ended (`ordersKept`); `keep(orders)` is given them all at each
  * change. `has(sequence)`: whether that act is an order still open, which the next process takes over.
  */
@@ -33,6 +34,7 @@ export function openOrders(over, { kept = [], keep = () => {} } = {}) {
   const end = (intent) => { const { sequence } = open.get(intent); open.delete(intent); changed(); over(sequence); };
   return {
     has: (sequence) => [...open.values()].some((o) => o.sequence === sequence),
+    own: (intent) => open.get(intent),
     /** `what`: the order's `verb`, and its `target` and the world's `number` if any. */
     accepted(sequence, intent, what = {}, now = Date.now()) {
       if (!intent) return;

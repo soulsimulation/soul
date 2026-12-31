@@ -58,6 +58,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { asOne } from './as-one.mjs';
 import { batchValue, depthOf, OPS_MOST, PLACE_DEPTH } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { ALIASES_MOST, USES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
@@ -131,6 +132,18 @@ export function worldPose(ix, id) {
   return { at, q };
 }
 
+/** Whether `n` stands in a building that goes by `building`. */
+function standsIn(ix, n, building) {
+  const b = sha(building);
+  for (let p = ix.byId.get(n.parent); p; p = ix.byId.get(p.parent)) if ((ix.keysById?.get(p.id) ?? [p.fields?.[F.NAME]?.hex]).includes(b)) return true;
+  return false;
+}
+/** Whether `n` goes by `name`, `<thing>` or `<building>/<thing>`; one whose names the copy doesn't hold is taken to. */
+function goesBy(ix, n, name) {
+  const [thing, building] = String(name).split('/').reverse(), keys = ix.keysById?.get(n.id);
+  return !keys || (keys.includes(sha(thing)) && (!building || standsIn(ix, n, building)));
+}
+
 /**
  * The one thing `name` names on the copy: `{ node }`, or `{ status, detail }` when it names none or several. A thing
  * carries a def (field 2): a named place (an area import-eden derived from it) shares its name and is not it.
@@ -142,10 +155,7 @@ export function resolveName(ix, name, def, { rooms = false } = {}) {
   const key = sha(thing);
   // A place's parent may be a room or a floor (`rooms`), which carries no def either
   let found = (ix.byName.get(key) ?? []).filter((n) => (rooms || n.fields?.[F.DEF] !== undefined || ix.aliased?.get(n.id)?.has(key)) && n.fields?.[F.PLACE_OF] === undefined);
-  if (building) {
-    const b = sha(building);
-    found = found.filter((n) => { for (let p = ix.byId.get(n.parent); p; p = ix.byId.get(p.parent)) if ((ix.keysById?.get(p.id) ?? [p.fields?.[F.NAME]?.hex]).includes(b)) return true; return false; });
-  }
+  if (building) found = found.filter((n) => standsIn(ix, n, building));
   if (def && found.length) {
     const want = String(def).replace('/', '-'), of = found.filter((n) => text(n.fields[F.DEF]) === want);
     if (!of.length) return { status: 'def-differs', detail: `${name} is ${[...new Set(found.map((n) => text(n.fields[F.DEF])))].join(', ')}, not ${def}` };
@@ -164,12 +174,28 @@ export const SPOT_UM = 50_000;
  * one world applies on another born from the same template, whose ids differ; else its `node`, a template name
  * (`resolveName`). None or several: `unresolved` or `ambiguous`, never guessed. A thing a Soul holds, which the copy's
  * export leaves out, is found by its id among the world's rows (`ix.heldIds`, `heldIdsOf`; souls#6905).
+ * soulsimulation/soulsimulation#12197: an id whose node doesn't go by the op's `node` name may be another's by now (a
+ * template made again numbers its nodes anew): the one node of its kind that its spot or its name finds is taken, and
+ * the answer says so (`note`). Where they find none or several, the id decides.
  */
 export function aboutNode(ix, op) {
   if (op.id !== undefined) {
     const n = ix.byId.get(String(op.id)) ?? ix.heldIds?.get(String(op.id));
-    if (n && (op.kind === undefined || sameKind(n.kind, op.kind))) return { node: n };
+    if (n && (op.kind === undefined || sameKind(n.kind, op.kind))) {
+      if (op.node === undefined || goesBy(ix, n, op.node)) return { node: n };
+      const other = op.kind === undefined ? resolveName(ix, op.node, op.def).node : atSpot(ix, op)?.node ?? namedOfKind(ix, op);
+      return other && other.id !== n.id ? { node: other, note: `${op.id} is another ${plainKind(n.kind).split(':').pop()} here; ${op.node} is found by its name or where it stands` } : { node: n };
+    }
   }
+  return foundWithoutId(ix, op);
+}
+/** The one node of the op's kind that goes by its `node` name, an area made from a thing of that name too; else null. */
+function namedOfKind(ix, op) {
+  const found = (ix.byName.get(sha(String(op.node).split('/').pop())) ?? []).filter((n) => sameKind(n.kind, op.kind) && goesBy(ix, n, op.node));
+  return found.length === 1 ? found[0] : null;
+}
+/** The node of the op's `kind` within SPOT_UM of its `at`, or why there is no one such node; null when none is there or the op gives no spot. */
+function atSpot(ix, op) {
   if (op.kind !== undefined && op.at !== undefined) {
     if (!(Array.isArray(op.at) && op.at.length === 3 && op.at.every((v) => Number.isFinite(Number(v))))) return { status: 'bad-op', detail: 'at is [x, y, z] m in the world' };
     if (!ix.ofKind) {
@@ -181,6 +207,12 @@ export function aboutNode(ix, op) {
     if (found.length === 1) return { node: found[0] };
     if (found.length > 1) return { status: 'ambiguous', detail: `${found.length} of ${op.kind} stand within 5 cm of ${op.at.join(', ')}`, choices: found.map((n) => n.id) };
   }
+  return null;
+}
+/** The node an `about` names by `kind` and `at`, else by its `node` name (`aboutNode`). */
+function foundWithoutId(ix, op) {
+  const there = atSpot(ix, op);
+  if (there) return there;
   if (op.node !== undefined) return resolveName(ix, op.node, op.def);
   const said = [op.id !== undefined ? `no ${op.id}${op.kind !== undefined ? ` of ${op.kind}` : ''}` : null, op.at !== undefined ? `no ${op.kind ?? 'node'} within 5 cm of ${op.at}` : null].filter(Boolean);
   return { status: 'unresolved', detail: said.length ? `${said.join('; ')} here` : 'an about names its node by id, by kind and at, or by node' };
@@ -211,7 +243,7 @@ export function planOp(ix, op, lift) {
     if (down?.parent === ix.ground.id && down.pose && near([num(down.pose.at[0]), num(down.pose.at[2])], um(op.at_ground))) return { status: 'already', id: down.id, ops: [] };
   }
   if (!r.node) return { status: r.status, detail: r.detail, ...(r.choices ? { choices: r.choices } : {}), ops: [] };
-  if (op.op === 'about') return aboutPlan(ix, r.node, op);
+  if (op.op === 'about') { const plan = aboutPlan(ix, r.node, op); return r.note ? { ...plan, detail: [r.note, plan.detail].filter(Boolean).join('; ') } : plan; }
   const n = r.node, id = n.id, parent = ix.byId.get(n.parent);
   if (!n.pose) return { status: 'no-pose', id, detail: `${op.node} has no spot`, ops: [] };
   const wp = worldPose(ix, n.parent), local = n.pose.at.map(num), lq = n.pose.orientation.map(num);
@@ -510,7 +542,11 @@ const parentsKnown = (entries, placed) => entries.every((e) => e.after === undef
  * `sends`. A place whose parent an earlier op places is sent once that op's edit placed it (the answer's names).
  * `made` takes the answer of each edit taken, for what the world says beside its receipt (`receipt-note.mjs`).
  */
-export async function sendPlan(plan, ask, verb = 'edit', made = []) {
+export async function sendPlan(plan, ask, verb = 'edit', made = [], read = undefined) {
+  // an edit of the world as the file was resolved on it (`read`): what somebody changed since is refused, not written over;
+  // not for a thing an earlier edit of the same file changed
+  const ours = new Set(), asRead = (ops) => { const its = ops.map((o) => o.node).filter((n) => typeof n === 'string'), again = its.some((n) => ours.has(n)); return read === undefined || again || ops.some((o) => typeof o.in === 'string' && ours.has(o.in)) ? {} : { read }; };
+  const wrote = (a, ops) => { for (const o of ops) if (typeof o.node === 'string') ours.add(o.node); for (const id of Object.values(a.names ?? {})) ours.add(id); };
   let edits = 0;
   const placed = new Map(), dry = verb === 'check';
   const unplaced = (e) => Object.assign(e, dry ? { sends: e.ops, detail: `checked when sent: op ${e.after}, its parent, is placed by an earlier edit` } : { status: 'parent-unplaced', detail: `op ${e.after}, its parent, was not placed` });
@@ -522,8 +558,9 @@ export async function sendPlan(plan, ask, verb = 'edit', made = []) {
     if (!entries.length) continue;
     const { ops, names } = opsOfEdit(entries, placed);
     if (dry) for (const e of entries) e.sends = opsOfEdit([e], placed).ops;
-    const a = await ask({ op: verb, ops });
+    const a = await ask({ op: verb, ...asRead(ops), ops });
     edits++;
+    if (a.ok) wrote(a, ops);
     if (a.ok) { made.push(a); took(a, names, entries); for (const e of entries) Object.assign(e, outcome(a)); continue; }
     // Not answered in the daemon's time, it may still land: never sent again; a dry run says which ops did.
     if (a.code === 'edit.unanswered') { for (const e of entries) Object.assign(e, outcome(a)); continue; }
@@ -531,8 +568,9 @@ export async function sendPlan(plan, ask, verb = 'edit', made = []) {
     for (const e of entries) {
       if (!parentsKnown([e], placed)) { unplaced(e); continue; }
       const one = opsOfEdit([e], placed);
-      const b = await ask({ op: verb, ops: one.ops });
+      const b = await ask({ op: verb, ...asRead(one.ops), ops: one.ops });
       edits++;
+      if (b.ok) wrote(b, one.ops);
       if (b.ok) { made.push(b); took(b, one.names, [e]); }
       Object.assign(e, outcome(b));
     }
@@ -623,10 +661,13 @@ export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, 
   }
   const plan = planOf(batch, world, lift, kinds, held, heldIds, records);
   // A dry run sends nothing: each edit is checked on the copy, as the world would check it
-  const made = [], edits = await sendPlan(plan, ask, dry ? 'check' : 'edit', made);
+  const made = [], edits = await sendPlan(plan, ask, dry ? 'check' : 'edit', made, world.at);
   for (const e of plan) print(lineOf(e));
+  // sent as several edits, the file is one to undo (soulsimulation/soulsimulation#12198); a client from before keeps them apart
+  const applied = plan.filter((e) => e.status === 'applied').length;
+  const one = !dry && await asOne(ask, made.map((a) => a.sequence), `the batch file's ${applied} changes`);
   const counts = {};
   for (const e of plan) counts[e.status] = (counts[e.status] ?? 0) + 1;
   const left = plan.filter((e) => !['applied', 'already', 'ready'].includes(e.status)).length;
-  return { ok: left === 0, dryRun: !!dry, schema: SCHEMA, world: batch.world ?? null, ops: plan.length, counts, ...(dry ? { checks: edits } : { edits }), ...noteOf(made) };
+  return { ok: left === 0, dryRun: !!dry, schema: SCHEMA, world: batch.world ?? null, ops: plan.length, counts, ...(dry ? { checks: edits } : { edits }), ...(one ? { undo: 'undo' } : {}), ...noteOf(made) };
 }

@@ -262,7 +262,7 @@ test('R21: a held pre-birth sync cannot satisfy the successful join refresh; unr
       await sleep(2100);
       const oldLook = request(rt.socket, { op: 'look' });
       await until(() => proxy.held);
-      const scopesBefore = proxy.scopeAnswers;
+      const scopesBefore = proxy.scopeAnswers, checksBefore = (await status()).apply.why.check ?? 0;
       const sent = await request(rt.socket, { op: 'act', verb: 'life:join', ...(success ? {} : { expiry: 0 }) });
       client.sent = sent; client.stage = 'await-own-join-receipt';
       await until(async () => (await status()).answered === 1);
@@ -275,8 +275,11 @@ test('R21: a held pre-birth sync cannot satisfy the successful join refresh; unr
       await oldLook;
       if (success) {
         const after = await until(async () => { const s = await status(); return !s.syncing && s.hearing !== principal(n) && s.viewGrants === 2 && s; });
-        assert.equal(after.follows, before.follows + 1);
-        assert.equal(proxy.scopeAnswers, scopesBefore + 1, 'one subsequent authoritative scope sync');
+        // One, and one more only where the answer came so late that the client asked for its own change by name (`own`)
+        const follows = after.follows - before.follows, own = (after.apply.why.own ?? 0) - (before.apply.why.own ?? 0);
+        assert.ok(follows === 1 || (follows > 1 && follows <= 1 + own), `one follow, ${follows}: ${JSON.stringify(after.apply.why)}`);
+        // the client's own check, every 5 s, may fall in between: one more for each, and no other
+        assert.equal(proxy.scopeAnswers, scopesBefore + follows + (after.apply.why.check ?? 0) - checksBefore, 'one subsequent authoritative scope sync');
         console.log('successful join: held pre-birth reply crosses receipt; one later scope sync; linked-body Follow and grant');
         // FOR-FABLE 14, the client's point walk end to end on N2's test world (its copy holds the open ground's row):
         // `walk:<x>,<z>` goes as a walk on the open ground with the point, [x, 0, z] µm, and the world answers it; one 50

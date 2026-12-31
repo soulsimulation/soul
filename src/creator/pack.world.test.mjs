@@ -20,6 +20,7 @@ import { runtimeOf } from '../home/home.mjs';
 import { homePacks, packArgs, runPack } from './pack.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { boxesGlb } from '../../test/boxes-glb.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -61,12 +62,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 1500)}${r.stderr ? `\nstderr: ${r.stderr.slice(0, 500)}` : ''}`);
   return JSON.parse(last);
-};
+});
 /** Every entry of the library, as `<family>-<file>`. */
 const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
@@ -129,12 +130,12 @@ before(async () => {
     god(w.name, 'status');
     for (const s of w.souls) {
       const rt = runtimeOf(s.home, s.id);
-      await waitFor(async () => { const a = await request(rt.socket, { op: 'status' }); return a.connected && !a.syncing; });
+      await ready(rt);
       assert.equal(cli(SOULS, s.home, ['act', 'life:join']).ok, true);
       const b = await waitFor(() => cli(SOULS, s.home, ['status']).body, 20_000);
       s.body = typeof b === 'string' ? b : b.id;
     }
-    await waitFor(async () => (await request(runtimeOf(godHome, w.seat).socket, { op: 'status' })).connected);
+    await ready(runtimeOf(godHome, w.seat));
   }
 });
 after(async () => {
@@ -203,7 +204,7 @@ test('saved in one file: three kinds, one model, the place; a helper and a Soul 
   assert.equal(claim.ok, true, JSON.stringify(claim));
   const from = god('north', 'status', '--creator', helper);
   daemons.push(runtimeOf(godHome, helper));
-  await waitFor(async () => (await request(runtimeOf(godHome, helper).socket, { op: 'status' })).connected);
+  await ready(runtimeOf(godHome, helper));
   const not = await runPack(packArgs(['save', 'x', '--around', placed.chair, '--what', 'x']), askOf('north', godHome, helper), { mine: join(dir, 'none'), gateway: worlds.north.gateway });
   assert.equal(not.code, 'pack.not-the-creator', JSON.stringify([not, from.code]));
   assert.equal(god('north', 'pack', 'save', 'x', '--around', placed.chair, '--what', 'x', '--creator', helper).code, 'pack.not-the-creator');

@@ -19,13 +19,13 @@ function fixture(definitions, placed, entries) {
   const dir = mkdtempSync(join(tmpdir(), 'release-kind-'));
   for (const [n, e] of entries.entries()) writeFileSync(join(dir, `${n}.json`), JSON.stringify(e));
   const records = new Map(), children = [];
-  const put = (n, kind, fields, parent = 1) => {
+  const put = (n, kind, fields, parent = 1, slot = undefined) => {
     const h = n.toString(16).padStart(2, '0');
-    records.set(h, encode(new Map([[1, [scope, n]], [2, kind], [3, [scope, parent]], [6, new Map(fields)]])));
+    records.set(h, encode(new Map([[1, [scope, n]], [2, kind], [3, [scope, parent]], [6, new Map(fields)], ...(slot === undefined ? [] : [[4, slot]])])));
     children.push(Buffer.from(h, 'hex'));
   };
   definitions.forEach(([full, entry], i) => put(10 + i, 'souls:kind', [[1, full], [2, Buffer.from(entry === null ? '' : JSON.stringify(entry))]]));
-  placed.forEach(([full, fields = []], i) => put(30 + i, full, fields));
+  placed.forEach(([full, fields = [], slot], i) => put(30 + i, full, fields, 1, slot));
   put(2, 'souls:body', []);
   records.set('root', encode(new Map([[1, [scope, 1]], [2, 'eden:place'], [10, children]])));
   const copy = { roots: () => JSON.stringify({ x: 'root' }), record: (h) => records.get(h) };
@@ -104,5 +104,13 @@ test('ordinary file replacement cannot change an exact embedded binding', async 
     assert.ok(!offers.some((o) => o.name === 'wrong_only'));
     assert.match((await seen(f, {})).answer.note, /entry is not on this machine/);
     assert.equal((await seen(f, {}, 31)).answer.note, undefined, 'ordinary discovery remains available without metadata');
+  } finally { f.close(); }
+});
+
+test('soulsimulation/soulsimulation#12172: `inspect` says who moves a loose beam, and nothing of the kind of one seated in its bay', async () => {
+  const beam = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/construction/rack_beam.json', import.meta.url))), full = pin(beam.kind, 'b'), f = fixture([[full, beam]], [[full], [full, [], 3]], [beam]);
+  try {
+    assert.equal((await seen(f, {})).answer.moved_by, `one carries it: \`act pick_up ${id(30)}\`; or two carry it together: \`help carry\``);
+    assert.equal((await seen(f, {}, 31)).answer.moved_by, undefined);
   } finally { f.close(); }
 });

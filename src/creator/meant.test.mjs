@@ -39,9 +39,10 @@ test('what is no command names one, not all; an unclear word takes nothing away'
   no('reset', 'unknown-command', /`undo` takes back the last edit/);
   no('save', 'unknown-command', /every edit is in the world as soon as it is sent/);
   no('raise a-1', 'usage', /`?move a-1 --up <metres>/);
-  no('scale a-1 2', 'unknown-command', /`make --name my:<name> --like <kind or id> --width <m>`/);
-  no('place eden:bench --at 1,2 --scale 2', 'usage', /a size is the kind's/);
-  no('place eden:oak_tree --at 1,0,1 --size 8', 'usage', /a size is the kind's.* takes both its sides: --size <w>x<d>/);
+  no('shrink a-1 2', 'unknown-command', /`select --ids <id> --size 1\.5`.*`make --name my:<name>/);
+  for (const [words, size] of [['scale a-1 2', '2'], ['resize a-1 to half', '0.5'], ['resize a-1 twice as big', '2'], ['scale a-1 0.8..1.3', '0.8..1.3']]) { const { verb, ids, size: got } = requestOf(words.split(' ')).req.world; assert.deepEqual([verb, ids, got], ['select', 'a-1', size], words); }
+  no('place eden:bench --at 1,2 --scale 2', 'usage', /--size 1\.5/);
+  no('place eden:oak_tree --at 1,0,1 --size 8', 'usage', /--size 1\.5.* takes both its sides: --size <w>x<d>/);
   for (const [land, size] of [['eden:pond', '8'], ['lake', '20m'], ['eden:hill', '30']]) assert.equal(requestOf(['place', land, '--at', '1,2', '--size', size]).req.world.verb, 'land', `${land}: one number is a size`);
   no('select bench --remove', 'usage', /--name 'bench' --remove those of that name\. Nothing changed/);
   no('rotate a-1', 'usage', /move <id> --turn 90deg/);
@@ -102,6 +103,8 @@ test('what a Soul or the recorder does is no command here: the answer says which
   const says = (w) => { try { asMeant(w, VERBS); return ''; } catch (e) { return e.message; } };
   assert.match(says(['act', 'sit:1a-2']), /`act <form>:<id>`, without `god`/);
   assert.match(says(['try', 'place']), /`check <an edit>`/);
+  assert.match(says(['simulate', 'ring:1a-2']), /`try <act>:<id>`/);
+  assert.deepEqual(asMeant(['try', 'ring:1a-2', '--then', 'lift:1a-2'], VERBS).words, ['try', 'ring:1a-2', '--then', 'lift:1a-2']);
   assert.match(says(['recordings']), /`recordings clip --ago/);
   assert.deepEqual(asMeant(['shoot', 'bench', '--out', 'f.png'], VERBS).words, ['look', 'bench', '--out', 'f.png']);
   assert.deepEqual(asMeant(['describe', '-5,-6.5'], VERBS).words, ['where', '-5,-6.5']);

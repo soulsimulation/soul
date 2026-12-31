@@ -17,8 +17,8 @@ import { bind, creatorOp } from './ops-creator.mjs';
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), S = '4d'.repeat(16), id = (n) => [SCOPE, n], text = (n) => `${S}-${n}`;
 
 /** The gateway and the copy of `tree`, `[n, kind, { at, fields, under }]`, as the daemon reads them; what was sent. `become(tree)`: the
- *  copy is this one from now on. */
-function world(t, tree) {
+ *  copy is this one from now on. `says(ops)`: the world's answer to an edit, when it is not that all of it is done, with its bytes as `frame`. */
+function world(t, tree, says = () => null) {
   const home = mkdtempSync(join(tmpdir(), 'souls-said-')), records = new Map(), sent = [], editsWaiting = new Map();
   let asked = 0;
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -29,10 +29,10 @@ function world(t, tree) {
   const copy = { roots: () => JSON.stringify({ local }), record: (h) => records.get(h) ?? null }, daemon = { copyVersion: '00', signedIn: true };
   bind({
     // one sentence is a few edits: more is one that never ends
-    ageAfter: async () => { assert.ok(asked++ < 40, 'the edits of one sentence end'); return 0; }, closing: (a, more) => ({ ...a, ...more?.(rowsOf(copy)) }), copy, creatorTrace: { add() {} }, editsWaiting,
+    answer: (req) => creatorOp(req), ageAfter: async () => { assert.ok(asked++ < 40, 'the edits of one sentence end'); return 0; }, closing: (a, more) => ({ ...a, ...more?.(rowsOf(copy)) }), copy, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
-    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(99) } })),
+    send: (_bytes, sequence) => queueMicrotask(() => { const { frame = null, ...said } = says(sent.at(-1)) ?? {}; editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(99) }, ...said }, frame); }),
     wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, wireEditAsked: (...a) => { sent.push(JSON.parse(a[5])); return new Uint8Array(8); }, definedKinds: () => '{}', definitionKind: () => 'souls:kind@1' }, daemon,
   });
   const become = (next) => { local = Buffer.from(make(next)).toString('hex'); daemon.copyVersion = String(Number(daemon.copyVersion) + 1).padStart(2, '0'); };
@@ -51,6 +51,16 @@ test('a house goes with all that is in it, and the answer counts it; rooms and f
   assert.equal((await w.god('remove', text(200))).did, `removed eden:house (${text(200)}) at 200, 0`, 'an empty one: just done');
   assert.equal((await w.god('remove', text(40))).did, `removed eden:bench (${text(40)}) at 5, 0`);
   assert.equal(w.sent.length, 3);
+});
+
+test('#11587: a world that says what went is not said over: its words and its number, and ours without a count', async (t) => {
+  const words = 'with it went 3 things that were in or on it: chair (2) and lamp (1); next: an undo brings all of it back';
+  const frame = new Map([[2, new Map([[3, 1], [8, new TextEncoder().encode(words)], [14, new Map([[1, 3]])]])]]), tree = land(house(100, [chair(11), chair(12)]));
+  const out = await world(t, tree, () => ({ answer: 1, names: {}, frame })).god('remove', text(100));
+  assert.deepEqual([out.ok, out.did, out.note, out.went], [true, `removed eden:house (${text(100)}) at 100, 0`, words, { things: 3 }], JSON.stringify(out));
+  // and the free spot a refusal names is in the answer as the world gives it
+  const free = { op: 0, atUm: [4_200_000, 0, -4_000_000] }, no = await world(t, tree, () => ({ answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: 'it goes through a table', free })).god('move', text(100), '--at', '4,-4');
+  assert.deepEqual([no.ok, no.code, no.free], [false, 'edit.overlaps-thing', free], JSON.stringify(no));
 });
 
 test('a Soul\'s own things, and a Soul, are said before they go: refused once, with the command that does it all the same', async (t) => {
@@ -133,6 +143,34 @@ test('what is put into a wall of its room is said in the answer, with the comman
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(out.through_wall, [{ id: text(11), metres: 0.3, room: text(102), to: [1, 0, -2.69] }]);
   assert.equal((await w.god('move', text(11), '--at', '1,0,-2.69')).through_wall, undefined);
+});
+
+test('a clone says where its copies stand as a move does; one that stopped says how many stand and how they go again', async (t) => {
+  const walled = (under = []) => house(100, [[11, 'eden:chest@1', { at: [0, 0, 0], fields: [[12, [[0, 0, 500, 300, 0, 0, 1000]]]], under }]], [[12, [[0, -3100, 3000, 100, 0, 0, 2800, 1, 0]]]]);
+  const named = (ops) => ({ names: Object.fromEntries(ops.filter((o) => o.op === 'place').map((o) => [o.name, text(500 + o.name)])) });
+  // a check of it says that the world was not asked (soulsimulation/soulsimulation#12090)
+  world(t, land(walled()), named);
+  const would = await creatorOp({ ...requestOf(['check', 'clone', text(11), '--count', '2', '--step', '0,-3']).req, sure: true });
+  assert.deepEqual([would.ok, would.local, would.checked], [true, true, undefined], JSON.stringify(would));
+  assert.match(would.unasked, /^a copy is made in several edits: only the first was checked, on the copy of the world/);
+  const out = await world(t, land(walled()), named).god('clone', text(11), '--count', '2', '--step', '0,-3');
+  assert.deepEqual([out.ok, out.placed, out.copies.length], [true, 2, 2], JSON.stringify(out));
+  assert.deepEqual(out.through_wall?.map((r) => [out.copies.indexOf(r.id), r.room]), [[0, text(102)], [1, text(102)]], 'the first in the wall, the second past it');
+  assert.deepEqual(['matched', 'set', 'linked'].filter((k) => k in out), [], 'no count of what a copy has nothing to do with');
+  // the cup in it is an edit after it, which the world refuses
+  let edits = 0;
+  const no = await world(t, land(walled([[12, 'eden:cup@1', { at: [0, 1, 0] }]])), (ops) => (++edits > 1 ? { answer: 2, reason: 'edit.child-not-admitted', detail: 'a chest takes no cup' } : named(ops))).god('clone', text(11), '--count', '2', '--step', '1,0');
+  assert.deepEqual([no.ok, no.placed, no.edits], [false, 2, 1], JSON.stringify(no));
+  assert.match(no.detail, /a chest takes no cup\. 2 of the 2 copies stand, without all that is in them: `undo`, 1 time, takes them back$/);
+});
+
+test('what is put in the air over the open ground is said in the answer, with the command that stands it there', async (t) => {
+  const tile = [0, 0, new Uint8Array(new Int32Array(81).buffer), new Uint8Array(64)], box = [[12, [[0, 0, 200, 200, 0, 0, 900]]]];
+  const w = world(t, [1, 'souls:place@1', { under: [[2, 'eden:ground@1', { fields: [[24, 24_000], [25, [tile]]], under: [[11, 'eden:chair@1', { at: [6, 0, 6], fields: box }], [12, 'eden:table@1', { at: [18, 0, 18], fields: box }]] }]] }]);
+  const out = await w.god('move', text(11), '--at', '12,3,12');
+  assert.deepEqual([out.ok, out.in_air], [true, [{ id: text(11), metres: 3, at: [12, 12] }]], JSON.stringify(out));
+  assert.deepEqual((await w.god('check', 'move', text(11), '--at', '12,3,12')).in_air, out.in_air, 'a check says it before');
+  for (const at of ['12,12', '18,0.9,18']) assert.equal((await w.god('move', text(11), '--at', at)).in_air, undefined, at);
 });
 
 test('move --in carries the hours, the size and the colours; what stays behind is named', () => {
@@ -255,7 +293,7 @@ test('select --remove --when-clear waits for the Soul who is in there, as remove
   await w.god('held', 'cancel', String(other.held));
   const empty = await w.god('select', '--ids', text(200), '--remove', '--when-clear');
   assert.deepEqual([empty.ok, empty.held, w.sent.map((ops) => ops.map((o) => o.node))], [true, undefined, [[text(200)]]], JSON.stringify(empty));
-  assert.throws(() => w.god('check', 'select', '--kind', 'eden:house', '--remove', '--when-clear'), /check sends nothing/);
+  assert.throws(() => w.god('check', 'select', '--kind', 'eden:house', '--remove', '--when-clear'), /check changes nothing/);
 });
 
 test('what a selection takes away while a Soul leaves is what it found, and what is on it is worked out as it goes', async (t) => {

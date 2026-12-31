@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -84,7 +85,7 @@ before(async () => {
   otto = seat('Otto', tokens[1], url);
   for (const s of [wren, otto]) {
     s.cli('status');
-    await waitFor(async () => { const st = await request(s.rt.socket, { op: 'status' }).catch(() => null); return st?.connected && !st.syncing; });
+    await ready(s.rt);
     assert.equal(s.cli('act', 'life:join').ok, true);
     await waitFor(() => s.cli('status').body);
   }

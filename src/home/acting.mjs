@@ -12,9 +12,11 @@
 //
 // Only which Soul was named is kept (`chats.json`), never the owner's words. A line that names none changes nothing:
 // the app hands the hook its own lines too (a background task that ended), and they are not the owner's.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { soulsWithTokens } from './home.mjs';
+import { moveHeld, readHeld } from './held.mjs';
+import { byItself } from './lock.mjs';
 import { chooseSoul, listSouls } from './commands.mjs';
 import { commandWord as quoted, typedWord } from '../cli/command-names.mjs';
 
@@ -29,7 +31,7 @@ function soulsHere(home) {
 
 /** The app's id of the chat this command runs in, as its prompt hook calls it (`session_id`), or null. */
 export const chatOf = (env) => env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || null;
-const readChats = (home) => { try { const v = JSON.parse(readFileSync(join(home, CHATS), 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+const readChats = (home) => { try { const v = JSON.parse(readHeld(join(home, CHATS))); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 
 /** The Soul an owner's line is addressed to: it starts with the Soul's name and a colon or a comma. Else null. */
 export function addressed(text, souls) {
@@ -44,11 +46,12 @@ export function keepAddressed(home, input) {
   const souls = soulsHere(home), chats = readChats(home);
   const soul = souls.length > 1 || chats[chat] ? addressed(input.prompt, souls) : null;
   if (!soul || chats[chat] === soul) return;
-  delete chats[chat]; // last written, last dropped
-  const kept = Object.fromEntries([...Object.entries(chats), [chat, soul]].slice(-CHATS_KEPT));
-  const file = join(home, CHATS);
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(kept)}\n`, { mode: 0o600 });
-  renameSync(`${file}.tmp`, file);
+  byItself(home, () => {
+    const { [chat]: _, ...others } = readChats(home); // last written, last dropped
+    const kept = Object.fromEntries([...Object.entries(others), [chat, soul]].slice(-CHATS_KEPT)), file = join(home, CHATS);
+    writeFileSync(`${file}.tmp`, `${JSON.stringify(kept)}\n`, { mode: 0o600 });
+    moveHeld(`${file}.tmp`, file);
+  });
 }
 
 /** Requests that change nothing in the world for a Soul, by their `do`; every other request of CHANGES does. */

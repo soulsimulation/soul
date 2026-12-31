@@ -18,10 +18,11 @@
 // `look` with no picture (no browser here, or a page that draws nothing) answers in words from the same copy
 // (`lookInWords`): what the name is, where it stands, what is in it and what is around it, with ids and metres.
 
+import { SKY_HOURS } from './world.mjs';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { atKeeper, findPlaywright, globalNodeModules, inWords, keeperAt, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
-import { lookKept } from '../shoot/keeper.mjs';
+import { atKeeper, inWords, keeperAt, pageOf, parseShoot, playwrightIn, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { lookKept, openSoon } from '../shoot/keeper.mjs';
 import { EYES_OWN } from '../shoot/made.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -29,12 +30,13 @@ import { standOn } from '../brief/laid.mjs';
 import { boundTo } from '../find/said-id.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
 import { ASKED_OF, clearBeyond, groundOf, roomFor } from './open-ground.mjs';
-import { blocking, blockingPlan, boxOf, clearOf, filled, FREE_M, freeAt, freeOf, freeSpots, inside, lies, meets, named, offLine, overlap, r1, rectOf, segs, THING_M, whereOf } from './plan-geometry.mjs';
+import { ofWater } from './in-water.mjs';
+import { blocking, blockingPlan, boxOf, clearOf, filled, FREE_M, freeAt, freeOf, freeSpots, inside, lies, meets, named, offLine, outsideOf, overlap, r1, rectOf, segs, THING_M, whereOf } from './plan-geometry.mjs';
 import { recordOf } from './revisions.mjs';
 import { pointOf } from './said.mjs';
 import { stillHere, useOf } from './what-for.mjs';
-import { distance } from './things.mjs';
-import { saidWith, sideOf, theOne, XZ } from './which-one.mjs';
+import { distance, stripsOf } from './things.mjs';
+import { apartOf, saidWith, sideOf, theOne, XZ } from './which-one.mjs';
 
 export { blocking, blockingPlan, clearOf, filled, FREE_M, freeAt, freeOf, freeSpots, inside, lies, overlap, STEP_M, THING_M, whereOf } from './plan-geometry.mjs';
 
@@ -190,16 +192,10 @@ export function copySpace(nodes) {
   const thing = (n) => standing(n) && !n.outline && !n.line;
   const lineOf = (n) => (n.line?.length >= 2 ? n.line.map(([x, z]) => inWorld(String(n.id), [x / 1000, 0, z / 1000])) : null);
   /** The ground a node drawn along a line covers by its width, a rectangle a stretch, each reaching half a width past its ends. */
-  const strips = (n) => {
-    const line = lineOf(n) ?? [], half = Number(n.width ?? 0) / 2000;
-    return line.slice(1).flatMap((b, i) => {
-      const a = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      return L > 0 && half > 0 ? [[[a, -1, -1], [b, 1, -1], [b, 1, 1], [a, -1, 1]].map(([p, k, s]) => [p[0] + half * (k * u[0] - s * u[1]), p[1] + half * (k * u[1] + s * u[0])])] : [];
-    });
-  };
-  // The middle of its outline; of a hedge or a fence, whose node is at the world's middle, the point halfway along it.
+  const strips = (n) => stripsOf(lineOf(n) ?? [], Number(n.width ?? 0) / 1000);
+  // The middle of its outline; of a hedge, a fence or a path, whose node is at the world's middle, the point halfway along it.
   const centre = (n) => {
-    const o = outlineOf(n), line = !o && n.solids?.length ? lineOf(n) : null;
+    const o = outlineOf(n), line = o ? null : lineOf(n);
     if (line) return alongLine(line, lengthOf(line) / 2).p;
     return o ? [o.reduce((s, p) => s + p[0], 0) / o.length, o.reduce((s, p) => s + p[1], 0) / o.length] : inWorld(String(n.id), [0, 0, 0]);
   };
@@ -229,14 +225,19 @@ export function copySpace(nodes) {
     return side ? { side } : {};
   };
   // The one a name means, said with its place or not; of several, `name-ambiguous` (which-one.mjs, soulsimulation/soulsimulation#11580).
+  // The rings of open ground a named place is drawn by; none for a thing, a room or a floor.
+  const ringsOf = (n) => { const ring = outlineOf(n); return /^eden:(room|floor)$/.test(plainKind(n.kind)) ? [] : ring ? [ring] : n.solids?.length ? [] : strips(n); };
+  const isWay = (n) => !outlineOf(n) && !!lineOf(n);
   const find = (asked, how) => {
-    try { return theOne({ called, at: centre, holds: holdsIn }, asked, how); } catch (e) {
+    try { return theOne({ called, at: centre, holds: holdsIn, rings: ringsOf, way: isWay }, asked, how); } catch (e) {
       if (e.some) e.some = e.some.map((r) => ({ ...r, ...sideIn(byId.get(r.id)) }));
       throw e;
     }
   };
   return {
     find,
+    /** For a word nothing is called by (`offered`, which-one.mjs): the nodes, where each is, and a list with those that draw one place as one. */
+    nodes: () => nodes, at: centre, apart: (list) => apartOf({ at: centre, rings: ringsOf, way: isWay }, list),
     /** The room `[x, z]` m lies in, on the lowest storey that has one there; null in the open. */
     roomAt(p) {
       const in_ = nodes.filter((n) => plainKind(n.kind) === 'eden:room' && n.outline?.length >= 3 && inside(outlineOf(n), p)).map((n) => String(n.id));
@@ -248,7 +249,7 @@ export function copySpace(nodes) {
      * A node's plan (souls#6463): its kind and parent, its frame's turn about +y (radians; +z points to [sin, cos]),
      * the centre and half sizes of its solids along its own x and z (m; a thing with none is THING_M square), and its
      * line and outline in the world; `off`, how far its solids reach from its line (m; 0 with none); `reach`, how far they reach
-     * from its own middle point to either side along its x and z (m). Null for no such node.
+     * from its own middle point to either side along its x and z (m); `drawn`, the rings a named place or a path is drawn by. Null for no such node.
      */
     planOf(id) {
       const n = byId.get(String(id));
@@ -268,7 +269,7 @@ export function copySpace(nodes) {
       const mid = solid ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2] : [0, 0], half = solid ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [THING_M / 2, THING_M / 2];
       return {
         id: String(n.id), name: n.name, kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
-        centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
+        centre: (outline || line) && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]), drawn: solid ? [] : ringsOf(n),
         half, size: (n.scale ?? 1_000_000) / 1_000_000, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
       };
     },
@@ -363,13 +364,13 @@ export function copySpace(nodes) {
       else {
         const n = find(asked);
         if (!n) return { code: 'nothing-by-that-name' };
-        point = centre(n), named = { id: n.id, name: n.name, kind: n.kind };
+        point = centre(n), named = { id: n.id, name: n.name, kind: n.kind, floor: floorOf(n)?.id ?? null };
       }
       const near = ([x, z]) => Math.hypot(x - point[0], z - point[1]) <= reach;
       const fills = [], rooms = [], areas = [], things = [];
       for (const n of nodes) {
         const id = String(n.id), kind = plainKind(n.kind), outline = outlineOf(n);
-        if (outline) (kind === 'eden:room' ? rooms : areas).push({ id, name: n.name, outline, kind });
+        if (outline) (kind === 'eden:room' ? rooms : areas).push({ id, name: n.name, outline, kind, ...(kind === 'eden:room' ? { floor: floorOf(n)?.id ?? null, y: frame(id).p[1] } : {}) });
         // A thing drawn over an outline (a court, a pitch, an orchard) fills the ground its solids stand on, no more: the
         // rest of its outline is free, and its node, at the world's middle, is no place. `over` marks them, for they
         // count also when the thing itself is asked about, whose ground that is.
@@ -405,9 +406,9 @@ export function copySpace(nodes) {
     },
     /** The woods and meadows whose plants a page scatters over an outline, `[{ id, name, poly, plants: { density, apart } }]`. */
     woods: () => nodes.filter((n) => n.plants && n.outline).map((n) => ({ id: String(n.id), name: n.name, poly: outlineOf(n), plants: n.plants })),
-    /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width. A named
+    /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width, `ends` the two points it runs between (it is drawn `half` its width, m, past them). A named
      *  place drawn along a line is only a name (of a path, or of hills 100 m wide), and the ground under it is as free as any. */
-    ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind)) && !/:place$/.test(plainKind(n.kind))).flatMap((n) => strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly }))),
+    ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind)) && !/:place$/.test(plainKind(n.kind))).flatMap((n) => { const line = lineOf(n) ?? [], ends = [line[0], line.at(-1)]; return strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly, ends, half: Number(n.width ?? 0) / 2000 })); }),
     /** The ground kept free before and behind each doorway, as `waysOf` keeps it, on every storey a Soul walks into from the ground. */
     doorways: () => nodes.flatMap((n) => {
       const floor = n.doors?.length ? byId.get(String(n.parent)) : null, building = floor?.parent;
@@ -664,7 +665,7 @@ export function movedStand(at, { ends, outline, fills }) {
 function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
   // a point in the world stands for a thing without a size, in the room it lies in, else on the open ground (#11607)
   const spotAt = (p) => { const room = space.roomAt([p.x, p.z]); return { id: `${p.x},${p.z}`, kind: 'point', parent: room ?? ground, spot: true, centre: [p.x, p.z], half: [0, 0], yaw: 0, outline: null }; };
-  const known = (id) => { const p = pointOf(id); if (p) return spotAt(p); const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
+  const known = (id) => { const p = pointOf(id); if (p) return spotAt(p); const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`, { asked: String(id), lost: String(id) }); return space.planOf(n.id); };
   const self = what.node !== undefined ? known(what.node) : null;
   // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
   const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
@@ -730,7 +731,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   /** The spot `at(yaw)` and the turn `yawOf(spot)` there, each of which goes by the other when it faces a thing. */
   const settled = (at, yawOf) => { let yaw = yawOf(at(null)), p = at(yaw); if (faced) for (let k = 0; k < 4; k++) { p = at(yaw); yaw = yawOf(p); } return { p, yaw }; };
   /** The default yaw at `p`: a seat faces the nearest thing with a top within TOP_M; else it stands square to its room, or 0 (a thing moved keeps its own). */
-  const yawAt = (input, p, host) => {
+  const yawAt = (input, p, host, other = null) => {
     if (given) return facingAt(p, host);
     if (seat) {
       let best = null;
@@ -744,7 +745,31 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       }
       if (best) return toward(best.v);
     }
-    return self ? null : input.room?.yaw ?? 0;
+    return self ? null : other ?? input.room?.yaw ?? 0;
+  };
+  /**
+   * soulsimulation/soulsimulation#12187: near a water, a named place, a field or a path is at its edge: `rings`, what it is
+   * drawn by. Its middle is in the lake, or on the path. Outside it and off every water, on no path where there is a spot
+   * off it, the edge nearest its middle first, or nearest the thing moved; a seat faces it.
+   */
+  const atEdge = (o, rings, dist, host) => {
+    const waters = space.waters().map((w) => w.poly), ways = space.ways().map((w) => w.poly), edge = outsideOf(rings, self?.centre ?? o.centre), rounds = new Map();
+    // what stands round a spot, read once for each part of a long edge
+    const round = (p) => { const c = p.map((v) => 40 * Math.round(v / 40)), k = c.join(); if (!rounds.has(k)) rounds.set(k, around(c)); return rounds.get(k); };
+    const boxes = new Map([...rings, ...waters, ...ways].map((r) => [r, boxOf(r)])), meetsOne = (poly, all) => { const b = boxOf(poly); return all.some((r) => meets(b, boxes.get(r)) && overlap(poly, r)); };
+    let onWay = null, dry = false;
+    for (const { p: from, out } of edge) for (let g = TOUCH_M; g <= dist + 1e-9; g += SEARCH_M) {
+      const { p, yaw } = settled((y) => step(from, out, reachAlong(half, turn(y), out) + g), (q) => yawAt(round(q), q, host, seat ? toward(neg(out)) : null)), poly = plan(p, yaw);
+      if (meetsOne(poly, rings) || meetsOne(poly, waters)) continue;
+      dry = true;
+      if (!free(round(p), p, yaw)) continue;
+      const spot = { ...host, at: p, yaw, gap: g };
+      if (!meetsOne(poly, ways)) return [spot];
+      onWay ??= spot;
+    }
+    if (onWay) return [onWay];
+    const input = round(edge[0]?.p ?? o.centre), wet = [...waters, ...ways].map((poly) => ({ id: 'laid', poly }));
+    throw fail('place.no-room', `no free spot for ${full()} within ${dist} m of the edge of ${o.id}${dry ? '' : ', where there is water all round'}`, nearest({ ...input, fills: [...input.fills, ...wet] }, edge[0]?.p ?? o.centre));
   };
 
   const pick = () => {
@@ -752,6 +777,8 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       const o = known(rel.near), dist = rel.dist === undefined ? NEAR_M : Number(rel.dist), input = beside(o), host = seated(input, o);
       const beyond = []; // the first free spot on the far side of a thing (1) or of a wall (2), taken when there is none on this side
       if (!(dist > 0 && dist <= FREE_M)) throw fail('usage', `--dist is metres, more than 0 and at most ${FREE_M}`);
+      const rings = o.spot || input.room || ofWater(facts.entry) ? [] : o.drawn.length ? o.drawn : space.waters().filter((w) => w.id === o.id).map((w) => w.poly);
+      if (rings.length) return atEdge(o, rings, dist, host);
       // near a point is at it, where it is free
       if (o.spot) { const yaw = yawAt(input, o.centre, host); if (free(input, o.centre, yaw)) return [{ ...host, at: o.centre, yaw, gap: 0 }]; }
       for (let g = TOUCH_M; g <= dist + 1e-9; g += SEARCH_M) {
@@ -875,12 +902,34 @@ const reachOf = (verb) => (verb === 'free' ? GATHER_M + FREE_M : GATHER_M);
 
 /** The plan of the creator's copy, for a name in an edit (`meantIds`). */
 export const planOfCopy = async (ask) => (await copyOf(ask)).space;
+const COPY = { op: 'space', written: true };
 /** The creator's copy as `copySpace` reads it, from the daemon (`ask`); throws the daemon's refusal. */
 async function copyOf(ask) {
-  const d = await ask({ op: 'space', written: true });
+  const d = await ask(COPY);
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
   return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [], origins: d.origins === true, placed: d.placed ?? [] };
 }
+
+/**
+ * `ask` for one command that reads the world more than once: each question of ONCE goes to the daemon once, and whoever asks it
+ * again gets that answer. Never one the daemon could not bring current (`stale`), nor a refusal: those are asked anew. `again()`
+ * forgets them all. A look read the whole copy three times and the list of things twice, most of it after its picture was there.
+ */
+export function askOnce(ask) {
+  const had = new Map();
+  const once = (req, ...more) => {
+    if (!ONCE.has(req?.op)) return ask(req, ...more);
+    const key = JSON.stringify(req), was = had.get(key);
+    if (was) return was;
+    const p = Promise.resolve(ask(req, ...more)), forget = () => { if (had.get(key) === p) had.delete(key); };
+    had.set(key, p);
+    p.then((a) => { if (!a || a.ok === false || a.stale) forget(); }, forget);
+    return p;
+  };
+  return Object.assign(once, { again: () => had.clear() });
+}
+/** What is asked once: the answers as long as the world, and the records of a creator's own kinds, one question each. */
+const ONCE = new Set(['space', 'describe', 'fields']);
 
 /** No spot: what does fit here, and where the size asked for would (`open-ground.mjs`); a spot that isn't clear: the nearest clear one beyond. */
 async function otherRoom(out, { space, o, input, nodes, ask, laid }) {
@@ -914,7 +963,7 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
   if (ask && !o.page) {
     if (noPlace) { const f = await ask({ op: 'fields' }), p = f?.fields?.[F_ARRIVES]; if (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) o.at = p.map((mm) => mm / 1000).join(','); }
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
-    if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
+    if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`, { asked: o.at, lost: o.at });
     const laid = verb === 'free' ? { ways: space.ways(), waters: space.waters(), woods: space.woods() } : null;
     const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...laid.ways, ...laid.waters] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within, laid);
     // the spots of --most are the nearest ones: what is in each is said (`freeMany` keeps off paths and water)
@@ -925,7 +974,7 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
   }
   const page = pageOf(o, home, env);
   const roots = playwrightRoots(home, env, cwd);
-  return withWorld({ address: page, profile: join(home, 'cache', 'shoot-browser'), size: [640, 360], pw: pw !== undefined ? pw : findPlaywright([...roots, globalNodeModules()]) }, async (p) => {
+  return withWorld({ address: page, profile: join(home, 'cache', 'shoot-browser'), size: [640, 360], pw: pw !== undefined ? pw : playwrightIn(roots) }, async (p) => {
     const input = await p.evaluate(gatherSpace, [o.at, reachOf(verb)]);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the page; give x,z or an id describe lists`);
     return { ok: true, ...answerOf(verb, o, input), ...(noPlace ? { looked_round: 'the middle of the world, 0,0 (no --near)' } : {}), t: input.t };
@@ -938,7 +987,7 @@ export const WORDS_FOR = new Set(['no-browser', 'which-page', 'page-not-a-url', 
 /** `look` in words from the creator's copy: what the name is, where it stands, what is in it and what is around it. */
 export async function lookInWords(o, why, ask) {
   const { space, at } = await copyOf(ask), input = space.gather(o.name, GATHER_M);
-  if (input.code) throw fail(input.code, `nothing called "${o.name}" in the world; give x,z, or a name or id describe lists`);
+  if (input.code) throw fail(input.code, `nothing called "${o.name}" in the world; give x,z, or a name or id describe lists`, { asked: o.name, lost: o.name });
   const w = whereOf(input);
   return {
     ok: true, picture: null, why, name: o.name,
@@ -970,20 +1019,24 @@ const SIDES = { east: 0, southeast: 45, south: 90, southwest: 135, west: 180, no
  *  was last made (`last`). `--from <side>`: where to stand. `--eyes` of what is no Soul: from the eyes of a person who stands
  *  near it, on that side, or right at `--from x,z` (`stand`), which says `--eyes` by itself. */
 export function parseLook(args) {
-  const rest = [...args], i = rest.indexOf('--hour'), hour = i < 0 ? null : rest.splice(i, 2)[1], now = rest.includes('--now');
-  if (hour !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour ?? '')) throw fail('usage', '--hour is a time of day, 00:00 to 23:59, as --hour 21:00');
+  const rest = [...args], i = rest.indexOf('--hour'), asked = i < 0 ? null : rest.splice(i, 2)[1], hour = SKY_HOURS[String(asked).toLowerCase()] ?? asked, now = rest.includes('--now');
+  if (hour !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour ?? '')) throw fail('usage', '--hour is a time of day, 00:00 to 23:59, as --hour 21:00, or --hour sunset');
   if (now && hour !== null) throw fail('usage', '--now is the hour as it is in the world, --hour another one: one of them');
   const k = rest.indexOf('--from'), side = k < 0 ? null : rest.splice(k, 2)[1], there = SPOT.exec(side ?? ''), from = side === null || there ? null : SIDES[String(side).toLowerCase().replace(/[^a-z]/g, '')];
   if (from === undefined) throw fail('usage', `--from is the side to stand on (${Object.keys(SIDES).join(', ')}), or the spot, x,z in metres, where a person stands who looks`);
-  const plain = rest.filter((a) => a !== '--now'), last = !plain.length || plain[0].startsWith('--');
+  const inside = rest.includes('--inside'), plain = rest.filter((a) => a !== '--now' && a !== '--inside'), last = !plain.length || plain[0].startsWith('--');
   const o = { ...parseShoot(last ? ['what-you-made', ...plain] : plain), ...(from === null ? {} : { from }), ...(last ? { last } : {}), ...(there ? { stand: [Number(there[1]), Number(there[2])] } : {}) };
   const spot = last ? null : SPOT_WIDE.exec(o.name ?? '');
   if (o.stand && !o.face) o.eyes = true;
+  // a room or a house is shown inside too, but not by a person's eyes or from one side
+  if (inside || (from === null && !o.eyes)) Object.assign(o, { rooms: true, inside });
+  if (rest.includes('--size')) o.sheet = o.size[0];
   // by daylight, so that what was built can be judged at night too; not what a Soul sees, nor a page of its own hour or moment
   o.hour = hour ?? (now || (o.eyes && !spot && !last && from === null && !o.stand) || OWN_HOUR.test(o.page ?? '') ? null : NOON);
   o.noon = hour === null && o.hour === NOON;
   o.free = hour === null && !now && !OWN_HOUR.test(o.page ?? '');
   if ((spot || last || from !== null || o.stand) && o.face) throw fail('usage', `--face takes a Soul by its name${from === null && !o.stand ? ', not a spot' : ', and no --from'}`);
+  if (inside && (spot || last || from !== null || o.eyes || o.face)) throw fail('usage', '--inside takes a room by its name or id, and shows it from its door');
   return spot ? { ...o, around: [Number(spot[1]), Number(spot[2]), Math.max(SPOT_LEAST_M, Math.min(SPOT_MOST_M, Number(spot[3] ?? (o.eyes ? SPOT_EYES_M : SPOT_WIDE_M))))] } : o;
 }
 /** A spot, `x,z` in metres; and one with how wide. */
@@ -1021,27 +1074,31 @@ function namesLike(asked, names, most = 3) {
  * Refuses a look no picture can come of, from the creator's copy and before a page is opened: a name nothing has, or
  * `--eyes`/`--face` of what is no Soul. The page answered the same after it had drawn the whole world, half a minute on a computer
  * without a graphics card. What the page finds by its own rules (`bench 12` of a thing with a title, the id a thing had in the file it
- * came from, one name of several things) is left to it, and so is all when there is no copy to ask.
+ * came from, one name of several things) is left to it, and so is all when there is no copy to ask. → the id of the one it is, or null.
  */
 async function canBeSeen(o, ask) {
   const copy = await copyOf(ask).catch(() => null), low = o.name.trim().toLowerCase();
-  if (!copy?.nodes.length) return;
+  if (!copy?.nodes.length) return null;
   let n;
-  try { n = copy.space.find(o.name); } catch { return; }
+  try { n = copy.space.find(o.name); } catch { return null; }
   const also = (m) => `${plainKind(m.kind).replace(/^.*:/, '')} ${String(m.id).replace(/^.*[-.]/, '')}`;
   if (!n) {
     // a daemon from before this command does not say those ids: what could be one is left to the page
-    if (copy.origins ? copy.nodes.some((m) => also(m).includes(low) || m.origin?.toLowerCase().includes(low)) : /^\S+$|_/.test(low) || copy.nodes.some((m) => also(m).includes(low))) return;
+    if (copy.origins ? copy.nodes.some((m) => also(m).includes(low) || m.origin?.toLowerCase().includes(low)) : /^\S+$|_/.test(low) || copy.nodes.some((m) => also(m).includes(low))) return null;
     const like = namesLike(o.name, copy.nodes.map((m) => m.name).filter((s) => typeof s === 'string' && s));
-    throw fail('nothing-by-that-name', `no Soul, place or thing called ${nameSaid(o.name)} in the world${like.length ? `; most like it: ${like.map((s) => nameSaid(s)).join(', ')}` : ''}. A spot is x,z in metres`, like.length ? { choices: like } : {});
+    throw fail('nothing-by-that-name', `no Soul, place or thing called ${nameSaid(o.name)} in the world${like.length ? `; most like it: ${like.map((s) => nameSaid(s)).join(', ')}` : ''}. A spot is x,z in metres`, { asked: o.name, lost: o.name, ...(like.length ? { choices: like } : {}) });
   }
   // only what the name says exactly: part of a name may be a Soul's on the page and a thing's here
-  if (!o.eyes && !o.face || !(answersTo(n, low) || [n.id, String(n.id).replace(/-(\d+)$/, '.$1')].includes(o.name.trim()))) return;
-  if (copy.space.planOf(n.id).soul) { if (o.eyes && (o.stand || o.from !== undefined)) throw fail('usage', EYES_OWN(nameSaid(n.name ?? n.id))); return; }
+  if (!o.eyes && !o.face || !(answersTo(n, low) || [n.id, String(n.id).replace(/-(\d+)$/, '.$1')].includes(o.name.trim()))) return String(n.id);
+  if (copy.space.planOf(n.id).soul) { if (o.eyes && (o.stand || o.from !== undefined)) throw fail('usage', EYES_OWN(nameSaid(n.name ?? n.id))); return String(n.id); }
   if (o.face) throw fail('face-is-a-souls', `${nameSaid(n.name ?? n.id)} is no Soul: --face takes a Soul; without it the look shows the thing, and with --eyes as a person near it sees it`);
   // a person's view of a thing is by daylight, as every look at a thing; a Soul sees its own hour
   if (o.free) { o.hour = NOON; o.noon = true; }
+  return String(n.id);
 }
+
+/** After this long a look that was asked for is under way, ms. */
+const AHEAD_MS = 100;
 
 /** An edit this young may not be on the page yet, ms. */
 const FRESH_MS = 10_000;
@@ -1070,12 +1127,14 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     if (m?.ok !== true) throw Object.assign(new Error(m?.code === 'unknown-op' ? 'the client\'s process here is older than this command: `god quit`, then look again' : m?.detail ?? 'the client did not say what was made'), { code: m?.code ?? 'made.nothing' });
     o.made = { rows: m.rows, at: m.made_at, sure: m.sure, around: m.around };
   } else if (ask && message === null) {
+    // the copy comes meanwhile: a name is looked up in it
+    if (!o.around && ask.again) ask(COPY).catch(() => {});
     // an edit of this moment is waited for, whatever is looked at: a picture without it would say that it failed
     const m = await ask({ op: 'made' }).catch(() => null);
     if (m?.ok === true && Date.now() - m.made_at < FRESH_MS) o.fresh = { rows: m.rows.filter((r) => r.last), at: m.made_at, sure: m.sure };
   }
   if (message === null && ask && !o.last && o.name && !o.around && saidWith(o.name).length) { const n = (await copyOf(ask).catch(() => null))?.space.find(o.name); if (n) o.name = String(n.id); }
-  if (message === null && ask && !o.page && !o.last && !o.around) await canBeSeen(o, ask);
+  const id = message === null && ask && !o.page && !o.last && !o.around ? await canBeSeen(o, ask) : null;
   let about;
   if (message !== null) {
     const said = await messageAbout(message, ask);
@@ -1085,25 +1144,47 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     o.things = (about.selected ?? []).filter((s) => !s.gone && s.at).map((s) => [s.id, said.middle?.[s.id] ?? 0]);
     o.name = about.selected?.find((s) => !s.gone)?.id ?? about.point ?? `${about.view.to[0]},${about.view.to[2]}`; // for the words, when no picture is drawn
   }
+  let ahead = null;
   try {
     const page = pageOf(o, home, env), profile = join(home, 'cache', 'shoot-browser'), roots = playwrightRoots(home, env, cwd), out = resolve(cwd, o.out), asked = { ...o, whole: message === null && !o.face };
+    // what is said beside the picture of a thing is read while it is drawn, so that nothing is waited for after it
+    if (ask?.again && message === null && !o.around) {
+      for (const r of [COPY, { op: 'describe' }]) ask(r).catch(() => {});
+      // the records of its kinds too, by saying it once ahead: hundreds of files at worst, so not before the look is on its way
+      if (id) ahead = setTimeout(() => { for (const p of [lightOf(o, [id], ask, lit), besides(id, ask, recordOf, release)]) p.catch(() => {}); }, AHEAD_MS);
+    }
     // through the page kept open between looks; where there can be none, and for a view of a message, a browser of its own
     const kept = pw === undefined && message === null && env.SOULS_LOOK_KEPT !== '0' ? await lookKept(profile, { o: asked, address: page, out, roots: roots.filter(Boolean), beside }) : null;
     const drawn = kept ?? await shoot(asked, { page, out, profile, roots, ...(pw !== undefined ? { pw } : {}) });
+    clearTimeout(ahead);
     const of = o.made ? o.made.rows.filter((r) => !r.gone).map((r) => r.id) : drawn.spot && drawn.spot.role !== 'soul' ? [drawn.spot.id] : [];
+    // what came into the world since is in neither
+    if (ask?.again && of.length && !(await copyOf(ask).catch(() => null))?.nodes.some((n) => String(n.id) === String(of[0]).replace(/\.(\d+)$/, '-$1'))) ask.again();
     // what a Soul can do with it is said of one thing; of several, each has its own look
     const [light, more] = await Promise.all([lightOf(o, of, ask, lit), besides(of.length === 1 ? of[0] : null, ask, recordOf, release)]);
     return { ...drawn, light, ...more, ...(about ? { about } : {}) };
   } catch (e) {
+    clearTimeout(ahead);
     if (!WORDS_FOR.has(e.code)) throw e;
+    if (e.code !== 'no-browser') ask?.again?.(); // the page was waited for: the words are of the world as it is now
     const step = { ...(about ? { about } : {}), ...(e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {}) };
     if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
     // the words are of one thing or spot: of what was just made the newest that stands, of a spot its middle
     const newest = o.last && (o.made.rows.findLast((r) => r.last && !r.gone) ?? o.made.rows.findLast((r) => !r.gone))?.id, spot = o.around ?? (o.last && !newest ? o.made.around : null);
     if (o.last && !newest && !spot) throw e;
-    const said = await lookInWords({ ...o, name: spot ? spot.slice(0, 2).join(',') : newest || o.name }, `${e.code}: ${e.message}`, ask);
+    const said = await lookInWords({ ...o, name: spot ? spot.slice(0, 2).join(',') : newest || o.name }, `${e.code}: ${e.message}`, ask).catch((w) => { throw Object.assign(w, { message: `${w.message}. No picture either: ${e.message}` }); });
     return { ...said, ...await besides(said.words?.of?.id, ask, recordOf, release), ...step };
   }
+}
+
+/** After an edit: the page of the look that is to come is opened meanwhile, behind this command, so that the first look is as quick as
+ *  the next (soulsimulation/soulsimulation#11473). Never a reason for the edit to fail, or to wait. */
+export function lookSoon({ home, env = {}, cwd = process.cwd(), beside = null, page = null }, open = openSoon) {
+  if (env.SOULS_LOOK_KEPT === '0') return false;
+  try {
+    const o = parseLook(page ? ['--page', page] : []);
+    return open(join(home, 'cache', 'shoot-browser'), { address: pageOf(o, home, env), size: o.size, hour: o.hour ?? null, roots: playwrightRoots(home, env, cwd).filter(Boolean), beside });
+  } catch { return false; }
 }
 
 /** The page kept open for looks is closed, if there is one. */

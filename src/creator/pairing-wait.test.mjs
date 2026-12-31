@@ -13,6 +13,7 @@ import { assertMode } from '../../tools/lib/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GOD = join(here, 'souls-god.mjs');
+mkdirSync(join(here, '../../.local'), { recursive: true }); // a fresh checkout has none
 const root = mkdtempSync(join(here, '../../.local/pairing-wait-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 const GRANT = `creator-${'ab'.repeat(16)}-4`;

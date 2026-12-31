@@ -3,10 +3,10 @@ When: buildings, roads, placing beside, on, in rows.
 
 - A building you place (`cottage`, `house`, `shop`, `hall`, `tower`, ...) comes with
   floors, rooms, doors and stairs; `names` lists its parts after
-  yours, `undo` takes it all back. On open ground: a Soul where a
+  yours, `undo` takes it all back. A Soul where a
   wall or floor would go refuses it. Its rooms get furniture (`--bare`: none). `no_way_in`: uneven ground, use `fix`.
 - `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms in its
-  own style (of 39), or `--style`; yours by room names. Each piece goes clear of
+  own style, or `--style`; yours by room names. Each piece goes clear of
   doorways and stairs; one that does not fit is named. A double bed with no room gives way
   to `eden:bunk`, else `no bed fits` and why. What is there stays. `check` before it sends none.
 - Where things go (metres): `where <x,z or name>` (room, areas, things near),
@@ -15,7 +15,7 @@ When: buildings, roads, placing beside, on, in rows.
   `name-ambiguous`; `choices`; `try`: your command with the first.
 - `place <kind> --at x,z` stands on what lies there: a floor, a deck, the ground, a canal's bed; over, under it: x,y,z.
   By relation, as `move`: `--beside <id> [--dir n|ne|e|...] [--dist m]` (east; 1 m or clear of it;
-  north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
+  north is -z); `--on <id> [--at x,z]` (first free slot, else its top: a counter) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
   `--against <id>` (a seat faces it; a room's id: its wall), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
 - Many at once, all or none: `--along <path|id> --count <n> [--step m]`;
   `--in <id> --at x,y,z --row <n> --gap <m> [--along x|z]` (`names` west to east); `--grid <C>x<R> --gap <m>[,<m>]` (C along x, R along z, at

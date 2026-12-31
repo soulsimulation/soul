@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -81,8 +82,8 @@ before(async () => {
   daemons.push(...homes.map((h, k) => runtimeOf(h, ids[k])), runtimeOf(godHome, `c_${creator}`));
   for (const h of homes) cli(SOULS, h, ['status']);
   cli(GOD, godHome, ['status']);
-  for (const d of daemons.slice(0, -1)) await waitFor(async () => { const s = await request(d.socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons.at(-1).socket, { op: 'status' })).connected);
+  for (const d of daemons.slice(0, -1)) await ready(d);
+  await ready(daemons.at(-1));
   // No kind is laid in a home: each gets them from its world at its sign-in, as a real Soul's does; the mark comes last.
   for (const h of [...homes, godHome]) await waitFor(() => existsSync(join(h, 'kinds', 'local', '.entries.json')));
 });

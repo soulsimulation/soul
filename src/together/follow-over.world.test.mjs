@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -71,7 +72,7 @@ before(async () => {
   });
   for (const s of [ada, bo, cy]) { daemons.push(s.rt); cli(s, 'status'); }
   for (const s of [ada, bo, cy]) {
-    await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
+    await ready(s.rt);
     ok(s, 'act', 'life:join');
     s.body = await waitFor(() => cli(s, 'status').body, 20_000);
   }
@@ -137,7 +138,7 @@ test('a follow goes on when the client starts again: the new process says so, `s
     await request(s.rt.socket, { op: 'stop' });
     await waitFor(() => !existsSync(s.rt.lock), 10_000);
     cli(s, 'status');
-    return waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing && r; });
+    return ready(s.rt);
   };
   const first = await follow(ada, bo);
   let now = await again(ada);

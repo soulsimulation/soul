@@ -26,11 +26,11 @@ const SHOWS = ['show', 'info', 'inspect', 'get', 'details'], LISTS = ['list', 'l
 /** What is no command, with what to do instead. */
 const KEPT = 'every edit is in the world as soon as it is sent, for everybody who watches; `export <file>` writes the world to a file', NOTHING_GONE = 'nothing was taken away: `remove <id>` takes one thing away, `select <filter> --remove` many';
 /** What a thing does, a Soul does: a creator sets it so, and tries an edit with `check`. */
-const BY_A_SOUL = 'a Soul does what a thing offers: `act <form>:<id>`, without `god`. Here `set <id> <state> <value>` puts a thing in that state, `describe <id>` shows its states and `look <id>` how it looks then. Nothing was sent';
-const TRIES = '`check <an edit>`, as in `check place <kind> --at x,z`, tries an edit and sends nothing; `look <id>` shows how a thing looks. Nothing was sent';
+const BY_A_SOUL = 'a Soul does what a thing offers: `act <form>:<id>`, without `god`. Here `set <id> <state> <value>` puts a thing in that state, `describe <id>` shows its states and `look <id>` how it looks then; `try <form>:<id>` has a stand-in do it in a copy. Nothing was sent';
+const TRIES = '`check <an edit>`, as in `check place <kind> --at x,z`, tries an edit and sends nothing; `try <act>:<id>` has what a thing offers done in a copy; `look <id>` shows how a thing looks. Nothing was sent';
 const FILMS = 'a film is made without `god`: `recordings clip --ago <90s> --from <x,y,z | name> --look <x,y,z | name> --out <file.webm>`; `look` makes a still picture';
 const INSTEAD = { act: BY_A_SOUL, do: BY_A_SOUL, use: BY_A_SOUL, press: BY_A_SOUL, trigger: BY_A_SOUL, try: TRIES, test: TRIES, simulate: TRIES, recordings: FILMS, film: FILMS, video: FILMS, clip: FILMS, save: KEPT, commit: KEPT, publish: KEPT, clean: NOTHING_GONE, wipe: NOTHING_GONE, empty: NOTHING_GONE, reset: 'nothing was changed: `undo` takes back the last edit, `undo --list` lists them' };
-const NO_SIZE = 'a size is the kind\'s, not one thing\'s: `make --name my:<name> --like <kind or id> --width <m>` makes one of another size, `select --ids <id> --replace my:<name>` puts it in its place';
+const NO_SIZE = '`select --ids <id> --size 1.5` makes a thing that stands half as large again (0.2 to 5 times its kind\'s own size), `make --name my:<name> --like <kind or id> --width <m>` makes a kind of other measures';
 
 /** Another word for a flag, by the command that takes it. */
 const TURNED = { '--rotation': '--yaw', '--rotate': '--yaw', '--angle': '--yaw' }, SPOT = { '--position': '--at', '--pos': '--at', '--location': '--at' }, MANY = { '--number': '--count', '--copies': '--count', '--times': '--count' };
@@ -125,6 +125,8 @@ function recolorWords(given, flags) {
 
 /** The command `typed` is, with `rest` as its words. */
 function commandOf(verb, rest, verbs) {
+  // `try place bench`: an edit is tried by `check`, what a thing offers by `try` itself (soulsimulation/soulsimulation#11555)
+  if (verb === 'try' && verbs.includes(rest[0])) throw unknown(`try is for what a thing offers: ${TRIES}`);
   if (verbs.includes(verb)) return [verb, ...rest];
   if (Object.hasOwn(SAME, verb)) return [SAME[verb], ...rest];
   if (TURNS.includes(verb)) return turnWords(verb, rest);
@@ -140,6 +142,8 @@ function commandOf(verb, rest, verbs) {
     // a number alone is the world's size, by a word that can only mean more; a world never gets smaller
     const alone = rest.length === 1 && /^\d+(?:\.\d+)?\s*m?$/.test(rest[0]);
     if (alone && ['grow', 'enlarge'].includes(verb)) return ['expand', rest[0].replace(/\s*m$/, '')];
+    // `resize <id> 1.5`, `scale <id> twice as big`
+    if (['scale', 'resize'].includes(verb) && rest.length > 1 && isId(rest[0]) && !rest.some((w) => /^-/.test(w) && w !== '--to' && w !== '--by')) return ['select', '--ids', rest[0], '--size', rest.slice(1).filter((w) => !['--to', '--by', 'to', 'by'].includes(w)).join(' ')];
     throw unknown(alone ? `there is no command ${verb}: \`expand <metres>\` makes the world wider, and nothing makes it smaller; ${NO_SIZE}. Nothing was sent` : NO_SIZE);
   }
   // `dig --at 3,4`, `pond --at 3,4`: a shape of the land; `raise <id> 1`: a thing goes up

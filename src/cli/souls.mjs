@@ -135,7 +135,7 @@
 //                                             (C14). `--now "<line>"` on any other command sets it after that command
 //   souls.mjs wait [seconds]                  returns when something addressed to this Soul happened (an answer, or words
 //                                             said to or near it: `heard`, also in the next look), or at the timeout
-//   souls.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]
+//   souls.mjs history [--at <place> | --thing <id> | --soul <name>] [--since <µs>] [--until <µs>]
 //                                             what happened, from the public history and this Soul's memory: a day by
 //                                             default, at most seven, five lines, the rest counted (R16); --as <id>
 //                                             names which Soul asks, when the home has more than one
@@ -282,7 +282,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { COMMAND_PAGES, helpCommand, helpFor, indexLines, pageOf, pageText, pagesUsing, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, taughtBy, helpCommand, helpFor, indexLines, pageAbout, pageOf, pageText, pagesUsing, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -710,10 +710,14 @@ export function help(home, named, topic, command = false) {
   const howto = command ? null : activityHelp(home, topic);
   if (howto) return howto;
   // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
+  const taught = COMMAND_WORDS.has(topic) ? taughtBy(topic, { usage: USAGES[topic] }) : null;
+  if (taught) return { ok: true, topic: COMMAND_PAGES.get(topic), text: inShape(taught) };
   if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
   // A word some pages use: those pages, all of them up to PAGES_NAMED. A long phrase is cut, so that they fit in the 200 characters shown.
   const using = pagesUsing(topic), more = using.length - PAGES_NAMED;
   if (using.length) throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic.length > 40 ? `${topic.slice(0, 40)}…` : topic)}: pages that use it: ${using.slice(0, PAGES_NAMED).map((p) => `\`${helpCommand(p)}\``).join(', ')}${more > 0 ? ` and ${more} more` : ''}`), { code: 'help-topics' });
+  const about = /\s/.test(topic.trim()) ? pageAbout(topic) : null;
+  if (about) throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic.length > 40 ? `${topic.slice(0, 40)}…` : topic)}: the page that says most of it is \`${helpCommand(about)}\``), { code: 'help-topics' });
   throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 
@@ -992,6 +996,13 @@ async function rule(home, named, asked, env) {
   if (asked.do === 'day') return { soul, ...await ruleDay(home, soul, asked, env) };
   const bound = await scheduleWords(home, soul, asked.does);
   if (bound.error) return bound.error;
+  // "tomorrow 09:00": the next day of the world's own calendar, which the Soul's client holds
+  const next = asked.do === 'add' ? /^tomorrow(?: at)? (\d{1,2})(?::(\d{2}))?$/i.exec(String(asked.when ?? '').trim()) : null;
+  if (next) {
+    const at = await call(home, soul, { op: 'when', at: `${next[1].padStart(2, '0')}:${next[2] ?? '00'}`, tomorrow: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
+    if (!at.ok) return at;
+    asked = { ...asked, when: `world ${at.worldUs}us` };
+  }
   const answer = ruleLocal({ ...asked, does: bound.does }, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
   return { ok: true, soul, ...answer, ...bound.summary, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
 }

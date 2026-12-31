@@ -49,6 +49,23 @@ export function pagesUsing(words) {
   const rank = (page) => { const uses = pageText(page).match(whole)?.length ?? 0; return uses && page === asked.toLowerCase() ? Infinity : uses; };
   return PAGES.map((page) => [page, rank(page)]).filter(([, uses]) => uses).sort((a, b) => b[1] - a[1]).map(([page]) => page);
 }
+/** What a word is worth that stands in one line of twenty of the pages (`pageAbout`): log 20. */
+const RARE = 3;
+/**
+ * Where no page has the words as they stand (`pagesUsing`): the page with the line that says most of them, the rarer a word the
+ * more it counts: two rare ones at least, and well over half of what was asked; null for none. Asked "stop being a whale", the
+ * way back stood in one line of `looks` (soulsimulation/soulsimulation#11615).
+ */
+export function pageAbout(words) {
+  const wordsIn = (t) => new Set((t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+  const lines = PAGES.flatMap((page) => pageText(page).split('\n').filter((l) => l.trim()).map((l) => ({ page, has: wordsIn(l) }))), asked = [...wordsIn(words)];
+  const worth = new Map(asked.map((w) => [w, Math.log((lines.length + 1) / (lines.filter((l) => l.has.has(w)).length + 1))])), sum = (ws) => ws.reduce((n, w) => n + worth.get(w), 0);
+  let best = null;
+  for (const { page, has } of lines) { const said = asked.filter((w) => has.has(w)), n = sum(said); if (said.filter((w) => worth.get(w) >= RARE).length > 1 && n >= sum(asked) * 0.625 && !(best?.n >= n)) best = { page, n }; }
+  return best?.page ?? null;
+}
+/** Where a page's list of settings begins. */
+const LISTS = '<!-- catalogue:start -->';
 /** The command that prints a page: `help find`, `help harness codex`. */
 export const helpCommand = (page) => `help ${page.replace('/', ' ')}`;
 /** The packaged core, beside the client's source in the repository. */
@@ -144,6 +161,7 @@ const TEACHES = {
   'away-setup': ['default'],
   harnesses: ['output'],
   memory: ['history', 'memory', 'remember'],
+  looks: ['wear'],
   pictures: ['map', 'moments', 'recordings', 'shoot', 'view', 'views'],
   news: ['news'],
   account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke', 'skill'],
@@ -153,6 +171,23 @@ const TEACHES = {
   safety: ['feedback', 'report'],
 };
 export const COMMAND_PAGES = new Map(Object.entries(TEACHES).flatMap(([page, commands]) => commands.map((c) => [c, page])));
+
+/**
+ * The page that teaches a command, printed when the command's own word is asked for (`help shoot`, `shoot --help`), under a
+ * line that says so, whose it is (`of`, where another program answers) and its `usage`, if it has one; null for a word that
+ * is no command. Of the core only its lines that name the command: who asks has mostly read it. `core: false` leaves those to
+ * the caller (soulsimulation/soulsimulation#11484: seven of nine strangers were only told which page).
+ */
+export function taughtBy(command, { usage = null, of = '', core = true } = {}) {
+  const page = COMMAND_PAGES.get(command);
+  if (page === undefined || (page === 'skill' && !core)) return null;
+  if (page === 'skill') {
+    const lines = skillText(null).split('\n').filter((l) => l.includes(`\`${command}\``) || l.includes(`\`${command} `));
+    return lines.length ? `\`${command}\` is a command${of}${usage ? `: ${usage}` : ''}. The core, \`help skill\`, teaches it, in these lines:\n\n${lines.join('\n')}\n` : null;
+  }
+  const text = pageText(page), at = text.indexOf(LISTS); // a long list of settings is read on the page itself
+  return `\`${command}\` is a command${of}${usage ? `: ${usage}` : ''}. This page, \`help ${page}\`, teaches it${at < 0 ? '' : ', with a list of its settings'}.\n\n${at < 0 ? text : text.slice(0, at)}`;
+}
 
 /**
  * The page an answer names in its `help` field (K04 rule 3), or undefined: a refusal whose code a page explains, or an

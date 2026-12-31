@@ -101,7 +101,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `bin/skill-<version>.md` | the skill replaced, kept with it | `upgrade/served.mjs` | client | yes | as `bin/skill.md` |
 | `bin/lib/<hash>/replica.js` | the daemon's library for a kept version (`<hash>`: its wasm's sha256, 16 hex) | `upgrade/served.mjs` | client | yes (versions no longer kept are removed) | build |
 | `bin/lib/<hash>/replica_bg.wasm` | the same library's wasm | `upgrade/served.mjs` | client | yes | build |
-| `bin/client/<version>-<digest>/**` | the client's modules, unpacked once per version; `.whole` marks a complete folder | `served/loader.mjs` | client | yes (versions no longer kept are removed) | build |
+| `bin/client/<version>-<digest>/**` | the client's modules, unpacked once per version; `.whole` marks a complete folder, `.compiled` holds what Node made of them (it checks each against the text it was made from). A command runs the modules its own file carries: one changed here by hand is not what it runs ([change the client](developing.md)) | `served/loader.mjs` | client | yes (versions no longer kept are removed) | build |
 | `bin/lib/node_modules/playwright-core/**` | the browser driver pictures are drawn with, where an earlier client put it or where the folder all worlds share cannot be written ([Outside the home](#outside-the-home)); used as long as it is there (`.part-<process>-<time>` beside it while it is unpacked, `.old` while it replaces one) | `shoot/setup.mjs` | client | no | the package's |
 | `bin/lib/browsers/**` | the driver's own browser, there for the same two reasons | `shoot/setup.mjs` | client | no | the browser's |
 | `kinds/<world>/<kind>.json` | one of that world's entries, kept so the client's own checks know them; two worlds of a home can stand on different releases, so each has a folder of its own | `pair/pair.mjs` | client | no (fetched again from the world) | the world's |
@@ -119,6 +119,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `tmp/photo-<pid>.jpg` | a profile photo while it is resized; removed after | `account/photo.mjs` | client | no | JPEG |
 | `cache/shoot-browser/**` | the headless browser profile `shoot` draws with | `shoot/shoot.mjs` | client | no | the browser's |
 | `cache/shoot-browser.sock` | the page `god look` keeps open answers here; it stays for 2.5 minutes after the last look (ten without a graphics card), with 3 GB at most, or a quarter of the computer's memory if that is less | `shoot/keeper.mjs` | client | no | none |
+| `cache/shoot-browser.soon` | that page was opened behind an edit, for a look to come, and nobody has looked since: it is not opened so again | `shoot/keeper.mjs` | client | no | empty |
 | `cache/shoot-browser.log` | what that page's process did, since it began | `shoot/keeper.mjs` | client | no | text |
 | `cache/shoot-browser-looks/**` | its pictures, until the command that asked takes them | `shoot/keeper.mjs` | client | no | PNG or JPEG |
 | `away/state.json` | away's settings (the owner's) and its state | `away/state.mjs` | owner | no | none |

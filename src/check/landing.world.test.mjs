@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -71,7 +72,7 @@ before(async () => {
   chmodSync(join(home, 'credentials.json'), 0o600);
   daemon = runtimeOf(home, id);
   await soul('status');
-  for (let n = 0; ; n++) { const s = await request(daemon.socket, { op: 'status' }).catch(() => null); if (s?.connected && !s.syncing) break; assert.ok(n < 300, 'the Soul signs in'); await sleep(100); }
+  await ready(daemon);
 });
 after(async () => {
   if (daemon) await request(daemon.socket, { op: 'stop' }).catch(() => {});
@@ -99,6 +100,10 @@ for (const [name, sit] of [['red chair', 'sit'], ['green boat', 'ride']]) {
     assert.ok(!inPond(seen.at(-1).at), `it stands on dry ground: ${seen.at(-1).at}`);
     assert.ok(seen.some((s) => /^getting off: /.test(s.doing)), 'told on the way');
     assert.equal((await soul('receipt', String(sent.sequence))).receipt.landing, undefined, 'nothing is still to come');
+    // and said to stand, it is set down: it moves no more
+    await sleep(1500);
+    const still = (await look()).at_m; // told to 0.1 m
+    assert.ok(Math.hypot(...still.map((v, k) => v - seen.at(-1).at[k])) <= 0.15, `it moved on after "standing": ${seen.at(-1).at} to ${still}`);
     // waited for: the answer comes where it stands
     await soul('act', `${sit}:${id}`, '--wait');
     assert.equal((await look()).seat?.id, id);

@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, idToday, runtimeOf, seatIsPrivate, soulRows, soulRowsOf, soulsWithTokens } from './home.mjs';
 import { putPrivate } from './held.mjs';
+import { byItself } from './lock.mjs';
 import { cleanName, saidWords } from '../soul/clean.mjs';
 import { released, RELEASE_WITHIN, request } from '../daemon/client.mjs';
 import { localId, pair } from '../pair/pair.mjs';
@@ -49,7 +50,7 @@ const ID = /^s_[A-Za-z0-9_-]+$/;
 const GRANT = /^soul-[0-9a-f]{32}-\d+$/;
 /** The form every Soul's own id has, here (`s_`) and in the account's list (`soul-`). */
 const SOUL_ID = /^(?:s_|soul-)[0-9a-f]{32}-\d+$/i;
-const VOLATILE = new Set(['runtime/daemon.lock', 'runtime/daemon.sock', 'runtime/daemon.log', 'runtime/daemon.1.log']);
+const VOLATILE = new Set(['.lock', 'runtime/daemon.lock', 'runtime/daemon.sock', 'runtime/daemon.log', 'runtime/daemon.1.log']);
 const read = (file) => {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
     if (e.code === 'ENOENT') return {};
@@ -61,6 +62,8 @@ function put(file, value) {
   putPrivate(file, value);
 }
 const configOf = (home) => read(join(home, 'config.json'));
+/** `fn` changes config.json as it is now, and it is written back (`byItself`). */
+const changeConfig = (home, fn) => byItself(home, () => { const config = configOf(home); fn(config); put(join(home, 'config.json'), config); });
 const credsOf = (home) => ({ souls: {}, ...read(join(home, CREDENTIALS)) });
 const aliasesOf = (home) => read(join(home, 'aliases.json')).ids ?? {};
 const folded = (word) => String(word).toLowerCase();
@@ -149,14 +152,11 @@ function setDefault(home, named) {
   if (!named) throw new Refused('usage', 'default <Soul id or name> | default none');
   if (named === 'none') {
     // soulsimulation#8102: no default, so a command with no name in a home of several is refused `which-soul` again
-    const config = configOf(home);
-    delete config.default;
-    put(join(home, 'config.json'), config);
+    changeConfig(home, (config) => { delete config.default; });
     return { ok: true, default: null };
   }
-  const soul = chooseSoul(home, named), config = configOf(home);
-  config.default = soul;
-  put(join(home, 'config.json'), config);
+  const soul = chooseSoul(home, named);
+  changeConfig(home, (config) => { config.default = soul; });
   return { ok: true, default: listSouls(home).find((s) => s.id === soul) };
 }
 
@@ -286,14 +286,17 @@ export async function exportSoul(home, named, out) {
       verifyFiles(files, soulDir(home, soul));
       verifyCredentials(to, transit);
       if (!equal(read(join(to, 'soul.json')), meta)) throw new Refused('copy-not-verified', 'the source is kept; metadata differs');
-      const current = credsOf(home);
-      if (!equal(current.souls[soul], entry)) throw new Refused('source-changed', 'the source is kept; credentials changed during the move');
-      delete current.souls[soul];
-      put(join(home, CREDENTIALS), current);
-      const latest = configOf(home), aliases = aliasesOf(home);
-      if (idToday(latest.default, aliases) === soul) delete latest.default;
-      for (const id of Object.keys(latest.souls ?? {})) if (idToday(id, aliases) === soul) delete latest.souls[id];
-      put(join(home, 'config.json'), latest);
+      byItself(home, () => {
+        const current = credsOf(home);
+        if (!equal(current.souls[soul], entry)) throw new Refused('source-changed', 'the source is kept; credentials changed during the move');
+        delete current.souls[soul];
+        put(join(home, CREDENTIALS), current);
+        const aliases = aliasesOf(home);
+        changeConfig(home, (latest) => {
+          if (idToday(latest.default, aliases) === soul) delete latest.default;
+          for (const id of Object.keys(latest.souls ?? {})) if (idToday(id, aliases) === soul) delete latest.souls[id];
+        });
+      });
       rmSync(soulDir(home, soul), { recursive: true, force: true });
       // soulsimulation/soulsimulation#10027: the process has ended, so the Soul moves with what was last saved, and the answer says what was not
       return { ok: true, exported: true, soul, ...(unsaved ? { unsaved } : {}) };
@@ -317,8 +320,8 @@ export function importSoul(home, folder) {
     verifyCredentials(from, { souls: { [soul]: entry } });
     const releaseHome = guardMove(home, { move: 'import', soul, folder: from });
     try {
-      const creds = credsOf(home), config = configOf(home);
-      if (creds.souls[soul] || existsSync(soulDir(home, soul))) throw new Refused('already-here', 'the Soul already lives here');
+      const config = configOf(home);
+      if (credsOf(home).souls[soul] || existsSync(soulDir(home, soul))) throw new Refused('already-here', 'the Soul already lives here');
       const world = { url: meta.url, gateway: meta.gateway, ...(typeof meta.history === 'string' ? { history: meta.history } : {}), ...(typeof meta.slug === 'string' ? { slug: meta.slug } : {}) };
       const old = config.worlds?.[meta.world];
       if (old && (old.url !== world.url || old.gateway !== world.gateway)) throw new Refused('world-conflict', 'this world key already names another address; the transit folder is kept');
@@ -326,14 +329,18 @@ export function importSoul(home, folder) {
       copyFiles(files, soulDir(home, soul));
       const release = holdMove(home, soul);
       try {
-        config.worlds = { ...config.worlds, [meta.world]: { ...old, ...world } };
-        config.souls = { ...config.souls, [soul]: { name: typeof meta.name === 'string' ? meta.name : null, world: meta.world } };
-        put(join(home, 'config.json'), config);
-        creds.souls[soul] = entry;
-        put(join(home, CREDENTIALS), creds);
+        byItself(home, () => {
+          changeConfig(home, (now) => {
+            now.worlds = { ...now.worlds, [meta.world]: { ...now.worlds?.[meta.world], ...world } };
+            now.souls = { ...now.souls, [soul]: { name: typeof meta.name === 'string' ? meta.name : null, world: meta.world } };
+          });
+          const creds = credsOf(home);
+          creds.souls[soul] = entry;
+          put(join(home, CREDENTIALS), creds);
+          verifyCredentials(home, creds);
+        });
         verifyFiles(files, soulDir(home, soul));
         verifyFiles(files, soulDir(from, soul));
-        verifyCredentials(home, creds);
         verifyCredentials(from, transit);
         if (!equal(read(join(from, 'soul.json')), meta)) throw new Refused('source-changed', 'the transit folder is kept; metadata changed during the move');
         rmSync(from, { recursive: true });

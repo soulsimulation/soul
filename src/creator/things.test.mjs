@@ -293,3 +293,12 @@ test('#11583: select --name finds a thing by its title and its other names; its 
   assert.deepEqual(selectOf(nodes, { name: 'bb', names }).map((r) => r.id), ['b'], 'by the name it came with, as before');
   assert.deepEqual(selectOf(nodes, { name: 'old mill' }), []);
 });
+
+test('select --kind takes several with commas between, as place --scatter does; --in takes an area by its id as by its name', async () => {
+  const { selectOf, selectIn } = await import('./things.mjs');
+  const ids = (kind) => selectOf(nodes, { kind }).map((r) => r.id);
+  assert.deepEqual([ids('bench,chair'), ids('eden:bench, eden:chair'), ids('bench'), ids('sofa,lamp')], [['b', 'c'], ['b', 'c'], ['b'], []]);
+  const names = new Map([['p', ['square']]]), byId = selectIn(nodes, names, 'p');
+  assert.deepEqual([byId.in, byId.within?.ids], [undefined, ['p']], 'what stands on the area, not what is under it');
+  assert.deepEqual([selectIn(nodes, names, 'h'), selectIn(nodes, names, 'r')], [{ in: 'h' }, { in: 'r' }], 'a house and a room as before');
+});

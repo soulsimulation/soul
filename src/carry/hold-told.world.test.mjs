@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -107,7 +108,7 @@ async function bothHold(tag, names) {
   });
   const [ada, bo] = souls;
   for (const s of souls) s('status');
-  for (const s of souls) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
+  for (const s of souls) await ready(s.rt);
   for (const s of souls) s('act', 'life:join');
   const bodies = [];
   for (const s of souls) bodies.push(await waitFor(() => s('status').body));

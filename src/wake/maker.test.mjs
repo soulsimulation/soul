@@ -14,6 +14,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { automationOf } from '../home/dashboard-data.mjs';
 import { automationView } from '../home/automation.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { saved } from '../../test/there.mjs';
 import { wakeLine } from '../daemon/stream-lines.mjs';
 import { QUEUE_MOST, Wakes } from './wake.mjs';
 import { handBack, newPlan } from '../schedule/plan.mjs';
@@ -60,9 +61,9 @@ test('an away turn removes its own wake rule, and neither its owner\'s nor one t
   assert.deepEqual(await whose(), [...all, [twin, 'me']], 'a refusal changes nothing');
 
   // What the owner sees, from what the process saved.
-  const saved = JSON.parse(readFileSync(rt.state, 'utf8')), want = [...all, [twin, 'me']], seen = (rules) => rules.map((r) => [r.id, r.by]);
+  const kept = await saved(rt, (s) => s.wake?.rules?.some((r) => r.id === twin)), want = [...all, [twin, 'me']], seen = (rules) => rules.map((r) => [r.id, r.by]);
   assert.deepEqual(seen((await owner('rule')).rules), want);
-  assert.deepEqual(seen(automationOf(join(home, 'souls', SOUL), saved, Date.now()).wakes), want);
+  assert.deepEqual(seen(automationOf(join(home, 'souls', SOUL), kept, Date.now()).wakes), want);
   assert.deepEqual(seen((await automationView({ home, souls: [SOUL] })).souls[0].wakeRules), want);
 
   for (const id of [own, twin]) assert.equal((await away('rule', 'remove', id)).removed, id);

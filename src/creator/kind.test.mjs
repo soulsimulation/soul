@@ -95,3 +95,22 @@ test('a whole colour is the largest part\'s, and the others keep their light and
   assert.match(c.legs, /^#[0-9a-f]{6}$/);
   assert.equal(painted({ looks: { shape: { palette: { a: '#111111' }, shapes: [box([0, 0, 0], [1, 1, 1], 'a'), { kind: 'box', at: [0, 0, 0], color: '#ff0000' }] } } }, '#2f6fb5'), null, 'a colour with no part\'s name');
 });
+
+test('soulsimulation/soulsimulation#12174: a spot asked for beside the top is refused with the nearest on it, and a second table is a top too', () => {
+  const table = (x) => [{ kind: 'cyl', at: [x, 720, 0], r: 500, h: 40 }, { kind: 'cyl', at: [x, 350, 0], r: 40, h: 700 }];
+  const entries = { 'a:terrace': { kind: 'a:terrace', geometry: { bounds_mm: [4000, 2500, 2000] }, looks: { shape: { shapes: [...table(-1250), ...table(1250)] } } },
+    'a:model': { kind: 'a:model', geometry: { bounds_mm: [1000, 1400, 600] }, points: { top: { role: 'contact', at_mm: [0, 700, 0] } }, looks: { model: 'upload:1' } }, 'a:cup': { kind: 'a:cup', geometry: { bounds_mm: [80, 100, 80] } } };
+  const on = (other, spot, more = {}) => onTop(other, 'a:cup', { entries, id: 'a-1', spot, ...more });
+  assert.deepEqual([on('a:terrace', [-1250, 100]).at, on('a:terrace', [1400, 0]).at], [[-1250, 740, 100], [1400, 740, 0]], 'either table, at the spot asked for');
+  const beside = (...a) => { let e; assert.throws(() => on(...a), (x) => { e = x; return x.code === 'on.beside-top'; }); return e; };
+  for (const [spot, side] of [[[500, 0], 1], [[-400, 0], -1], [[1700, 480], 1]]) {
+    const { nearest: [x, z], message } = beside('a:terrace', spot);
+    assert.equal(on('a:terrace', [x * 1000, z * 1000]).y, 740, `what it names is on the top: ${message}`);
+    assert.equal(Math.sign(x), side, 'on the nearer table');
+    assert.ok(message.includes(`${x},${z}`));
+  }
+  assert.deepEqual(on('a:terrace', [2500, 0], { size: 2 }).at, [2500, 1480, 0], 'one twice as large has its top there');
+  // a model tells one point of its top: it reaches no farther than the thing
+  assert.deepEqual(on('a:model', [400, 0]).at, [400, 700, 0]);
+  beside('a:model', [600, 0]);
+});

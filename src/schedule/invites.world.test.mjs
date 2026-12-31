@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -51,12 +52,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1) ?? '';
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -71,7 +72,7 @@ function homeFor(name, id, token, gateway) {
 const NAMES = ['host', 'ana', 'bo', 'cy', 'dee'], S = {};
 let godHome;
 const say = (name, ...args) => cli(SOULS, S[name].home, args);
-const online = (name) => waitFor(async () => { const r = await request(S[name].rt.socket, { op: 'status' }).catch(() => ({})); return r.connected && !r.syncing; });
+const online = (name) => ready(S[name].rt);
 before(async () => {
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   assert.equal(made.code, 0, made.out);
@@ -103,7 +104,7 @@ before(async () => {
     assert.equal(say(n, 'act', 'life:join').ok, true);
     S[n].body = await waitFor(() => say(n, 'status').body, 20_000);
   }
-  await waitFor(async () => (await request(daemons.at(-1).socket, { op: 'status' })).connected);
+  await ready(daemons.at(-1));
 });
 
 after(async () => {

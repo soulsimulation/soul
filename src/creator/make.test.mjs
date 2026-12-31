@@ -1,12 +1,16 @@
 // soulsimulation/soulsimulation#10091: a kind of one's own from one that exists.
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { boxOf, shapesOf, topOf } from './kind.mjs';
-import { asOwn, insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
+import { asOwn, makeOf, makeRecord, runMake, sendInstead, sized, spotsOn, withFullNames } from './make.mjs';
+import { placeAdopted } from './souls-god.mjs';
 
+const KINDS = fileURLToPath(new URL('../../kit/share/content/kinds', import.meta.url));
 const slat = (z) => ({ kind: 'extrude', at: [0, 433, z], polygon: [[-785, -50], [785, -50], [785, 50], [-785, 50]], h: 15, tint: 'wood' });
 const leg = (x) => ({ kind: 'box', at: [x, 220, 0], size: [40, 420, 470], tint: 'iron' });
 const bench = { format: 'souls-entry/1', kind: 'eden:bench', owner: 'thing', geometry: { bounds_mm: [1600, 870, 550] },
@@ -113,7 +117,7 @@ test('make defines, says what it started from, and puts it where the old one sto
     return { ok: true, sequence: 4 };
   };
   const said = await runMake(makeOf(['--name', 'mine:long', '--like', 'aabbccdd-7', '--seats', '4', '--instead', 'aabbccdd-7']), { home, ask, library: async () => library, place: null,
-    instead: async (id, kind, record) => ask({ op: 'edit', ops: await insteadOps(id, kind, record, ask) }) });
+    instead: async (id, kind, record) => sendInstead(id, kind, record, ask, {}, (e) => ask({ op: 'edit', ...e })) });
   assert.deepEqual([said.ok, said.like, said.parts.wood, said.seats], [true, { kind: 'eden:bench', thing: 'aabbccdd-7' }, '#2f6fb5', 4]);
   const edits = asked.filter((r) => r.op === 'edit').map((r) => r.ops);
   assert.equal(edits[0][0].op, 'define');
@@ -169,7 +173,74 @@ test('soulsimulation/soulsimulation#10091: `check make` says its size and parts 
   assert.equal((await run()).code, 'kind.collision', 'with no place asked, it says so');
 });
 
+// 29 Dec 2026: `check make --like eden:balloon` said yes, and `make` was refused: a creator's kind has no ride section.
+test('soulsimulation/soulsimulation#12143: `check make` says what `make` says, for every kind of the library', async () => {
+  const wire = await import(pathToFileURL(join(DEFAULT_PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(DEFAULT_PKG, 'replica_bg.wasm')) });
+  const all = readdirSync(KINDS, { recursive: true }).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(KINDS, f), 'utf8'))).filter((e) => e.format === 'souls-entry/1');
+  const home = mkdtempSync(join(tmpdir(), 'souls-make-')), sent = [], tally = {};
+  const ask = async (q) => {
+    if (!q.ops) return { ok: true, kinds: {} };
+    sent.push(q.op);
+    const { ok, code, detail } = JSON.parse(wire.defineName(q.ops[0].entry));
+    return ok ? { ok } : { ok, code, detail };
+  };
+  for (const e of all) {
+    const say = (...more) => runMake(makeOf(['--name', 'mine:one', '--like', e.kind, ...more]), { home, ask, library: async () => all }).catch((x) => ({ ok: false, code: x.code, detail: x.message }));
+    const checked = await say('--dry-run'), n = sent.length, made = await say();
+    assert.ok(checked.ok === true || checked.code, `${e.kind}: ${JSON.stringify(checked)}`);
+    assert.deepEqual([checked.ok, checked.code, checked.detail, checked.fix], [made.ok, made.code, made.detail, made.fix], e.kind);
+    assert.ok(!sent.slice(0, n).includes('edit'), `${e.kind}: a check makes nothing`);
+    sent.length = 0;
+    tally[checked.code ?? 'ok'] = (tally[checked.code ?? 'ok'] ?? 0) + 1;
+    if (e.ride) assert.match(checked.fix, /^it carries people round, which no kind of your own does yet\. Place the library's own/, e.kind);
+    if (e.building && checked.code === 'kind.building') assert.match(checked.fix, /help houses/, e.kind);
+  }
+  assert.ok(tally.ok > 400 && tally['kind.invalid'] >= 13 && !tally.undefined, JSON.stringify(tally));
+  const size = await runMake(makeOf(['--name', 'mine:one', '--like', 'eden:carousel', '--width', '18', '--dry-run']), { home, ask, library: async () => all }).catch((x) => x);
+  assert.deepEqual([size.code, /its colours and name can change/.test(size.message)], ['make.size-fixed', false], 'they cannot: none is made like it');
+});
+
+test('soulsimulation/soulsimulation#12143: `check make --place` and `--instead` ask for the place too, with the kind in the same edit', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-make-')), sent = [];
+  const io = (says) => ({ home, library: async () => library, ask: async (q) => { sent.push(q); return q.ops?.length > 1 ? says : { ok: true, kinds: {} }; },
+    place: (kind, _record, where, ask, under) => ask({ op: 'edit', ops: [{ op: 'place', name: 1, kind, in: 'aa-1', at: where.at }], ...under }),
+    instead: (id, kind, _record, ask, under) => ask({ op: 'edit', ops: [{ op: 'remove', node: id }, { op: 'place', name: 1, kind, in: 'aa-1' }], ...under }) });
+  const run = (says, ...words) => { sent.length = 0; return runMake(makeOf(['--name', 'mine:seat', '--like', 'bench', '--width', '2', ...words, '--dry-run']), io(says)); };
+  const no = await run({ ok: false, code: 'edit.overlaps-thing', detail: 'a wall' }, '--place', '--at', '1,2');
+  assert.deepEqual([no.ok, no.sent, no.code, no.detail], [false, false, 'edit.overlaps-thing', 'a wall']);
+  const { op, sure, ops } = sent.at(-1);
+  assert.deepEqual([op, sure, ops.map((o) => o.op), ops[1].kind, ops[0].name], ['check', true, ['define', 'place'], { defined: ops[0].name }, 1000]);
+  const yes = await run({ ok: true, unasked: 'the world is away' }, '--instead', 'aa-7');
+  assert.deepEqual([yes.ok, yes.sent, yes.unasked, sent.at(-1).ops.map((o) => o.op)], [true, false, 'the world is away', ['define', 'remove', 'place']]);
+  assert.ok(sent.every((q) => q.op !== 'edit') && !existsSync(join(home, 'kinds-own')));
+});
+
 // A table with a cup on it, and a loom somebody sat at: the kind was made, then the place refused, with "then move it" for advice.
+test('soulsimulation/soulsimulation#12143: where the spot is taken, `check make --place` steps aside as `make` does, though the kind goes in front of the place', async () => {
+  // the spot 1,2 is taken and 3,2 is free; 7,2 is taken with none free near it; the world counts the operations of the edit it was sent, as it does
+  const run = async (dry, ...where) => {
+    const home = mkdtempSync(join(tmpdir(), 'souls-make-')), sent = [];
+    const ask = async (q) => {
+      sent.push(q);
+      if (q.op === 'describe') return { ok: true, kinds: {}, nodes: [{ id: 'aa-1', kind: 'eden:ground@1', at: [0, 0, 0] }] };
+      if (q.op === 'space') return { ok: true, nodes: [] };
+      const k = (q.ops ?? []).findIndex((o) => o.op === 'place');
+      if (k < 0 || ![1000, 7000].includes(q.ops[k].at[0])) return { ok: true, names: k < 0 ? {} : { 1: 'aa-9' } };
+      return { ok: false, code: 'edit.overlaps-thing', op: k, detail: 'a wall is there', ...(q.aside && q.ops[k].at[0] === 1000 ? { aside: { op: k, from: [1000, 0, 2000], to: [3000, 0, 2000], by_mm: 2000 } } : {}) };
+    };
+    const said = await runMake(makeOf(['--name', 'mine:seat', '--like', 'bench', '--width', '2', '--place', ...where, ...(dry ? ['--dry-run'] : [])]), { home, ask, library: async () => [bench], near: () => [],
+      place: (kind, record, w, a, under) => placeAdopted(kind, record, w, a, home, 'c_x', under) });
+    return { said, sent, wrote: existsSync(join(home, 'kinds-own')) };
+  };
+  for (const [ok, ...where] of [[true, '--at', '5,2'], [true, '--at', '1,2'], [false, '--at', '7,2']]) {
+    const made = await run(false, ...where), checked = await run(true, ...where);
+    assert.deepEqual([made.said.ok, checked.said.ok, checked.said.code], [ok, ok, made.said.code], `${where}`);
+    assert.ok(!checked.wrote && checked.sent.every((q) => q.op !== 'edit'), 'nothing is made');
+    if (where[1] === '1,2') assert.match(checked.said.would, /3,2/);
+  }
+});
+
 test('make --instead of a thing that holds something, or a Soul, is refused before anything is made, with the commands that lead on', async () => {
   const home = mkdtempSync(join(tmpdir(), 'souls-make-'));
   const node = (n, kind, parent, at) => ({ id: `aabbccdd-${n}`, kind, parent, ...(at ? { at } : {}) });

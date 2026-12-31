@@ -28,7 +28,7 @@ the last has gone.
 - `on`: `body_entered` (`"at_least": 3`), `body_left`, `gestured` (`"gesture": "wave"`), each `within_mm` 500 to 20000;
   `changed` (its `field`); `near_changed` (a `kind`'s `field`); `world` (`field`: `light`: dawn, day, evening, dusk, night;
   `weather`: clear, cloudy, rain, wind, fog, storm, snow; `hour`: 0 to 23), with `is` or `not`: `{"on": "world", "field": "light", "is": "dusk"}`.
-- `do`: `set`, `add` (`by`), `timer`. It moves no Soul.
+- `do`: `set`, `add` (`by`), `timer`. It moves no Soul, nor does a part that turns or slides: a place stays put.
 - A number people read (a count, a price), beside `shapes`: `"faces": [{"shows": {"board": {"idle": "tally",
   "rows": [{"says": "struck", "field": "count"}]}}, "at": [0, 1400, 34], "width": 840, "height": 440, "lit": true,
   "bg": "#f4f1e8", "ink": "#1d2a3a", "off": "#2a2f36"}]`. `count` is an `int`; `tally`, `struck` are words in `text`.

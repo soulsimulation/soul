@@ -20,6 +20,7 @@ import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { THERE_M } from './drive.mjs';
+import { ready } from '../../test/there.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
@@ -90,7 +91,7 @@ before(async () => {
     chmodSync(join(home, 'credentials.json'), 0o600);
     const who = { name, id, home }; souls.push(who); daemons.push(runtimeOf(home, id));
     await soul(who, 'status');
-    for (let n = 0; ; n++) { const s = await request(daemons[k].socket, { op: 'status' }).catch(() => null); if (s?.connected && !s.syncing) break; assert.ok(n < 300, 'the Soul signs in'); await sleep(100); }
+    await ready(daemons[k]);
   }
 });
 after(async () => {

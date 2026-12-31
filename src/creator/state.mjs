@@ -211,6 +211,10 @@ export const placeGiven = (o) => Boolean(o?.at ?? o?.atUm) || o?.slot !== undefi
 export const movesOne = (req) => ['edit', 'check'].includes(req?.op) && (req.world ? req.world.verb === 'move' && req.world.refs?.length === 1
   : req.ops?.length === 1 && req.ops[0].op === 'move' && req.ops[0].in === undefined && req.ops[0].slot === undefined && placeGiven(req.ops[0]));
 
+/** The one move of `req` (`movesOne`) as it goes into what is at its point, `there` (what `belongs` answers): meant through what
+ *  stands there (`--through`) when it was said of it. */
+export const movedThere = (req, there) => ({ op: 'move', node: there.node, in: there.in, at: there.spot, on_ground: there.on_ground, yaw: there.yaw, orientation: there.orientation, ...((req.world ?? req.ops[0]).through ? { through: true } : {}) });
+
 /** A batch's lone move `mv` that names in `in` the parent its thing has already, `parent`, and says where in it or how it
  *  is turned: the move without its `in`, by which the thing stays the same one. Null for any other. */
 export function plainMove(mv, parent) {
@@ -227,7 +231,7 @@ export function plainMove(mv, parent) {
  * that stay behind, all that did not go along in words, and whether something of the world's names the thing (a joint, a seat taken, a notice held at it, what rests on it). `as`: another kind to be there instead, where it stands (make.mjs).
  * `atUm`, `slot`, `orientation` and `support`: the place as a batch may name it, taken as it is.
  */
-export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, as }, world, entries = {}) {
+export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, through, as }, world, entries = {}) {
   const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
   if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
   if (!nodes.some((x) => x.id === String(into))) throw refused('edit.node-missing', `${into} is not in the copy`);
@@ -251,7 +255,7 @@ export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, 
     if (b === null) { not_carried.push(Number(k)); lost.push(OWN_WORDS[k] ?? `field ${k}`); } else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
   const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
-  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
+  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(through ? { through } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
   // a link names the thing by its id, which ends: an event held at it, a joint
   const links = nodes.flatMap((x) => (x.links ?? []).filter((l) => l.ends?.includes(n.id)).map((l) => plainOf(l.type)));
   if (links.length) lost.push(`${links.length === 1 ? 'its link' : `its ${links.length} links`} (${[...new Set(links)].join(', ')})`);

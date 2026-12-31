@@ -415,13 +415,19 @@ async function editOf(a, p, ask, d, { entries, suffix, wordsNow }) {
     }
   }
   // the names a world has for a kind go beside those this world has for others, and never over them
-  const before = kindWordsIn(wordsNow), after = new Map(before);
-  if (fresh.length) for (const [k, w] of Object.entries(p.words ?? {})) if (!before.has(k)) after.set(k, w);
-  const text = [...after].map(([k, w]) => `${k} = ${w.join(', ')}`).join('\n');
-  const root = d.nodes.find((n) => n.parent === null)?.id, wordsLeft = after.size > before.size && (!root || Buffer.byteLength(text) > WORDS_MOST);
-  if (after.size > before.size && !wordsLeft) { ops.push({ op: 'set', node: root, field: F_KIND_WORDS, value: { words: text } }); parts.push('its names for its kinds'); }
+  const root = d.nodes.find((n) => n.parent === null)?.id, more = fresh.length ? p.words ?? {} : {}, { text, left: wordsLeft } = wordsWith(wordsNow, more, root);
+  if (text !== null) { ops.push({ op: 'set', node: root, field: F_KIND_WORDS, value: { words: text } }); parts.push('its names for its kinds'); }
   if (ops.length > OPS_MOST) throw refused('pack.too-large', `${ops.length} operations: at most ${OPS_MOST}, one edit`);
-  return { ops, parts, kinds: fresh, place, base, wordsLeft };
+  return { ops, parts, kinds: fresh, place, base, wordsLeft, ...(text !== null ? { more } : {}) };
+}
+
+/** The world's names for its kinds, `now`, with those of `more` it has none for: `{ text }`, null when there is nothing to add; `left`: they do not fit. */
+function wordsWith(now, more, root = true) {
+  const before = kindWordsIn(now), after = new Map(before);
+  for (const [k, w] of Object.entries(more)) if (!before.has(k)) after.set(k, w);
+  if (after.size === before.size) return { text: null, left: false };
+  const text = [...after].map(([k, w]) => `${k} = ${w.join(', ')}`).join('\n'), left = !root || Buffer.byteLength(text) > WORDS_MOST;
+  return { text: left ? null : text, left };
 }
 
 /** A refusal of the pack's edit with the part it is about: by the operation the world names, else the first definition that is refused alone. */
@@ -444,7 +450,8 @@ async function addOnce(a, ask, { entries = {}, mine, helper, world = async () =>
   // its place put down before, by the mark its things carry
   const nodes = p.scene ? sure(await ask({ op: 'space' })).nodes ?? [] : [];
   const stands = nodes.filter((n) => (n.aliases ?? []).some((t) => MARKED.exec(t)?.[1] === mark)).map((n) => n.id), here = stands.length > 0 && !a.again;
-  const e = await editOf(here ? { ...a, at: undefined, in: undefined } : a, p, ask, d, { entries, suffix: a.again ? randomBytes(4).toString('hex') : mark, wordsNow: sure(await ask({ op: 'fields' })).words?.[F_KIND_WORDS] });
+  let named = sure(await ask({ op: 'fields' }));
+  const e = await editOf(here ? { ...a, at: undefined, in: undefined } : a, p, ask, d, { entries, suffix: a.again ? randomBytes(4).toString('hex') : mark, wordsNow: named.words?.[F_KIND_WORDS] });
   if (e.ok === false) return e;
   const what = { pack: p.name, what: quoted(p.what) }, noPlace = p.scene && !a.at && !a.in && !here;
   const placeSaid = { ...(here ? { place: 'it stands here already: --again puts down another', things: stands } : {}), ...(noPlace ? { place: 'its kinds alone: --at <x,z> or --in <room> puts its things down too' } : {}), ...(e.wordsLeft ? { words: 'the names its world had for its kinds do not fit beside this world\'s: kind-words sets them' } : {}) };
@@ -482,7 +489,16 @@ async function addOnce(a, ask, { entries = {}, mine, helper, world = async () =>
     return { ok: false, code: code === 'upload.held' ? 'pack.held' : /^upload\.(?:unreachable|http-5\d\d)$/.test(code) ? code : 'pack.model', ...what, ...left, part: said(kind), sent: false, detail: `the model of ${said(kind)}: ${detail}. Nothing was built` };
   }
   let answer;
-  try { answer = await ask({ op: 'edit', ops: e.ops }); } catch (x) { answer = { ok: false, code: x.code ?? 'edit.unanswered', detail: String(x.message ?? x).slice(0, 200), sent: true }; }
+  try {
+    for (let k = 1; ; k++) {
+      answer = await ask({ op: 'edit', ...(e.more ? { read: named.at } : {}), ops: e.ops });
+      if (answer.code !== 'edit.stale' || !e.more || k === 6) break;
+      // somebody wrote the world's names for its kinds, or its sky did: the pack's go beside those that stand now
+      named = sure(await ask({ op: 'fields', fresh: true }));
+      const at = e.ops.findIndex((o) => o.op === 'set' && o.field === F_KIND_WORDS), { text } = wordsWith(named.words?.[F_KIND_WORDS], e.more);
+      if (text === null) { e.ops.splice(at, 1); e.parts.splice(at, 1); delete e.more; } else e.ops[at] = { ...e.ops[at], value: { words: text } };
+    }
+  } catch (x) { answer = { ok: false, code: x.code ?? 'edit.unanswered', detail: String(x.message ?? x).slice(0, 200), sent: true }; }
   if (answer.ok === false) {
     // one that nobody answered may have gone in: its models stay, and the answer names them
     if (answer.code === 'edit.unanswered' || answer.sent === true) return { ...answer, ...what, ...(b.sent.length ? { uploaded: b.sent } : {}), then: 'it may have gone in: the same command again sends only what this world lacks' };

@@ -1,5 +1,5 @@
 // soulsimulation#8482: a build's set of a world node field that the sky wrote first is `edit.stale`, and is made again
-// once from the fields read again.
+// from the fields read again, a few times.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { F_CLAIMS, runBuild } from './souls-god.mjs';
@@ -29,10 +29,10 @@ test('a release the sky made stale is made again once, from the fields read agai
   assert.deepEqual(d.edits, [[], [claim('c:kb', 5000)]]);
 });
 
-test('a second stale answer is the answer', async () => {
-  const d = daemon(() => [claim('c:ka', 0)], [stale, stale, { ok: true }]);
+test('one that is stale six times is answered so', async () => {
+  const d = daemon(() => [claim('c:ka', 0)], [...Array(6).fill(stale), { ok: true }]);
   assert.equal((await runBuild({ act: 'release', claim: 'c:ka' }, d.ask, null)).code, 'edit.stale');
-  assert.equal(d.edits.length, 2);
+  assert.equal(d.edits.length, 6);
 });
 
 test('a claim made again keeps its id and the helper it minted', async () => {

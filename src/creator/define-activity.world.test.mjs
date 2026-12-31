@@ -19,6 +19,7 @@ import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { CREATOR_PAGES_DIR, ENTRY_FORMAT } from './souls-god.mjs';
 import { withoutNotes } from './define-place.mjs';
+import { current, ready } from '../../test/there.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -53,12 +54,12 @@ async function waitFor(f, ms = 30_000) {
     await sleep(50);
   }
 }
-const cli = (path, home, args) => {
+const cli = (path, home, args) => current(args, () => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);
-};
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -94,9 +95,9 @@ before(async () => {
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
   cli(SOULS, otherHome, ['status']);
-  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
-  await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
-  await waitFor(async () => { const s = await request(daemons[2].socket, { op: 'status' }); return s.connected && !s.syncing; });
+  await ready(daemons[0]);
+  await ready(daemons[1]);
+  await ready(daemons[2]);
 });
 
 after(async () => {
@@ -261,8 +262,11 @@ test('the record in `help acts`, copied as it stands, is made and placed by the 
   const second = cli(GOD, godHome, ['define', record, '--place', '--near', loom]);
   assert.equal(second.ok, true, JSON.stringify(second));
   placed(second.placed);
-  // A record with a mistake is refused with where the format is written, and nothing is placed.
+  // A record that ends too early is refused with that, one with a mistake with where the format is written, and nothing is placed.
   writeFileSync(record, '{"format": "souls-entry/1", ');
+  const short = cli(GOD, godHome, ['define', record, '--place', '--at', '9,20']);
+  assert.deepEqual([short.code, /it ends before it is whole/.test(short.detail), /close what is open/.test(short.fix)], ['kind.invalid', true, true], JSON.stringify(short));
+  writeFileSync(record, JSON.stringify({ ...more, price: {} }));
   const wrong = cli(GOD, godHome, ['define', record, '--place', '--at', '9,20']);
   assert.equal(wrong.code, 'kind.invalid', JSON.stringify(wrong));
   assert.ok(wrong.fix.includes(ENTRY_FORMAT) && wrong.fix.includes('help acts'), wrong.fix);

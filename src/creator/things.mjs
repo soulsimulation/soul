@@ -23,7 +23,7 @@ import { commandName } from '../cli/command-names.mjs';
 import { byPiece, isFull, isPiece } from './revisions.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
-export const F = { OUTLINE: 11, LINE: 16 };
+export const F = { OUTLINE: 11, SOLIDS: 12, LINE: 16, LINE_WIDTH: 17 };
 const Q = 1 << 30;
 /** The most copies one clone makes. */
 export const CLONES_MOST = 100;
@@ -306,7 +306,7 @@ export function distance(a, b) {
   return row[b.length];
 }
 /** Whether point `p` ([x, z]) lies inside the ring `ring` ([[x, z] ...]), by crossings. */
-const inside = (p, ring) => {
+export const inside = (p, ring) => {
   let yes = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, zi] = ring[i], [xj, zj] = ring[j];
@@ -322,7 +322,7 @@ function touch(a, b) {
   return near(a, b) || near(b, a) || edges(a).some((e) => edges(b).some((f) => side(e, f[0]) !== side(e, f[1]) && side(f, e[0]) !== side(f, e[1])));
 }
 /** The middles ([x, z] m) of the groups of `rings` that touch no other group: one for a region drawn by several nodes, more for places that only share a name. */
-function groupsOf(rings) {
+export function groupsOf(rings) {
   const left = [...rings], out = [];
   while (left.length) {
     const group = [left.shift()];
@@ -333,18 +333,30 @@ function groupsOf(rings) {
   return out;
 }
 
+/** The ground a line of [x, z] m covers by its width: a rectangle a stretch, each reaching half a width past its ends. */
+export function stripsOf(line, width) {
+  const half = width / 2;
+  return line.slice(1).flatMap((b, i) => {
+    const a = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    return L > 0 && half > 0 ? [[[a, -1, -1], [b, 1, -1], [b, 1, 1], [a, -1, 1]].map(([p, k, s]) => [p[0] + half * (k * u[0] - s * u[1]), p[1] + half * (k * u[1] + s * u[0])])] : [];
+  });
+}
+
 /**
  * The named areas on `nodes` (an export of the copy): each node with an outline (field 11, [[x, z] mm] in its own
  * frame) that is not a room (a room is selected by its id, `--in <id>`, on its own storey), with the names the copy's
- * rows give it (`names`: id -> [name, ...aliases]). Gives [{ id, name, names, ring: [[x, z] m on the open ground] }].
+ * rows give it (`names`: id -> [name, ...aliases]). Gives [{ id, name, names, rings: [[[x, z] m on the open ground]] }].
+ * A path or a road, drawn by its line and width alone, is an area too, a ring a stretch (`way`: soulsimulation/soulsimulation#12175).
  */
 export function areasOf(nodes, names) {
   const frame = framesOf(nodes), out = [];
   for (const n of nodes) {
-    const pts = n.fields?.[F.OUTLINE], said = names.get(n.id);
-    if (!Array.isArray(pts) || pts.length < 3 || n.parent === null || !said?.length || /:room$/.test(String(n.kind).split('@')[0])) continue;
-    const f = frame(n);
-    out.push({ id: n.id, name: said[0], names: said.map(plainWords), ring: pts.map((q) => { const s = put(f, Number(q[0]) / 1000, Number(q[1]) / 1000); return [s.x, s.z]; }) });
+    const pts = n.fields?.[F.OUTLINE], said = names.get(n.id), drawn = Array.isArray(pts) && pts.length >= 3, wide = Number(n.fields?.[F.LINE_WIDTH] ?? 0) / 1000;
+    const way = !drawn && wide > 0 && n.fields[F.LINE]?.length >= 2 && !n.fields[F.SOLIDS]?.length;
+    if (!drawn && !way || n.parent === null || !said?.length || /:room$/.test(String(n.kind).split('@')[0])) continue;
+    const f = frame(n), at = (q) => { const s = put(f, Number(q[0]) / 1000, Number(q[1]) / 1000); return [s.x, s.z]; };
+    const rings = way ? stripsOf(n.fields[F.LINE].map(at), wide) : [pts.map(at)];
+    if (rings.length) out.push({ id: n.id, name: said[0], names: said.map(plainWords), rings, ...(way ? { way } : {}) });
   }
   return out;
 }
@@ -353,8 +365,8 @@ export function areasOf(nodes, names) {
  * `select --in <area name>`: the named area `asked` names on `nodes`, by its name or one of its other names (any case;
  * a hyphen reads as a space). One area may be drawn by more than one node of the same name (a region's zone and its
  * area): each counts, and `apart` holds the middles when some of them don't touch (two places of one name, for the
- * answer to say). Gives { ok: true, name, ids, rings, apart? }; an unknown name is refused `select.area-unknown`, a name two
- * areas answer to `select.area-ambiguous`, each with `choices` (area names, nearest first, at most AREA_CHOICES_MOST),
+ * answer to say). `path`, when a path of that name is in it, says so. Gives { ok: true, name, ids, rings, apart?, path? }; an unknown name is refused `select.area-unknown`, a name two
+ * areas answer to `select.area-ambiguous`, each with `choices` (area names, those that hold the word first, at most AREA_CHOICES_MOST),
  * every one of which works as the next `--in`.
  */
 export function areaNamed(nodes, names, asked) {
@@ -363,13 +375,14 @@ export function areaNamed(nodes, names, asked) {
   const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in ${commandName(choices[0])} ...; the areas: ${choices.join(', ')}` } : {}) });
   if (titles.length > 1) return refuse('select.area-ambiguous', `"${asked}" names ${titles.length} areas: choose one by its name`, titles.slice(0, AREA_CHOICES_MOST));
   if (titles.length === 1) {
-    const rings = hit.map((a) => a.ring), apart = groupsOf(rings);
-    return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings, ...(apart.length > 1 ? { apart } : {}) };
+    const rings = hit.flatMap((a) => a.rings), apart = groupsOf(rings);
+    return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings, ...(apart.length > 1 ? { apart } : {}), ...(hit.some((a) => a.way) ? { path: hit.every((a) => a.way) ? 'a path: what stands on it' : 'the place and the path of that name: what stands in or on either' } : {}) };
   }
-  // nearest first: a name that holds the words or is held by them, then by edits to the nearest of its names
-  const score = new Map();
+  // every name that holds the word first, then one the words hold, then by edits to the nearest of its names; a path only when its name holds the word: a town has hundreds
+  const score = new Map(), holds = (m) => want !== '' && m.includes(want);
   for (const a of areas) {
-    const d = Math.min(...a.names.map((m) => (m.includes(want) || want.includes(m) ? 0 : 1) * 1000 + distance(want, m)));
+    if (a.way && !a.names.some(holds)) continue;
+    const d = Math.min(...a.names.map((m) => (holds(m) ? 0 : want.includes(m) ? 1 : 2) * 1000 + distance(want, m)));
     if (!score.has(a.name) || d < score.get(a.name)) score.set(a.name, d);
   }
   const choices = [...score].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1)).slice(0, AREA_CHOICES_MOST).map(([t]) => t);
@@ -381,7 +394,13 @@ export function areaNamed(nodes, names, asked) {
  * inside it (`{ within }`, `areaNamed`), or are refused with the areas to choose from. `names` as for `areasOf`.
  */
 export function selectIn(nodes, names, words) {
-  if (words === undefined || nodes.some((n) => n.id === String(words))) return { in: words };
+  const id = String(words);
+  if (words !== undefined && nodes.some((n) => n.id === id) && !nodes.some((n) => n.parent === id)) {
+    // an area by its id, with nothing under it: it is as good as its name
+    const areas = areasOf(nodes, names), a = areas.find((x) => x.id === id);
+    if (a) return { within: { ok: true, name: a.name, ids: areas.filter((x) => x.name === a.name).map((x) => x.id), rings: a.rings } };
+  }
+  if (words === undefined || nodes.some((n) => n.id === id)) return { in: words };
   const within = areaNamed(nodes, names, String(words));
   return within.ok === false ? within : { within };
 }
@@ -389,7 +408,7 @@ export function selectIn(nodes, names, words) {
 /** Rooms, floors and named places: never selected, and not counted as things in one. */
 export const NO_THING = /^eden:(room|floor|place|extent)$/;
 /**
- * The things on `nodes` (an export of the copy) that match every filter given: `kind` (a part of the kind's name),
+ * The things on `nodes` (an export of the copy) that match every filter given: `kind` (a part of the kind's name, or several with commas between),
  * `name` (words in its title or another name of it, `names` by id as for `areasOf`, or in the name it came with, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
  * ([x, z] metres, within `radius` m, default 10) and `within` (a named area, `areaNamed`'s answer: what stands inside
  * one of its rings, not the area's own nodes). The world's root, the open ground and rooms and floors (a building's
@@ -398,6 +417,7 @@ export const NO_THING = /^eden:(room|floor|place|extent)$/;
 export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within, ids, not, names } = {}, most = 1000) {
   const only = ids && new Set(ids), but = new Set(not ?? []);
   const byId = new Map(nodes.map((n) => [n.id, n])), spots = spotsOf(nodes);
+  const kinds = kind === undefined ? null : String(kind).split(',').map((k) => k.trim()).filter(Boolean);
   const isUnder = (n, id) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (p.id === id) return true; return false; };
   const out = [];
   for (const n of nodes) {
@@ -406,7 +426,8 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
     // souls#8147: a kind with its namespace (`eden:bench`) is that kind only, never `eden:bench_seat`; a bare word is
     // any kind whose name holds it
     // one with a hash, or a piece of it as `describe` writes a revision, is that revision only
-    if (isFull(kind) ? n.kind !== kind : isPiece(kind) ? !byPiece([n.kind], kind).length : kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
+    // several with commas between, as `place --scatter` takes them, are any of those
+    if (kinds && !kinds.some((w) => (isFull(w) ? n.kind === w : isPiece(w) ? byPiece([n.kind], w).length > 0 : w.includes(':') ? k === w.split('@')[0] : k.includes(w)))) continue;
     const nm = textOf(n.fields?.[1]);
     if (name !== undefined && ![nm, ...(names?.get(n.id) ?? [])].some((v) => String(v ?? '').toLowerCase().includes(String(name).toLowerCase()))) continue;
     if (under !== undefined && !isUnder(n, under)) continue;
@@ -432,7 +453,7 @@ export function idsOf(nodes, { ids, not } = {}) {
     const list = [...new Set(String(words).split(',').map((t) => t.trim()).filter(Boolean))];
     if (!list.length) return no('select.flag', `--${flag} takes ids with commas between`);
     const lost = list.find((id) => !byId.has(id) || byId.get(id).parent === null || NO_THING.test(plainKind(byId.get(id))));
-    if (lost !== undefined) return no('select.id-unknown', byId.has(lost) ? `${lost} is ${plainKind(byId.get(lost))}, not a thing to select` : `no thing ${lost} here: find lists them. Nothing changed`);
+    if (lost !== undefined) return no('select.id-unknown', byId.has(lost) ? `${lost} is ${plainKind(byId.get(lost))}, not a thing to select` : `no thing ${lost} here. Nothing changed`);
     out[flag] = list;
   }
   return out;
@@ -443,10 +464,9 @@ export const F_WEATHERED = 175;
 /** The words of `select` that change each thing a little differently (`vary.mjs`), all of which go together, and those that go with them. */
 export const VARY_ACTS = ['lean', 'turn', 'shift', 'fall', 'size', 'worn', 'overgrown', 'colors', 'shade'], VARY_WITH = ['toward', 'seed'];
 /** Those of them nobody is offered yet, and the world's program takes from nobody. soul.game draws a thing that is turned and leans
- *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out, and one made larger or smaller at its
- *  kind's size until that of soulsimulation/soulsimulation#11544 is; it shows nothing of how worn or overgrown one is until
- *  that of soulsimulation/soulsimulation#11902 is. */
-export const VARY_LATER = ['lean', 'fall', 'toward', 'size', 'worn', 'overgrown'];
+ *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out; it shows nothing of how worn or overgrown
+ *  one is until that of soulsimulation/soulsimulation#11902 is. (`size` is asked of the world's page: whole-kit.mjs.) */
+export const VARY_LATER = ['lean', 'fall', 'toward', 'worn', 'overgrown'];
 /** What a `select` does with what it picks, and the filters that pick it. */
 export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face', ...VARY_ACTS], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
 /** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
