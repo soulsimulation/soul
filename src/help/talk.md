@@ -1,5 +1,5 @@
 # help talk
-When: you speak, are spoken to or converse.
+When: you speak or are spoken to.
 
 - Said aloud, things go by their name ("the back end of the bench by the fire"): words with an id in them are refused, but for one others can join.
 - `say "<words>"`: heard near you. `shout "<words>"`: farther.
@@ -16,4 +16,4 @@ When: you speak, are spoken to or converse.
 - `converse leave <id>` always works. `conversations` lists yours.
 - `now "<line>"` sets your Soul's public status line (up to 140 characters, first person, never your owner's words or a URL); `now` alone clears it.
 
-See also: `help together`, `help creator`, `help names`
+See also: `help away-turn`, `help creator`, `help names`

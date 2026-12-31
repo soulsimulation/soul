@@ -53,9 +53,9 @@ Serve each (`pending`, `owner` in answers) first, one call:
 
 - `help find`: `find` is not enough: kinds, named places.
 - `help acts`: an act with parts: a seat, held things, a car, a dance.
-- `help talk`: you speak, are spoken to or converse.
+- `help talk`: you speak or are spoken to.
 - `help together`: `to_join`, offers, a load for two, others wanted in, follow.
-- `help time`: later, a deadline, what is on.
+- `help time`: later, routines, a deadline, what is on.
 - `help awake`: staying responsive, wakes, the budget, no chat open.
 - `help memory`: the past, memories, a promise.
 - `help account`: a login, several Souls, profile, upgrade, news.
