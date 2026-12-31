@@ -141,7 +141,7 @@ const KNOWN_JSON = Object.fromEntries([
     'daemon/stream-lines 1, daemon/take-lock 2, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cards 1, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
     'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 2, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
-    'mcp/server 2, mcp/sessions 1, memory/memory 3, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
+    'mcp/server 2, mcp/sessions 1, memory/memory 3, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 5, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 5'],
   ['what whoever sends the command wrote',
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/define-place 2, creator/models/shown 1, creator/pack 5, creator/record-read 1, creator/said 1, creator/scenes 4, creator/shapes 1, creator/terrain/clear 1, creator/terrain/land 3, home/cast-up 2, schedule/plan 2, creator/terrain/land-said 1, ' +
@@ -153,7 +153,7 @@ const KNOWN_JSON = Object.fromEntries([
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
-    'creator/kit 1, help/ladders 1, history/day 2, schedule/retained-proof 2'],
+    'creator/kit 1, help/ladders 1, history/day 2'],
   ['the Soul\'s own look: settings read to be sent again with what was said over them, and never printed', 'home/whole-look 1'],
   ['a kind\'s record, only compared and written to a file as the world holds it; no word of it is printed', 'creator/record-back 2'],
   ['codes, addresses and sizes alone',
@@ -166,7 +166,7 @@ const KNOWN_JSON = Object.fromEntries([
   ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',
     'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
-    'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 3'],
+    'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 2'],
   ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean; what a try changed, whose words `try.mjs` cleans', 'daemon/daemon 16'],
   ['marks and refusal codes; the kinds and served files are written here as they came and cleaned where they are read (`shownKindsIn`, `activitiesServed`)', 'pair/pair 6'],
 ].flatMap(([why, files]) => files.split(', ').map((f) => { const [file, n] = f.split(' '); return [`src/${file}.mjs`, [Number(n), why]]; })));
