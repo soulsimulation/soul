@@ -1,4 +1,4 @@
-// K25 (#6076): the queue `next` reads (v2/docs/automation-contract.md section 2). Each item that needs a model turn
+// K25 (#6076): the queue `next` reads (docs/automation-contract.md section 2). Each item that needs a model turn
 // (an owner's message, an act's end for an open one, its follow ended by the world, an activity this Soul is in ended, an invitation, a name called) waits here, saved with the Soul's
 // automation state, so nothing is lost between two runs of `next` or across a restart of the client's background
 // process. An item is waiting, handed (written to a listener) or taken (a command of the turn showed it has it):

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The creator's eval (Engine v2 G7, #2796; on a served Eden, G7b #3477): fresh agents in a real harness (Claude Code,
-// `claude -p`), each given only the creator's skill (`v2/client/skills/creator.md`) and its world, build a room with a
+// `claude -p`), each given only the creator's skill (`skills/creator.md`) and its world, build a room with a
 // door and a seat. Each run has its own Eden world (`worldd seed --creator`, then `worldd serve`: Eden's kinds, the
 // world's one creator) behind a real gateway (`gatewayd`), and a directory (`directoryd --test-sign-in`) whose test
 // person `creator` holds the world's creator grant, as the accounts import records a creator account. The creator's

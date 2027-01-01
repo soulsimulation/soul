@@ -1,4 +1,4 @@
-// The agent connection fault run: the real client daemon (`v2/client/src/daemon`) ↔ gatewayd ↔ worldd, on a served
+// The agent connection fault run: the real client daemon (`src/daemon`) ↔ gatewayd ↔ worldd, on a served
 // world with no minds, one fault an arm, and one row of the table each. It measures what the person's agent sees: does
 // every act get its answer exactly once, how long until it can act again, does a `wait` across the fault come back,
 // is anything said lost or heard twice, and does anything fail silently (a daemon that says it is connected while no
@@ -19,9 +19,9 @@
 // the listener beside it (B) stays connected and hears what is said. Each arm is its own world, folder and ports, so
 // arms can run at once (`FAULTS_PARALLEL=1`). Prints a markdown table and writes `<root>/faults.json`.
 //
-//   node v2/client/served/e2e/faults.mjs [arm ...]
-//   FAULTS_BIN   the folder holding release worldd, gatewayd, testworld (default v2/target/release)
-//   SOULS_REPLICA_PKG   replica's wasm-bindgen package (default v2/target/wasm-load/pkg)
+//   node served/e2e/faults.mjs [arm ...]
+//   FAULTS_BIN   the folder holding release worldd, gatewayd, testworld: the kit's kit/bin/<machine>, or an engine's own build
+//   SOULS_REPLICA_PKG   replica's wasm-bindgen package (kit/lib)
 //   FAULTS_ROOT  scratch (default <repo>/.local/faults); FAULTS_SLEEP_S the sleep arm's seconds (default 600)
 //
 // Local only: loopback ports, its own folders, fake minds; never a production world or its data.

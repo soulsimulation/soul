@@ -1,5 +1,5 @@
 // soulsimulation/soulsimulation#11484: a building's part or plan defined again under its name, with another measure: two edits, one undo.
-// No world, no daemon: a stand-in that refuses as engine/physical.rs does (the real world: part-again.world.test.mjs).
+// No world, no daemon: a stand-in that refuses as engine/physical.rs does.
 import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';

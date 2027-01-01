@@ -1,11 +1,11 @@
 // The `wake` command (Engine v2 R13, #2753): the Soul's wake rules and its budget, held by its daemon
 // (../wake/wake.mjs). A harness holds `client.mjs wait --seconds 600` in its background mechanism as the reader.
 //
-//   node v2/client/src/cli/wake.mjs [--soul <id>]                                   the rules, queue and budget
-//   node v2/client/src/cli/wake.mjs add '<rule json>' [--soul <id>]                e.g. someone spoke to me:
+//   node src/cli/wake.mjs [--soul <id>]                                   the rules, queue and budget
+//   node src/cli/wake.mjs add '<rule json>' [--soul <id>]                e.g. someone spoke to me:
 //     '{"when":{"event":"eden:say","toMe":true},"why":"someone spoke to you","expires":86400}'
-//   node v2/client/src/cli/wake.mjs remove <id> [--soul <id>]
-//   node v2/client/src/cli/wake.mjs budget quiet|normal|lively|<n> [--day <n>] [--soul <id>]   the home's one turn budget
+//   node src/cli/wake.mjs remove <id> [--soul <id>]
+//   node src/cli/wake.mjs budget quiet|normal|lively|<n> [--day <n>] [--soul <id>]   the home's one turn budget
 //
 // Prints the daemon's answer as JSON. The home and the library are found as client.mjs finds them.
 

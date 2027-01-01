@@ -1,5 +1,5 @@
 // A thing's own offers from its kind entry, and the thin command's inspect and object words (#3686). Pure: no daemon.
-//   node --test v2/client/src/check/offers.test.mjs
+//   node --test src/check/offers.test.mjs
 
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';

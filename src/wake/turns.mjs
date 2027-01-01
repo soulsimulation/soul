@@ -1,4 +1,4 @@
-// The turn budget (K29, #6080; the automation contract, v2/docs/automation-contract.md section 4): one budget for the
+// The turn budget (K29, #6080; the automation contract, docs/automation-contract.md section 4): one budget for the
 // whole home, counted in turns the client causes, and one list of those turns. A turn is one delivery handed to a
 // listener or one Away turn started, whichever Souls and however many items it carries.
 //

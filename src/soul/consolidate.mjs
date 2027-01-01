@@ -1,9 +1,6 @@
 // consolidate.mjs: a reflective pass over a Soul's memory, capped and paid for by its owner. It summarizes the oldest journal
 // days into MEMORY.md, gathers repeated notes and proposes SOUL.md changes as a diff for the owner. It never touches the log,
-// never writes SOUL.md and never changes a pinned line. Design: docs/design/soul-context.md section 5.
-//
-// The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
-// nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
+// never writes SOUL.md and never changes a pinned line. The rule behind it: soulsimulation/soulsimulation, docs/architecture/souls.md.
 
 import { whileGoing } from "../home/held.mjs";
 import { spawn } from "node:child_process";

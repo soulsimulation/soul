@@ -29,7 +29,6 @@ The worlds are each built from its template and its creator's words as they are 
 | --- | --- | --- |
 | `eden` | `worlds/templates/eden-2026.json` | `worlds/patches/eden-2026-about-20261205/batch.json` (apply-batch) |
 | `mars` | `worlds/templates/mars-two.json` | `worlds/patches/mars-labels-20261205/labels.mjs`, then `worlds/patches/mars-about-20261205/batch.json` |
-
 | `bombay` | `worlds/templates/mars-bombay-beach.json` | the template's own words (`about.ts` writes them as a batch) |
 | `big` | Eden's, with Bombay Beach's town beside it ([`big.mjs`](big.mjs), 7,852 things) | Eden's; it is asked Eden's forty |
 

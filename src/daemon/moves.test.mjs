@@ -1,4 +1,4 @@
-// C14 (#3442): `can` on a move answers from replica's `move_check` in the WASM build (v2/target/wasm-load/pkg), the
+// C14 (#3442): `can` on a move answers from replica's `move_check` in the WASM build (kit/lib), the
 // function the world runs; the world's side of the same verdicts is `worldd/tests/moves.rs`
 // (`c14_a_walk_to_a_place_ranked_fallbacks_and_the_local_check`).
 

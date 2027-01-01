@@ -1,6 +1,6 @@
 // The feeder (Engine v2 R14, #2754): T6's named events (v2/docs/effects.md rule 4), as the client receives them,
-// become the memory records the shipping line writes, once each. It hands them to the shipping line's own
-// `openSoulMemory(...).sawEvents` (tools/world-launcher/soul/memory.mjs), so the record, the dedup key, people, the
+// become the memory records the former client wrote, once each. It hands them to
+// `openSoulMemory(...).sawEvents` (../soul/memory.mjs), so the record, the dedup key, people, the
 // journal and the presence file are what they were; only where the facts come from is new.
 //
 // An entry as the client holds it, decoded:
@@ -54,7 +54,7 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
    *  one, and for this Soul's own body. */
   const thingOf = (id) => { const name = str(id) && !self(id) ? named(id) : null; return name ? { id: old(id), name } : null; };
 
-  /** The shipping line's wire event for one named event, or null when it isn't this Soul's to remember. */
+  /** The former client's wire event for one named event, or null when it isn't this Soul's to remember. */
   function wireOf(entry, ev, i) {
     const f = ev.fields ?? {}, me = self(entry.actor), base = { at: realOf(entry), tick: entry.sequence };
     switch (ev.name) {

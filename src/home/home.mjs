@@ -1,4 +1,4 @@
-// The home on the owner's machine (Engine v2 R6, #2700), ported from tools/world-launcher/soul/home.mjs as far as
+// The home on the owner's machine (Engine v2 R6, #2700), ported from the former client's as far as
 // the resident daemon needs it. The layout is unchanged:
 //
 //   .souls/config.json        worlds by key: `{ worlds: { <key>: { url, gateway, history } } }`; `gateway` is a v2 world's

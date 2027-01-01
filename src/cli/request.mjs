@@ -481,7 +481,7 @@ export function requestOf(argv, env = process.env) {
     if (!rest[0] || !opts.to || rest.length > 1) return { refused: 'invite-usage', detail: 'invite <name or body id> --to <event id>   (an event you posted; `calendar` gives its id)' };
     Object.assign(req, { do: 'invite', soul: rest[0], this: opts.to });
   } else if (op === 'calendar') {
-    // #3703: today's `calendar add "<title>" --place <id> --in <min> --for <min> ["description"]`; here --for is minutes.
+    // #3703: the former `calendar add "<title>" --place <id> --in <min> --for <min> ["description"]`; here --for is minutes.
     const [does = 'list', ...words] = rest;
     if (!['list', 'add', 'interest', 'not-coming'].includes(does)) return { refused: 'calendar-usage', detail: CALENDAR_USAGE };
     req.do = does;

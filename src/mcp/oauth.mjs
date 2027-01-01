@@ -1,4 +1,4 @@
-// The limited mode for chat apps (K31, #6082; recipe G of v2/docs/automation-contract.md): a plain chat app (ChatGPT,
+// The limited mode for chat apps (K31, #6082; recipe G of docs/automation-contract.md): a plain chat app (ChatGPT,
 // claude.ai) is given one connector address, `<origin>/w/<world>/mcp`, and nothing else. It finds this sign-in by
 // MCP's authorization rules (OAuth 2.1: protected-resource metadata, then the server's metadata, then dynamic client
 // registration and an authorization code with PKCE). The person's one step is the pairing they know: this page asks

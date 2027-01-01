@@ -8,7 +8,7 @@
 // something (a public `souls:said` row: V4's index has no fields, so the words are in no file), in a room it picks
 // by a seeded walk that stays in one room for a while. Every hour then has 1,000 rows or more and an object of its own.
 //
-//   node v2/client/src/history/day.mjs bench [--souls 100] [--per-minute 1] [--days 4]
+//   node src/history/day.mjs bench [--souls 100] [--per-minute 1] [--days 4]
 //
 // serves the files over HTTP on 127.0.0.1 and times the three questions, five times each.
 

@@ -1,4 +1,4 @@
-// A creator's recent commands, refused or not (today's `eden-god trace`, kept for 0.131): the creator's daemon keeps
+// A creator's recent commands, refused or not (the former `eden-god trace`, kept for 0.131): the creator's daemon keeps
 // the last TRACE_MOST in a ring, on disk beside its state so a restart keeps them, and `souls-god trace [n]` lists
 // them newest first. It is for spotting an agent stuck in a loop: the same verb refused the same way, again and again.
 // Nothing here is sent anywhere, and no words, ids or tokens are kept: the time, the verb, the result and the refusal.

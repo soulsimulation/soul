@@ -1511,7 +1511,7 @@ export function titled(op) {
   };
 }
 
-/** `about`'s batch: today's `about <ref> --set JSON | --clear`, or its `--title`, `--alias`, `--use` and `--what` parts. */
+/** `about`'s batch: the former `about <ref> --set JSON | --clear`, or its `--title`, `--alias`, `--use` and `--what` parts. */
 export function aboutOps(words) {
   const args = [...words];
   const how = 'about <id> [--title \'<t>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--what \'<w>\'] | --set \'{"title":"..","aliases":[".."],"uses":[".."],"what":".."}\' | --clear';
@@ -1764,7 +1764,7 @@ function requestIn(argv) {
   // souls#6455: the Soul's `find` on the creator's copy, with paths and library kinds; the Souls and what they use
   if (verb === 'search') return { search: searchRequest(rest), creator };
   if (verb === 'who') return { req: whoRequest(rest), creator };
-  // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
+  // A creator's look (#3699 reads; the former `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
   if (verb === 'model') {
     if (rest.length !== 1 || !/^[a-z][a-z0-9_]{0,40}$/.test(rest[0]) || rest[0] === 'shapes') throw usage('model <name>: small letters, digits and _, as `model dragon_statue`; not `shapes`, the file every model imports');
     return { model: rest[0], creator };
@@ -2239,7 +2239,7 @@ export function buildOf(words) {
   throw usage('build start <name> --steps a,b,c | build step <step> [<build>] | build show | done [<build>] | build district [<id>] [--file plan.json] | build claim <part> ... [--helper] | build claims | build release <claim> | build rewind <build> --to <step>');
 }
 
-/** Today's plan file (metres, radians: `apps/server/src/god/districts.ts`) as the world's plan row. */
+/** A plan file (metres, radians) as the world's plan row. */
 export function planRow(id, plan) {
   if (!plan || !Array.isArray(plan.plots) || plan.plots.length === 0) throw Object.assign(new Error('a plan has plots: [{id, at: [x, z], size: [w, d]}]'), { code: 'district.plan' });
   const plot = (p) => {
@@ -2570,13 +2570,13 @@ async function godPair(home, url, grant, force = false, { words = CREATOR_WORDS,
 }
 
 // ---------------------------------------------------------------- #3700: ownership, access and land-use zones
-// Today's `own`, `access`, `zone`, `zone-suggest`, `layers` and `secret` (tools/god-skill/lib/layers.mjs). Owner and
+// The former god command's `own`, `access`, `zone`, `zone-suggest`, `layers` and `secret`. Owner and
 // access are two fields of the thing (replica `who_may::F_OWNER`, `F_ACCESS`); zones are a root field (142). Each is an
 // ordinary edit, so undo takes it back. Secret places are off on soul.game today (#1262), so `secret` says so.
 export const F_OWNER = 143, F_ACCESS = 144, F_ZONES = 142;
 export const LAYER_VERBS = ['own', 'access', 'zone', 'zone-suggest', 'layers', 'secret'];
 export const USES = ['residential', 'commercial', 'park', 'farm', 'civic', 'industrial', 'wild'];
-/** Today's catalogue categories for each use (apps/server/src/god/layers.ts ZONE_SUGGEST). */
+/** The catalogue categories for each use. */
 export const ZONE_SUGGEST = {
   residential: ['building.residential', 'furniture.seat', 'vegetation.shrub', 'vegetation.flower', 'utility.lighting', 'object.street'],
   commercial: ['building.commercial', 'public.square', 'object.street', 'object.sign', 'furniture.seat', 'utility.lighting', 'object.food'],

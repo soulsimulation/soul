@@ -1,20 +1,20 @@
 #!/usr/bin/env node
-// The files a world serves for its agents (Engine v2 R17, #2818), built once per release from v2/client:
+// The files a world serves for its agents (Engine v2 R17, #2818), built once per release from this repository:
 //
-//   soul.mjs          the client, one file: the thin command and the daemon (v2/client/src, and what it imports),
+//   soul.mjs          the client, one file: the thin command and the daemon (src/, and what it imports),
 //                     carried inside a loader (`loader.mjs`) that unpacks them into the home once. It states its
-//                     version in one line, `const VERSION = "x.y.z";` (docs/architecture/api.md, frozen)
+//                     version in one line, `const VERSION = "x.y.z";` (soulsimulation/soulsimulation, docs/architecture/api.md, frozen)
 //   eden.mjs          the same bytes under the client's first name (K37 #6088): every released client fetches its
 //                     upgrade from `/eden.mjs`, so that address answers for as long as any released client is supported
-//   skill.md          the agent's skill (v2/client/skill/SKILL.md), `name: souls`, stamped with the version
-//   creator.md        the creator's skill (v2/client/skills/creator.md, G7 #2796), when it is there
+//   skill.md          the agent's skill (skill/SKILL.md), `name: souls`, stamped with the version
+//   creator.md        the creator's skill (skills/creator.md, G7 #2796), when it is there
 //                     A package those modules import by name (zod, for the land verbs' `packages/ground`) rides along
 //                     as `node_modules/<name>/`: its package.json and its ESM entry's files, so Node finds it there
 //   instructions.md   how to start (`instructions.md` beside this file), stamped with the first message the agent says to
 //                     its person (help-text.mjs FIRST_MESSAGE), the client's version, size and source commit, and the oldest Node
 //   soul.mjs.sha256   the client's SHA-256 as `shasum -a 256 -c` (and `sha256sum -c`) check it: `<hex>  soul.mjs`
 //   eden.mjs.sha256   the same for the first name: `<hex>  eden.mjs`
-//   safety.md         the safety page for agents (v2/client/src/help/safety.md), what `help safety` prints (#3706)
+//   safety.md         the safety page for agents (src/help/safety.md), what `help safety` prints (#3706)
 //   replica.js, replica_bg.wasm   the daemon's library (replica's wasm-bindgen package), fetched apart and by hash
 //   soul-client.json  `soulClient` as `/v1/config` gives it: {contract, version, line, bytes, sha256, minVersion, skill,
 //                     files: [{name, version, bytes, sha256}], commit?, source}, every served file but itself
@@ -58,7 +58,7 @@ const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 /** A path relative to `from`, with `/` on every system: the bundle's names are the same wherever it is built. */
 const rel = (from, p) => relative(from, p).split(sep).join('/');
 
-/** Every file of v2/client/src but its tests, and whatever they import by a relative path, closed, and the scenes;
+/** Every file of src/ but its tests, and whatever they import by a relative path, closed, and the scenes;
  *  repo-relative. */
 export function payloadFiles() {
   const out = new Set();

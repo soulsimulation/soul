@@ -1,5 +1,5 @@
 // Wake rules (Engine v2 R13, #2753): the rules on which the Soul's own daemon starts a model turn, within a budget
-// its owner set. Carried over from today's client (tools/world-launcher/soul/wake.mjs, #1929 and #1968): rules as
+// its owner set. Carried over from the former client (#1929 and #1968): rules as
 // data, the budgets, one queue entry per rule, a handed wake held and queued again after 10 minutes. Changed: a rule
 // matches R9's events with R9's matcher (../match/match.mjs) and its one action is a wake. Times are R15's.
 //

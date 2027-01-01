@@ -11,7 +11,7 @@
 // world's creator also gets the world's kinds text, `<home>/kinds/<world>.kinds` (`refreshKindsText`, #1960), which
 // its edits are checked against: without it every library kind is `edit.kind-unknown`.
 //
-//   node v2/client/src/pair/pair.mjs --directory <origin> --world <key> --gateway <ws url> --device <name>
+//   node src/pair/pair.mjs --directory <origin> --world <key> --gateway <ws url> --device <name>
 //        --label <agent label> [--soul <grant> | --creator <creator grant>] [--force] [--advert <url of world.json>]
 //        [--name <the Soul's name>]
 //   --name is what the new Soul is called: kept in config.json and on its owner's page, and carried by the daemon's own

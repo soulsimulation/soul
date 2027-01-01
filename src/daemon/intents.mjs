@@ -635,7 +635,7 @@ export function sendIntent(ranked, { target, words, args, params, basis, expiry,
   return { sequence, sent };
 }
 
-// --- #3706 (today's `--key`): a command sent again with the same key is one write --------------------------------
+// --- #3706 (the former `--key`): a command sent again with the same key is one write --------------------------------
 // A write's key is kept with its first answer and the world's answer to its intent, on disk with the sequence, so a
 // retry (a harness that timed out, the same command run twice, a daemon restarted between) sends nothing and gets the
 // first answer back, `repeat: true`, with the receipt as it stands. Two at once with one key wait for the same write.

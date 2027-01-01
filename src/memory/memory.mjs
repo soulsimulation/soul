@@ -2,9 +2,8 @@
 // home: `.souls/souls/<id>/memory/` (an append-only log and the projections made from it), `MEMORY.md` beside it.
 // Nothing here talks to a world or a server, and nothing about memory goes into the replica.
 //
-// The record format, its validators and budgets, people, the brief, `digest` and `consolidate` are the shipping line's
-// modules, in `../soul/` (copied from tools/world-launcher/soul/ in 0.134 D3, where today's client keeps its own until
-// D4): they read no world. What is new for v2 is the feeder
+// The record format, its validators and budgets, people, the brief, `digest` and `consolidate` are the former client's
+// modules, in `../soul/` (carried over in 0.134): they read no world. What was new for the new engine is the feeder
 // (`feeder.mjs`), and the alias table read here.
 //
 // Ids change at the clean start. Old records keep old ids as text and are never rewritten. The home holds one alias
@@ -53,7 +52,7 @@ export function readAliases(home) {
   return { toNew, toOld };
 }
 
-/** Day pages consolidation summarized stay out of the projections, as the shipping line's opener keeps them. */
+/** Day pages consolidation summarized stay out of the projections, as the former client's opener keeps them. */
 function journalAfter(soulDir) {
   try { return JSON.parse(readFileSync(join(soulDir, 'memory', 'consolidation.json'), 'utf8')).through ?? null; } catch { return null; }
 }
@@ -108,7 +107,7 @@ export async function consolidateIn(home, soulDir, { force = false, env = proces
   return consolidate(soulDir, { ask, caps: settingsOf(config), force, ...(now ? { now } : {}) });
 }
 
-// ---- memory and remember (Engine v2 R19, #3327): the shipping line's commands, on the same folder ------------------
+// ---- memory and remember (Engine v2 R19, #3327): the former client's commands, on the same folder ------------------
 
 /**
  * The world key the Soul's memory is written under: where it holds a token, else the world it was last seen in (its
@@ -124,7 +123,7 @@ export function worldOfSoul(home, soul) {
   return last.key;
 }
 
-/** The Soul's memory, opened as the shipping line's client opens it. */
+/** The Soul's memory, opened as the former client opens it. */
 export function memoryOf(home, soul, { now } = {}) {
   let name = null;
   try { name = soulRowsOf(home)[soul]?.name ?? null; } catch { /* none */ }

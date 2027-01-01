@@ -1,4 +1,4 @@
-// node --test v2/client/src/creator/terrain/terrain.test.mjs (Engine v2 G5, #2762)
+// node --test src/creator/terrain/terrain.test.mjs (Engine v2 G5, #2762)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { F, bodiesUnder, changedCells, expand, heightAt } from './terrain.mjs';

@@ -1,7 +1,7 @@
 // K07 (#6057): the copy saved on disk and loaded at start. A small world in this file answers a real `wire.Copy`
 // (replica's WASM package) as the gateway would; the saved copy is loaded into a new one, compared again, and every
 // way a saved copy can be wrong (damaged, short, another world, another format, no head) is ignored and set aside.
-// Needs replica's wasm-bindgen package in v2/target/wasm-load/pkg (`node v2/tools/dev/engine-build.mjs`).
+// Needs replica's wasm-bindgen package (SOULS_REPLICA_PKG, else kit/lib).
 
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';

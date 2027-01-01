@@ -1,4 +1,4 @@
-// #3708: `news` and `dashboard` through the thin command, against the new system's site (tools/origin, O23) serving
+// #3708: `news` and `dashboard` through the thin command, against the new system's site (soulsimulation/soulsimulation, v2/tools/origin, O23) serving
 // the platform feed from its news.jsonl.
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';

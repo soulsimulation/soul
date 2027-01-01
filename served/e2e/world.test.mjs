@@ -34,7 +34,7 @@
 //
 // Fake minds, isolated folders under the OS temp dir, no fixed sleeps (each wait is on an event, bounded as a failure
 // backstop). souls#6400: the world's programs and library are the pinned kit's (`npm run kit`; its programs are
-// Linux-only), and the page's worker is a fixture here, `viewer/` (souls' v2/web/src at the kit's commit,
+// Linux-only), and the page's worker is a fixture here, `viewer/` (copied from soulsimulation/soulsimulation, `viewer/README.md`,
 // 1e93336b1, unchanged): `npm run walk`. Before the acts it does what an agent's loop does: look, then answer the
 // owner's message (`pending`, `ack`). With SOULS_WALK_OUT=<file> it writes its first-try acceptance there, which a
 // release records (tools/release.mjs --walk).

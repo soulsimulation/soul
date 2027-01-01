@@ -1614,7 +1614,7 @@ const ROOMS = new Set(['place', 'building']);
 const roomAbove = (rows, row) => { let r = rows.get(row.parent); for (let k = 0; r && k < 64 && !ROOMS.has(r.scale); k++) r = rows.get(r.parent); return r && ROOMS.has(r.scale) ? r : null; };
 /** The most things one answer of `select` lists; how many there are is said beside them. */
 const SELECT_LISTED = 1000;
-/** #3728: `select` (today's `eden-god select`): what matches on the copy, as a list; with `--remove` or `--by` the
+/** #3728: `select` (the former `eden-god select`): what matches on the copy, as a list; with `--remove` or `--by` the
  *  batch that removes or moves all of it in one edit; souls#8147: with `--replace <kind> [--keep-title]`, `--set
  *  <field>=<v>` or `--recolor '#rrggbb' [--part p]`, the batch that replaces, sets or recolours each; whichever it
  *  does, at most 128 matches, one edit and one undo, refused whole if the world refuses any one. */

@@ -1,10 +1,10 @@
-// A home on today's client comes across with its Souls and their memory (Engine v2 R18, #2821).
+// A home on the former client comes across with its Souls and their memory (Engine v2 R18, #2821).
 //
-// Today's client installs this one by its own `upgrade` (the frozen path, docs/architecture/api.md): the bundle replaced
+// The former client installs this one by its own `upgrade` (the frozen path, docs/architecture/api.md): the bundle replaced
 // stays in `bin/eden-<version>.mjs`, `config.client` and `config.previousClient` say which is which. The home is kept as
 // it is. This client's `upgrade` then brings each of its Souls across:
 //
-//   - A Soul of today's client is one `config.souls` names active whose token in credentials.json is not a v2 token.
+//   - A Soul of the former client is one `config.souls` names active whose token in credentials.json is not a v2 token.
 //   - It is paired again through W2 with one approval by its owner. The request names the Soul's former id and its world
 //     (`former`, `world`); the directory pairs the Soul X11 brought over for that former id, and only for the account
 //     that owns it, and its answer says the former id back (`{token, grant, former}`).
@@ -15,7 +15,7 @@
 //   - config.json as it was before the first change is kept in `upgrade/config-before.json`; `upgrade.json` records
 //     which Soul became which.
 //
-// `upgrade --rollback` puts today's client back: its bundle, its config, its tokens and its folders' names. The new
+// `upgrade --rollback` puts the former client back: its bundle, its config, its tokens and its folders' names. The new
 // tokens are parked in credentials.json (`upgraded`), so a later upgrade restores them with no second approval. No
 // memory file is written either way. A token never reaches an argument, a log line, an error or any file but credentials.json.
 
@@ -107,7 +107,7 @@ function formerWorldOf(home, old, world) {
   return ids[0];
 }
 
-/** Today's Souls in the home: active in config.json, with a token that is not a v2 token. */
+/** The former client's Souls in the home: active in config.json, with a token that is not a v2 token. */
 export function formerSouls(home) {
   const config = readJson(join(home, 'config.json')), creds = credentialsOf(home);
   return Object.entries(config.souls ?? {}).filter(([id, e]) => SOUL_ID.test(id) && e?.state === 'active').flatMap(([id, e]) => {
@@ -228,7 +228,7 @@ function restoring(home, souls, addresses) {
 }
 
 /**
- * Brings every Soul of today's client across. `onAsk({formerly, name, link, code})` is called once per Soul that needs
+ * Brings every Soul of the former client across. `onAsk({formerly, name, link, code})` is called once per Soul that needs
  * its owner's approval. Resolves to `{souls: [{formerly, soul} | {formerly, refused, say}]}`; a Soul refused under a
  * day ago is not asked for again and is answered `{formerly, refused, since, say}`.
  */
@@ -254,8 +254,8 @@ export async function upgradeHome({ home, device = hostname().slice(0, 64), labe
 }
 
 /**
- * `upgrade --rollback`: today's client again, as the last upgrade found it. Refused when the home keeps no previous
- * client. The client left is skipped by today's `upgrade` until a world serves a newer one, as today's rollback does.
+ * `upgrade --rollback`: the former client again, as the last upgrade found it. Refused when the home keeps no previous
+ * client. The client left is skipped by the former client's `upgrade` until a world serves a newer one, as its own rollback does.
  */
 export const rollbackHome = (home, options) => byItself(home, () => rollingBack(home, options));
 function rollingBack(home, { running } = {}) {

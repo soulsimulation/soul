@@ -1,4 +1,4 @@
-// node --test v2/client/src/check/aboard.test.mjs
+// node --test src/check/aboard.test.mjs
 // First-day round 4: aboard a balloon, the answer says when it takes off, and a refusal when the Soul can get off.
 import test from 'node:test';
 import assert from 'node:assert/strict';

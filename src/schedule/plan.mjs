@@ -1,4 +1,4 @@
-// Plans (K28, #6079; v2/docs/automation-contract.md section 3): an ordered list of steps the client's background
+// Plans (K28, #6079; docs/automation-contract.md section 3): an ordered list of steps the client's background
 // process runs by itself, with no model turn between them. One plan per Soul, at most 20 steps, dropped at its end time
 // (24 hours unless given).
 //

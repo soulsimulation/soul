@@ -133,7 +133,7 @@ export function worldDue(entries, marks, targets, clock, calendar, now, off = nu
   return { fire, missed, next, resolved, cancelled };
 }
 
-// --- #3703: the calendar a world publishes as things (today's `whatson` and `calendar`) ----------------------------
+// --- #3703: the calendar a world publishes as things (the former `whatson` and `calendar`) ----------------------------
 // A calendar item is a thing whose kind's entry files it under the `calendar` card category and holds a `start` and
 // an `end` (world µs) and its `words`; who posted it, where it is and who is coming are its links. Nothing here
 // names a kind: the entry says which fields and links these are, by number and name. Its words are a Soul's, quoted

@@ -1,4 +1,4 @@
-// The Automation view (K29, #6080; v2/docs/automation-contract.md section 4): one reader for everything that runs
+// The Automation view (K29, #6080; docs/automation-contract.md section 4): one reader for everything that runs
 // by itself, drawn by `automation` in chat and by the dashboard's Automation page.
 //
 //   automation                                     each Soul: listening and how, wake rules, scheduled items, the

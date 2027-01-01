@@ -1,7 +1,6 @@
 // The home's guide (Engine v2 R19, #3327): the text every chat in an owner's Souls folder starts from, written as one
 // marked block in the folder's AGENTS.md (and an existing CLAUDE.md, unless that imports AGENTS.md; none is created), beside the owner's own text.
-// The block format and its merge are the shipping line's (#3312), in `../soul/home.mjs` (moved there from
-// tools/world-launcher/soul/ in 0.134 D3) as R14 imports memory, so either client replaces the other's block and nothing
+// The block format and its merge are the former client's (#3312), in `../soul/home.mjs`, so its block is replaced and nothing
 // more. It names only this client's commands, in the one shape (souls#6425), and stays within 500 bytes for one Soul.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -40,7 +39,7 @@ export function soulsHere(root) {
 
 /**
  * The guide's text for these Souls, every command in this chat's shape (`prefix`, souls#6425). Its heading is not the
- * shipping line's, so a god seat's head refresh leaves it.
+ * former client's, so a god seat's head refresh leaves it.
  */
 export function guideText(souls, prefix = commandPrefix()) {
   const rows = souls.map((s) => `- ${s.name ?? s.id} in ${s.world}`).join('\n');

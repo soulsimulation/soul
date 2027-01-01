@@ -1,5 +1,5 @@
 // A bare word given to `act` resolves to the one act the copy offers by it (`bare.mjs`). Pure: no daemon.
-//   node --test v2/client/src/check/bare.test.mjs
+//   node --test src/check/bare.test.mjs
 
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';

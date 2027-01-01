@@ -11,7 +11,7 @@
 // clock or anything else to call; the worker gets an empty environment.
 //
 // As a command, for the `resync` bench (v2/tools/bench/resync): loads one build and prints what it took, as JSON.
-//   node v2/client/src/sync/library.mjs --cache <dir> --build <1220...> --store <dir> [--ms 1000]
+//   node src/sync/library.mjs --cache <dir> --build <1220...> --store <dir> [--ms 1000]
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { createHash } from 'node:crypto';

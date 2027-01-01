@@ -1,5 +1,5 @@
 // `memory` and `remember` on the new client (Engine v2 R19, #3327). A home with 30 days of memory, written by the
-// shipping line's client, is searched for a person, a place and a line by reading each of its files about twice (A3); each kind of `remember`
+// former client, is searched for a person, a place and a line by reading each of its files about twice (A3); each kind of `remember`
 // writes one record that the record's validators accept on reopening (A4); a line a world wrote reads as untrusted and
 // the owner's own lines do not (A5). The home is under the repository's ignored .local/; its credentials file holds a
 // made-up token, only so the home knows which world the Soul is in. R19_REPORT=1 prints the timings, for the PR.
@@ -27,7 +27,7 @@ const home = join(resolve(here, '../..'), '.local', `r19-${randomBytes(4).toStri
 const soulDir = soulDirOf(home, SOUL);
 after(() => rmSync(dirname(home), { recursive: true, force: true }));
 
-// --- 30 days, as the shipping line's client writes them ---------------------------------------------------------------
+// --- 30 days, as the former client writes them ---------------------------------------------------------------
 let clock = START;
 const old = shippingMemory(soulDir, { world: WORLD, soul: SOUL, name: 'Oriel', now: () => new Date(clock).toISOString() });
 const PLACES = [['cafe', 'Cafe'], ['library', 'Library'], ['square', 'Square']], PEOPLE = [['maya-old', 'Maya'], ['bram-old', 'Bram']];
@@ -91,7 +91,7 @@ function sameWork() {
 }
 
 test('A3: memory finds a person, a place and a line in a 30-day home by reading each of its files about twice', () => {
-  searchIn(home, SOUL, ['warm']); // the first open regenerates the projections, as the shipping line's does
+  searchIn(home, SOUL, ['warm']); // the first open regenerates the projections, as the former client's does
   sameWork();
   const timed = {}, files = filesUnder(join(soulDir, 'memory')).length;
   const took = (f) => { const t = performance.now(); f(); return performance.now() - t; };

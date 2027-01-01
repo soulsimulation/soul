@@ -1,8 +1,5 @@
 // brief.mjs: what a Soul knows about here and now, in a few lines, put in front of the mind. Pure: it is handed what
-// memory.mjs looked up, and it makes no request and no model call. Design: docs/design/soul-context.md section 3.
-//
-// The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
-// nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
+// memory.mjs looked up, and it makes no request and no model call.
 
 import { OWNER_LABEL, printed, quoted } from "./quoted.mjs";
 import { unticked } from "./clean.mjs";

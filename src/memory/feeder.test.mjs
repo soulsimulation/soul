@@ -1,7 +1,7 @@
 // #6086: the engine writes a run's end as {1: body, 2: how (CBOR bytes), 3: pose, 4: the node it stands on} (worldd
 // `note_with`), a walk's as `souls:move-ended`, and names the walk's target only when it starts (`souls:move-started`
 // field 6). The feeder keeps one of this Soul's own as an outcome at that place, so memory knows when and where; another's
-// is not this Soul's to remember. The log still opens through the shipping line's own validators.
+// is not this Soul's to remember. The log still opens through the former client's own validators.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

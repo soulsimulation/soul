@@ -1,8 +1,5 @@
 // home.mjs: the Souls home, one `.souls/` folder holding every Soul a person keeps on this machine. No HTTP and no
-// model: `doctor` is handed its one way of asking a world. Design: docs/design/soul-context.md section 1.
-//
-// The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
-// nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
+// model: `doctor` is handed its one way of asking a world. The rules behind it: soulsimulation/soulsimulation, docs/architecture/souls.md.
 
 import { moveHeld } from "../home/held.mjs";
 import { byItself } from "../home/lock.mjs";
@@ -49,7 +46,7 @@ ${GUIDE_HEAD_END}`;
 const GUIDE_HEAD_START = "# This folder is the home of my Eden Souls", GUIDE_HEAD_END = "live in `.souls/`, not in your own memory.";
 
 // The guide is one marked block in CLAUDE.md and AGENTS.md, beside whatever else the person keeps there. The markers are the
-// legacy client's (tools/edge-skill/client-folder-guide.mjs), so either client replaces the other's block and nothing more.
+// former client's, so its block is replaced and nothing more.
 export const SOUL_GUIDE_START = "<!-- eden-soul-guide:start -->", SOUL_GUIDE_END = "<!-- eden-soul-guide:end -->";
 /** Before the markers, a guide began with this line and ran to the end of the file. */
 const OLD_GUIDE_MARK = "<!-- eden-soul-guide -->";

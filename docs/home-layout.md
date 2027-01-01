@@ -6,13 +6,8 @@ test `src/home/layout.test.mjs` reads the tables below: it fails when the client
 when a module that writes files is missing from [Writers](#writers). A change that adds a file adds its row here in
 the same pull request. Paths of code on this page are under `src/` of this repository, the loader under `served/`.
 
-This page moved here with the client (soulsimulation/soulsimulation#8625), as `docs/commands.md` did: it holds this
-repository's code, which its test reads. The copy in soulsimulation (`v2/docs/home-layout.md`) described the client
-that repository pinned when the client moved.
-
 How a home is found (`--home`, `SOULS_HOME`, the nearest `.souls/` upward) is in `src/home/home.mjs` `findHome`. The
-design this grew from is soulsimulation's `docs/design/soul-context.md` section 1; where the two differ, this page is
-the client's.
+rules a home keeps are in soulsimulation/soulsimulation, `docs/architecture/souls.md`, "One folder on a machine".
 
 ## Reading the tables
 
@@ -308,7 +303,8 @@ Modules that write but not to a home:
   Both are secrets; no value is logged or shown.
 - `daemon/ops-creator.mjs`: a creator's `export <file>` writes the world's nodes as JSON to the absolute file the owner
   named (the same file as the last row of [Outside the home](#outside-the-home)); it writes nothing else.
-- `mcp/tools.mjs`: writes `docs/site/mcp.md` in the repository, a build step.
+- `mcp/tools.mjs`: `--write`, a developer's step, writes the public page of the MCP tools (soulsimulation/soulsimulation,
+  `v2/docs/site/mcp.md`).
 - `sync/library.mjs`: a probe's own cache folder, named on its command line.
 - `daemon/slow-storage-fixture.mjs`: a test fixture, never run by the client. It writes a test home in the test's own
   temporary folder, and its record of beats and held file calls beside that home.

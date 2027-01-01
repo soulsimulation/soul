@@ -285,7 +285,7 @@ const groundWalk=apply=>async t=>{
   reports.commit={logSha256:hash(log),bytes:log.length,records:recordCount,bodyRows:poses.length,answeredRecord:committed.record};reports.finalBody=c.body;save();
   assert.equal(c.body.frame,a.body.frame,'the actual body remains on the target ground frame');
   assert.notDeepEqual(c.body.point,beforePoint,'the controller committed actual motion');
-  // skills/src/route.rs AT_SPOT: a point walk arrives within the existing 50 mm contract.
+  // v2/crates/skills/src/route.rs AT_SPOT: a point walk arrives within the existing 50 mm contract.
   const distance=Math.hypot(...c.body.point.map((v,k)=>v-targetPoint[k]));reports.arrivalDistanceMicrometers=distance;save();
   assert.ok(distance<=50_000,'the actual body arrives within the existing AT_SPOT tolerance');
   reports.pass=true;stage('ordinary-ground-walk-complete');

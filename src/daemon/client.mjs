@@ -3,9 +3,9 @@
 // it. It is given the home, the Soul's id and the library's folder; never the token, and an environment with none
 // of the caller's variables but PATH.
 //
-//   node v2/client/src/daemon/client.mjs <op> [--soul <id>] [--verb <verb>]      prints the daemon's answer, as JSON
+//   node src/daemon/client.mjs <op> [--soul <id>] [--verb <verb>]      prints the daemon's answer, as JSON
 //     [--for <message id>] (an act serving an owner's message) [--seconds <n>] (wait's, R13: a harness's reader)
-//   The home is SOULS_HOME, else the nearest .souls; the library is SOULS_REPLICA_PKG, else v2/target/wasm-load/pkg.
+//   The home is SOULS_HOME, else the nearest .souls; the library is SOULS_REPLICA_PKG, else kit/lib.
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';

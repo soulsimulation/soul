@@ -1,12 +1,12 @@
 // The library of kinds, searched on this machine (#3696, parity row 54): `catalog`, `find`, `recommend` and
-// `taxonomy`, as today's eden-god has them, read from the world's kind entries the pairing keeps in the home
+// `taxonomy`, as the former eden-god has them, read from the world's kind entries the pairing keeps in the home
 // (`<home>/kinds/<world>/*.json`, souls-entry/1, #3760). Nothing is asked of a server: no words resolver, no catalogue route.
 //
 // A kind's words are its own: its name, its card's text, category and synonyms (keys into its `text`), and its
 // look's tags. What it offers is what Souls can do with it: its slots (by name and posture), forms, point roles and
 // state fields, which `--has` filters by (`slot:sit`, `form:open`, `point:grip`, `state:lit`, `owner:place`).
 //
-// Search scores as today's (apps/server/src/god/assets.ts `searchDefs`): the whole query as the kind's name, or as
+// Search scores as the former server's did: the whole query as the kind's name, or as
 // one of its synonyms, 100; per word (and its singular), a name 100 alone or 40 in a phrase, a name token 40, a
 // synonym 45 (one word of a longer synonym 20), a form of that name 30 (what Souls use it for: `sit`, souls#6723;
 // below a whole synonym, so a kind's own other name wins: `make` is the workbench, not the bed one makes), a tag 16,
@@ -351,7 +351,7 @@ function leftByFilter(entries, q, { category, has, undrawn }) {
   return null;
 }
 
-/** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. `own`: the records the creator
+/** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines the former eden-god prints. `own`: the records the creator
  *  made here, for `find`, which marks them `yours`; null where they could not be read, and undefined where nobody asked. */
 export function answer(verb, args, entries, { scenes = [], own: made } = {}) {
   const a = [...args];

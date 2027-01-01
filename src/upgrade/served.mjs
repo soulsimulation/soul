@@ -1,14 +1,14 @@
-// The served client upgrades itself (Engine v2 R17, #2818), from what its world serves (v2/client/served/build.mjs)
+// The served client upgrades itself (Engine v2 R17, #2818), from what its world serves (served/build.mjs)
 // under today's frozen names (docs/architecture/api.md, "Soul client upgrade"): `/v1/config`'s `soulClient`, `/eden.mjs`,
 // `/skill.md`, and beside them the daemon's library (`replica.js`, `replica_bg.wasm`) named in `soulClient.files`.
-// The command `upgrade` is the loader's (v2/client/served/loader.mjs): this module's bundle step, then R18's `main`
-// (`./upgrade.mjs`, which brings a home's Souls of today's client across); `upgrade --rollback` is R18's `main`, then
+// The command `upgrade` is the loader's (served/loader.mjs): this module's bundle step, then R18's `main`
+// (`./upgrade.mjs`, which brings a home's Souls of the former client across); `upgrade --rollback` is R18's `main`, then
 // `handOver`.
 //
-// The home keeps today's record (tools/world-launcher/soul/home.mjs `installBundle`), so either client reads it:
+// The home keeps the former client's record, so either client reads it:
 // `config.client` is the version in use, the one replaced is `bin/eden-<version>.mjs` and `config.previousClient`, its
 // skill `bin/skill-<version>.md` and `config.previousSkill`. Added: `config.clientSite`, the home's one trusted site
-// (the world address its first `pair` named; else the first world of a trusted origin, for a home today's client
+// (the world address its first `pair` named; else the first world of a trusted origin, for a home the former client
 // brought), and `config.clientLib`, each kept version's library folder, `.souls/bin/lib/<the wasm's sha256, 16 hex>/`.
 //
 // Carried over (docs/architecture/souls.md, "The Souls home"): a client is installed only from a trusted world, the
@@ -218,7 +218,7 @@ export function updateConfig(home, f) {
   });
 }
 
-/** The home's one trusted site: the first pair's, else the first world of an origin today's client trusted. */
+/** The home's one trusted site: the first pair's, else the first world of an origin the former client trusted. */
 export function siteOfHome(cfg) {
   if (cfg.clientSite) return cfg.clientSite;
   const w = Object.values(cfg.worlds ?? {}).find((x) => { try { return (cfg.trustedOrigins ?? []).includes(new URL(x.url).origin); } catch { return false; } });
@@ -411,7 +411,7 @@ export async function firstInstall({ home, url, mine }) {
 
 /**
  * The library for `version`'s daemon, folder name: kept, else fetched from the home's site when it serves that
- * version (a home today's client upgraded has the bundle but not yet the library). Null when there is none, or when
+ * version (a home the former client upgraded has the bundle but not yet the library). Null when there is none, or when
  * the home's site is not one it installs from (`trustedWorld`: plain http off this machine is never asked).
  */
 export async function libFor(home, version) {
@@ -618,7 +618,7 @@ const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedCli
  * #6436: the running client's own install put back, when a Soul's new process did not answer: the client kept back
  * (`bin/eden-<from>.mjs`), its skill and the client's fields of config.json as the install found them
  * (`upgrade/config-last.json`; every other field as it is now), then the hand-over (`still`: as `handOver`). Only what
- * `install` changed: never a crossing from today's client (upgrade.json, a Soul's folder, credentials.json), and no
+ * `install` changed: never a crossing from the former client (upgrade.json, a Soul's folder, credentials.json), and no
  * `skippedClient`: the version is tried again when `upgrade` is run.
  */
 export async function revertServed(home, { from, to, still = null, command = null }) {
@@ -806,7 +806,7 @@ export async function takeFrom({ home, from, command, served = servedBy, files =
 }
 
 /**
- * `upgrade --rollback`: R18's `main` puts back the client kept (and, for a home that came from today's client, its
+ * `upgrade --rollback`: R18's `main` puts back the client kept (and, for a home that came from the former client, its
  * Souls); the skill it kept goes back to `bin/skill.md` too, and the daemons hand over. It holds the home's install lock,
  * as `upgrade` does, so an installer still handing over does not write its record after it.
  */
