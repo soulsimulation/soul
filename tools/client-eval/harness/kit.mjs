@@ -22,11 +22,11 @@
 // length it used. Check 9 (the wake budget across six firings) is the client alone and runs in src/wake/mail.test.mjs
 // (souls#6433); the plan step needs `plan` (K28); each row says so. Everything stays under --dir; loopback only.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
-import { makeTestHome } from '../../../src/home/home.mjs';
+import { makeTestHome, runtimeOf } from '../../../src/home/home.mjs';
 import { startOwnedWorld } from '../ends.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
@@ -82,7 +82,8 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
   process.env.SOUL_CLIENT_SRC ??= resolve(dirname(fileURLToPath(import.meta.url)), '../../../src');
   const from = (f) => import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine', f)).href);
   const { startWorld } = await from('world.mjs');
-  const { pairSeat, CLI } = await from('seat.mjs');
+  const { pairSeat, seatClient } = await from('seat.mjs');
+  const CLI = (await seatClient()).cli;
   const { mailboxSoul } = await from('director.mjs');
   makeHarness ??= (await import('./script.mjs')).makeHarness;
   dir = resolve(dir);
@@ -183,11 +184,11 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
 
     // Checks of the client alone, a script as the listener.
     const next = (words = [], o) => command(wren, ['next', '--soul', wren.soul, ...words], o);
-    // 7. The background process ended while `next` waits.
+    // 7. The background process killed while `next` waits (not `quit`: that is the owner's word, and ends `next` too, #776).
     let child = null;
     const open7 = next([], { onChild: (c) => { child = c; } });
     await sleep(3000);
-    await command(wren, ['quit', '--soul', wren.soul]);
+    process.kill(JSON.parse(readFileSync(runtimeOf(wren.home, wren.soul).lock, 'utf8')).pid, 'SIGKILL');
     await sleep(3000);
     const stillWaiting = child.exitCode === null;
     const m7 = await send('kit check 7: after the restart');
