@@ -9,7 +9,7 @@
 // them (`ground::scene::Terrain::height_at`): bilinear in whole micrometres, rounded half up, so the lift agrees.
 import { patch, patchPads, samplesOf } from '../../../tools/terrain/patch.ts';
 
-/** N1's field numbers (`v2/tools/import-eden/src/lib.rs`), and the landform's parameters (G5). */
+/** N1's field numbers (`v2/crates/import-eden/src/lib.rs`), and the landform's parameters (G5). */
 export const F = { OUTLINE: 11, WATER_LEVEL: 18, PLACE_OF: 20, TILE_SIZE: 24, TILES: 25, LANDFORM: 28 };
 
 const div = (a, b) => (a >= 0n ? a / b : -((-a + b - 1n) / b));

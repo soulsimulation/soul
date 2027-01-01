@@ -38,7 +38,7 @@ before(async () => {
   const { startOldPage } = await import(pathToFileURL(join(SOULS, 'tools/playtest/arena/new-engine/old-page.mjs')).href);
   const pkg = process.env.SOULS_REPLICA_PKG ?? process.env.V2_REPLICA_PKG ?? join(SOULS, 'v2/target/wasm-load/pkg');
   run = await startOldPage({ template: TEMPLATE, dir: join(dir, 'world'), checkout: SOULS, history: true, pkg, bin: process.env.V2_BIN ?? null,
-    marsWeb: process.env.SOULS_MARS_WEB ?? join(SOULS, 'mars/viewer/dist/client'), timeoutMs: 600_000 });
+    marsWeb: process.env.SOULS_MARS_WEB ?? join(SOULS, 'apps/web/dist-assets'), timeoutMs: 600_000 });
   world = run.world;
   h = makeHome(dir, pkg);
   if (process.env.SOULS_PLAYWRIGHT) h.env.SOULS_PLAYWRIGHT = process.env.SOULS_PLAYWRIGHT;

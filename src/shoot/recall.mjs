@@ -4,7 +4,7 @@
 // (`recordings on`). The only callers are `recordings` and the dashboard's film route, both in `../home/commands.mjs`.
 //
 // How (the first step's finding, in the pull request): the world's page opens a recorded moment at a place from a link,
-// `<page>?place=<place id>#t=<world µs>` (apps/web/src/place-link.ts, REC3 #5781; the v2 page reads `#…&t=` too), from the
+// `<page>?place=<place id>#t=<world µs>` (apps/web/src/places/place-link.ts, REC3 #5781; the v2 page reads `#…&t=` too), from the
 // public history any visitor reads. `shoot`'s anonymous headless browser (`./shoot.mjs` `withWorld`: no token, no
 // sign-in, cookies cleared) loads it, the page's capture hook (#5022) puts a camera on the place from above its corner
 // (else on the Soul), and the picture is checked against the moment: one the page drew more than MOMENT_SLACK_US away

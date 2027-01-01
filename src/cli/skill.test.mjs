@@ -199,7 +199,7 @@ test('every index line has its page and every indexed page its line; each page i
 });
 
 // souls#7428: `help looks` is a short procedure and the look catalogue, generated in soulsimulation/soulsimulation by
-// `tools/humanoid/look-catalogue.mjs --write` between its markers; the procedure holds the ordinary page limit.
+// `tools/make/humanoid/look-catalogue.mjs --write` between its markers; the procedure holds the ordinary page limit.
 test('help looks: its procedure at most 2,500 bytes, the generated catalogue between its markers', () => {
   const text = pages.looks, a = text.indexOf('<!-- catalogue:start -->'), b = text.indexOf('<!-- catalogue:end -->');
   assert.ok(a > 0 && b > a, 'both markers, in order');
