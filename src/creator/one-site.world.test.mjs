@@ -212,8 +212,9 @@ test('every newer shape is taken by the world of 0.202 as it is written for it, 
 test('what each world says of itself is asked of that world, and its release is known', async () => {
   const from = asked.length;
   await clientUpdate({ home, version: '0.6.20', within: 5_000, fresh: true });
-  const to = asked.slice(from).map((a) => a.world || 'SITE'), kept = JSON.parse(readFileSync(join(home, '.client-check.json'), 'utf8')), rows = readConfig(home).worlds;
-  console.log(`CHECK ASKED ${JSON.stringify(to)} KEPT ${JSON.stringify(kept)}`);
+  // only the question this check asks: the seats' own programs go on reading kinds and entries beside it
+  const to = asked.slice(from).filter((a) => a.how === 'GET /v1/config').map((a) => a.world || 'SITE'), kept = JSON.parse(readFileSync(join(home, '.client-check.json'), 'utf8')), rows = readConfig(home).worlds;
+  console.log(`CHECK ASKED ${JSON.stringify(asked.slice(from).map((a) => `${a.world || 'SITE'}: ${a.how}`))} KEPT ${JSON.stringify(kept)}`);
   assert.deepEqual([releaseKept(home, rows.north), releaseKept(home, rows.south)], [RELEASE.north, RELEASE.south]);
   assert.deepEqual(to.sort(), ['north', 'south']);
   assert.deepEqual(keptStanding(home, { have: '0.6.20' }).unmet, [{ world: 'south', floor: '0.6.30' }], 'the oldest client the second takes is known, and said by its name');
