@@ -54,15 +54,6 @@ const FILE = 'pairing.json', LOG = 'pairing.log';
  *  this was left by a pair that ended during its ask, whatever its pid says now (a pid is reused). */
 const ASKING_STALE_MS = 4 * POST_WITHIN_MS;
 
-/** What `start` does, in plain words: what the agent tells its person before running it, and what start says after. */
-export function startNote(name) {
-  const who = name || 'the Soul';
-  return `\`${commandPrefix()} start\` waits for their answer; once they approve, it starts ${who}'s client in the background on ` +
-    `this computer. The client keeps ${who} connected to the world and carries your \`${commandPrefix()}\` commands to it; it ` +
-    `writes only in its Souls home, \`.souls\`; it runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ` +
-    `${who}'s card on the world page.`;
-}
-
 /** #6304 G4: a world creator's request is kept per world (`pairing-god-<world>.json`), so one home holds a pending
  *  request for each world it asks godmode in; a Soul's stays `pairing.json`. */
 export const godFile = (world) => `pairing-god-${String(world).replace(/[^a-z0-9-]/gi, '_')}.json`;
@@ -132,9 +123,10 @@ const busy = (held) => { if (held && alive(held.pid)) throw new Refused('pairing
 
 /** What the two steps say to a Soul's agent (the default) and to a world creator's (`god pair`, `god start`). */
 export const SOUL_WORDS = {
-  asked: (name) => `Waiting for your user's approval on the page; nothing is running. Give them the link and the code: they open the link signed in, ` +
-    `check the code, and approve or decline. Tell them what comes next: ${startNote(name)} End your turn; when they say they ` +
-    `have answered, run \`${commandPrefix()} start\`.`,
+  // told before anything runs: what waits, what then runs on their computer, and how it stops
+  asked: (name, again = askAgain({})) => `Waiting for your user's approval on the page; nothing is running. Give them the whole link and the code in a message of your own: ` +
+    `they may have no page open. They open it signed in, check the code, and approve or decline. Then run \`${again}\`: it waits for their answer and ` +
+    `starts ${name || 'the Soul'}'s client in the background here, which writes only in \`.souls\` and runs until \`${commandPrefix()} quit\` or Disconnect on ${name ? `${name}'s` : 'its'} card.`,
   none: `no request is waiting in this home: \`${commandPrefix()} pair <world> --name "<Name>"\` asks for one`,
   declined: 'Your user declined this request on the page: nothing joined the world and nothing is running. Do not ask again unless they tell you to.',
   refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} pair <world> --name "<Name>"\` asks again with a new code.`,
@@ -153,7 +145,7 @@ export const waitWords = (again) => ({
   ...SOUL_WORDS,
   asked: (name) => `Waiting here for your user's approval on the page; nothing runs until they approve. They open the link signed in, ` +
     `check ${name || 'the Soul'}'s name and the code, and approve or decline; approved, this command starts ${name || 'the Soul'}'s client.`,
-  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run the same command again: \`${again}\` waits for this same request, with the same code.`,
+  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run the same command again: \`${again}\` waits for this same request, with the same code. Your user may have no page open: give them the link and the code in a message of your own first.`,
 });
 export const CREATOR_WORDS = {
   asked: () => `Waiting for the world owner's approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run \`${commandPrefix()} god start\`.`,
@@ -236,7 +228,7 @@ async function asked1({ home, address, url, mark, file, name, label, creator, so
   // The same world's young request is given again (the same code); #6304 G2: --force no longer asks afresh.
   if (held && !(young && same && (held.creator ?? null) === (creator ?? null))) held = null;
   if (held) name = held.name ?? undefined;
-  const answer = (link, code) => ({ ok: true, step: 'approve', link, code, ...(held ? { resumed: true } : {}), next: 'start', say: words.asked(name) });
+  const answer = (link, code) => ({ ok: true, step: 'approve', link, code, ...(held ? { resumed: true } : {}), ...(creator ? { next: 'start' } : {}), say: words.asked(name, creator ? undefined : askAgain({ url, name })) });
   if (held) {
     const resumed = { ...answer(held.link, held.code), ...(held.look ? { look: held.look } : {}), ...(held.look_refused ? { look_refused: held.look_refused } : {}),
       ...(look !== undefined || lookRefused !== undefined ? { look_note: 'resumed the original pairing; its look was not changed' } : {}) };

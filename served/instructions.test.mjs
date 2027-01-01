@@ -1,6 +1,6 @@
 // souls#6413: the start page (`instructions.md`, as a world serves it) is for a person who never reads a command. It
 // is short, it holds the first message (help-text.mjs FIRST_MESSAGE) and tells the agent to show no command, and an
-// agent that follows it from an empty home folder runs three commands and its person presses one button.
+// agent that follows it from an empty home folder runs four commands and its person presses one button.
 //
 // The agent here is a script: it reads the built page from a stand-in world address, takes its commands from the
 // page's own text, fills `<world>` and `<Name>`, and runs each as its program and words (no shell) with its own home
@@ -23,7 +23,7 @@ import { removeDir } from '../tools/lib/remove.mjs';
 
 /** The page's most bytes as served, its stamps filled (souls#6413 A1). */
 const PAGE_MOST = 5000;
-/** The page and the pairing answer together: all an agent reads before its Soul's first act (A5). */
+/** The page and both pairing answers together: all an agent reads before its Soul's first act (A5). */
 const FIRST_ACT_MOST = 6300;
 /** The one fetch, once on a computer (souls#6415). */
 const FETCH = 'curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs';
@@ -134,7 +134,7 @@ test('soulsimulation#10892: an app with a sandbox asks its one question before a
 test('A3: the first command is the pairing call, alone; the one fetch follows it', () => {
   // every command's shape is src/cli/shape.test.mjs's check, on this page too; the stamps add none (A2 above)
   const blocks = [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map((m) => m[1].trim());
-  assert.deepEqual(blocks, [`${SHAPE} pair <world> --name "<Name>" --wait`]);
+  assert.deepEqual(blocks, [`${SHAPE} pair <world> --name "<Name>"`]);
   // soulsimulation/soulsimulation#11909: the page's mark goes with the call, in quotes (a shell reads a bare `?`)
   assert.ok(page.includes('- This page\'s address ends in `?for=…`: write `pair "<world>?for=…"`'), 'the mark of the page the text came from');
   assert.ok(page.includes(`\`${FETCH}\``), 'the one fetch, once on a computer');
@@ -142,7 +142,16 @@ test('A3: the first command is the pairing call, alone; the one fetch follows it
   assert.deepEqual([...page.matchAll(/\bnode\s+(\S+)/g)].map((m) => m[1]).filter((f) => f !== '~/.souls/soul.mjs'), [], 'one program, one place');
 });
 
-test('A4, A5: an agent that follows the page from an empty home folder: the call, the fetch, the call, one click; again from another folder, one call', async (t) => {
+test('soulsimulation#12300: a person who came with one sentence gets the link before any wait, and an agent that runs no programs knows the other way', () => {
+  // the command ends at once with them, so an app that shows output only at the end hides nothing; the wait is the next one
+  assert.match(page, /```\n\nIt ends at once with a `link` and a `code`\. Give them both, whole, in a message of your own: they may have no page\nopen\. Then run the same command with `--wait`/);
+  assert.match(page, /- Exit 2: no answer yet\. Give them the link again; run it again\./);
+  assert.ok(FIRST_MESSAGE.includes('press Approve, on your <World> page or at the link I give you.'));
+  const other = page.indexOf('You can\'t run programs? Say so, give them this site\'s `/docs/chat-apps` instead, and stop.');
+  assert.ok(other > 0 && other < page.indexOf('## 1.'), 'before anything is asked of the person');
+});
+
+test('A4, A5: an agent that follows the page from an empty home folder: the call, the fetch, the call, its wait, one click; again from another folder, one call', async (t) => {
   const home = join(dir, 'person'), chat = join(home, 'projects', 'notes'), other = join(dir, 'another-chat');
   for (const f of [chat, other]) mkdirSync(f, { recursive: true });
   homes.push(home);
@@ -161,12 +170,16 @@ test('A4, A5: an agent that follows the page from an empty home folder: the call
   assert.equal(fetched.status, 0, fetched.err);
   assert.deepEqual(readdirSync(join(home, '.souls')), ['soul.mjs']);
   assert.deepEqual(readdirSync(home).sort(), ['.souls', 'projects'], 'souls#8099: no new visible folder in the home folder');
-  // 3. The same call; the person presses Approve on the card once it is on the page.
-  const second = await run(chat, call, { onErr: (err) => { if (/"step":"approve"/.test(err)) state.clicked = true; } });
+  // 3. The same call: it ends with the link and the code, which the agent gives its person; nothing runs yet.
+  const asked = await run(chat, call);
+  assert.deepEqual([asked.status, asked.answer.step, asked.answer.link, asked.answer.code], [0, 'approve', `${new URL(world).origin}/pair?code=1`, 'BCDF-GHJK'], asked.text + asked.err);
+  assert.match(asked.answer.say, /in a message of your own: they may have no page open\. .*Then run `node \S+soul\.mjs pair \S+ --name "Fern" --wait`: it waits/);
+  // 4. The same with --wait, for the same request; the person presses Approve by then.
+  const second = await run(chat, `${call} --wait`, { onErr: (err) => { if (/"step":"approve"/.test(err)) state.clicked = true; } });
   assert.deepEqual(readdirSync(chat), [], 'nothing is written in the chat\'s folder');
   assert.deepEqual([state.requests.length, state.requests[0].name], [1, 'Fern'], 'one request, one card');
-  assert.deepEqual(ran.map((r) => r.line), [call, fetchLine, call], 'three commands');
-  const transcript = () => ran.map((r) => ({ folder: r === ran[3] ? 'another chat' : 'the chat', command: r.line.replaceAll(world, '<world>'), exit: r.status,
+  assert.deepEqual(ran.map((r) => r.line), [call, fetchLine, call, `${call} --wait`], 'four commands');
+  const transcript = () => ran.map((r) => ({ folder: r === ran[4] ? 'another chat' : 'the chat', command: r.line.replaceAll(world, '<world>'), exit: r.status,
     answer: r.answer && JSON.parse(JSON.stringify(r.answer).replaceAll(world.replace('/w/eden', ''), '<site>')), ...(r.answer ? {} : { stderr: r.err.trim().split('\n').find((l) => /Cannot find module/.test(l))?.replace(/'[^']*'/, "'~/.souls/soul.mjs'") ?? '' }) }));
   const write = () => { if (process.env.SOULS_FIRST_OUT) writeFileSync(process.env.SOULS_FIRST_OUT, JSON.stringify({ page: Buffer.byteLength(page), commands: transcript() }, null, 2) + '\n'); };
   if (!library) {
@@ -182,17 +195,17 @@ test('A4, A5: an agent that follows the page from an empty home folder: the call
   // the client names itself as it was run: `~/.souls/soul.mjs`, or that same file's whole path where the system gives no `~`
   assert.match(second.answer.help, /^node \S*\.souls[\\/]soul\.mjs help skill$/);
   // A5: all that was read before the first act.
-  const read = Buffer.byteLength(page) + Buffer.byteLength(second.text.trim());
+  const read = Buffer.byteLength(page) + Buffer.byteLength(asked.text.trim()) + Buffer.byteLength(second.text.trim());
   assert.ok(Buffer.byteLength(second.text.trim()) <= PAIR_ANSWER_MOST);
   assert.ok(read <= FIRST_ACT_MOST, `${read} bytes read before the first act, over ${FIRST_ACT_MOST}`);
 
   // Again, from another chat's folder: one command, nothing fetched, nothing asked.
   const clients = state.fetched.filter((f) => f === 'soul.mjs').length;
-  const again = await run(other, call);
+  const again = await run(other, `${call} --wait`);
   write();
   assert.deepEqual([again.status, again.answer.step, again.answer.soul], [0, 'here', id], again.text + again.err);
   assert.equal(state.fetched.filter((f) => f === 'soul.mjs').length, clients, 'no fetch');
   assert.equal(state.requests.length, 1, 'nothing asked of the world');
   assert.deepEqual(readdirSync(other), []);
-  t.diagnostic(`read before the first act: ${read} bytes (the page ${Buffer.byteLength(page)}, the answer ${Buffer.byteLength(second.text.trim())})`);
+  t.diagnostic(`read before the first act: ${read} bytes (the page ${Buffer.byteLength(page)}, the answers ${Buffer.byteLength(asked.text.trim())} and ${Buffer.byteLength(second.text.trim())})`);
 });

@@ -200,8 +200,10 @@ test('souls#6415 A5: the start page writes every command in the one shape, the o
   // souls#6413: the pairing call is the first command; the fetch follows it, for a computer with no client yet
   assert.ok(page.includes(`\`${FETCH}\``), 'the page fetches the client once, into ~/.souls');
   assert.doesNotMatch(page, /shasum|sha256sum|mkdir/, 'no separate check, no folder to make');
-  // souls#6778: a Soul is one call that waits for the click, and one more Soul is the same call with one word
-  assert.ok(page.includes(`\`\`\`sh\n${SHAPE} pair <world> --name "<Name>" --wait\n\`\`\``), 'the page\'s pair call');
+  // soulsimulation/soulsimulation#12300: the call ends at once with the link, and waits with one word more; souls#6778:
+  // one more Soul is the same call with one word
+  assert.ok(page.includes(`\`\`\`sh\n${SHAPE} pair <world> --name "<Name>"\n\`\`\``), 'the page\'s pair call');
+  assert.match(page, /run the same command with `--wait`/);
   assert.match(page, /add `--another`/);
   assert.doesNotMatch(page, /soul\.mjs start\b/, 'no start after pair');
 });
@@ -211,7 +213,7 @@ test('souls#6415 A5: every line the client builds with its prefix is in the shap
   const strings = (prefix) => {
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
       const [god, here, doctor, home] = await Promise.all(['src/creator/souls-god.mjs', 'src/pair/here.mjs', 'src/home/doctor.mjs', 'src/soul/home.mjs'].map((f) => import(new URL(f, ${JSON.stringify(pathToFileURL(join(client, '/')).href)}))));
-      const all = [...Object.values(god.FIX), here.startNote('Fern'), doctor.DOCTOR_LINE, home.guideHomeHead([], [])];
+      const all = [...Object.values(god.FIX), doctor.DOCTOR_LINE, home.guideHomeHead([], [])];
       for (const w of [here.SOUL_WORDS, here.CREATOR_WORDS]) for (const v of Object.values(w)) all.push(typeof v === 'function' ? v(7) : v);
       process.stdout.write(JSON.stringify(all.filter((t) => t.includes(${JSON.stringify(prefix)}))));`], { cwd: client, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_COMMAND: prefix }, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);

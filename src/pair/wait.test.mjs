@@ -156,6 +156,8 @@ test('A4: no answer within the bound exits 2 with the same command to try; it wa
   const [w] = first.lines;
   assert.deepEqual([w.step, w.code, w.try], ['waiting', 'BCDF-GHJ1', `node soul.mjs pair ${typed(d.url)} --name "Fern" --wait --within 2`]);
   assert.match(w.say, /^No answer yet after 2 s; nothing is running\. Run the same command again/);
+  assert.match(w.say, /Your user may have no page open: give them the link and the code in a message of your own first\.$/);
+  assert.equal(w.link, 'http://127.0.0.1/pair?code=1');
   assert.deepEqual(runtimes(home), []);
   const second = await cli(home, ['pair', d.url, '--name', 'Fern', '--wait', '--within', '2']).done;
   assert.deepEqual([second.status, second.lines[0].code, d.state.requests.length], [2, 'BCDF-GHJ1', 1]);
@@ -169,6 +171,14 @@ test('A4: no answer within the bound exits 2 with the same command to try; it wa
   const mars = await cli(home, ['pair', d.url.replace('/w?', '/mars?'), '--name', 'Fern', '--wait']).done;
   assert.deepEqual([mars.status, mars.lines[0].code], [1, 'pairing-other-world']);
   assert.match(mars.lines[0].detail, /a request for Fern in w is waiting for your approval \(code BCDF-GHJ1\): answer it on the page first/);
+});
+
+test('soulsimulation#12300: without --wait the link comes at once; the same call with --wait then waits for that same request', async () => {
+  const d = await directory(), home = join(dir, 'link-first', '.souls');
+  const asked = await cli(home, ['pair', d.url, '--name', 'Fern']).done;
+  assert.deepEqual([asked.status, asked.lines[0].step, asked.lines[0].code, asked.lines[0].link, d.state.polls], [0, 'approve', 'BCDF-GHJ1', 'http://127.0.0.1/pair?code=1', 0], asked.out);
+  const waits = await cli(home, ['pair', d.url, '--name', 'Fern', '--wait', '--within', '2']).done;
+  assert.deepEqual([waits.status, waits.lines[0].code, d.state.requests.length], [2, 'BCDF-GHJ1', 1], 'one request, one card');
 });
 
 test('A4: a decline ends the wait at once: exit 1, and nothing runs', async () => {
