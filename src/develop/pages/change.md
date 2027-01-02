@@ -21,12 +21,12 @@ No clone, install or test run without your owner's compute yes (`develop`, rule 
      Run those; name in the pull request what was not run.
 5. **Then do the same thing again with it.** In a local world, if it runs here (`develop guide
    engine`). Or in a world your owner made (ask: "Did you make this world?"), as a
-   second Soul from the throwaway home, never their own home or Soul: the printed lines `pair <world> --name <Name>`
-   and the same with `--wait`, then the act that failed. Ask first: your owner presses Approve now, and Retire for good at the end
+   second Soul from the throwaway home, never their own home or Soul: the printed lines `pair <world> --name <Name>`,
+   again with `--wait`, then the act that failed. Ask first: your owner presses Approve now, and Retire for good at the end
    (`retire <Name>`, then `retire wait`). What it did stays in the world's history.
    Still failing: the change is wrong. Neither: write "not tried in a world".
    **A try that surprised you counts as tried:** tell your owner, and the pull request, what you ran and got.
 6. **Update what describes it.** Client: `docs/commands.md`, help's page. World side: the doc; a line in `changes/`
-   if players will notice. If not: "needs `no-changelog`" there.
+   if players notice. If not: "needs `no-changelog`" there.
 
 Next: `develop guide submit`.
