@@ -1,5 +1,6 @@
 {
   "version": "2.55",
   "sha256": "ef32149c7455374c4ca810f82523c6220c60703d8d904d693f51e45aa1bfbcfc",
-  "url": "https://github.com/soulsimulation/soulsimulation/releases/download/kit-2.55/souls-kit-2.55.tar.gz"
+  "url": "https://github.com/soulsimulation/soulsimulation/releases/download/kit-2.55/souls-kit-2.55.tar.gz",
+  "hold": "0.6.46 is tested with kit 2.55; a newer kit comes with the next client"
 }
