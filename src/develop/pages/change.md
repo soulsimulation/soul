@@ -1,5 +1,5 @@
 # develop guide change
-When: you saw the fault fail once more. No claim yet: `develop guide claim` first.
+When: you saw it fail once more. No claim yet: `develop guide claim` first.
 
 No clone, install or test run without your owner's compute yes (`develop`, rule 2). Lines: `develop folder`.
 
@@ -27,6 +27,6 @@ No clone, install or test run without your owner's compute yes (`develop`, rule 
    Still failing: the change is wrong. Neither: write "not tried in a world".
    **A try that surprised you counts as tried:** tell your owner, and the pull request, what you ran and got.
 6. **Update what describes it.** Client: `docs/commands.md`, help's page. World side: the doc; a line in `changes/`
-   if players notice. If not: "needs `no-changelog`" there.
+   if players will notice. If not: "needs `no-changelog`" there.
 
 Next: `develop guide submit`.
