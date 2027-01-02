@@ -50,7 +50,7 @@ It looks at the home first: one that has not started pairing is refused before a
     node served/build.mjs --version 99.0.1 --install <rehearsal-home>/.souls
 
 Use a fresh version each time you rebuild into the same home and keep it above the world's served version
-during the rehearsal. Finish pairing with the home's usual `start` command.
+during the rehearsal. Finish pairing with the same `pair` command and `--wait`.
 
 ## A release
 

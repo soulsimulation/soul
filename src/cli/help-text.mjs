@@ -19,7 +19,7 @@ export const FIRST_MESSAGE = [
     'I download it if it is not there yet. It connects <Name> to the world so I can move it for you, and it writes only in that folder. ' +
     'It stops when you say "stop" or press Disconnect on <Name>\'s card.',
   '<App> will ask you to allow the program and, the first time on this computer, the download. For the program, choose "<the choice that stops asking>", so I don\'t interrupt you at every step. ' +
-    'Then press Approve on the card named <Name> on your <World> page. After that I\'ll take <Name> on a short first walk and keep listening here for your messages to it. Shall I go ahead?',
+    'Then press Approve, on your <World> page or at the link I give you. After that I\'ll take <Name> on a short first walk and keep listening here for your messages to it. Shall I go ahead?',
 ].join('\n\n');
 
 /** The words this chat typed before a command (souls#6415 sets SOULS_COMMAND in the loader); an older home: `node soul.mjs`. */

@@ -221,6 +221,19 @@ test('A1: with a login on this computer, --another makes the second with no card
   for (const c of commandsOf(made.answer)) assert.match(c, /--soul Oriel$/, c);
 });
 
+test('soulsimulation#12300: with a login, `pair` and then the same with --wait: the second gives the first answer, once', async () => {
+  const d = await directory(), home = homeWithFern(d, 'login-twice', { login: true });
+  const call = ['pair', d.url, '--name', 'Oriel', '--another'];
+  const paired = await cli(home, call);
+  assert.deepEqual([paired.status, paired.answer.paired, d.state.requests.length, d.state.accountPairs], [0, true, 0, 1], paired.out);
+  if (!library) return;
+  const first = await cli(home, [...call, '--wait']);
+  assert.deepEqual([first.status, first.answer.step, first.answer.name], [0, 'started', 'Oriel'], first.out);
+  assert.match(first.answer.you, /^You are Oriel, in w/);
+  const again = await cli(home, [...call, '--wait']);
+  assert.deepEqual([again.status, again.answer.step, d.state.accountPairs], [0, 'here', 1], again.out);
+});
+
 test('A5: a name another Soul of the home has, in any world, is refused name-here before anything is asked; another world needs no --another', async () => {
   const d = await directory(), home = homeWithFern(d, 'names');
   for (const args of [['pair', d.other, '--name', 'fern'], ['pair', d.other, '--name', 'Fern', '--wait', '--another'], ['pair', d.url, '--name', 'FERN', '--another']]) {

@@ -144,7 +144,7 @@ test('A3: a home above the working folder is used by pair and look alike; a fold
   const first = await run(home, own, old, 'pair', world(), '--name', 'Fern');
   assert.equal(first.last.step, 'approve', first.text);
   assert.ok(existsSync(join(old, '.souls', 'config.json')), 'the folder\'s own copy pairs into the folder\'s own .souls, as before');
-  assert.match(first.last.say, /`node soul\.mjs start`/, 'and names itself as it was typed');
+  assert.match(first.last.say, /`node soul\.mjs quit`/, 'and names itself as it was typed');
   assert.equal(existsSync(join(home, '.souls', 'config.json')), false, 'nothing in ~/.souls but the client');
 
   assert.equal((await run(home, own, old, 'start')).status, 1, 'Fern\'s request answered (declined)');

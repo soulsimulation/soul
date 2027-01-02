@@ -1325,12 +1325,15 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         if (req.wait && paired?.look_refused) printWhole(`${JSON.stringify({ look_refused: paired.look_refused })}\n`, process.stderr);
         // Paired at once by the account: its name now, so its first join carries it.
         if (paired?.paired && paired.soul && req.name) paired.profile = await soulProfile(home, paired.soul, ['name', req.name]).then((p) => p.profile, (e) => ({ failed: e.code ?? 'profile' }));
+        const { loginPaired, markStarted } = await import('../pair/here.mjs');
+        if (paired?.paired && paired.soul) loginPaired(home, paired.soul);
         if (!req.wait || !paired?.paired) { out(paired); process.exit(0); }
         // souls#6418: with a login, --wait has no card to wait for: the Soul's client starts, and one answer as the card's
         const soul = { soul: paired.soul, name: listSouls(home).find((r) => r.id === paired.soul)?.name ?? req.name ?? null };
         const { exit, answer } = await startSoul(home, soul, req);
         if (exit !== 0) { out(answer); process.exit(exit); }
-        out(await startedAnswer(home, { ...soul, world: listSouls(home).find((r) => r.id === paired.soul)?.world ?? null })); process.exit(0);
+        out(await startedAnswer(home, { ...soul, world: listSouls(home).find((r) => r.id === paired.soul)?.world ?? null }));
+        markStarted(home, paired.soul); process.exit(0);
       }
       if (!req.wait) {
         // N13: asks, keeps the request and returns; the link and code also as plain lines for the person.
@@ -1353,7 +1356,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     else if (req.op === 'start') {
       const { exit, answer, paired, soul } = await startHere(home, named, { within: req.within });
       out(answer);
-      if (exit === 0 && paired) (await import('../pair/here.mjs')).markStarted(home, soul);
+      if (exit === 0) { const h = await import('../pair/here.mjs'); if (paired || h.firstStartOwed(home, soul)) h.markStarted(home, soul); }
       process.exit(exit);
     }
     else {
