@@ -128,7 +128,7 @@ test('soulsimulation#10892: an app with a sandbox asks its one question before a
   assert.deepEqual(page.split('\n\n').filter((p) => /`\.souls\/soul\.mjs`/.test(p)).map((p) => p.slice(0, 20)), ['A chat in the cloud ']);
   assert.match(page, /- `client-blocked`: the sandbox kept it\. Unless they said yes to its `ask` in this chat, put it to them as it\n  stands, and wait\./);
   assert.match(page, /"Go ahead, no listener"/);
-  assert.match(page, /No listener: add `--no-listener` to `pair`\./, 'a yes without the listener is as easy as one with it');
+  assert.match(page, /No listener: add `--no-listener` beside `--wait`\./, 'a yes without the listener is as easy as one with it');
 });
 
 test('A3: the first command is the pairing call, alone; the one fetch follows it', () => {
@@ -149,6 +149,24 @@ test('soulsimulation#12300: a person who came with one sentence gets the link be
   assert.ok(FIRST_MESSAGE.includes('press Approve, on your <World> page or at the link I give you.'));
   const other = page.indexOf('You can\'t run programs? Say so, give them this site\'s `/docs/chat-apps` instead, and stop.');
   assert.ok(other > 0 && other < page.indexOf('## 1.'), 'before anything is asked of the person');
+});
+
+test('soulsimulation#12300: a yes without the listener goes where the page puts it: beside --wait, which the program takes; the first call refuses it', async () => {
+  const home = join(dir, 'quiet'), chat = join(home, 'notes');
+  mkdirSync(chat, { recursive: true });
+  homes.push(home);
+  const fill = (line) => line.replaceAll('<world>', world).replaceAll('<Name>', 'Fern');
+  const call = fill(/^```sh\n([\s\S]*?)^```/m.exec(page)[1].trim());
+  const [, flag, beside] = /No listener: add `(--[\w-]+)` beside `(--[\w-]+)`\./.exec(page);
+  assert.equal((await sh(home, chat, fill(/`(curl [^`]+)`/.exec(page)[1]))).status, 0);
+  const alone = await sh(home, chat, `${call} ${flag}`);
+  assert.deepEqual([alone.status, alone.answer.code, state.requests.length], [1, 'pair-usage', 0], alone.text + alone.err);
+  const asked = await sh(home, chat, call);
+  assert.deepEqual([asked.status, asked.answer.step], [0, 'approve'], asked.text + asked.err);
+  state.clicked = true;
+  const done = await sh(home, chat, `${call} ${beside} ${flag}`);
+  assert.deepEqual([done.answer.step, 'listen' in done.answer, state.requests.length], [library ? 'started' : 'not-started', false, 1], done.text + done.err);
+  Object.assign(state, { clicked: false, delivered: false, requests: [], fetched: [] });
 });
 
 test('A4, A5: an agent that follows the page from an empty home folder: the call, the fetch, the call, its wait, one click; again from another folder, one call', async (t) => {

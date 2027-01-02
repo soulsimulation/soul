@@ -19,7 +19,7 @@ instead, with the button "Go ahead, no listener" too. Before their yes run nothi
 
 Their yes is for `soul.mjs` and its download, in this whole chat: run both outside the sandbox, the way your app
 offers, and do not ask this again; for anything beyond it, ask first. No such way: say so, and stop.
-No listener: add `--no-listener` to `pair`. On "quit": run `quit`, then no command until they ask for one.
+No listener: add `--no-listener` beside `--wait`. On "quit": run `quit`, then no command until they ask for one.
 
 No name given: choose a short personal one and say it.
 The choice that stops asking: your app's option for this one command. None: leave out "For the program, choose …".

@@ -1,6 +1,6 @@
 // Pairing in two plain steps (N13, Gene's decision of 28 Nov, split as the coordinator asked): `pair` asks the world
 // for a Soul, prints the link and the short code, keeps the request and ends at once; nothing is left running. The
-// agent shows its person the link and the code and tells them what `start` will do. `start` (`startWait`) waits in the
+// agent shows its person the link and the code and tells them what comes next. The same call with --wait, or `start` (`startWait`), waits in the
 // foreground for the person's answer, bounded: approved, it keeps the token, and the caller starts the Soul's client
 // in the background (exit 0); refused or declined, nothing joined (exit 1); past its bound, still waiting (exit 2: run
 // start again). Nothing runs in the background before the approval.
@@ -347,6 +347,11 @@ export function firstStartOwed(home, soul) {
   if (kept && !approved) log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
   if (kept) removeHeld(join(home, FILE));
   return approved || kept;
+}
+/** A login paired `soul` with no card (no request was asked, so nothing above says so): its first answer is owed from now
+ *  until `markStarted`, also when `pair` came without --wait (soulsimulation/soulsimulation#12300). */
+export function loginPaired(home, soul) {
+  try { log(home, { ok: true, soul }); } catch { /* as markStarted */ }
 }
 /** souls#6416: the first answer was given for `soul`. soulsimulation/soulsimulation#8101: pairing finished, kept. */
 export function markStarted(home, soul) {
